@@ -8339,7 +8339,7 @@ cannot keep a paragraph on this page either.
 | | `type` answers |
 |---|---|
 | core | `number`, `string`, `boolean`, `array`, `record`, `nothing`, `unknown` |
-| typed values | `datetime`, `duration`, `money`, `file`, `directory`, `vector` |
+| typed values | `datetime`, `duration`, `money`, `file`, `directory`, `vector`, `column` |
 | language | `function`, `regex`, `watcher`, `actor`, `process` |
 | handles | `postgres_connection`, `sqlite_connection`, `odbc_connection`, `ldap_connection`, `gsql_connection`, `gsql_statement`, `csv_source`, `xml_reader`, `http`, `net`, `workbook` |
 <!--/TYPEKINDS-->
@@ -9551,6 +9551,44 @@ next
   `json_schema`.
 - `serialize` carries a vector (tag 16), so an actor receives one as one.
   A G-SQL index cannot key on one.
+
+### Columns
+
+*(after 0.12.0, increment 1 of docs/columnar_analytics_design.md §8)* A
+**column** is a value kind of its own: many elements of one type — numbers,
+text, or `true`/`false` — packed, immutable and shared, as a vector is. Every
+element reads back as exactly the value it was made from (`3`, `3.0` and `3e0`
+stay three values), so indexing, `len`, `for each`, `print` and `json_encode`
+treat it as the array it reads as; `type(c)` is `"column"`.
+
+```basic
+q = column([1, 2, 3])
+p = column([2.50, 10, 0.1])
+print q * p               ' [2.5,20,0.3]
+print sum(q * p)          ' 22.8
+print q[1]                ' 2
+print array(q)            ' an ordinary array again
+```
+
+- **`column(values)`** packs an array (or answers a column as it is). One type:
+  an array mixing numbers and text, or holding a record, is refused naming the
+  element. `unknown` and `nothing` are kept; an empty array makes an empty column.
+- **`+ - * /` are elementwise**, between two columns of one length or a column
+  and one value, each element answered as the operator answers it (exact stays
+  exact, division is the double, `unknown` propagates, `"a" + x` renders), and
+  a refusal of any element refuses the whole. A million numbers multiplied and
+  summed take about a sixteenth of the loop over arrays (`tests/run_columns.sh`,
+  tier speed).
+- **`sum`, `mean`, `min`, `max`, `median`** and the rest of that family take a
+  column; `sum` over exact numbers (or doubles alone) is done over the packed
+  numbers, and anything else reads the column as its array.
+- **`=` and `!=` compare the whole column**, as for an array, never per element;
+  a column and an array are different kinds, so `q = [1, 2, 3]` is `false` and
+  `array(q) = [1, 2, 3]` is `true`. `<` and the others are refused.
+- **Never changed in place**: `c[0] = 5` is refused; build a new one from
+  `array(c)`. Serialized (sent to an actor, stored, encoded), a column comes
+  back as the array it reads as.
+
 
 ### Bitwise
 

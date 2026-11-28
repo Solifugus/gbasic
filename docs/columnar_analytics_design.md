@@ -1,6 +1,6 @@
 # Columnar analytics: what is slow, measured, and what to build
 
-**Status: Partial.** §5 A and B are built (run_frame, run_csv); C does not exist, and §8 is its design for review. Both B and C come before 1.0 (Matthew, 2026-11-28). §2–§4 are measurements, rerun
+**Status: Partial.** §5 A and B are built (run_frame, run_csv); C is §8, its increment 1 built (run_columns). Both B and C come before 1.0 (Matthew, 2026-11-28). §2–§4 are measurements, rerun
 with `tools/bench_analytics/run.sh WORKDIR`.
 
 Matthew, 2026-11-27: "the item that bothers me most is Numeric speed on large
@@ -270,6 +270,24 @@ Builtins over frames, by hash, in C:
 `frame.join` taking columns fast), which avoids new builtin names. (recommended:
 frame.bas's verbs, made fast for columns, so one vocabulary; builtins only if
 measurement says the library call costs too much)
+
+### 8.4a Increment 1, as built (2026-11-28)
+
+- **A number keeps a mantissa and a one-byte tag per element** (exact integer, a
+  decimal's scale, a double's bits, unknown, nothing), not one scale for the
+  column as §8.1 drafted: `value_number_decimal` normalises a decimal to its
+  smallest scale, so a column at one scale would have read `3` back as `3.0`.
+  Nine bytes an element; the C loops dispatch per pair, with fast paths for
+  integer, decimal (`decimal_arith_parts`, the operator's own arithmetic before
+  it builds a value) and double, and `binary_apply` itself for anything with a
+  warning or a refusal (an absence, an overflow, a division by zero).
+- **`unknown * c` is a column**: the hook sits before `binary_apply` propagates
+  `unknown`, which would have answered one unknown for the whole column.
+- **Measured**: a million multiplied and summed, ten times, 16.5x the loop.
+- **Found on the way**: `contains`, `find` and every route through
+  `values_equal` leaked a value met by `unknown` (valgrind, the oracle round);
+  and the oracle's first generator wrote a field of a record PARAMETER, so every
+  array it made was unknowns and it agreed 2400 times (DOGFOOD, ledger row 13).
 
 ### 8.5 Increments
 

@@ -331,7 +331,8 @@ typedef enum {
     VALUE_GSQL_STATEMENT,
     VALUE_CSV_SOURCE,
     VALUE_NET,
-    VALUE_VECTOR         /* packed float32, immutable (docs/vectors_design.md) */
+    VALUE_VECTOR,        /* packed float32, immutable (docs/vectors_design.md) */
+    VALUE_COLUMN         /* packed, one element type, immutable (columnar_analytics_design §8) */
 } ValueKind;
 
 typedef enum {
@@ -472,6 +473,7 @@ struct Value {
         GsqlStatementValue *gsql_statement;
         RegexValue *regex;
         GbVector *vector;    /* shared by ref_count: never changed in place */
+        struct GbColumn *column;   /* shared by ref_count: never changed in place */
         /* A first-class watcher value: an index into the global watcher
          * registry. Indices are stable because unwatch TOMBSTONES an entry
          * (active = 0) rather than removing it -- the fire queue holds
@@ -1416,6 +1418,8 @@ static const char *value_kind_name(ValueKind kind) {
         return "workbook";
     case VALUE_VECTOR:
         return "vector";
+    case VALUE_COLUMN:
+        return "column";
     }
     return "value";
 }
@@ -2930,7 +2934,23 @@ static int decimal_loss_is_loud(double result) {
 /* `+`, `-` or `*` of two exact numbers at least one of which is a decimal.
  * Answers 1 and the exact result, or 0 when the mantissa or the scale does not
  * fit, and the caller degrades with 2112 as integer overflow does. */
+static int decimal_arith_parts(char op, long long am, int as, long long bm, int bs, long long *rm,
+                               int *rscale);
+
 static int decimal_arith(char op, long long am, int as, long long bm, int bs, Value *out) {
+    long long r = 0;
+    int rs = 0;
+    if (!decimal_arith_parts(op, am, as, bm, bs, &r, &rs)) {
+        return 0;
+    }
+    *out = value_number_decimal(r, rs);
+    return 1;
+}
+
+/* decimal_arith's mantissa and scale before value_number_decimal normalises
+ * them, for a column, which keeps the parts and no double (columnar §8) */
+static int decimal_arith_parts(char op, long long am, int as, long long bm, int bs, long long *rm,
+                               int *rscale) {
     long long r = 0;
     int rs = 0;
     if (op == '*') {
@@ -2956,7 +2976,8 @@ static int decimal_arith(char op, long long am, int as, long long bm, int bs, Va
             return 0;
         }
     }
-    *out = value_number_decimal(r, rs);
+    *rm = r;
+    *rscale = rs;
     return 1;
 }
 
@@ -4364,6 +4385,61 @@ static Value value_vector(GbVector *vector) {
     Value value = {0};
     value.kind = VALUE_VECTOR;
     value.as.vector = vector;
+    return value;
+}
+
+/* --- Columns (docs/columnar_analytics_design.md §8) -------------------------
+ * N elements of one type, packed, shared by reference count and never changed
+ * once built, as a vector is. An element reads back as EXACTLY the value an
+ * array would hold: a number keeps its mantissa and a tag (an exact integer, an
+ * exact decimal's scale, or a double's bits), so `3`, `3.0` and `3e0` stay
+ * three values; text is an index into the column's own table of distinct
+ * texts; an absence is a tag (numbers) or a negative index. */
+typedef enum { GB_COL_NUMBER, GB_COL_TEXT, GB_COL_BOOL } GbColumnType;
+enum { GB_CN_INT = 0, GB_CN_NOTHING = 0xFC, GB_CN_UNKNOWN = 0xFD, GB_CN_DOUBLE = 0xFE };
+#define GB_COL_UNKNOWN (-1)
+#define GB_COL_NOTHING (-2)
+typedef struct GbColumn {
+    int ref_count;
+    GbColumnType type;
+    size_t count, cap;
+    int64_t *v;            /* a number's mantissa or bits; text's index; a boolean 0 or 1 */
+    unsigned char *tag;    /* numbers: GB_CN_INT, 1..250 a decimal's scale, or the codes */
+    char **text;           /* text: the distinct texts, each counted */
+    size_t *text_len;
+    size_t ntext, text_cap;
+    size_t *slot;          /* while building text: a hash of the texts, index + 1 */
+    size_t nslot;
+} GbColumn;
+
+static void column_release(GbColumn *c) {
+    if (!c || --c->ref_count > 0) {
+        return;
+    }
+    for (size_t i = 0; i < c->ntext; i++) {
+        free(c->text[i]);
+    }
+    free(c->text);
+    free(c->text_len);
+    free(c->slot);
+    free(c->v);
+    free(c->tag);
+    free(c);
+}
+
+/* src/modules/column.c, included later */
+static Value column_to_array(const GbColumn *c);
+static int column_storage_equal(const GbColumn *a, const GbColumn *b);
+static Value column_get(const GbColumn *c, size_t i);
+static Value column_from_value(Value value, const char *verb);
+static Value column_binary(AstExpr *expr, int opc, Value left, Value right, int previous_line,
+                           int previous_column);
+static int column_sum_fast(const GbColumn *c, Value *out);
+
+static Value value_column(GbColumn *column) {
+    Value value = {0};
+    value.kind = VALUE_COLUMN;
+    value.as.column = column;
     return value;
 }
 
@@ -6112,6 +6188,10 @@ static Value value_copy(Value value) {
         value.as.vector->ref_count++;   /* immutable, so shared (vectors_design §1) */
         return value;
     }
+    if (value.kind == VALUE_COLUMN) {
+        value.as.column->ref_count++;   /* immutable, so shared, as a vector is */
+        return value;
+    }
     if (value.kind == VALUE_REGEX) {
         /* Share the compiled program. Sound because a RegexValue is immutable:
          * it is fully determined by (pattern, flags) and nothing ever writes to
@@ -6265,6 +6345,8 @@ static void value_free(Value value) {
         regex_release(value.as.regex);
     } else if (value.kind == VALUE_VECTOR) {
         vector_release(value.as.vector);
+    } else if (value.kind == VALUE_COLUMN) {
+        column_release(value.as.column);
     } else if (value.kind == VALUE_WORKBOOK) {
         xlsx_workbook_release(value.as.workbook);
     }
@@ -6473,6 +6555,8 @@ static int value_truthy(Value value, int *raised) {
         return 1;
     case VALUE_VECTOR:
         return 1;   /* never empty: vector() refuses no elements */
+    case VALUE_COLUMN:
+        return value.as.column->count > 0;   /* as an array's truth */
     case VALUE_WATCHER:
         return 1;
     case VALUE_WORKBOOK:
@@ -8289,6 +8373,8 @@ static int value_storage_equal(const Value *left, const Value *right) {
          * "si") equals regex(p, "is"). */
         return regex_same_pattern(left->as.regex, right->as.regex) &&
                strcmp(left->as.regex->flags, right->as.regex->flags) == 0;
+    case VALUE_COLUMN:
+        return column_storage_equal(left->as.column, right->as.column);
     case VALUE_VECTOR: {
         /* By element, as numbers compare: -0 is the same as 0. No element is
            ever NaN, which vector() refuses. */
@@ -17294,7 +17380,12 @@ static int values_equal(Value left, Value right) {
      * "not distinct". The operator answers `unknown` here, so the routes must
      * not ask it. */
     if (left.kind == VALUE_UNKNOWN || right.kind == VALUE_UNKNOWN) {
-        return left.kind == right.kind;
+        /* both are this function's to free: `contains([unknown], "R")`
+           leaked the text (valgrind, the column oracle, 2026-11-28) */
+        int same = left.kind == right.kind;
+        value_free(left);
+        value_free(right);
+        return same;
     }
     /* A number and text are never the same value. Answered here, before the
      * operator, so a route does not say the operator's warning 2122:
@@ -17345,6 +17436,11 @@ static Value builtin_len_value(Value value) {
     }
     if (value.kind == VALUE_VECTOR) {
         size_t count = value.as.vector->dim;
+        value_free(value);
+        return value_number_exact((long long)count);
+    }
+    if (value.kind == VALUE_COLUMN) {
+        size_t count = value.as.column->count;
         value_free(value);
         return value_number_exact((long long)count);
     }
@@ -18300,6 +18396,8 @@ static const char *builtin_type_name(Value value) {
         return "workbook";
     case VALUE_VECTOR:
         return "vector";
+    case VALUE_COLUMN:
+        return "column";
     }
     return "value";
 }
@@ -19041,6 +19139,12 @@ static Value builtin_string_value(Value value) {
     case VALUE_WORKBOOK:
         value_free(value);
         return value_string("<workbook>");
+    case VALUE_COLUMN: {
+        /* as the array it reads as: a column and an array print alike */
+        Value items = column_to_array(value.as.column);
+        value_free(value);
+        return builtin_string_value(items);
+    }
     case VALUE_VECTOR: {
         /* `vector[0.1,0.2]`, so it is not read as an array */
         StringBuilder vb;
@@ -19150,6 +19254,12 @@ static int encode_value_to_builder(StringBuilder *builder, Value value, RenderMo
         }
         sb_append_char(builder, '}');
         return 1;
+    case VALUE_COLUMN: {
+        Value items = column_to_array(value.as.column);
+        int ok = encode_value_to_builder(builder, items, mode);
+        value_free(items);
+        return ok;
+    }
     case VALUE_VECTOR:
         if (mode != RENDER_DISPLAY) {
             /* an array of numbers, which is how every service taking an
@@ -19730,6 +19840,14 @@ static int serialize_value(SerBuf *b, Value v, int depth) {
         serbuf_blob(b, v.as.regex->pattern, v.as.regex->pattern_len);
         serbuf_blob(b, v.as.regex->flags, strlen(v.as.regex->flags));
         return 1;
+    case VALUE_COLUMN: {
+        /* as the array it reads as (increment 1 has no tag of its own: a
+           column sent or stored comes back an array, with every element) */
+        Value items = column_to_array(v.as.column);
+        int ok = serialize_value(b, items, depth);
+        value_free(items);
+        return ok;
+    }
     case VALUE_VECTOR: {
         /* its dimension, then each float32's bits little-endian (§6) */
         serbuf_u8(b, SER_VECTOR);
@@ -37506,6 +37624,7 @@ static int pack_fits(char letter, long long v) {
 }
 
 #include "modules/vector.c"
+#include "modules/column.c"
 
 static Value eval_pack_family(AstExpr *expr) {
     const char *verb = expr->as.call.name;
@@ -40331,6 +40450,11 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
             value_free(value);
             return numbers;
         }
+        if (value.kind == VALUE_COLUMN) {
+            Value items = column_to_array(value.as.column);
+            value_free(value);
+            return items;
+        }
         if (value.kind == VALUE_STRING) {
             Value decoded = builtin_decode_text(value);
             if (error_action_pending()) {
@@ -40824,6 +40948,20 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
     }
 
     /* --- vectors (docs/vectors_design.md): packed float32 and its arithmetic */
+    if (CALL_IS(expr, column)) {
+        if (expr->as.call.args.count != 1) {
+            runtime_error_raise("column expects one argument, an array of numbers, text, or true "
+                                "and false", 1003, "invalid function call");
+            return value_null();
+        }
+        Value v = eval_expr(expr->as.call.args.items[0]);
+        if (error_action_pending()) {
+            value_free(v);
+            return value_null();
+        }
+        return column_from_value(v, "column");
+    }
+
     if (CALL_IS(expr, vector) ||
         CALL_IS(expr, vector_bytes) ||
         CALL_IS(expr, vector_from_bytes) ||
@@ -44077,6 +44215,19 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         }
 
         Value arg = eval_expr(expr->as.call.args.items[0]);
+        /* A COLUMN (columnar_analytics_design §8): sum where every element
+         * agrees is done over the packed numbers; anything else reads the
+         * column as the array it is, so this family decides as it always has. */
+        if (arg.kind == VALUE_COLUMN) {
+            Value fast;
+            if (CALL_IS(expr, sum) && column_sum_fast(arg.as.column, &fast) == 1) {
+                value_free(arg);
+                return fast;
+            }
+            Value items = column_to_array(arg.as.column);
+            value_free(arg);
+            arg = items;
+        }
         /* `min`/`max` OVER ANY ORDERABLE SCALAR, not just numbers.
          *
          * `sort` has always ordered strings and dates while `max(["a","b"])`
@@ -45772,6 +45923,21 @@ static Value eval_comparison(AstExpr *expr, Value left, Value right) {
             value_free(right);
             return value_null();
         }
+    } else if (left.kind == VALUE_COLUMN || right.kind == VALUE_COLUMN) {
+        /* = and != are the deep comparison they are everywhere, never
+         * elementwise (contains, find, unique and watchers depend on it); a
+         * condition per element is written in brackets on a frame */
+        if (opc == OP_EQ || opc == OP_NE) {
+            int equal = value_storage_equal(&left, &right);
+            result = opc == OP_EQ ? equal : !equal;
+        } else {
+            runtime_error_raise("a column is compared with = and != as a whole; for a condition on "
+                                "each element, filter rows in brackets, as in t[.qty >= 10]",
+                                1003, "comparison");
+            value_free(left);
+            value_free(right);
+            return value_null();
+        }
     } else if (left.kind == VALUE_VECTOR || right.kind == VALUE_VECTOR) {
         /* Equal when both are vectors of one dimension and every element is
          * equal; a vector against anything else is unequal, as a regex is.
@@ -46052,6 +46218,16 @@ static GB_NOINLINE Value binary_apply(AstExpr *expr, Value left, Value right, in
         current_line = previous_line;
         current_column = previous_column;
         return result;
+    }
+
+    /* A COLUMN FIRST, before `unknown` propagates: `unknown * c` is the
+     * column of what each element gives, elementwise as everything is here,
+     * not one unknown in place of the column (columnar §8). */
+    if (left.kind == VALUE_COLUMN || right.kind == VALUE_COLUMN) {
+        Value r = column_binary(expr, opc, left, right, previous_line, previous_column);
+        current_line = previous_line;
+        current_column = previous_column;
+        return r;
     }
 
     /* ARITHMETIC PROPAGATES `unknown`: a sum with a missing term is a missing
@@ -46977,6 +47153,20 @@ static GB_NOINLINE Value eval_expr_case_index(AstExpr *expr, int path_keep) {
                 return value_null();
             }
             Value result = value_copy(array.as.array.store->items[position]);
+            value_free(array);
+            value_free(index);
+            return result;
+        }
+        if (array.kind == VALUE_COLUMN && index.kind == VALUE_NUMBER) {
+            double at = index.as.num.value;
+            if (!(at >= 0) || at != floor(at) || at >= (double)array.as.column->count) {
+                value_free(array);
+                value_free(index);
+                runtime_error_raise_at("column index out of range", 1003, "indexing",
+                                       expr->line, expr->column);
+                return value_null();
+            }
+            Value result = column_get(array.as.column, (size_t)at);
             value_free(array);
             value_free(index);
             return result;
@@ -50740,6 +50930,11 @@ static Value *resolve_lvalue_ref(AstExpr *target) {
             return field->value;
         }
         value_free(index);
+        if (container->kind == VALUE_COLUMN) {
+            runtime_error_raise("a column is not changed in place; build a new one, such as "
+                                "column(values) after changing array(c)", 1003, "assignment");
+            return NULL;
+        }
         if (container->kind == VALUE_VECTOR) {
             /* never changed in place, so a shared one cannot change under
                another holder (vectors_design §3) */
@@ -50857,6 +51052,11 @@ static LValueAssignResult assign_lvalue(AstExpr *target, Value value) {
             return same ? LVALUE_ASSIGN_UNCHANGED : LVALUE_ASSIGN_CHANGED;
         }
         value_free(index);
+        if (container->kind == VALUE_COLUMN) {
+            runtime_error_raise("a column is not changed in place; build a new one, such as "
+                                "column(values) after changing array(c)", 1003, "assignment");
+            return LVALUE_ASSIGN_ERROR;
+        }
         if (container->kind == VALUE_VECTOR) {
             /* never changed in place, so a shared one cannot change under
                another holder (vectors_design §3) */
@@ -52753,6 +52953,13 @@ static int each_begin(AstStmt *stmt, EvalResult *out, const int *saved, GbEach *
         value_free(iterable);
         return each_refused(out, saved);
 #endif
+    }
+    if (iterable.kind == VALUE_COLUMN) {
+        /* a column's elements, as array(c) gives them */
+        Value items = column_to_array(iterable.as.column);
+        value_free(iterable);
+        iterable = items;
+        each->iterable = iterable;
     }
     if (iterable.kind == VALUE_VECTOR) {
         /* a vector's elements, as the numbers array(v) gives */

@@ -1,0 +1,112 @@
+#!/bin/bash
+# The packed column (docs/columnar_analytics_design.md §8), increment 1
+# (2026-11-28): `column(values)`, a value kind holding numbers, text or
+# booleans packed, immutable and shared, whose every element reads back as
+# exactly the value it was made from; elementwise + - * / done as the operator
+# does them; sum and the aggregates over it.
+#
+# TIERS:
+#   basics   tests/columns/basics.bas against basics.out, worked by hand, in
+#            both lanes: printing, indexing, looping, absences, text, the
+#            comparisons, serialize (a column comes back an array), refusals
+#   oracle   tests/columns/oracle.bas: random arrays of exact integers,
+#            decimals, doubles, unknowns and integers near 2^62, every + - * /
+#            as column with column, with one value and one value with column,
+#            and sum, each answer held to the operator's own element by element
+#            as serialize's bytes (which tell 3 from 3.0 from 3e0); a census of
+#            the kinds generated, with a floor on each, since the first draft's
+#            generator was stuck on unknown and agreed 2400 times
+#   speed    a million numbers multiplied and summed ten times: the columns at
+#            least 4x the loop (measured ~12x)
+#   valgrind basics and an oracle round
+. "$(dirname "$0")/portable.sh"
+. "$(dirname "$0")/valgrind_tier.sh"
+set -u
+cd "$(dirname "$0")/.."
+status=0
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+pass() { printf '  ok   %s\n' "$1"; }
+fail() { printf '  FAIL %s\n' "$1"; status=1; }
+
+echo "TIER basics"
+for lane in 0 all; do
+    if GBASIC_COMPILE=$lane timeout -k 5 60 ./gbasic tests/columns/basics.bas >"$work/b.out" 2>&1 </dev/null &&
+       cmp -s "$work/b.out" tests/columns/basics.out; then
+        pass "basics.bas by hand (GBASIC_COMPILE=$lane)"
+    else
+        diff tests/columns/basics.out "$work/b.out" | head -10
+        fail "basics.bas (GBASIC_COMPILE=$lane)"
+    fi
+done
+
+echo "TIER oracle"
+for seed in 7 11 2026; do
+    out=$(timeout -k 5 600 ./gbasic tests/columns/oracle.bas "$seed" 200 2>&1 </dev/null)
+    last=$(printf '%s\n' "$out" | tail -1)
+    census=$(printf '%s\n' "$out" | grep '^kinds ' | tail -1)
+    floors=$(printf '%s\n' "$census" | python3 -c 'import sys,json
+try:
+    k = json.loads(sys.stdin.read()[len("kinds "):])
+    print("ok" if all(k[x] >= 100 for x in ("unknown", "exact", "decimal", "double")) else "low " + str(k))
+except Exception as e:
+    print("unread " + str(e))' 2>/dev/null || echo "no python3")
+    case "$last" in
+        "checks "*", 0 differences")
+            if [ "$floors" = ok ] || [ "$floors" = "no python3" ]; then
+                pass "seed $seed: $last; $census"
+            else
+                fail "seed $seed: the generator made too few of a kind: $floors"
+            fi ;;
+        *) printf '%s\n' "$out" | grep '^DIFF' | head -8; fail "seed $seed: ${last:-no verdict}" ;;
+    esac
+done
+
+echo "TIER speed"
+t0=$(date +%s.%N)
+lr=$(timeout -k 5 300 ./gbasic tests/columns/speed.bas loop 1000000 2>&1 </dev/null)
+t1=$(date +%s.%N)
+br=$(timeout -k 5 300 ./gbasic tests/columns/speed.bas none 1000000 2>&1 </dev/null)
+t2=$(date +%s.%N)
+cr=$(timeout -k 5 300 ./gbasic tests/columns/speed.bas column 1000000 2>&1 </dev/null)
+t3=$(date +%s.%N)
+if [ -n "$lr" ] && [ "$lr" = "$cr" ]; then
+    ratio=$(awk -v a="$t0" -v b="$t1" -v c="$t2" -v d="$t3" 'BEGIN {
+        build = c - b; loop = (b - a) - build; col = (d - c) - build
+        if (col < 0.05) col = 0.05
+        printf "%.1f", loop / col }')
+    if awk -v r="$ratio" 'BEGIN { exit !(r >= 4) }'; then
+        pass "a million numbers multiplied and summed ten times: the columns ${ratio}x the loop (floor 4x), both $lr"
+    else
+        fail "the columns only ${ratio}x the loop (floor 4x)"
+    fi
+else
+    fail "the loop answered '$lr' and the columns '$cr'"
+fi
+
+echo "TIER valgrind"
+if vg_available; then
+    if vg_run ./gbasic tests/columns/basics.bas >"$work/vg.out" 2>"$work/vg.err" </dev/null &&
+       cmp -s "$work/vg.out" tests/columns/basics.out; then
+        pass "basics: no definite leak or invalid access"
+    else
+        grep -E 'Invalid|definitely' "$work/vg.err" | head -5
+        fail "basics under valgrind"
+    fi
+    if vg_run ./gbasic tests/columns/oracle.bas 7 20 >"$work/vgo.out" 2>"$work/vgo.err" </dev/null &&
+       tail -1 "$work/vgo.out" | grep -q ', 0 differences$'; then
+        pass "an oracle round: no definite leak or invalid access ($(tail -1 "$work/vgo.out"))"
+    else
+        grep -E 'Invalid|definitely' "$work/vgo.err" | head -5
+        fail "the oracle under valgrind"
+    fi
+else
+    printf '  SKIP valgrind (not installed -- memory was NOT measured)\n'
+fi
+
+if [ "$status" = 0 ]; then
+    printf 'PASS tests/run_columns.sh\n'
+else
+    printf 'FAIL tests/run_columns.sh\n'
+fi
+exit "$status"

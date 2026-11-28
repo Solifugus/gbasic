@@ -102,5 +102,11 @@ program main()
     w.v = 1
     check("and 1 over NaN is a change (the control)", fired.nan > before_nan, true)
 
+    ' an unknown met by text in a route: answered, and (under valgrind) the text
+    ' freed -- it leaked, found by the column oracle 2026-11-28
+    check("contains([unknown], text) is false", contains([unknown], "R"), false)
+    check("find([unknown], text) is nothing", is_nothing(find([unknown], "R")), true)
+    check("contains([unknown], unknown) is true", contains([1, unknown], unknown), true)
+
     print "ok   " + string(tally.checks) + " checks, " + string(tally.mismatches) + " mismatches"
 end program

@@ -16,6 +16,15 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Columns** (2026-11-28, docs/columnar_analytics_design.md §8, increment 1):
+  `column(values)`, a value kind holding numbers, text or booleans packed and
+  shared, each element reading back exactly as it went in; elementwise
+  `+ - * /` answered as the operator answers each pair; `sum` and the
+  aggregates over it. About 16 times the loop over arrays for a million
+  multiplied and summed. `column` is a new builtin name. `tests/run_columns.sh`.
+- **A leak in `contains`, `find` and the other routes**: an `unknown` element
+  met by a value that owns memory (text, a record) kept it, for every
+  comparison. Found by the column oracle under valgrind.
 - **`csv.columns(f, [shape,] options)`** (2026-11-28,
   docs/columnar_analytics_design.md §5 B): a file as a frame, a record of
   equal-length columns, in one call, each cell converted as

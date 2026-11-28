@@ -132,6 +132,7 @@ int gbasic_builtin_function(const char *name) {
         "unpack",
         "pack_size",
         "vector",
+        "column",
         "vector_bytes",
         "vector_from_bytes",
         "dot",

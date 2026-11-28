@@ -47,6 +47,7 @@ live list is:
 
 | | what | where |
 |---|---|---|
+| 13 | **A field written to a record PARAMETER and read back in the same function draws no warning**, though the caller never sees the write (a parameter is a copy). Warning 2125 covers only a write nothing reads afterwards. Rule 14 on the card says "change a field of a shared record", which reads as "a record you were passed". Workaround: return the changed record and assign it. | 2026-11-28 entry (column) |
 | — | ~~**`gbasic --doc` has no entry for `csv.records`, and `--doc sort` lacks `by:`/`descending:`**: both live in reference.md under `####` headings, which src/docindex_gen.c does not index, so the binary an agent is told to ask first cannot answer. Workaround: read reference.md.~~ **FIXED 2026-11-28**: a heading whose code spans name a call is that call's entry too (src/docindex_gen.c), its section to the next heading, so `--doc csv.records` and `--doc csv.columns` answer and `--doc sort` shows `by:`. Held by `tests/run_self_doc.sh`. | 2026-11-28 entry (benchmark) |
 | — | ~~**docs/statistics_design.md §4 shows frame calls that do not parse**: `frame.filter(df, function(row) ... end function)` and `frame.join(left, right, on: "id")`; gBASIC has no inline function or named argument. Workaround: pass a named function; `frame.join(left, right, "id")`.~~ **FIXED 2026-11-28**: the three examples pass a named function and `frame.join(left, right, "id")`. | 2026-11-28 entry (benchmark) |
 | — | ~~**A parameter holding a function value loses a call of its name to a user function of that name**: `function call_it(f)` / `return f()` runs the program's own `f`, not the one passed. The precedence is documented and the builtin form warns (2026-08-28); this form is silent.~~ **FIXED 2026-11-27** (Matthew: "let the variable win"): a variable holding a function value is what a call of its name reaches, ahead of a builtin or a function, so warning 2102's builtin form is gone; a variable holding anything else changes nothing. Held by `tests/warning_model/builtin_shadow_value.bas` and `tests/jit/{calls,values}.bas` (compiled). | 2026-11-27 entry (db["name"]) |
@@ -14430,3 +14431,21 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   src/docindex_gen.c, (3) in the page. (4) RESOLVED the same day (Matthew: option b): `join` converts a
   simple value as `string()` does and still refuses an absence or a record
   (examples/join_convert_test.bas).
+
+## 2026-11-28 — CC — while: the packed column, increment 1 (columnar_analytics_design §8)
+- **Type:** language-surprise (documented), doc-gap
+- **Severity:** high (an oracle that tested nothing)
+- **What:** A random generator written as
+  `function next_int(st, n)` / `st.s = mod(...)` / `return mod(st.s, n)`
+  returned the same number on every call, because a record passed as an
+  argument is a COPY (reference.md, First-Class Functions, says so plainly).
+  Every array the column oracle made was all `unknown`, and the oracle
+  reported 2400 checks agreeing. Two things let it through: warning 2125 (a
+  field write to a parameter nothing reads) is silent when the function reads
+  the field after writing it, which is exactly this shape; and the rules card's
+  rule 14 says "change a field of a shared record", which reads as "a record
+  you were passed".
+- **Workaround:** the state carried by value (`a_number(s)` answers `{ v, s }`),
+  and the oracle prints a census of the kinds it made, so a stuck generator is
+  seen. OPEN: rule 14's wording; and whether 2125 should also cover a written
+  parameter field that is read only before the function returns.
