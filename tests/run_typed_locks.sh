@@ -104,6 +104,28 @@ else
     status=1
 fi
 
+# --- Tier 1d: a number lock and the program's own `number` modifier ------------
+# Text into a number lock goes straight to the builtin modifier when no
+# program's modifier could answer (2026-11-28, for csv.columns' speed); a
+# program that defines `modifier number for assign` must still get its own,
+# through the lock as through `{number}=`, and with none the builtin's answer
+# and refusal are unchanged.
+printf 'modifier number for assign\n    return 42\nend modifier\n\nx:number = "5"\nprint x\ny{number}= "7"\nprint y\n' >"$work/own.bas"
+printf 'x:number = " 5.50 "\nprint x\nprint type(x)\non error goto next\nx = "abc"\nif error then\n    print error.message\nend if\n' >"$work/builtin.bas"
+own=$(timeout 30 ./gbasic "$work/own.bas" 2>&1 | tr '\n' ' ')
+bi=$(timeout 30 ./gbasic "$work/builtin.bas" 2>&1 | tr '\n' ' ')
+if [ "$own" = "42 42 " ]; then
+    printf 'PASS a program\x27s own number modifier answers a number lock\n'
+else
+    printf 'FAIL the program\x27s number modifier was bypassed: %s\n' "$own"
+    status=1
+fi
+case "$bi" in
+    "5.5 number x is locked to number by x:number at line 1, and this value does not convert: number modifier expects a valid number string ")
+        printf 'PASS the builtin conversion and refusal, unchanged\n' ;;
+    *) printf 'FAIL the builtin number conversion: %s\n' "$bi"; status=1 ;;
+esac
+
 # --- Tier 2: parse-time refusals ----------------------------------------------
 refuse() {
     local src=$1 want=$2

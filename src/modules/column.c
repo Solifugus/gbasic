@@ -307,10 +307,17 @@ static Value column_from_value(Value value, const char *verb) {
     }
     ColumnBuilder b;
     column_builder_init(&b, verb);
-    const ArrayStorage *st = value.as.array.store;
+    ArrayStorage *st = value.as.array.store;
     size_t n = st ? st->count : 0;
+    /* an array held by nothing else gives its elements up rather than having
+       each copied and then freed with it (csv.columns' packing) */
+    int sole = st && st->ref_count == 1;
     for (size_t i = 0; i < n; i++) {
-        if (!column_builder_put(&b, value_copy(st->items[i]), i)) {
+        Value e = sole ? st->items[i] : value_copy(st->items[i]);
+        if (sole) {
+            st->items[i] = value_null();
+        }
+        if (!column_builder_put(&b, e, i)) {
             column_builder_abandon(&b);
             value_free(value);
             return value_null();

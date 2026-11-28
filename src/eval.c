@@ -48600,6 +48600,26 @@ static int lock_text_is(const char *text, size_t len, const char *word) {
  * on a refusal the error is raised and nothing is returned. */
 static Value shape_convert(const struct GbShape *shape, Value record);
 
+/* Could a program's own `assign` modifier answer `number`? 1 when any
+ * registered one's name begins with it (in scope or not, which only makes
+ * this the safer answer), 0 when the builtin is the only one; asked again
+ * only when the table has grown. */
+static int assign_modifier_may_be_number(void) {
+    static size_t seen = (size_t)-1;
+    static int may = 1;
+    if (seen != modifier_count) {
+        may = 0;
+        for (size_t i = 0; i < modifier_count; i++) {
+            if (strcmp(modifiers[i].context, "assign") == 0 && strncmp(modifiers[i].name, "number", 6) == 0) {
+                may = 1;
+                break;
+            }
+        }
+        seen = modifier_count;
+    }
+    return may;
+}
+
 static Value lock_convert(const TypeLock *lock, const char *var, Value value) {
     if (lock_admits(lock, &value)) {
         return value;
@@ -48701,6 +48721,22 @@ static Value lock_convert(const TypeLock *lock, const char *var, Value value) {
         value_free(value);
         lock_refuse(lock, var, cause);
         return value_null();
+    }
+    /* TEXT INTO A NUMBER LOCK, straight to the builtin `number` modifier the
+     * name would reach, when no program's modifier could be reached instead:
+     * the lookup by name was most of converting a cell (csv.columns, a
+     * shape's number field; callgrind 2026-11-28), and its answer and its
+     * refusal are the modifier's either way. */
+    if (lock->kind == LOCK_NUMBER && value.kind == VALUE_STRING && !assign_modifier_may_be_number()) {
+        int before = error_generation;
+        Value out = builtin_number_modifier_value(value);
+        if (error_generation != before) {
+            value_free(out);
+            lock_refuse(lock, var, current_error.active && current_error.message
+                                       ? current_error.message : "the conversion failed");
+            return value_null();
+        }
+        return out;
     }
     AstModifierUse use = {0};
     use.name = (char *)(lock->kind == LOCK_MONEY ? lock->currency : lock_kind_word(lock->kind));
@@ -49354,6 +49390,22 @@ static int shape_cell_value(const struct GbShape *shape, int field, const char *
     const GbShapeField *f = &shape->fields[field];
     Value v = (len == 0 && f->kind == SHAPE_FIELD_TYPED && f->lock.kind != LOCK_STRING)
                   ? value_null() : value_string_n(cell, len);
+    if (f->kind == SHAPE_FIELD_TYPED) {
+        /* the field is known, so its lock converts the cell as shape_write's
+           would once it had found the field by name (7% of a column read) */
+        if (v.kind == VALUE_NULL) {
+            *out = v;
+            return 1;
+        }
+        int before = error_generation;
+        Value converted = lock_convert(&f->lock, f->name, v);
+        if (error_generation != before) {
+            value_free(converted);
+            return 0;
+        }
+        *out = converted;
+        return 1;
+    }
     if (!shape_write(&shape->proto, f->name, strlen(f->name), &v)) {
         value_free(v);
         return 0;
