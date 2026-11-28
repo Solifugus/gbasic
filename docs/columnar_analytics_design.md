@@ -349,6 +349,23 @@ customer 5.64 → 1.52, join 13.51 → 1.51, month 6.16 → 2.03; group's own wo
 is now about pandas' (0.06 s), and loading (1.3 s, pandas 0.46) is the largest
 cost left.
 
+**Then reading** (2026-11-28): text into a number lock goes straight to the
+builtin `number` modifier when no program's modifier could answer (the lookup
+by name was most of a cell; run_typed_locks holds that a program's own
+`number` modifier still answers), a shape's typed field converts by its known
+lock rather than finding the field by name, and packing moves an array's
+elements rather than copying them: a million rows into six typed columns
+3.12 s in the morning, 1.18, then 0.75 s. Where the benchmark stands (colbench,
+1M rows, whole process, one run each):
+
+| | load | filter | group | bycust | join |
+|---|---|---|---|---|---|
+| columns, now | 0.71 | 0.75 | 0.82 | 1.00 | 1.01 |
+| loop (§3.1) | 4.34 | 4.61 | 5.95 | 5.82 | 6.04 |
+| pandas, load + task | 0.46 | 0.51 | 0.52 | 0.48 | 0.58 |
+
+Within about 1.5-2x of pandas on each, with every sum exact.
+
 The design as it was put for decision:
 
 Keeping one vocabulary (Q5's ruling) and getting the speed are not in
