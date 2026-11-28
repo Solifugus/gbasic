@@ -133,7 +133,7 @@ program main(args)
     check("a condition that is not true or false", refusal("a condition that is not true or false"),
           "a condition in brackets is true or false, and this one is a number -- compare it (`[.amount > 0]`)")
     check("a filter on one record", refusal("a filter on one record"),
-          "a condition in brackets chooses rows of an array (`rows[.paid]`), and this is a record")
+          "a condition in brackets chooses rows of an array (`rows[.paid]`) or of a frame, a record whose every field is a column or an array of one length; this record is not one")
     check("a row that is not a record", refusal("a row that is not a record"),
           "a condition in brackets expects every row to be a record; row 1 is a number")
     check("a list with no condition is still refused", contains(refusal("a list with no condition"),
