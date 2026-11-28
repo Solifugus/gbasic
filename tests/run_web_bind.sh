@@ -90,8 +90,14 @@ check_reachable() { # check_reachable <label> <addr> <port>
     fi
 }
 
+# A NUMBER FREE ON ONE ADDRESS IS ANOTHER'S TO TAKE ON ANOTHER: in the gate's
+# parallel lane a different suite's server held 127.0.0.1 on the port this
+# fixture had on 127.0.0.2, and "answered" failed this check (2026-11-28). So
+# only an answer carrying THIS run's token is this server answering.
+export GBASIC_WEB_BIND_TOKEN="web-bind-$$-$RANDOM"
 check_refused() { # check_refused <label> <addr> <port>
-    if probe "$2" "$3" >/dev/null 2>&1; then
+    local body
+    if body="$(probe "$2" "$3" 2>/dev/null)" && [[ "$body" == *"$GBASIC_WEB_BIND_TOKEN"* ]]; then
         fail "$1 ($2:$3 answered, but nothing should be listening there)"
     else
         pass "$1"

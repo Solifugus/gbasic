@@ -14,6 +14,9 @@ load webserver
 out_file{file}= "tests/tmp_web_bind.txt"
 if exists(out_file) then delete(out_file)
 
+' this run's own mark in every answer, so the runner can tell its own server
+' from another suite's that drew the same port number on another address
+token = default(env("GBASIC_WEB_BIND_TOKEN"), "")
 requested = env("GBASIC_WEB_BIND")
 if is_unknown(requested) then
     server = webserver.listen(0)
@@ -38,7 +41,7 @@ watch(server.requests)
 
         append(server.responses, {
             id:req.id,
-            body:"ok " + req.remote_ip
+            body:"ok " + req.remote_ip + " " + token
         })
     end while
 end watch
