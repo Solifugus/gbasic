@@ -331,7 +331,25 @@ measurement says the library call costs too much)
   condition met by measurement: the library calls cost too much, so grouping
   and joining want native help. A decision for Matthew (§8.6).
 
-### 8.6 Next: grouping and joining natively (for decision)
+### 8.6 Grouping and joining natively (Matthew, 2026-11-28: option b; BUILT)
+
+**Built** (run_frame, tier differential): `_frame.group`, `_frame.take`,
+`_frame.join_index` and `_frame.order` in src/modules/frame_native.c, a native
+qualifier frame.bas alone calls (the `_` says not promised), under
+`frame.summarize`, `frame.join` and `frame.sort_by`, whose names and answers
+are unchanged. Keys are frame.bas's `_sig` in C (a number its double holds
+without loss signed by that double, via `number_compare_exactly`), sorting is
+`sort`'s own gate and comparison in a stable merge, and `take` keeps a field's
+kind. Held to the scanning frame.bas, kept as tests/frame/frame_reference.bas:
+random frames of arrays and of columns, keys of every kind, 1800 checks, 0
+differences, every refusal word for word; four perturbations (the key without
+its double, a join's matches reversed, an unstable sort, `take` backwards) each
+red. At a million rows (colbench, whole process): group 4.78 → 1.35 s, by
+customer 5.64 → 1.52, join 13.51 → 1.51, month 6.16 → 2.03; group's own work
+is now about pandas' (0.06 s), and loading (1.3 s, pandas 0.46) is the largest
+cost left.
+
+The design as it was put for decision:
 
 Keeping one vocabulary (Q5's ruling) and getting the speed are not in
 conflict: `frame.summarize`, `frame.join` and `frame.sort_by` stay the names,

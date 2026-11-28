@@ -24,6 +24,10 @@
 . "$(dirname "$0")/portable.sh"
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# BYTE ORDER for every sort and comm here: under a locale's collation `sort`
+# ignores the `_` of `_frame` (frame.bas's native internals, 2026-11-28)
+# while comm compares bytes, and comm then called its inputs unsorted
+export LC_ALL=C
 
 make >/dev/null
 

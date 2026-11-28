@@ -16,6 +16,11 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`frame.summarize`, `frame.join` and `frame.sort_by` work natively**
+  (2026-11-28, columnar §8.6): the groups, a join's matches and a sort's order
+  found in C, the rows gathered there, under the same names with the same
+  answers. At a million rows a group-by 4.78 s → 1.35 s and a join 13.5 s →
+  1.5 s. The internals (`_frame.*`) are frame.bas's and not promised.
 - **`csv.columns` packs** (2026-11-28, §8 increment 3): each column of
   numbers, text or booleans comes back a column, so the file is a frame at
   once (`packed: false` for arrays). frame.bas's verbs take a frame of columns
