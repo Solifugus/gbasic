@@ -108,16 +108,21 @@ for seed in 5 13; do
         *) printf '%s\n' "$out" | grep '^DIFF' | head -6; fail "seed $seed: ${last:-no verdict}" ;;
     esac
 done
-per_pass() { # mode -> seconds a filter pass
+# Seconds a filter pass: the difference between 1 pass and 1 + EXTRA, over
+# EXTRA. The program's setup (a million elements built) is the same both ways
+# and cancels, but its NOISE does not, so EXTRA must make the passes outweigh
+# it: a frame's pass is milliseconds, and with 5 extra under the gate's load
+# the setup's jitter was the measurement (1.7x one run, 53x another, alone).
+per_pass() { # mode extra
     local t0 t1 t2 a b
     t0=$(date +%s.%N); a=$(timeout -k 5 300 ./gbasic tests/columns/frame_speed.bas "$1" 1000000 1 2>&1 </dev/null)
-    t1=$(date +%s.%N); b=$(timeout -k 5 300 ./gbasic tests/columns/frame_speed.bas "$1" 1000000 6 2>&1 </dev/null)
+    t1=$(date +%s.%N); b=$(timeout -k 5 300 ./gbasic tests/columns/frame_speed.bas "$1" 1000000 $((1 + $2)) 2>&1 </dev/null)
     t2=$(date +%s.%N)
     [ "$a" = 100000 ] && [ "$b" = 100000 ] || { echo "-1"; return; }
-    awk -v a="$t0" -v b="$t1" -v c="$t2" 'BEGIN { d = ((c - b) - (b - a)) / 5; if (d < 0.002) d = 0.002; printf "%.4f", d }'
+    awk -v a="$t0" -v b="$t1" -v c="$t2" -v n="$2" 'BEGIN { d = ((c - b) - (b - a)) / n; if (d < 0.0005) d = 0.0005; printf "%.4f", d }'
 }
-fp=$(per_pass frame)
-rp=$(per_pass rows)
+fp=$(per_pass frame 100)
+rp=$(per_pass rows 5)
 if [ "$fp" = "-1" ] || [ "$rp" = "-1" ]; then
     fail "the speed fixture did not keep 100000 rows both ways"
 else
