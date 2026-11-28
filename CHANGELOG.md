@@ -16,6 +16,11 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`GBASIC_PATH` is separated by `;` on Windows** (2026-11-28, gBASIC Studio's
+  ask), as `PATH` is there, so an absolute entry (`C:\lib`) no longer comes
+  apart at its drive letter. `:` elsewhere, unchanged. One macro
+  (`GB_PATH_LIST_SEP`, include/platform.h) for all four readers: the loader,
+  `--add-loads`, `--doc` and `runtime()`.
 - **`normal_path`, `is_absolute_path`, `same_path` and `user_data_dir`**
   (2026-11-28, gBASIC Studio's ask): a lexical normaliser (the path need not
   exist; held to Python's posixpath over 3000 paths), the absolute test gBASIC

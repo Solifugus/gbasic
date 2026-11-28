@@ -2494,7 +2494,8 @@ Unqualified `load NAME` search order:
 4. `GBASIC_PATH` directories for files named `NAME.bas`
 5. If no named match is found, other `.bas` files containing `library NAME`
 
-`GBASIC_PATH` is colon-separated.
+`GBASIC_PATH` is a list of directories separated as `PATH` is: by `:`, and on
+Windows by `;` (*2026-11-28*), since a Windows directory (`C:\lib`) holds a `:`.
 
 ### Loading a library under another name
 

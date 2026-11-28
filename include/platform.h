@@ -38,6 +38,17 @@
 #include <time.h>
 #include <fcntl.h>
 
+/* What separates the directories of a search list such as GBASIC_PATH: `;` on
+ * Windows, as PATH there does, since a drive (`C:\lib`) holds a `:`; `:`
+ * elsewhere (gBASIC Studio's ask, 2026-11-28). */
+#ifdef _WIN32
+#define GB_PATH_LIST_SEP ';'
+#define GB_PATH_LIST_SEP_TEXT ";"
+#else
+#define GB_PATH_LIST_SEP ':'
+#define GB_PATH_LIST_SEP_TEXT ":"
+#endif
+
 /* open()'s binary flag, for every file gBASIC creates with open(2). Windows'
  * open defaults to TEXT mode, so write() turns each "\n" into "\r\n": the
  * session cache came back with a CR on every line (measured, run_repl.sh) where

@@ -11299,7 +11299,7 @@ static void search_gbasic_path_for_library(const char *name,
     size_t before_path = *match_count;
     library_search_found_again = 0;
     while (start && *start) {
-        const char *end = strchr(start, ':');
+        const char *end = strchr(start, GB_PATH_LIST_SEP);
         size_t len = end ? (size_t)(end - start) : strlen(start);
         if (len > 0) {
             char *dir = malloc(len + 1);
@@ -44498,7 +44498,7 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         const char *path = getenv("GBASIC_PATH");
         char first[PATH_MAX] = "";
         if (path && *path) {
-            snprintf(first, sizeof first, "%.*s", (int)strcspn(path, ":"), path);
+            snprintf(first, sizeof first, "%.*s", (int)strcspn(path, GB_PATH_LIST_SEP_TEXT), path);
         }
         const char *relative = gb_exe_relative_stdlib();
         const char *where = first[0] ? first : relative ? relative :

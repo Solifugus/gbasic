@@ -428,7 +428,7 @@ static void scan_gbasic_path_for_provider(AddUsesContext *ctx,
     const char *gbasic_path = getenv("GBASIC_PATH");
     const char *start = gbasic_path;
     while (start && *start) {
-        const char *end = strchr(start, ':');
+        const char *end = strchr(start, GB_PATH_LIST_SEP);
         size_t len = end ? (size_t)(end - start) : strlen(start);
         if (len > 0) {
             char *dir = malloc(len + 1);

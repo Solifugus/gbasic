@@ -9,6 +9,7 @@
 
 #include "builtins.h"
 #include "eval.h"
+#include "platform.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -114,7 +115,7 @@ static char *doc_library_file(const char *library) {
     char path[4096];
     const char *gp = getenv("GBASIC_PATH");
     while (gp && *gp) {
-        const char *end = strchr(gp, ':');
+        const char *end = strchr(gp, GB_PATH_LIST_SEP);
         size_t len = end ? (size_t)(end - gp) : strlen(gp);
         if (len > 0 && len < 3000) {
             snprintf(path, sizeof path, "%.*s/%s.bas", (int)len, gp, library);
