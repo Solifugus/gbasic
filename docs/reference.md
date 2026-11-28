@@ -9018,7 +9018,7 @@ message transport is built on.
 - `reverse(text)` — reverse a string.
 - `trim(text)` — strip surrounding whitespace.
 - `split(text)` / `split(text, separator)` — split into an array.
-- `join(array)` / `join(array, separator)` — join string elements.
+- `join(array)` / `join(array, separator)` — join the elements as text. Text joins as it is, and a simple value as `string()` shows it (*after 0.12.0*): a number, `true`/`false`, a date or time, a duration, money, so `join([17, 4], ", ")` is `"17, 4"`. An `unknown` or `nothing` element is refused (give it a value first, `default(x, "")`), and so is a record, an array or a handle.
 - `join_from(array, start_index, separator)` — join from `start_index` to the end; returns `""` when the start is out of range.
 - `chr(code)` / `code(text)` — codepoint ↔ character.
 - `byte_count(text)` / `byte_at(text, index)` / `from_bytes(numbers)` — byte-level access to a string's UTF-8 bytes.

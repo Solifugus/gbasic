@@ -14426,4 +14426,6 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   "robust by default" may say `join` should take a number.
 - **Workaround:** read reference.md for (1) and (2); named functions and the
   third argument for (3); a loop of `string()` for (4). OPEN: (1)-(3) are fixes
-  to make; (4) is Matthew's call.
+  to make. (4) RESOLVED the same day (Matthew: option b): `join` converts a
+  simple value as `string()` does and still refuses an absence or a record
+  (examples/join_convert_test.bas).

@@ -17498,16 +17498,62 @@ static Value builtin_join_value(Value array, Value separator) {
      * an interior NUL truncated the whole result -- and the size it computed
      * was the truncated one, so the bug was self-consistent and left no
      * overrun to find. */
+    /* A SIMPLE VALUE JOINS AS ITS TEXT, string()'s, as `"id " + 5` already
+     * makes text (Matthew, 2026-11-28, robust by default): a number, a
+     * boolean, a date or time, a duration, money. An absence is refused, since
+     * "unknown" written into a list of ids would hide the missing value, and so
+     * is anything with no one text (a record, an array, a handle). Until then
+     * every element had to be text, and a column of ids needed a loop. */
     size_t sep_len = string_length(separator.as.string);
+    size_t count = array.as.array.store->count;
+    Value *text = count ? calloc(count, sizeof *text) : NULL;
+    if (count && !text) {
+        abort();
+    }
     size_t total = 0;
-    for (size_t i = 0; i < array.as.array.store->count; i++) {
-        if (array.as.array.store->items[i].kind != VALUE_STRING) {
+    for (size_t i = 0; i < count; i++) {
+        const Value *item = &array.as.array.store->items[i];
+        switch (item->kind) {
+        case VALUE_STRING:
+        case VALUE_NUMBER:
+        case VALUE_BOOL:
+        case VALUE_DATETIME:
+        case VALUE_DURATION:
+        case VALUE_MONEY:
+            text[i] = builtin_string_value(value_copy(*item));
+            break;
+        default: {
+            char message[300], phrase[48];
+            if (item->kind == VALUE_UNKNOWN || item->kind == VALUE_NULL) {
+                snprintf(message, sizeof message,
+                         "join's element %zu is %s, which has no text; give a missing value one first, "
+                         "as in default(x, \"\")", i, kind_phrase(item->kind, phrase, sizeof phrase));
+            } else {
+                snprintf(message, sizeof message,
+                         "join's element %zu is %s; join takes text and simple values (a number, a date, "
+                         "money, a duration, true or false), so turn it into text first",
+                         i, kind_phrase(item->kind, phrase, sizeof phrase));
+            }
+            for (size_t k = 0; k < i; k++) {
+                value_free(text[k]);
+            }
+            free(text);
             value_free(array);
             value_free(separator);
-            runtime_error_raise("join array elements must be strings", 1003, "invalid function call");
+            runtime_error_raise(message, 1003, "invalid function call");
             return value_null();
         }
-        total += string_length(array.as.array.store->items[i].as.string);
+        }
+        if (error_action_pending()) {
+            for (size_t k = 0; k <= i; k++) {
+                value_free(text[k]);
+            }
+            free(text);
+            value_free(array);
+            value_free(separator);
+            return value_null();
+        }
+        total += string_length(text[i].as.string);
         if (i > 0) {
             total += sep_len;
         }
@@ -17518,15 +17564,17 @@ static Value builtin_join_value(Value array, Value separator) {
         abort();
     }
     size_t offset = 0;
-    for (size_t i = 0; i < array.as.array.store->count; i++) {
+    for (size_t i = 0; i < count; i++) {
         if (i > 0) {
             memcpy(joined + offset, separator.as.string, sep_len);
             offset += sep_len;
         }
-        size_t part_len = string_length(array.as.array.store->items[i].as.string);
-        memcpy(joined + offset, array.as.array.store->items[i].as.string, part_len);
+        size_t part_len = string_length(text[i].as.string);
+        memcpy(joined + offset, text[i].as.string, part_len);
         offset += part_len;
+        value_free(text[i]);
     }
+    free(text);
     joined[offset] = '\0';
     Value result = value_string_n(joined, offset);
     free(joined);

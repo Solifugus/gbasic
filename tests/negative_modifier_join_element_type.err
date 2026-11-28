@@ -1,1 +1,1 @@
-runtime error at tests/negative_modifier_join_element_type.bas:1:1: join array elements must be strings
+runtime error at tests/negative_modifier_join_element_type.bas:1:1: join's element 1 is unknown, which has no text; give a missing value one first, as in default(x, "")

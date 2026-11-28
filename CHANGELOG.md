@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`join` takes simple values** (2026-11-28, Matthew): a number, a boolean,
+  a date or time, a duration or money joins as `string()` shows it, as
+  `"id " + 5` already made text, so `join(ids, ", ")` needs no loop. An
+  absence (`unknown`, `nothing`) and a record, array or handle are still
+  refused, each saying why. `examples/join_convert_test.bas`; the two
+  negative goldens now refuse a record and an unknown.
 - **`frame.summarize` and `frame.join` by hash** (2026-11-28): both scanned,
   so 10,000 rows in 10,000 groups took 83 s and a 10,000-by-10,000 join did
   not finish in 300 s; now 1.0 s and 1.3 s, each mostly reading the file. The

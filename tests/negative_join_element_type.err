@@ -1,1 +1,1 @@
-runtime error at tests/negative_join_element_type.bas:1:1: join array elements must be strings
+runtime error at tests/negative_join_element_type.bas:1:1: join's element 1 is a record; join takes text and simple values (a number, a date, money, a duration, true or false), so turn it into text first
