@@ -172,6 +172,11 @@ typedef struct {
        `=` follows is a G-SQL path's braces, not a modifier
        (docs/gsql_paths_design.md §6) */
     int last_type;
+    /* and the one before it: `r.or` at a line's end is a field, not `or` */
+    int before_last_type;
+    /* the operator that left the line unfinished, named if the file ends */
+    int unfinished_line;
+    char unfinished_op[16];
 } Lexer;
 
 void lexer_init(Lexer *lexer, const char *source);

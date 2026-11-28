@@ -16,6 +16,14 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A line ending in a binary operator continues onto the next** (2026-11-28,
+  gBASIC Studio's ask): `"total: " + string(n) +` at a line's end goes on with
+  the next line, as an open bracket already did. The operators are `+ - * /`,
+  `and`, `or`, `excluding`, `intersecting` and the comparisons other than `=`;
+  a field named `or` or `and` after a dot still ends its line, and a file
+  ending in an operator is refused naming it and its line. No program in the
+  tree changes meaning: every line that ended in one was already inside
+  brackets (tests/run_continuation.sh, tier operators).
 - **`frame.summarize`, `frame.join` and `frame.sort_by` work natively**
   (2026-11-28, columnar §8.6): the groups, a join's matches and a sort's order
   found in C, the rows gathered there, under the same names with the same

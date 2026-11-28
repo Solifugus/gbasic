@@ -1,3 +1,3 @@
 schema_version=1 ok=false nodes=0 diagnostics=1
-! error [31,32) 2:13..2:14 msg=syntax error, unexpected end of line
+! error [32,32) 3:1..3:1 msg=line 2 ends in '+', which continues the statement, but the file ended
 containment_violations=0

@@ -52,9 +52,9 @@ That is the README's example, run by the gate. The fuller forms are
   runs. Given a record, `add.exec(row)` reads each `:name` from the record's field
   first and falls back to the variable. A SQL string takes a record for `:name` or
   an array for `$1`, `$2`. There is no `?` placeholder.
-- **A block's SQL cannot be built with `+` across lines.** A line continues only
-  inside an unclosed `(`, `[` or `{`; a string ending in `+` at the end of a line
-  does not parse. Multi-line SQL goes in a block.
+- **Multi-line SQL goes in a block.** A string built with `+` across lines parses
+  (a line ending in an operator continues, 2026-11-28), but a block is checked
+  when the program loads and keeps values out of the text.
 - **`database shop( file: ... )` takes a literal path.** The block is registered
   before anything runs, so its options cannot be expressions. A path chosen at run
   time is `db = gsql.connect(path, { create: true })`, or a `database` block with no

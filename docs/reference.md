@@ -15,7 +15,7 @@ Tokens:
 - Strings: double-quoted string literals. Literal newlines may appear inside strings.
 - Booleans: `true`, `false`.
 - Newlines terminate most statements, EXCEPT inside an unclosed `(`, `[` or
-  `{` -- see Line continuation below.
+  `{`, or after a binary operator -- see Line continuation below.
 - Apostrophe comments start with `'` and continue to end of line.
 
 Supported string escapes:
@@ -36,9 +36,10 @@ ordinary string; write `\\d` to say the backslash is meant.
 ### Line continuation
 
 A statement continues across a line break whenever a `(`, `[` or `{` is still
-open. There is no continuation character: the brackets already written decide
-where the statement ends, so there is no trailing marker to forget and no way
-for the marker and the brackets to disagree.
+open, or the line ends in a binary operator. There is no continuation
+character: the brackets and operators already written decide where the
+statement ends, so there is no trailing marker to forget and no way for the
+marker and the code to disagree.
 
 ```basic
 sql = join([
@@ -63,28 +64,26 @@ function add(a,
 end function
 ```
 
-**A trailing operator does not continue a line.** Only an open bracket does, so
-this is a syntax error reported as `unexpected end of line`:
+**A line ending in a binary operator continues** *(2026-11-28)*, since nothing
+could follow the operator on that line. The operators are `+ - * /`, `and`,
+`or`, `excluding`, `intersecting` and the comparisons other than `=`
+(`< > <= >= !=` and the `!<` family):
 
-<!--fragment: deliberately does not parse -- it is the mistake being described-->
 ```basic
 message = "total: " + string(n) +
-          " items"                    ' parse error
+          " items"
+
+ready = len(rows) > 0 and
+        not stopped
 ```
 
-Parenthesise the expression instead — the open `(` is what carries it over:
+`=` does not continue a line, since it is also assignment, and neither does a
+field named `or` or `and` after a dot (`r.or`). A file ending in an operator is
+refused naming it: `line 7 ends in '+', which continues the statement, but the
+file ended`.
 
-```basic
-message = ("total: " + string(n) +
-           " items")
-```
-
-This is the commonest way to meet the rule, because a long string
-concatenation is exactly where a continuation is wanted and a trailing `+` is
-what most authors reach for first.
-
-Blank lines and end-of-line comments inside the brackets are ignored the same
-way, so a long argument list can be annotated per line. Continuation is purely
+Blank lines and end-of-line comments inside the brackets, or after the
+operator, are ignored the same way, so a long argument list can be annotated per line. Continuation is purely
 lexical: the token stream a continued statement produces is identical to the
 one-line form, so nothing downstream -- the grammar, the evaluator, the outline
 -- sees a difference.

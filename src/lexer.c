@@ -693,6 +693,7 @@ void lexer_init_at(Lexer *lexer, const char *source, int first_line) {
     lexer->sql_body_pending = 0;
     lexer->sql_open_line = 0;
     lexer->last_type = -1;
+    lexer->before_last_type = -1;
 }
 
 static void bracket_open(Lexer *lexer, char ch, int line) {
@@ -720,10 +721,19 @@ static void bracket_close(Lexer *lexer) {
 }
 
 static Token lexer_scan(Lexer *lexer);
+static int ends_unfinished(int type, int before);
 
 Token lexer_next(Lexer *lexer) {
     Token t = lexer_scan(lexer);
+    lexer->before_last_type = lexer->last_type;
     lexer->last_type = (int)t.type;
+    if (ends_unfinished(lexer->last_type, lexer->before_last_type)) {
+        int n = t.length < (int)sizeof(lexer->unfinished_op) - 1
+                    ? t.length : (int)sizeof(lexer->unfinished_op) - 1;
+        memcpy(lexer->unfinished_op, t.start, (size_t)n);
+        lexer->unfinished_op[n] = '\0';
+        lexer->unfinished_line = t.line;
+    }
     return t;
 }
 
@@ -752,6 +762,28 @@ static int brace_clause_follows(const char *p) {
     return 0;
 }
 
+/* A line ending in a binary operator is unfinished too, since nothing can
+ * follow the operator on that line: `total = a +` continues with the next
+ * line as `(` does (Studio's ask, Matthew 2026-11-28). Not `=`, which is
+ * also assignment and ends a modifier clause (`x {date}=`), and not after a
+ * dot, where `or` and `and` are field names (`r.or`). */
+static int ends_unfinished(int type, int before) {
+    if (before == TOKEN_DOT) {
+        return 0;
+    }
+    switch (type) {
+    case TOKEN_PLUS: case TOKEN_MINUS: case TOKEN_STAR: case TOKEN_SLASH:
+    case TOKEN_AND: case TOKEN_OR:
+    case TOKEN_EXCLUDING: case TOKEN_INTERSECTING:
+    case TOKEN_OP_NE: case TOKEN_OP_GT: case TOKEN_OP_LT:
+    case TOKEN_OP_GE: case TOKEN_OP_LE:
+    case TOKEN_OP_NGT: case TOKEN_OP_NLT: case TOKEN_OP_NGE: case TOKEN_OP_NLE:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static Token lexer_scan(Lexer *lexer) {
     if (lexer->lens_content_mode) {
         return lens_content_token(lexer);
@@ -764,7 +796,8 @@ static Token lexer_scan(Lexer *lexer) {
     /* Inside brackets the statement is unfinished, so a line break is
      * whitespace rather than a terminator. Iterative, not recursive: a blank
      * line costs nothing and a thousand of them must not cost a stack. */
-    while (lexer->bracket_depth > 0 && !is_at_end(lexer) && peek(lexer) == '\n') {
+    while ((lexer->bracket_depth > 0 || ends_unfinished(lexer->last_type, lexer->before_last_type)) &&
+           !is_at_end(lexer) && peek(lexer) == '\n') {
         advance(lexer);
         skip_spaces_and_comments(lexer);
     }
@@ -786,6 +819,14 @@ static Token lexer_scan(Lexer *lexer) {
                      "unclosed '%c' opened on line %d -- a line break inside brackets continues the statement",
                      lexer->bracket_chars[index], lexer->bracket_lines[index]);
             lexer->bracket_depth = 0;
+            return error_token_message(lexer, start, line, column, message);
+        }
+        if (ends_unfinished(lexer->last_type, lexer->before_last_type)) {
+            char message[96];
+            snprintf(message, sizeof(message),
+                     "line %d ends in '%s', which continues the statement, but the file ended",
+                     lexer->unfinished_line, lexer->unfinished_op);
+            lexer->last_type = TOKEN_EOF;
             return error_token_message(lexer, start, line, column, message);
         }
         return make_token(lexer, TOKEN_EOF, start, line, column);

@@ -34,6 +34,13 @@
 #                reported there. Both nonzero, both located, neither runs.
 #   depth        nesting past the fixed-size opener stack must not write out of
 #                bounds -- 200 levels, each on its own line, under valgrind.
+#   operators    (2026-11-28, Studio's ask, Matthew's ruling) a line ending in a
+#                binary operator continues too: each of the seventeen, as one
+#                line and as two (a comment and a blank line between), must give
+#                the same token stream and output. The controls: a field named
+#                `or`/`and` after a dot still ends its line, `=` still ends
+#                its, and a file ending in an operator names it and its
+#                line, nonzero, nothing run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . "$(dirname "$0")/valgrind_tier.sh"
@@ -147,6 +154,58 @@ fi
 grep -qF "unclosed '('" "$scratch/err" \
     || fail "depth-unclosed (missing message; got: $(cat "$scratch/err"))"
 ok "depth: unclosed past the opener stack still names a bracket"
+
+# ------------------------------------------------------------- operators
+# operator, left, right: every operator the lexer continues after
+while read -r op a b; do
+    printf 'x = %s %s %s\nprint x\n' "$a" "$op" "$b" >"$scratch/op1.bas"
+    printf 'x = %s %s   %s a comment\n\n    %s\nprint x\n' "$a" "$op" "'" "$b" >"$scratch/op2.bas"
+    ./gbasic --tokens "$scratch/op1.bas" | strip_positions >"$scratch/t1"
+    ./gbasic --tokens "$scratch/op2.bas" | strip_positions >"$scratch/t2"
+    diff -q "$scratch/t1" "$scratch/t2" >/dev/null \
+        || fail "operators: '$op' at a line's end$(printf '\n%s' "$(diff "$scratch/t1" "$scratch/t2")")"
+    o1=$(./gbasic "$scratch/op1.bas" 2>&1) || fail "operators: '$op' one line ($o1)"
+    o2=$(./gbasic "$scratch/op2.bas" 2>&1) || fail "operators: '$op' two lines ($o2)"
+    [ -n "$o1" ] && [ "$o1" = "$o2" ] || fail "operators: '$op' printed '$o1' then '$o2'"
+    ops=$((${ops:-0} + 1))
+done <<'OPS'
++ 7 2
+- 7 2
+* 7 2
+/ 7 2
+and true false
+or true false
+excluding [1,2,3] [2]
+intersecting [1,2,3] [2]
+< 7 2
+> 7 2
+<= 7 2
+>= 7 2
+!= 7 2
+!< 7 2
+!> 7 2
+!<= 7 2
+!>= 7 2
+OPS
+[ "$ops" -eq 17 ] || fail "operators: only $ops operators checked"
+ok "operators: all $ops continue across a comment and a blank line"
+
+# The controls: what must still end its line.
+printf 'r = { or: 1, and: 2 }\ny = r.or\nprint y\nz = r.and\nprint z\n' >"$scratch/ctl.bas"
+out=$(./gbasic "$scratch/ctl.bas" 2>&1) || fail "operators control: $out"
+[ "$out" = "$(printf '1\n2')" ] || fail "operators control: a field continued ($out)"
+printf 'x =\n5\n' >"$scratch/eq.bas"
+./gbasic "$scratch/eq.bas" >/dev/null 2>&1 && fail "operators control: '=' continued onto the next line"
+ok "operators control: r.or and r.and end their lines; = does not continue"
+
+printf 'x = 1\ny = x *\n\n' >"$scratch/opeof.bas"
+if ./gbasic "$scratch/opeof.bas" >"$scratch/out" 2>"$scratch/err"; then
+    fail "operators: a file ending in an operator was accepted"
+fi
+grep -qF "line 2 ends in '*', which continues the statement, but the file ended" "$scratch/err" \
+    || fail "operators: end of file not named ($(cat "$scratch/err"))"
+[ -s "$scratch/out" ] && fail "operators: a refused parse ran"
+ok "operators: a file ending in an operator names it and its line"
 
 if vg_available; then
     vg_run_access_only ./gbasic "$scratch/deep.bas" >/dev/null 2>"$scratch/vg" \

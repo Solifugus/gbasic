@@ -581,6 +581,7 @@ static int diagnostics_say_incomplete(const gb_diagnostics *diags) {
         }
         if (strstr(d->message, "unexpected end of file") ||
             strstr(d->message, "unclosed '") ||
+            strstr(d->message, "which continues the statement, but the file ended") ||
             strstr(d->message, "unterminated string")) {
             return 1;
         }
