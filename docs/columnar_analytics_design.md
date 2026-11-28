@@ -1,6 +1,6 @@
 # Columnar analytics: what is slow, measured, and what to build
 
-**Status: Partial.** §5 A is built (tests/run_frame.sh); B and C do not exist. §2–§4 are measurements, rerun
+**Status: Partial.** §5 A and B are built (run_frame, run_csv); C does not exist. Both B and C come before 1.0 (Matthew, 2026-11-28). §2–§4 are measurements, rerun
 with `tools/bench_analytics/run.sh WORKDIR`.
 
 Matthew, 2026-11-27: "the item that bothers me most is Numeric speed on large
@@ -125,7 +125,15 @@ rows from 83 s to well under a second, and `join` from beyond 300 s to the
 same. The smallest change with the largest effect, and it fixes the library
 people are told to use.
 
-**B. Reading a file into typed columns natively (builtin; no grammar).**
+**B. Reading a file into typed columns natively (builtin; no grammar). BUILT
+2026-11-28** as `csv.columns(f, [shape,] options)` (run_csv, tier columns): a
+million rows into six typed columns in 1.18 s, where the loop took 4.34 s, and
+into text columns in 0.63 s. Building it found that converting any value by a
+modifier's name scanned the currency table first: two thirds of the
+instructions (callgrind), 3.12 s → 1.18 s once a name that is no code is
+refused before a table is read. What is left is the modifier looked up by its
+name per cell (strncmp, builtin_modifier_args_text), the next target. As
+proposed:
 `csv.columns(f, shape)`: a record of columns, each cell converted by the
 shape's field in C, one call for the file. Today's load is 55–94% of the loop's
 time at 1M (94% for filter, 55% for top). Target: within a few times pandas' 0.46 s. frame.read_csv would

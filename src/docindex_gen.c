@@ -199,6 +199,43 @@ static void append(char *text, size_t *used, const char *s) {
     text[*used] = '\0';
 }
 
+/* the calls a HEADING names inside its code spans, anywhere in a span
+ * (`for each item, at in csv.records(f)`), into names[]: a heading whose
+ * subject is a verb is that verb's entry (DOGFOOD ledger row 11, 2026-11-28:
+ * `--doc csv.records` answered "no entry", and sort's `by:` lives under the
+ * heading "Sorting records -- `sort(rows, { by: ... })`") */
+static int heading_names(const char *l, char names[][64], int max) {
+    int count = 0;
+    int in_span = 0;
+    for (const char *p = l; *p && count < max; p++) {
+        if (*p == '`') {
+            in_span = !in_span;
+            continue;
+        }
+        if (!in_span || !islower((unsigned char)*p) ||
+            (p > l && (isalnum((unsigned char)p[-1]) || p[-1] == '_' || p[-1] == '.'))) {
+            continue;
+        }
+        const char *q = p;
+        while (*q && (islower((unsigned char)*q) || isdigit((unsigned char)*q) || *q == '_' || *q == '.')) {
+            q++;
+        }
+        if (*q == '(' && (size_t)(q - p) < 64 && q[-1] != '.') {
+            int dup = 0;
+            for (int i = 0; i < count; i++) {
+                dup |= strncmp(names[i], p, (size_t)(q - p)) == 0 && names[i][q - p] == '\0';
+            }
+            if (!dup) {
+                memcpy(names[count], p, (size_t)(q - p));
+                names[count][q - p] = '\0';
+                count++;
+            }
+        }
+        p = q - 1;
+    }
+    return count;
+}
+
 static void heading_text(const char *l, char *out, size_t size) {
     const char *t = l;
     while (*t == '#') {
@@ -226,6 +263,58 @@ static void emit_reference(FILE *out) {
         }
         if (l[0] == '#') {
             heading_text(l, section, sizeof section);
+            char hn[16][64];
+            int hcount = heading_names(l, hn, 16);
+            if (hcount == 0) {
+                continue;
+            }
+            /* the section under it, to the next heading, fences included,
+               to the size an entry holds and then a pointer to the rest */
+            char text[MAX_TEXT];
+            size_t used = 0;
+            text[0] = '\0';
+            append(text, &used, section);
+            int cut = 0;
+            for (size_t j = i + 1; j < line_count && lines[j][0] != '#'; j++) {
+                size_t before = used;
+                append(text, &used, lines[j]);
+                if (used == before && lines[j][0] != '\0') {
+                    cut = 1;
+                    break;
+                }
+            }
+            while (used > 0 && text[used - 1] == '\n') {
+                text[--used] = '\0';
+            }
+            if (cut) {
+                /* room kept: append stops 2 short of MAX_TEXT, and this is
+                   written past what fitted only by trimming back to a line */
+                char *last = strrchr(text, '\n');
+                if (last && (size_t)(last - text) + 80 < MAX_TEXT) {
+                    *last = '\0';
+                } else if (last) {
+                    *last = '\0';
+                    char *prev = strrchr(text, '\n');
+                    if (prev) {
+                        *prev = '\0';
+                    }
+                }
+                used = strlen(text);
+                append(text, &used, "");
+                append(text, &used, "...");
+                append(text, &used, "(the rest: docs/reference.md, under this heading)");
+            }
+            for (int a2 = 0; a2 < hcount; a2++) {
+                entry_named(hn[a2]);
+                fputs("    { ", out);
+                emit_string(out, hn[a2]);
+                fputs(", ", out);
+                emit_string(out, section);
+                fputs(",\n    ", out);
+                emit_string(out, text);
+                fputs(" },\n", out);
+                count++;
+            }
             continue;
         }
         char head[512];

@@ -566,6 +566,18 @@ end for
   (default `"\""`, or `""` for none), `header` (default `true`), `names` (for a
   file with no header line), `problems` (`"raise"` or `"deliver"`).
 - **The loop owns the file**, closed on every exit, as for `for each line in f`.
+- **`csv.columns(f, [shape,] options)`** (*after 0.12.0*) reads the whole file at
+  once as a **frame**, a record of equal-length arrays (stdlib/frame.bas's form):
+  `t = csv.columns({file}"orders.csv", order)` then `t.qty[0]`, `sum(t.qty)`.
+  Without a shape each column is text, in the header's order; with one, each
+  column is its field, in the shape's order, every cell converted as
+  `csv.records(f, shape)` converts it (an empty cell `nothing` outside a text
+  field, a field no column fills its default in every row, a cell that does not
+  convert refused naming its line, record and column). It reads what
+  `csv.records` reads, gathered by column, in one call rather than a statement
+  per cell: 3.2 times the loop a program writes at 200,000 rows
+  (`tests/run_csv.sh`, tier columns). `problems: "deliver"` is refused, since a
+  column has no row to carry a problem; read such a file with `csv.records`.
 - **`csv.parse(text, options)`** is the same over text in memory, such as a web
   response body. It is a separate name because a string is a path to every file
   builtin.

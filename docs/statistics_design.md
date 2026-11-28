@@ -149,13 +149,13 @@ integers — the same rule the DB module mappings already follow.
 frame.select(df, ["name", "age"])      ' keep columns
 frame.drop(df, ["scratch"])
 frame.rename(df, { age: "years" })
-frame.filter(df, function(row) return row.age >= 40 end function)
-frame.with_column(df, "adult", function(row) return row.age >= 18 end function)
+frame.filter(df, over_forty)          ' a function: over_forty(row) returns row.age >= 40
+frame.with_column(df, "adult", is_adult)  ' a function: is_adult(row) returns row.age >= 18
 frame.coerce(df, "age", "number")      ' retype a column
 frame.fill_missing(df, "age", 0)       ' or frame.drop_missing(df)
 frame.dedupe(df)
 frame.sort_by(df, "age")
-frame.join(left, right, on: "id")
+frame.join(left, right, "id")
 ```
 
 ### 4.3 Operate

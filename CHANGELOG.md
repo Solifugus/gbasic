@@ -16,6 +16,19 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`csv.columns(f, [shape,] options)`** (2026-11-28,
+  docs/columnar_analytics_design.md §5 B): a file as a frame, a record of
+  equal-length columns, in one call, each cell converted as
+  `csv.records(f, shape)` converts it. 3.2 times the loop a program writes at
+  200,000 rows; a million rows into six typed columns in 1.2 s.
+  `tests/run_csv.sh`, tier columns.
+- **Converting a typed value is three times cheaper**: every modifier applied
+  by name asked the currency table first (about 360 string comparisons), so
+  `x:number = "5"`, a shaped field and a typed column paid it per value; a name
+  that is no currency code is now refused before a table is read.
+- **`gbasic --doc` reads headings** (2026-11-28): a heading whose code names a
+  call is that call's entry, so `--doc csv.records` answers (it said "no
+  entry") and `--doc sort` shows `by:` and `descending:`.
 - **`join` takes simple values** (2026-11-28, Matthew): a number, a boolean,
   a date or time, a duration or money joins as `string()` shows it, as
   `"id " + 5` already made text, so `join(ids, ", ")` needs no loop. An

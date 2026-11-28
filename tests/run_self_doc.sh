@@ -136,6 +136,12 @@ want "a module verb"                   process.start '**`process.start(options)`
 want "an entry opening with a label"   csv.line '- **Writing**: `csv.line(values, options)`'
 want "a family on one line"            sha384 '`sha256(s)`, `sha384(s)`, `sha512(s)`, `sha1(s)`'
 want "a misspelling names the nearest" starts_wth 'did you mean: starts_with'
+# a HEADING that names a call is that call's entry (DOGFOOD ledger row 11, 2026-11-28)
+want "a verb named only in a heading"   csv.records '(docs/reference.md: Reading a delimited file'
+want "...its section beneath it"         csv.records 'reads the format properly (RFC 4180'
+want "a verb's options under a heading"  sort 'sort(rows, { by: "amount", descending: true })'
+want "a cut section says where the rest is" csv.records '(the rest: docs/reference.md, under this heading)'
+want "csv.columns"                       csv.columns 'reads the whole file at'
 if ./gbasic --doc no_such_builtin >/dev/null 2>&1; then
     fail "an unknown name should exit 1"
 else
