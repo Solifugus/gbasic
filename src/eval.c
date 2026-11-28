@@ -4436,6 +4436,7 @@ static Value column_binary(AstExpr *expr, int opc, Value left, Value right, int 
                            int previous_column);
 static int column_sum_fast(const GbColumn *c, Value *out);
 static long frame_rows(const Value *rec);
+static Value column_pack_if_one_kind(Value array);
 static Value frame_filter(Value frame, long rows, AstExpr *expr);
 
 static Value value_column(GbColumn *column) {

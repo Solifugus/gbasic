@@ -12,6 +12,10 @@ warned: csv.columns: column 'extra' of the header on line 1 matches no field of 
 number money datetime
 true
 true
+column column array array
+column
+array array
+true
 {"a":["1","3"],"b":["2","4"]}
 {}
 {"sku":[],"qty":[],"price":[],"due":[],"note":[]}
@@ -19,4 +23,6 @@ csv.columns: line 3 (record 2), column 'qty': qty is locked to number by qty:num
 csv.columns: line 3 (record 2) has 1 field where the header has 2
 csv.columns: problems: "deliver" hands a problem to a record, and a column has none; read a file whose records may be wrong with csv.records
 csv.columns: a column needs a name, and with header: false these have none; give them with names:
+csv.columns: packed must be true or false
+csv.records: 'packed' is not an option; the options are delimiter, quote, header, names and problems
 csv.columns expects a file, such as {file}"catalog.csv"; for text already in memory, use csv.parse(text)

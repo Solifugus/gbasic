@@ -21,6 +21,7 @@ struct CsvSourceValue {
     int quote;           /* a byte, or -1 for no quoting */
     int header;
     int deliver;         /* problems: "deliver" */
+    int packed;          /* csv.columns: packed: */
     Value names;         /* given names: an array of text, or nothing */
     const struct GbShape *shape;  /* each record read into it (shapes §6.1), or NULL */
     const char *verb;    /* the call that made it, for its messages: a literal */
@@ -96,6 +97,7 @@ typedef struct {
     int quote;
     int header;
     int deliver;
+    int packed;           /* csv.columns: each column packed where it can be */
     Value names;          /* borrowed from the options record */
     const char *line_end; /* borrowed; writing only */
     size_t line_end_len;
@@ -108,6 +110,7 @@ static int csv_read_options(const char *verb, Value *options, int writing, CsvOp
     o->quote = '"';
     o->header = 1;
     o->deliver = 0;
+    o->packed = 1;
     o->names = value_null();
     o->line_end = "\n";
     o->line_end_len = 1;
@@ -174,6 +177,13 @@ static int csv_read_options(const char *verb, Value *options, int writing, CsvOp
                 csv_raise(message);
                 return 0;
             }
+        } else if (!writing && strcmp(verb, "csv.columns") == 0 && strcmp(f->name, "packed") == 0) {
+            if (v.kind != VALUE_BOOL) {
+                snprintf(message, sizeof message, "%s: packed must be true or false", verb);
+                csv_raise(message);
+                return 0;
+            }
+            o->packed = v.as.boolean;
         } else if (writing && strcmp(f->name, "line_end") == 0) {
             if (v.kind != VALUE_STRING ||
                 !(strcmp(v.as.string, "\n") == 0 || strcmp(v.as.string, "\r\n") == 0)) {
@@ -187,7 +197,8 @@ static int csv_read_options(const char *verb, Value *options, int writing, CsvOp
             snprintf(message, sizeof message, "%s: '%.60s' is not an option; the options are %s", verb,
                      f->name,
                      writing ? "delimiter, quote, names and line_end"
-                             : "delimiter, quote, header, names and problems");
+                             : strcmp(verb, "csv.columns") == 0 ? "delimiter, quote, header, names, problems and packed"
+                                                                : "delimiter, quote, header, names and problems");
             csv_raise(message);
             return 0;
         }
@@ -290,6 +301,7 @@ static Value csv_make_source_as(AstExpr *expr, int from_text, const char *verb) 
     s->quote = o.quote;
     s->header = o.header;
     s->deliver = o.deliver;
+    s->packed = o.packed;
     s->shape = shape;
     s->verb = verb;
     value_free(opts);
@@ -1111,6 +1123,9 @@ static Value csv_columns(AstExpr *expr) {
     Value out = value_null();
     if (ok) {
         out = value_record(NULL, 0);
+        for (size_t k = 0; k < ncols && s->packed; k++) {
+            cols[k] = column_pack_if_one_kind(cols[k]);
+        }
         for (size_t k = 0; k < ncols; k++) {
             if (shape) {
                 record_set(&out, shape_field_name(shape, k), cols[k]);

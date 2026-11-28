@@ -307,6 +307,44 @@ measurement says the library call costs too much)
 - **Measured**: a filter pass over a million rows 11 ms, against 73 ms for
   the same filter over an array of records.
 
+### 8.4c Increment 3, as built (2026-11-28), and what it measured
+
+- `csv.columns` packs each column of numbers, text or booleans (`packed: false`
+  for arrays), with or without a shape, a little wider than Q2's "with a
+  shape": packing text is as much a win, and one rule is less to remember.
+  frame.bas's verbs needed nothing: they read a frame by index and `len`, which
+  a column answers as an array does.
+- **The benchmark with columns** (tools/bench_analytics/colbench.bas, 1M rows,
+  one run each, seconds for the whole process):
+
+  | | load | filter | group | bycust | top | join | month |
+  |---|---|---|---|---|---|---|---|
+  | columns | 1.26 | 1.27 | 4.78 | 5.64 | 6.67 | 13.51 | 6.16 |
+  | loop (§3.1) | 4.34 | 4.61 | 5.95 | 5.82 | 7.87 | 6.04 | 5.90 |
+  | pandas, load + task | 0.46 | 0.51 | 0.52 | 0.48 | 0.73 | 0.58 | 3.25 |
+
+  Loading and filtering are now near pandas (a filter's own cost about 0.01 s,
+  pandas' 0.044). **Grouping, sorting and joining are not**: frame.bas's
+  `summarize` builds each group's rows a row at a time in gBASIC (4.4 s of the
+  group task), its `join` builds the joined rows the same way (12 s, slower
+  than the hand loop), and the top 10 sorts a million records. That is Q5's
+  condition met by measurement: the library calls cost too much, so grouping
+  and joining want native help. A decision for Matthew (§8.6).
+
+### 8.6 Next: grouping and joining natively (for decision)
+
+Keeping one vocabulary (Q5's ruling) and getting the speed are not in
+conflict: `frame.summarize`, `frame.join` and `frame.sort_by` stay the names,
+and over a frame of columns they call native work underneath -- the groups
+found by hash in C and each group's rows taken as columns (no row built), the
+join's matches found by hash and the joined columns gathered in C, a sort an
+index computed in C and the columns gathered by it. The aggregates a program
+passes (`{ total: total }`) are still its functions, called once per group,
+which is cheap (10,000 groups is 10,000 calls). What needs deciding is where
+the native pieces live: builtins with names of their own (`group_index`,
+`take`, ...), which a program could call too, or verbs of a native module
+frame.bas alone calls.
+
 ### 8.5 Increments
 
 1. The kind: number (exact int, exact decimal, double), text, date, boolean;

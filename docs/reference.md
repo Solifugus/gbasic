@@ -578,6 +578,10 @@ end for
   per cell: 3.2 times the loop a program writes at 200,000 rows
   (`tests/run_csv.sh`, tier columns). `problems: "deliver"` is refused, since a
   column has no row to carry a problem; read such a file with `csv.records`.
+  **Each column of numbers, text or booleans comes back a [column](#columns)**
+  (money and dates stay arrays until columns hold them), so the result is a
+  frame its brackets and arithmetic work on at once: `t[.qty >= 10]`,
+  `t.qty * t.price`. `packed: false` gives arrays throughout.
 - **`csv.parse(text, options)`** is the same over text in memory, such as a web
   response body. It is a separate name because a string is a path to every file
   builtin.

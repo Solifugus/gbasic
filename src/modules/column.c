@@ -896,3 +896,30 @@ static Value frame_filter(Value frame, long rows, AstExpr *expr) {
     value_free(frame);
     return out;
 }
+
+/* An array as a column when every element is one of the kinds a column holds,
+ * and all one kind (absences anywhere); otherwise the array as it is, with
+ * nothing raised: csv.columns packs what it can (a date column stays an array
+ * until columns hold dates). Takes ownership. */
+static Value column_pack_if_one_kind(Value array) {
+    if (array.kind != VALUE_ARRAY) {
+        return array;
+    }
+    const ArrayStorage *st = array.as.array.store;
+    size_t n = st ? st->count : 0;
+    ValueKind kind = VALUE_NULL;
+    for (size_t i = 0; i < n; i++) {
+        ValueKind k = st->items[i].kind;
+        if (k == VALUE_NULL || k == VALUE_UNKNOWN) {
+            continue;
+        }
+        if (k != VALUE_NUMBER && k != VALUE_STRING && k != VALUE_BOOL) {
+            return array;
+        }
+        if (kind != VALUE_NULL && k != kind) {
+            return array;
+        }
+        kind = k;
+    }
+    return column_from_value(array, "csv.columns");
+}

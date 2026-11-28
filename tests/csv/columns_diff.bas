@@ -39,7 +39,7 @@ program main(args)
             for each r in rows
                 append(want, r[k])
             next
-            if cols["c" + string(k)] != want then
+            if array(cols["c" + string(k)]) != want then
                 differ += 1
                 print "DIFF " + part[0] + " column " + string(k)
             end if

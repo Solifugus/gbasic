@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`csv.columns` packs** (2026-11-28, §8 increment 3): each column of
+  numbers, text or booleans comes back a column, so the file is a frame at
+  once (`packed: false` for arrays). frame.bas's verbs take a frame of columns
+  as they take one of arrays.
 - **A frame answers brackets** (2026-11-28, §8 increment 2): a record whose
   fields are columns or arrays of one length takes `t[.region = "West", .qty >=
   10]` as an array of records does, answering the frame of the rows that pass,

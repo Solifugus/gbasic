@@ -52,7 +52,15 @@ skus = []
 for each r in csv.records(f, item)
     append(skus, r.sku)
 next
-print skus = c.sku
+print skus = array(c.sku)
+
+' --- packed: each column of numbers, text or booleans is a column (money and
+' dates stay arrays until columns hold them); packed: false, arrays throughout
+print type(c.sku) + " " + type(c.qty) + " " + type(c.price) + " " + type(c.due)
+print type(t.sku)
+a = csv.columns(f, item, { packed: false })
+print type(a.sku) + " " + type(a.qty)
+print a.qty = array(c.qty)
 
 ' --- names: for a file with no header ---------------------------------------
 g{file}= dir + "/bare.csv"
@@ -86,6 +94,17 @@ function no_names()
     return csv.columns({file}(env("CSV_COLUMNS_DIR") + "/bare.csv"), { header: false })
 end function
 print refusal(no_names)
+function packed_word()
+    return csv.columns({file}(env("CSV_COLUMNS_DIR") + "/bare.csv"), { header: false, names: ["a", "b"], packed: "yes" })
+end function
+print refusal(packed_word)
+function packed_elsewhere()
+    for each r in csv.records({file}(env("CSV_COLUMNS_DIR") + "/bare.csv"), { header: false, packed: true })
+        print r
+    next
+    return nothing
+end function
+print refusal(packed_elsewhere)
 function not_a_file()
     return csv.columns(5)
 end function
