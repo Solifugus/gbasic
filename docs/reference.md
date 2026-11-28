@@ -9426,8 +9426,9 @@ print rows[count(.lines[.qty > 4]) > 0].item   ' ["hammer","nails"]
 - **An index is still an index**: brackets with no `.field` in them are
   `rows[1]` or `rows[i]` as before.
 - **Refused:** a condition that is neither true nor false (`rows[.amount]`), a
-  filter on one record (it chooses rows of an array), and a row that is not
-  a record, by its index.
+  filter on one record that is no frame (it chooses rows of an array, or of a
+  frame of columns, see [Columns](#columns)), and a row that is not a record,
+  by its index.
 
 #### Array value semantics
 
