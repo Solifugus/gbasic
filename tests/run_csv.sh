@@ -101,6 +101,46 @@ else
     printf '  SKIP no python3: the differential against what was written was NOT measured\n'
 fi
 
+echo "TIER columns"
+# csv.columns (2026-11-28, docs/columnar_analytics_design.md §5 B): by hand,
+# then against csv.records gathered by column over the differential's files,
+# then its reason for being, as a ratio against the loop a program writes.
+mkdir -p "$work/cols"
+CSV_COLUMNS_DIR="$work/cols" golden "csv.columns by hand (tests/csv/columns.bas)" tests/csv/columns.bas tests/csv/columns.out
+if [ "$have_python" = 1 ]; then
+    for seed in 1 2 3; do
+        m="$work/diff_$seed/manifest"
+        [ -f "$m" ] || continue
+        got=$(timeout 120 ./gbasic tests/csv/columns_diff.bas "$m" 2>&1 </dev/null | tail -1)
+        case "$got" in
+            "compared "*" files, 0 differences")
+                n=${got#compared }; n=${n%% *}
+                if [ "$n" -ge 20 ]; then
+                    pass "seed $seed: csv.columns is csv.records gathered by column, $got"
+                else
+                    fail "seed $seed: only $n files compared (floor 20): $got"
+                fi ;;
+            *) fail "seed $seed: csv.columns against csv.records: $got" ;;
+        esac
+    done
+fi
+awk 'BEGIN { print "id,qty,price,day"; for (i = 1; i <= 200000; i++) printf "%d,%d,%d.%02d,2026-%02d-%02d\n", i, i % 20 + 1, i % 500 + 1, i % 100, i % 12 + 1, i % 28 + 1 }' >"$work/speed.csv"
+t0=$(date +%s.%N)
+lr=$(timeout 300 ./gbasic tests/csv/columns_speed.bas "$work/speed.csv" loop 2>&1 </dev/null)
+t1=$(date +%s.%N)
+cr=$(timeout 300 ./gbasic tests/csv/columns_speed.bas "$work/speed.csv" columns 2>&1 </dev/null)
+t2=$(date +%s.%N)
+if [ "$lr" = 200000 ] && [ "$cr" = 200000 ]; then
+    ratio=$(awk -v a="$t0" -v b="$t1" -v c="$t2" 'BEGIN { printf "%.1f", (b - a) / (c - b) }')
+    if awk -v r="$ratio" 'BEGIN { exit !(r >= 2) }'; then
+        pass "200,000 rows into four typed columns: csv.columns ${ratio}x the loop (floor 2x)"
+    else
+        fail "csv.columns only ${ratio}x the loop over 200,000 rows (floor 2x)"
+    fi
+else
+    fail "the speed fixture answered $lr and $cr rows, not 200000"
+fi
+
 echo "TIER roundtrip"
 if [ "$have_python" = 1 ]; then
     mkdir -p "$work/rt"
@@ -201,6 +241,15 @@ fi
 
 echo "TIER valgrind"
 if vg_available; then
+    mkdir -p "$work/vgcols"
+    if CSV_COLUMNS_DIR="$work/vgcols" vg_run ./gbasic tests/csv/columns.bas >"$work/vg.out" 2>"$work/vg.err" </dev/null &&
+       cmp -s "$work/vg.out" tests/csv/columns.out; then
+        pass "csv.columns, every refusal included: no leaked memory and no leaked descriptor"
+    else
+        fail "csv.columns under valgrind"
+        grep -E 'Invalid|definitely|FILE DESCRIPTORS|Open file' "$work/vg.err" | head
+        diff tests/csv/columns.out "$work/vg.out" | head -5
+    fi
     printf 'a,b\n1,2\n3,4\n' >"$work/f.csv"
     printf 'a,b\n1,2\n3,4,5\n' >"$work/g.csv"
     if vg_run ./gbasic tests/csv/exits.bas "$work/f.csv" "$work/g.csv" >"$work/vg.out" 2>"$work/vg.err" </dev/null; then

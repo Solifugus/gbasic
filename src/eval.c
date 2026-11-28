@@ -1329,6 +1329,11 @@ static int shape_columns(const struct GbShape *shape, const char *label, char *c
 static Value shape_blank(const struct GbShape *shape);
 static int shape_cell(const struct GbShape *shape, Value *record, int field, const char *cell,
                       size_t len);
+static int shape_cell_value(const struct GbShape *shape, int field, const char *cell, size_t len,
+                            Value *out);
+static size_t shape_field_count(const struct GbShape *shape);
+static const char *shape_field_name(const struct GbShape *shape, size_t field);
+static Value shape_field_default(const struct GbShape *shape, size_t field);
 static Value shape_field_names(const struct GbShape *shape);
 static const char *shape_name_of(const struct GbShape *shape);
 static Value shape_convert(const struct GbShape *shape, Value record);
@@ -6632,6 +6637,21 @@ static int currency_find_alpha(const char *alpha,
                                unsigned short *numeric,
                                unsigned char *exponent,
                                int *historical) {
+    /* A CODE IS 2 TO 6 CAPITALS (ISO's three; a registered one is checked to
+     * that), so anything else is no currency before any table is read. Every
+     * modifier applied by name asks this first -- `x:number = "5"` too, and
+     * so every cell csv.columns converts -- and the two scans of ~180 strcmp
+     * each were two thirds of converting a million rows (callgrind,
+     * 2026-11-28). */
+    size_t alen = 0;
+    while (alpha[alen]) {
+        if (alpha[alen] < 'A' || alpha[alen] > 'Z' || ++alen > 6) {
+            return 0;
+        }
+    }
+    if (alen < 2) {
+        return 0;
+    }
     for (size_t i = 0; i < currency_registered_count; i++) {
         if (strcmp(currency_registered[i].alpha, alpha) == 0) {
             if (numeric) *numeric = currency_registered[i].numeric;
@@ -49113,6 +49133,38 @@ static Value shape_blank(const struct GbShape *shape) {
     return derive_record(shape->proto);
 }
 
+/* One cell as its field's value, converted as a write into the field converts
+ * it (into *out), with no record to write: shared by shape_cell, for a record,
+ * and csv.columns, for a column. An empty cell in a field typed other than
+ * text is nothing. Answers 0 having raised. */
+static int shape_cell_value(const struct GbShape *shape, int field, const char *cell, size_t len,
+                            Value *out) {
+    const GbShapeField *f = &shape->fields[field];
+    Value v = (len == 0 && f->kind == SHAPE_FIELD_TYPED && f->lock.kind != LOCK_STRING)
+                  ? value_null() : value_string_n(cell, len);
+    if (!shape_write(&shape->proto, f->name, strlen(f->name), &v)) {
+        value_free(v);
+        return 0;
+    }
+    *out = v;
+    return 1;
+}
+
+/* a shape's fields, for a module that cannot see the struct (csv.columns) */
+static size_t shape_field_count(const struct GbShape *shape) {
+    return shape->count;
+}
+
+static const char *shape_field_name(const struct GbShape *shape, size_t field) {
+    return shape->fields[field].name;
+}
+
+/* the field's default, or nothing, as a new instance would hold it */
+static Value shape_field_default(const struct GbShape *shape, size_t field) {
+    const RecordField *d = record_find_const(&shape->proto, shape->fields[field].name);
+    return d ? value_copy(*d->value) : value_null();
+}
+
 /* One cell written into its field, converting as a write does. An empty cell
  * in a field typed other than text is nothing: a file has no other spelling
  * of absence, and csv.write writes nothing as an empty field. Answers 0
@@ -49120,10 +49172,8 @@ static Value shape_blank(const struct GbShape *shape) {
 static int shape_cell(const struct GbShape *shape, Value *record, int field, const char *cell,
                       size_t len) {
     const GbShapeField *f = &shape->fields[field];
-    Value v = (len == 0 && f->kind == SHAPE_FIELD_TYPED && f->lock.kind != LOCK_STRING)
-                  ? value_null() : value_string_n(cell, len);
-    if (!shape_write(record, f->name, strlen(f->name), &v)) {
-        value_free(v);
+    Value v;
+    if (!shape_cell_value(shape, field, cell, len, &v)) {
         return 0;
     }
     record_ensure_unique(record);

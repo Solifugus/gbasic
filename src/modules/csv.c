@@ -23,6 +23,7 @@ struct CsvSourceValue {
     int deliver;         /* problems: "deliver" */
     Value names;         /* given names: an array of text, or nothing */
     const struct GbShape *shape;  /* each record read into it (shapes §6.1), or NULL */
+    const char *verb;    /* the call that made it, for its messages: a literal */
 };
 
 static void csv_source_retain(CsvSourceValue *source) {
@@ -224,9 +225,15 @@ static Value csv_shape_argument(AstExpr *expr, size_t at, const struct GbShape *
     return v;
 }
 
-/* csv.records(f, [shape,] options) and csv.parse(text, [shape,] options): a source. */
+/* csv.records(f, [shape,] options) and csv.parse(text, [shape,] options): a source.
+ * csv.columns reads a file's source too, and names itself (`columns`). */
+static Value csv_make_source_as(AstExpr *expr, int from_text, const char *verb);
+
 static Value csv_make_source(AstExpr *expr, int from_text) {
-    const char *verb = from_text ? "csv.parse" : "csv.records";
+    return csv_make_source_as(expr, from_text, from_text ? "csv.parse" : "csv.records");
+}
+
+static Value csv_make_source_as(AstExpr *expr, int from_text, const char *verb) {
     char message[256];
     size_t argc = expr->as.call.args.count;
     if (argc < 1 || argc > 3) {
@@ -284,6 +291,7 @@ static Value csv_make_source(AstExpr *expr, int from_text) {
     s->header = o.header;
     s->deliver = o.deliver;
     s->shape = shape;
+    s->verb = verb;
     value_free(opts);
     if (from_text) {
         if (src.kind != VALUE_STRING) {
@@ -296,8 +304,10 @@ static Value csv_make_source(AstExpr *expr, int from_text) {
         if (src.kind != VALUE_FILE && src.kind != VALUE_STRING) {
             value_free(src);
             csv_source_release(s);
-            return csv_raise("csv.records expects a file, such as {file}\"catalog.csv\"; for text "
-                             "already in memory, use csv.parse(text)");
+            char said[300];
+            snprintf(said, sizeof said, "%s expects a file, such as {file}\"catalog.csv\"; for text "
+                     "already in memory, use csv.parse(text)", verb);
+            return csv_raise(said);
         }
         s->path = copy_string(file_target_path(src));
         value_free(src);
@@ -669,6 +679,8 @@ static Value csv_write(AstExpr *expr) {
     return value_null();
 }
 
+static Value csv_columns(AstExpr *expr);
+
 static Value csv_eval_call(AstExpr *expr) {
     const char *verb = expr->as.call.name;
     if (CALL_IS(expr, records)) {
@@ -676,6 +688,9 @@ static Value csv_eval_call(AstExpr *expr) {
     }
     if (CALL_IS(expr, parse)) {
         return csv_make_source(expr, 1);
+    }
+    if (CALL_IS(expr, columns)) {
+        return csv_columns(expr);
     }
     if (CALL_IS(expr, line)) {
         return csv_line(expr);
@@ -758,7 +773,7 @@ static int csv_cursor_shape(CsvCursor *c, const char *label, const char *where, 
 static int csv_cursor_open(CsvCursor *c, CsvSourceValue *s) {
     memset(c, 0, sizeof *c);
     c->source = s;
-    const char *label = s->path ? "csv.records" : "csv.parse";
+    const char *label = s->verb;
     if (s->path) {
         c->reader = gb_csv_open_file(s->path, s->delimiter, s->quote);
         if (!c->reader) {
@@ -873,7 +888,7 @@ static int csv_cursor_shaped(CsvCursor *c, Value *element, char *problem, size_t
             continue;
         }
         char message[800];
-        snprintf(message, sizeof message, "%s: %s", c->source->path ? "csv.records" : "csv.parse", said);
+        snprintf(message, sizeof message, "%s: %s", c->source->verb, said);
         raise_in_flight = 0;
         error_clear_state();
         error_generation = before;
@@ -887,7 +902,7 @@ static int csv_cursor_shaped(CsvCursor *c, Value *element, char *problem, size_t
 /* The next record as (element, where). Answers 1 with both set, 0 at the end,
  * -1 having raised. */
 static int csv_cursor_next(CsvCursor *c, Value *element, Value *where) {
-    const char *label = c->source->path ? "csv.records" : "csv.parse";
+    const char *label = c->source->verb;
     int got = gb_csv_next(c->reader);
     if (got < 0) {
         csv_raise_reader(c, label);
@@ -958,4 +973,159 @@ static int csv_cursor_next(CsvCursor *c, Value *element, Value *where) {
         record_set(where, "fields", value_array(items, n));
     }
     return 1;
+}
+
+/* --- Reading a file into columns ---------------------------------------------
+ *
+ * csv.columns(f, [shape,] options): the whole file as a FRAME, a record of
+ * equal-length arrays (stdlib/frame.bas's form), in one call
+ * (docs/columnar_analytics_design.md §5 B). With a shape each column is its
+ * field, every cell converted as csv.records(f, shape) converts it -- the
+ * header matched once by the same shape_columns, an empty cell nothing outside
+ * a text field, a field no column fills its default in every row, a cell that
+ * does not convert refused naming its line, record and column -- and the
+ * columns come in the shape's order. Without one each column is text, in the
+ * header's order. It reads the records csv.records would, so its answer is
+ * theirs gathered by column; what it saves is a gBASIC statement per cell
+ * (four statements a row cost 4.3 s at a million rows).
+ *
+ * `problems: "deliver"` is refused: a column has no row to carry a problem,
+ * so a file whose records may be wrong is read with csv.records. */
+static Value csv_columns(AstExpr *expr) {
+    Value src = csv_make_source_as(expr, 0, "csv.columns");
+    if (error_action_pending()) {
+        value_free(src);
+        return value_null();
+    }
+    CsvSourceValue *s = src.as.csv_source;
+    if (s->deliver) {
+        value_free(src);
+        return csv_raise("csv.columns: problems: \"deliver\" hands a problem to a record, and a column "
+                         "has none; read a file whose records may be wrong with csv.records");
+    }
+    CsvCursor c;
+    if (!csv_cursor_open(&c, s)) {
+        value_free(src);
+        return value_null();
+    }
+    const struct GbShape *shape = s->shape;
+    if (!shape && c.nnames == 0 && !s->header) {
+        csv_cursor_close(&c);
+        value_free(src);
+        return csv_raise("csv.columns: a column needs a name, and with header: false these have none; "
+                         "give them with names:");
+    }
+    size_t ncols = shape ? shape_field_count(shape) : c.nnames;
+    Value *cols = calloc(ncols ? ncols : 1, sizeof *cols);
+    if (!cols) {
+        abort();
+    }
+    for (size_t k = 0; k < ncols; k++) {
+        cols[k] = value_array(NULL, 0);
+    }
+    /* a field no column fills: its default (or nothing) in every row */
+    int *filled = shape ? calloc(ncols, sizeof *filled) : NULL;
+    if (shape) {
+        if (!filled) {
+            abort();
+        }
+        for (size_t i = 0; i < c.nnames; i++) {
+            if (c.field_of[i] >= 0) {
+                filled[c.field_of[i]] = 1;
+            }
+        }
+    }
+    int ok = 1;
+    for (;;) {
+        int got = gb_csv_next(c.reader);
+        if (got < 0) {
+            csv_raise_reader(&c, "csv.columns");
+            ok = 0;
+            break;
+        }
+        if (got == 0) {
+            break;
+        }
+        c.record++;
+        GbCsvReader *r = c.reader;
+        size_t n = gb_csv_field_count(r);
+        char message[900];
+        if (gb_csv_problem(r) == GB_CSV_TEXT_AFTER_QUOTE) {
+            snprintf(message, sizeof message, "csv.columns: line %llu (record %llu) has text after a closing quote",
+                     (unsigned long long)gb_csv_line(r), (unsigned long long)c.record);
+            csv_raise_at(message, gb_csv_line(r), gb_csv_offset(r), c.record);
+            ok = 0;
+            break;
+        }
+        if (c.nnames > 0 && n != c.nnames) {
+            snprintf(message, sizeof message, "csv.columns: line %llu (record %llu) has %zu field%s where the %s %zu",
+                     (unsigned long long)gb_csv_line(r), (unsigned long long)c.record, n, n == 1 ? "" : "s",
+                     s->names.kind == VALUE_ARRAY ? "names give" : "header has", c.nnames);
+            csv_raise_at(message, gb_csv_line(r), gb_csv_offset(r), c.record);
+            ok = 0;
+            break;
+        }
+        for (size_t i = 0; i < n && ok; i++) {
+            int k = shape ? c.field_of[i] : (int)i;
+            if (k < 0) {
+                continue;
+            }
+            size_t len;
+            const char *bytes = gb_csv_field(r, i, &len);
+            Value v;
+            if (shape) {
+                int before = error_generation;
+                if (!shape_cell_value(shape, k, bytes, len, &v)) {
+                    if (runtime_stopped) {
+                        ok = 0;
+                        break;
+                    }
+                    snprintf(message, sizeof message, "csv.columns: line %llu (record %llu), column '%.60s': %s",
+                             (unsigned long long)gb_csv_line(r), (unsigned long long)c.record, c.names[i],
+                             current_error.message ? current_error.message : "it does not convert");
+                    raise_in_flight = 0;
+                    error_clear_state();
+                    error_generation = before;
+                    csv_raise_at(message, gb_csv_line(r), gb_csv_offset(r), c.record);
+                    ok = 0;
+                    break;
+                }
+            } else {
+                v = value_string_n(bytes, len);
+            }
+            Value grown = append_to_array_ref(&cols[k], v, 0);
+            value_free(grown);
+        }
+        if (!ok) {
+            break;
+        }
+        if (shape) {
+            for (size_t k = 0; k < ncols; k++) {
+                if (!filled[k]) {
+                    Value grown = append_to_array_ref(&cols[k], shape_field_default(shape, k), 0);
+                    value_free(grown);
+                }
+            }
+        }
+    }
+    Value out = value_null();
+    if (ok) {
+        out = value_record(NULL, 0);
+        for (size_t k = 0; k < ncols; k++) {
+            if (shape) {
+                record_set(&out, shape_field_name(shape, k), cols[k]);
+            } else {
+                record_set_n(&out, c.names[k], c.name_lens[k], cols[k]);
+            }
+            cols[k] = value_null();
+        }
+    }
+    for (size_t k = 0; k < ncols; k++) {
+        value_free(cols[k]);
+    }
+    free(cols);
+    free(filled);
+    csv_cursor_close(&c);
+    value_free(src);
+    return out;
 }
