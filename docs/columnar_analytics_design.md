@@ -289,6 +289,24 @@ measurement says the library call costs too much)
   and the oracle's first generator wrote a field of a record PARAMETER, so every
   array it made was unknowns and it agreed 2400 times (DOGFOOD, ledger row 13).
 
+### 8.4b Increment 2, as built (2026-11-28)
+
+- **A frame answers `[.cond]`**: a record whose every field is a column or an
+  array of one length (`frame_rows`), until then refused. A comparison of a
+  field with a value naming no field, a field alone, and `and`/`or`/`not`
+  (Kleene's tables) are a mask a column at a time; the rest goes a row at a
+  time through `filter_row`, the arrays' own. Braces needed nothing: `t{a, b}`
+  already picked a record's fields.
+- **Each comparison is the operator's**: a text or boolean column is compared
+  a distinct value at a time by `eval_comparison` itself and every row looks
+  its answer up; a number column against a number by `number_compare_exactly`,
+  the operator's own comparison. The first draft compared an exact integer
+  with a double as doubles; the differential (random frames, every condition
+  held to the same condition over records) found it in 139 of 3800 answers,
+  once NaN and 2^53 + 1 were in what it generated.
+- **Measured**: a filter pass over a million rows 11 ms, against 73 ms for
+  the same filter over an array of records.
+
 ### 8.5 Increments
 
 1. The kind: number (exact int, exact decimal, double), text, date, boolean;

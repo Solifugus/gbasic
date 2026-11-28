@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A frame answers brackets** (2026-11-28, §8 increment 2): a record whose
+  fields are columns or arrays of one length takes `t[.region = "West", .qty >=
+  10]` as an array of records does, answering the frame of the rows that pass,
+  6.6 times the same filter over records at a million rows. It was refused.
 - **Columns** (2026-11-28, docs/columnar_analytics_design.md §8, increment 1):
   `column(values)`, a value kind holding numbers, text or booleans packed and
   shared, each element reading back exactly as it went in; elementwise

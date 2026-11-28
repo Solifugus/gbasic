@@ -66,6 +66,20 @@ if not column([]) then
     print "an empty one is false"
 end if
 
+' --- a frame: a record of equal columns or arrays answers brackets (increment 2)
+t = { region: column(["West", "East", "West", "West", unknown]), qty: column([12, 15, 3, 10, 20]), paid: [true, false, true, unknown, true] }
+w = t[.region = "West", .qty >= 10]
+print w
+print type(w.region) + " " + type(w.qty) + " " + type(w.paid)
+print t[.paid]
+print t[not .paid]
+print t[.qty > 10 or .region = "East"]
+print t[.qty * 2 > 25]
+print t[.region = "Nowhere"]
+print t[.missing = 1]
+print t{qty, paid}
+print { a: column([1, 2]), b: [1] }["a"]
+
 ' --- refused, each saying why -----------------------------------------------------
 function refusal(case_fn)
     on error goto next
@@ -114,3 +128,7 @@ function out_of_range()
     return q[3]
 end function
 print refusal(out_of_range)
+function not_a_frame()
+    return { a: column([1, 2]), b: [1] }[.a > 1]
+end function
+print refusal(not_a_frame)

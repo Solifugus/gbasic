@@ -42,6 +42,16 @@ true
 true
 a column with elements is true
 an empty one is false
+{"region":["West","West"],"qty":[12,10],"paid":[true,unknown]}
+column column array
+{"region":["West","West",unknown],"qty":[12,3,20],"paid":[true,true,true]}
+{"region":["East"],"qty":[15],"paid":[false]}
+{"region":["West","East",unknown],"qty":[12,15,20],"paid":[true,false,true]}
+{"region":["East",unknown],"qty":[15,20],"paid":[false,true]}
+{"region":[],"qty":[],"paid":[]}
+{"region":[],"qty":[],"paid":[]}
+{"qty":[12,15,3,10,20],"paid":[true,false,true,unknown,true]}
+[1,2]
 column: the element at index 1 is a string, and this column holds numbers; a column holds one type
 column: the element at index 0 is a record; a column holds numbers, text, or true and false
 column expects an array, and this is a number
@@ -51,3 +61,4 @@ a column is compared with = and != as a whole; for a condition on each element, 
 + between a column and an array; elementwise takes a column or one value on each side
 division by zero
 column index out of range
+a condition in brackets chooses rows of an array (`rows[.paid]`) or of a frame, a record whose every field is a column or an array of one length; this record is not one

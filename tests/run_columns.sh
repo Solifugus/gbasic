@@ -17,7 +17,16 @@
 #            the kinds generated, with a floor on each, since the first draft's
 #            generator was stuck on unknown and agreed 2400 times
 #   speed    a million numbers multiplied and summed ten times: the columns at
-#            least 4x the loop (measured ~12x)
+#            least 4x the loop (measured ~16x)
+#   frames   increment 2: a frame, a record of equal columns or arrays, answers
+#            `t[.cond]` as an array of records does (tests/columns/frames.bas:
+#            random frames, fifteen-odd conditions covering every shape the
+#            mask works -- comparisons, a field alone, and/or/not, NaN, an
+#            exact integer past 2^53 against a double, number against text --
+#            and the row-by-row fallback, each held to the rows' own answer as
+#            serialize's bytes; the first draft compared exact with double as
+#            doubles, and this tier found it), and a filter pass over a million
+#            rows at least 2x the same filter over an array of records
 #   valgrind basics and an oracle round
 . "$(dirname "$0")/portable.sh"
 . "$(dirname "$0")/valgrind_tier.sh"
@@ -84,6 +93,42 @@ else
     fail "the loop answered '$lr' and the columns '$cr'"
 fi
 
+echo "TIER frames"
+for seed in 5 13; do
+    out=$(timeout -k 5 600 ./gbasic tests/columns/frames.bas "$seed" 200 2>&1 </dev/null)
+    last=$(printf '%s\n' "$out" | tail -1)
+    kept=$(printf '%s\n' "$out" | sed -n 's/^rows kept //p')
+    case "$last" in
+        "checks "*", 0 differences")
+            if [ "${kept:-0}" -ge 5000 ]; then
+                pass "seed $seed: $last, $kept rows kept"
+            else
+                fail "seed $seed: only ${kept:-0} rows kept (floor 5000): the conditions kept too little to test"
+            fi ;;
+        *) printf '%s\n' "$out" | grep '^DIFF' | head -6; fail "seed $seed: ${last:-no verdict}" ;;
+    esac
+done
+per_pass() { # mode -> seconds a filter pass
+    local t0 t1 t2 a b
+    t0=$(date +%s.%N); a=$(timeout -k 5 300 ./gbasic tests/columns/frame_speed.bas "$1" 1000000 1 2>&1 </dev/null)
+    t1=$(date +%s.%N); b=$(timeout -k 5 300 ./gbasic tests/columns/frame_speed.bas "$1" 1000000 6 2>&1 </dev/null)
+    t2=$(date +%s.%N)
+    [ "$a" = 100000 ] && [ "$b" = 100000 ] || { echo "-1"; return; }
+    awk -v a="$t0" -v b="$t1" -v c="$t2" 'BEGIN { d = ((c - b) - (b - a)) / 5; if (d < 0.002) d = 0.002; printf "%.4f", d }'
+}
+fp=$(per_pass frame)
+rp=$(per_pass rows)
+if [ "$fp" = "-1" ] || [ "$rp" = "-1" ]; then
+    fail "the speed fixture did not keep 100000 rows both ways"
+else
+    ratio=$(awk -v f="$fp" -v r="$rp" 'BEGIN { printf "%.1f", r / f }')
+    if awk -v x="$ratio" 'BEGIN { exit !(x >= 2) }'; then
+        pass "a filter pass over a million rows: a frame ${fp}s, records ${rp}s, ${ratio}x (floor 2x)"
+    else
+        fail "a frame's filter only ${ratio}x the records' (${fp}s against ${rp}s; floor 2x)"
+    fi
+fi
+
 echo "TIER valgrind"
 if vg_available; then
     if vg_run ./gbasic tests/columns/basics.bas >"$work/vg.out" 2>"$work/vg.err" </dev/null &&
@@ -92,6 +137,13 @@ if vg_available; then
     else
         grep -E 'Invalid|definitely' "$work/vg.err" | head -5
         fail "basics under valgrind"
+    fi
+    if vg_run ./gbasic tests/columns/frames.bas 5 10 >"$work/vgf.out" 2>"$work/vgf.err" </dev/null &&
+       tail -1 "$work/vgf.out" | grep -q ', 0 differences$'; then
+        pass "a frames round: no definite leak or invalid access ($(tail -1 "$work/vgf.out"))"
+    else
+        grep -E 'Invalid|definitely' "$work/vgf.err" | head -5
+        fail "the frames differential under valgrind"
     fi
     if vg_run ./gbasic tests/columns/oracle.bas 7 20 >"$work/vgo.out" 2>"$work/vgo.err" </dev/null &&
        tail -1 "$work/vgo.out" | grep -q ', 0 differences$'; then

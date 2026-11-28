@@ -9588,6 +9588,15 @@ print array(q)            ' an ordinary array again
 - **Never changed in place**: `c[0] = 5` is refused; build a new one from
   `array(c)`. Serialized (sent to an actor, stored, encoded), a column comes
   back as the array it reads as.
+- **A frame answers brackets** (increment 2): a record whose every field is a
+  column or an array of one length, `t = { region: column(r), qty: column(q) }`,
+  takes the conditions an array of records takes, `t[.region = "West", .qty >=
+  10]`, and answers the frame of the rows that pass (columns stay columns).
+  Each condition means what it means over an array of records; a comparison of
+  a field with something naming no field, a field alone, and `and`, `or`,
+  `not` of those are worked a column at a time (6.6 times the same filter over
+  records at a million rows, `tests/run_columns.sh`, tier frames), anything
+  else row by row. Braces pick columns, shared: `t{qty, paid}`.
 
 
 ### Bitwise

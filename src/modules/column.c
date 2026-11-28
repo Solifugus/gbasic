@@ -551,3 +551,348 @@ static int column_sum_fast(const GbColumn *c, Value *out) {
     *out = scale == 0 ? value_number_exact(total) : value_number_decimal(total, scale);
     return 1;
 }
+
+/* --- Frames: rows chosen in brackets (increment 2, columnar §8.3) -----------
+ *
+ * A FRAME is a record whose fields are all columns or arrays of one length.
+ * `t[.region = "West", .qty >= 10]` is the frame of the rows that pass, the
+ * condition meaning exactly what it means for an array of records: where its
+ * shape allows -- a comparison of a field with something that names no field,
+ * a field alone, and `and`, `or`, `not` of those -- it is a mask worked a
+ * column at a time, each comparison eval_comparison itself (the expression's
+ * own operator and lens), with no row built; anything else is worked a row at
+ * a time through filter_row, the arrays' own. */
+static int filter_row(const Value *row, const AstExpr *at);
+static int expr_has_column(const AstExpr *e);
+
+/* the frame's row count, or -1 when the record is no frame */
+static long frame_rows(const Value *rec) {
+    if (rec->kind != VALUE_RECORD) {
+        return -1;
+    }
+    long n = -1;
+    for (size_t i = 0; i < rec->as.record.count; i++) {
+        const RecordField *f = &rec->as.record.fields[i];
+        long len;
+        if (f->value->kind == VALUE_COLUMN) {
+            len = (long)f->value->as.column->count;
+        } else if (f->value->kind == VALUE_ARRAY) {
+            len = f->value->as.array.store ? (long)f->value->as.array.store->count : 0;
+        } else {
+            return -1;
+        }
+        if (n >= 0 && len != n) {
+            return -1;
+        }
+        n = len;
+    }
+    return n;
+}
+
+/* a field's element i, as an array of records would hold it */
+static Value frame_cell(const Value *field, size_t i) {
+    if (field->kind == VALUE_COLUMN) {
+        return column_get(field->as.column, i);
+    }
+    return value_copy(field->as.array.store->items[i]);
+}
+
+enum { MASK_FALSE = 0, MASK_TRUE = 1, MASK_UNKNOWN = 2 };
+
+/* One comparison of a column with one value, done without a value per row
+ * where that cannot change the answer: 1 done, 0 not (the caller compares
+ * each element by the operator), -1 raised. TEXT AND BOOLEANS are compared a
+ * distinct value at a time, by the operator itself, and each row looks its
+ * answer up; NUMBERS against a number are compared as the operator compares
+ * two numbers, exact against exact exactly (decimal_compare) and anything
+ * with a double as doubles. An absent element is the operator's, one by one. */
+static int frame_compare_fast(AstExpr *cond, int opc, int column_left, const Value *field,
+                              const Value *other, size_t n, unsigned char *mask) {
+    if (field->kind != VALUE_COLUMN) {
+        return 0;
+    }
+    const GbColumn *c = field->as.column;
+    if (c->type == GB_COL_TEXT || c->type == GB_COL_BOOL) {
+        size_t distinct = c->type == GB_COL_TEXT ? c->ntext : 2;
+        unsigned char *answer = malloc(distinct ? distinct : 1);
+        if (!answer) {
+            abort();
+        }
+        for (size_t k = 0; k < distinct; k++) {
+            Value cell = c->type == GB_COL_TEXT ? value_string_n(c->text[k], c->text_len[k])
+                                               : value_bool(k == 1);
+            Value got = column_left ? eval_comparison(cond, cell, value_copy(*other))
+                                    : eval_comparison(cond, value_copy(*other), cell);
+            if (error_action_pending()) {
+                value_free(got);
+                free(answer);
+                return -1;
+            }
+            if (got.kind != VALUE_BOOL && got.kind != VALUE_UNKNOWN) {
+                value_free(got);
+                free(answer);
+                return 0;
+            }
+            answer[k] = got.kind == VALUE_BOOL ? (got.as.boolean ? MASK_TRUE : MASK_FALSE) : MASK_UNKNOWN;
+            value_free(got);
+        }
+        for (size_t i = 0; i < n; i++) {
+            if (c->v[i] >= 0) {
+                mask[i] = answer[c->v[i]];
+                continue;
+            }
+            Value cell = column_get(c, i);
+            Value got = column_left ? eval_comparison(cond, cell, value_copy(*other))
+                                    : eval_comparison(cond, value_copy(*other), cell);
+            if (error_action_pending()) {
+                value_free(got);
+                free(answer);
+                return -1;
+            }
+            mask[i] = got.kind == VALUE_BOOL ? (got.as.boolean ? MASK_TRUE : MASK_FALSE) : MASK_UNKNOWN;
+            value_free(got);
+        }
+        free(answer);
+        return 1;
+    }
+    if (c->type != GB_COL_NUMBER || other->kind != VALUE_NUMBER) {
+        return 0;
+    }
+    for (size_t i = 0; i < n; i++) {
+        unsigned char t = c->tag[i];
+        if (t == GB_CN_UNKNOWN || t == GB_CN_NOTHING) {
+            Value cell = column_get(c, i);
+            Value got = column_left ? eval_comparison(cond, cell, value_copy(*other))
+                                    : eval_comparison(cond, value_copy(*other), cell);
+            if (error_action_pending()) {
+                value_free(got);
+                return -1;
+            }
+            mask[i] = got.kind == VALUE_BOOL ? (got.as.boolean ? MASK_TRUE : MASK_FALSE) : MASK_UNKNOWN;
+            value_free(got);
+            continue;
+        }
+        /* the operator's own comparison of two numbers, so exact against
+           double past 2^53 is exact, a decimal against a double is doubles
+           (number_compare_exactly), and a NaN is unordered */
+        Value cell = column_get(c, i);
+        int cmp = column_left ? number_compare_exactly(&cell, other) : number_compare_exactly(other, &cell);
+        int unordered = cmp == 2;
+        int yes;
+        if (unordered) {
+            yes = opc == OP_NE;   /* IEEE: a NaN is equal to nothing and ordered against nothing */
+        } else {
+            yes = opc == OP_EQ ? cmp == 0 : opc == OP_NE ? cmp != 0 : opc == OP_GT ? cmp > 0
+                : opc == OP_LT ? cmp < 0 : opc == OP_GE ? cmp >= 0 : cmp <= 0;
+        }
+        mask[i] = yes ? MASK_TRUE : MASK_FALSE;
+    }
+    return 1;
+}
+
+/* the condition over every row into mask[]: 1 done, 0 not of a shape done
+ * here (the caller goes a row at a time), -1 raised */
+static int frame_mask(const Value *frame, size_t n, AstExpr *cond, unsigned char *mask) {
+    if (cond->kind == AST_EXPR_BINARY && !cond->as.binary.modifier.name) {
+        int opc = op_code(cond->as.binary.op);
+        if (opc == OP_AND || opc == OP_OR) {
+            unsigned char *other = malloc(n ? n : 1);
+            if (!other) {
+                abort();
+            }
+            int a = frame_mask(frame, n, cond->as.binary.left, mask);
+            int b = a == 1 ? frame_mask(frame, n, cond->as.binary.right, other) : a;
+            if (b == 1) {
+                for (size_t i = 0; i < n; i++) {   /* Kleene's tables */
+                    unsigned char x = mask[i], y = other[i];
+                    if (opc == OP_AND) {
+                        mask[i] = (x == MASK_FALSE || y == MASK_FALSE) ? MASK_FALSE
+                                : (x == MASK_TRUE && y == MASK_TRUE) ? MASK_TRUE : MASK_UNKNOWN;
+                    } else {
+                        mask[i] = (x == MASK_TRUE || y == MASK_TRUE) ? MASK_TRUE
+                                : (x == MASK_FALSE && y == MASK_FALSE) ? MASK_FALSE : MASK_UNKNOWN;
+                    }
+                }
+            }
+            free(other);
+            return b;
+        }
+        int compare = opc == OP_EQ || opc == OP_NE || opc == OP_GT || opc == OP_LT || opc == OP_GE ||
+                      opc == OP_LE;
+        if (!compare) {
+            return 0;
+        }
+        AstExpr *l = cond->as.binary.left, *r = cond->as.binary.right;
+        int lcol = l->kind == AST_EXPR_COLUMN, rcol = r->kind == AST_EXPR_COLUMN;
+        if (lcol == rcol || expr_has_column(lcol ? r : l)) {
+            return 0;
+        }
+        const RecordField *f = record_find_const(frame, (lcol ? l : r)->as.ident);
+        if (!f) {
+            return 0;   /* the arrays' answer for a missing field, row by row */
+        }
+        Value other = eval_expr(lcol ? r : l);
+        if (error_action_pending()) {
+            value_free(other);
+            return -1;
+        }
+        int fast = frame_compare_fast(cond, opc, lcol, f->value, &other, n, mask);
+        if (fast != 0) {
+            value_free(other);
+            return fast;
+        }
+        for (size_t i = 0; i < n; i++) {
+            Value cell = frame_cell(f->value, i);
+            Value got = lcol ? eval_comparison(cond, cell, value_copy(other))
+                             : eval_comparison(cond, value_copy(other), cell);
+            if (error_action_pending()) {
+                value_free(got);
+                value_free(other);
+                return -1;
+            }
+            mask[i] = got.kind == VALUE_BOOL ? (got.as.boolean ? MASK_TRUE : MASK_FALSE) : MASK_UNKNOWN;
+            if (got.kind != VALUE_BOOL && got.kind != VALUE_UNKNOWN) {
+                value_free(got);
+                value_free(other);
+                return 0;
+            }
+            value_free(got);
+        }
+        value_free(other);
+        return 1;
+    }
+    if (cond->kind == AST_EXPR_UNARY && strcmp(cond->as.unary.op, "not") == 0) {
+        int a = frame_mask(frame, n, cond->as.unary.expr, mask);
+        if (a == 1) {
+            for (size_t i = 0; i < n; i++) {
+                mask[i] = mask[i] == MASK_UNKNOWN ? MASK_UNKNOWN : (mask[i] == MASK_TRUE ? MASK_FALSE : MASK_TRUE);
+            }
+        }
+        return a;
+    }
+    if (cond->kind == AST_EXPR_COLUMN) {
+        const RecordField *f = record_find_const(frame, cond->as.ident);
+        if (!f) {
+            return 0;
+        }
+        for (size_t i = 0; i < n; i++) {
+            Value cell = frame_cell(f->value, i);
+            if (cell.kind == VALUE_BOOL) {
+                mask[i] = cell.as.boolean ? MASK_TRUE : MASK_FALSE;
+            } else if (cell.kind == VALUE_UNKNOWN) {
+                mask[i] = MASK_UNKNOWN;
+            } else {
+                value_free(cell);
+                return 0;   /* the row-by-row refusal says what it is */
+            }
+            value_free(cell);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+/* a field's kept rows, as the kind it was */
+static Value frame_keep(const Value *field, const unsigned char *keep, size_t n) {
+    if (field->kind == VALUE_ARRAY) {
+        Value out = value_array(NULL, 0);
+        for (size_t i = 0; i < n; i++) {
+            if (keep[i]) {
+                Value grown = append_to_array_ref(&out, value_copy(field->as.array.store->items[i]), 0);
+                value_free(grown);
+            }
+        }
+        return out;
+    }
+    const GbColumn *c = field->as.column;
+    GbColumn *k = column_new(c->type);
+    if (c->type == GB_COL_TEXT) {
+        for (size_t t = 0; t < c->ntext; t++) {   /* the same texts, the same indices */
+            if (k->ntext == k->text_cap) {
+                size_t cap = k->text_cap ? k->text_cap * 2 : 16;
+                k->text = realloc(k->text, cap * sizeof *k->text);
+                k->text_len = realloc(k->text_len, cap * sizeof *k->text_len);
+                if (!k->text || !k->text_len) {
+                    abort();
+                }
+                k->text_cap = cap;
+            }
+            k->text[k->ntext] = malloc(c->text_len[t] + 1);
+            if (!k->text[k->ntext]) {
+                abort();
+            }
+            memcpy(k->text[k->ntext], c->text[t], c->text_len[t] + 1);
+            k->text_len[k->ntext] = c->text_len[t];
+            k->ntext++;
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (keep[i]) {
+            column_grow(k);
+            k->v[k->count] = c->v[i];
+            if (c->type == GB_COL_NUMBER) {
+                k->tag[k->count] = c->tag[i];
+            }
+            k->count++;
+        }
+    }
+    return value_column(k);
+}
+
+/* `frame[cond]`: the frame of the rows the condition keeps. Takes ownership
+ * of `frame`; answers nothing having raised. */
+static Value frame_filter(Value frame, long rows, AstExpr *expr) {
+    size_t n = (size_t)rows;
+    AstExpr *one = expr->as.index.index;
+    size_t nconds = expr->as.index.list ? one->as.array.count : 1;
+    AstExpr **conds = expr->as.index.list ? one->as.array.items : &one;
+    unsigned char *keep = malloc(n ? n : 1), *mask = malloc(n ? n : 1);
+    if (!keep || !mask) {
+        abort();
+    }
+    memset(keep, 1, n);
+    int whole = 1;
+    for (size_t c = 0; c < nconds && whole == 1; c++) {
+        whole = frame_mask(&frame, n, conds[c], mask);
+        if (whole == 1) {
+            for (size_t i = 0; i < n; i++) {
+                keep[i] = keep[i] && mask[i] == MASK_TRUE;
+            }
+        }
+    }
+    if (whole < 0) {
+        free(keep);
+        free(mask);
+        value_free(frame);
+        return value_null();
+    }
+    size_t nf = frame.as.record.count;
+    if (whole == 0) {
+        /* a row at a time, the condition as an array of records has it */
+        for (size_t i = 0; i < n; i++) {
+            Value row = value_record(NULL, 0);
+            for (size_t k = 0; k < nf; k++) {
+                const RecordField *f = &frame.as.record.fields[k];
+                record_set_n(&row, f->name, string_length(f->name), frame_cell(f->value, i));
+            }
+            int got = filter_row(&row, expr);
+            value_free(row);
+            if (got < 0) {
+                free(keep);
+                free(mask);
+                value_free(frame);
+                return value_null();
+            }
+            keep[i] = (unsigned char)got;
+        }
+    }
+    Value out = value_record(NULL, 0);
+    for (size_t k = 0; k < nf; k++) {
+        const RecordField *f = &frame.as.record.fields[k];
+        record_set_n(&out, f->name, string_length(f->name), frame_keep(f->value, keep, n));
+    }
+    free(keep);
+    free(mask);
+    value_free(frame);
+    return out;
+}

@@ -4435,6 +4435,8 @@ static Value column_from_value(Value value, const char *verb);
 static Value column_binary(AstExpr *expr, int opc, Value left, Value right, int previous_line,
                            int previous_column);
 static int column_sum_fast(const GbColumn *c, Value *out);
+static long frame_rows(const Value *rec);
+static Value frame_filter(Value frame, long rows, AstExpr *expr);
 
 static Value value_column(GbColumn *column) {
     Value value = {0};
@@ -47351,11 +47353,23 @@ static int filter_row(const Value *row, const AstExpr *at) {
 /* brackets with a condition on a value already evaluated: an array's rows
  * that pass, the rows themselves */
 static Value filter_of_value(Value array, AstExpr *expr) {
+    /* A FRAME, a record of equal columns or arrays, answers brackets too
+     * (columnar §8.3): its rows that pass, as a frame (src/modules/column.c) */
+    long frame_n = frame_rows(&array);
+    if (frame_n >= 0) {
+        return frame_filter(array, frame_n, expr);
+    }
     if (array.kind != VALUE_ARRAY) {
-        char message[220], phrase[48];
-        snprintf(message, sizeof message,
-                 "a condition in brackets chooses rows of an array (`rows[.paid]`), and this is %s",
-                 kind_phrase(array.kind, phrase, sizeof phrase));
+        char message[300], phrase[48];
+        if (array.kind == VALUE_RECORD) {
+            snprintf(message, sizeof message,
+                     "a condition in brackets chooses rows of an array (`rows[.paid]`) or of a frame, a "
+                     "record whose every field is a column or an array of one length; this record is not one");
+        } else {
+            snprintf(message, sizeof message,
+                     "a condition in brackets chooses rows of an array (`rows[.paid]`), and this is %s",
+                     kind_phrase(array.kind, phrase, sizeof phrase));
+        }
         value_free(array);
         runtime_error_raise_at(message, 1003, "indexing", expr->line, expr->column);
         return value_null();
