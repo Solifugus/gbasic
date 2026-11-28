@@ -693,7 +693,6 @@ void lexer_init_at(Lexer *lexer, const char *source, int first_line) {
     lexer->sql_body_pending = 0;
     lexer->sql_open_line = 0;
     lexer->last_type = -1;
-    lexer->before_last_type = -1;
 }
 
 static void bracket_open(Lexer *lexer, char ch, int line) {
@@ -721,13 +720,12 @@ static void bracket_close(Lexer *lexer) {
 }
 
 static Token lexer_scan(Lexer *lexer);
-static int ends_unfinished(int type, int before);
+static int ends_unfinished(int type);
 
 Token lexer_next(Lexer *lexer) {
     Token t = lexer_scan(lexer);
-    lexer->before_last_type = lexer->last_type;
     lexer->last_type = (int)t.type;
-    if (ends_unfinished(lexer->last_type, lexer->before_last_type)) {
+    if (ends_unfinished(lexer->last_type)) {
         int n = t.length < (int)sizeof(lexer->unfinished_op) - 1
                     ? t.length : (int)sizeof(lexer->unfinished_op) - 1;
         memcpy(lexer->unfinished_op, t.start, (size_t)n);
@@ -765,12 +763,9 @@ static int brace_clause_follows(const char *p) {
 /* A line ending in a binary operator is unfinished too, since nothing can
  * follow the operator on that line: `total = a +` continues with the next
  * line as `(` does (Studio's ask, Matthew 2026-11-28). Not `=`, which is
- * also assignment and ends a modifier clause (`x {date}=`), and not after a
- * dot, where `or` and `and` are field names (`r.or`). */
-static int ends_unfinished(int type, int before) {
-    if (before == TOKEN_DOT) {
-        return 0;
-    }
+ * also assignment and ends a modifier clause (`x {date}=`). After a dot `or`
+ * and `and` are already IDENT (`r.or`), so a field never continues. */
+static int ends_unfinished(int type) {
     switch (type) {
     case TOKEN_PLUS: case TOKEN_MINUS: case TOKEN_STAR: case TOKEN_SLASH:
     case TOKEN_AND: case TOKEN_OR:
@@ -796,7 +791,7 @@ static Token lexer_scan(Lexer *lexer) {
     /* Inside brackets the statement is unfinished, so a line break is
      * whitespace rather than a terminator. Iterative, not recursive: a blank
      * line costs nothing and a thousand of them must not cost a stack. */
-    while ((lexer->bracket_depth > 0 || ends_unfinished(lexer->last_type, lexer->before_last_type)) &&
+    while ((lexer->bracket_depth > 0 || ends_unfinished(lexer->last_type)) &&
            !is_at_end(lexer) && peek(lexer) == '\n') {
         advance(lexer);
         skip_spaces_and_comments(lexer);
@@ -821,7 +816,7 @@ static Token lexer_scan(Lexer *lexer) {
             lexer->bracket_depth = 0;
             return error_token_message(lexer, start, line, column, message);
         }
-        if (ends_unfinished(lexer->last_type, lexer->before_last_type)) {
+        if (ends_unfinished(lexer->last_type)) {
             char message[96];
             snprintf(message, sizeof(message),
                      "line %d ends in '%s', which continues the statement, but the file ended",
