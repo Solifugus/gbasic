@@ -13,7 +13,14 @@
 #   shape      tests/frame/scale.bas: N rows in N groups, and N joined to N,
 #              at 25,000 and 100,000; linear is ~4x, the scans were ~16x, the
 #              gate 8x. Ratios, never absolute times.
-#   valgrind   the semantics fixture
+#   differential  (2026-11-28, columnar §8.6) summarize, join and sort_by over
+#              the native internals (_frame.group, take, join_index, order)
+#              against tests/frame/frame_reference.bas, the scanning frame.bas
+#              they replaced: random frames of arrays and of columns, keys of
+#              every kind (exact, decimal, double, NaN, past 2^53, text,
+#              unknown, nothing), every answer as serialize's bytes and every
+#              refusal by its words, with floors on both
+#   valgrind   the semantics fixture and a differential round
 . "$(dirname "$0")/portable.sh"
 . "$(dirname "$0")/valgrind_tier.sh"
 set -u
@@ -75,8 +82,38 @@ printf -- '-- shape: 25,000 to 100,000 rows, as many groups and matches\n'
 shape summarize
 shape join
 
+printf -- '-- differential: the native internals against the scanning frame.bas\n'
+for seed in 3 9; do
+    # its own name: $out is the temp file every later tier writes to
+    dout=$(timeout -k 5 600 ./gbasic tests/frame/native_diff.bas "$seed" 150 2>/dev/null </dev/null)
+    last=$(printf '%s\n' "$dout" | tail -1)
+    census=$(printf '%s\n' "$dout" | grep '^refused alike ')
+    refused=$(printf '%s\n' "$census" | sed -n 's/^refused alike \([0-9]*\),.*/\1/p')
+    bytes=$(printf '%s\n' "$census" | sed -n 's/.*answer bytes \([0-9]*\)$/\1/p')
+    case "$last" in
+        "checks "*", 0 differences")
+            if [ "${refused:-0}" -ge 10 ] && [ "${bytes:-0}" -ge 50000 ]; then
+                printf 'PASS differential seed %s: %s; %s\n' "$seed" "$last" "$census"
+            else
+                printf 'FAIL differential seed %s: too little exercised (%s)\n' "$seed" "$census"
+                status=1
+            fi ;;
+        *) printf '%s\n' "$dout" | grep '^DIFF' | head -5
+           printf 'FAIL differential seed %s: %s\n' "$seed" "${last:-no verdict}"
+           status=1 ;;
+    esac
+done
+
 printf -- '-- valgrind\n'
 if vg_available; then
+    if vg_run ./gbasic tests/frame/native_diff.bas 3 15 >"$out" 2>"$err" </dev/null &&
+       tail -1 "$out" | grep -q ', 0 differences$'; then
+        printf 'PASS valgrind: a differential round, no definite leak or invalid access (%s)\n' "$(tail -1 "$out")"
+    else
+        grep -E 'definitely lost|Invalid' "$err" | head -5
+        printf 'FAIL valgrind: the differential round\n'
+        status=1
+    fi
     if vg_run ./gbasic tests/frame/hash_test.bas >"$out" 2>"$err" </dev/null &&
        tail -1 "$out" | grep -q ' 0 mismatches$'; then
         printf 'PASS valgrind: no definite leak or invalid access over %s\n' "$(tail -1 "$out" | sed 's/^ok //')"

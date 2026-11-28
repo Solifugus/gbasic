@@ -426,13 +426,16 @@ library frame
     ' Still stable, which core `sort` now guarantees for portability, so ties keep
     ' input order exactly as the insertion sort did.
     function sort_by(df, colname)
-        rows = to_rows(df)
-        if len(rows) = 0 then
+        if _nrows(df) = 0 then
             return _empty_like(df)
         end if
-        ' Rebuild preserving the original column order (from_rows uses row 0's key
-        ' order, which is the same since every row shares the schema).
-        return from_rows(sort(rows, { by: colname }))
+        if not has(df, colname) then
+            ' every row's key is missing, so a stable sort keeps the order
+            return df
+        end if
+        ' the order by sort's own comparison and gate, computed in C and the
+        ' rows taken by it (_frame.order, _frame.take; columnar §8.6)
+        return _frame.take(df, _frame.order(df[colname], colname))
     end function
 
     ' --- Numeric-string helpers (used by read_csv inference and coerce) ---
@@ -557,55 +560,29 @@ library frame
     ' result has the `by` column (one row per distinct value, in first-seen
     ' order) plus one column per aggregator.
     function summarize(df, by, aggs)
-        names = keys(df)
-        n = _nrows(df)
-
-        ' One pass: each row to its group's sub-frame, the group found by its
-        ' signature in a record (a hash), in first-seen order. It was a scan of
-        ' every row per group and a `contains` per row: 83 s for 10,000 rows in
-        ' 10,000 groups (docs/columnar_analytics_design.md §3.3).
-        slot = {}
-        groupkeys = []
-        subs = []
-        i = 0
-        while i < n
-            s = _sig(df[by][i])
-            g = slot[s]
-            if is_unknown(g) then
-                g = len(groupkeys)
-                slot[s] = g
-                append(groupkeys, df[by][i])
-                append(subs, _empty_like(df))
-            end if
-            c = 0
-            while c < len(names)
-                append(subs[g][names[c]], df[names[c]][i])
-                c = c + 1
-            end while
-            i = i + 1
-        end while
-
+        ' The groups are found and each group's rows taken in C
+        ' (_frame.group, _frame.take; columnar_analytics_design §8.6): keys
+        ' in first-seen order, two keys one group exactly when _sig says so,
+        ' each sub-frame's fields the kind they were. It was a scan of every
+        ' row per group in gBASIC, 4.4 s at a million rows.
         aggnames = keys(aggs)
         out = {}
         out[by] = []
-        a = 0
-        while a < len(aggnames)
-            out[aggnames[a]] = []
-            a = a + 1
-        end while
-
-        g = 0
-        while g < len(groupkeys)
-            sub = subs[g]
-            append(out[by], groupkeys[g])
-            a = 0
-            while a < len(aggnames)
-                fn = aggs[aggnames[a]]
-                append(out[aggnames[a]], fn(sub))
-                a = a + 1
-            end while
-            g = g + 1
-        end while
+        for each a in aggnames
+            out[a] = []
+        next
+        if _nrows(df) = 0 then
+            return out
+        end if
+        grp = _frame.group(df[by])
+        for each groupkey, g in grp.keys
+            sub = _frame.take(df, grp.rows[g])
+            append(out[by], groupkey)
+            for each a in aggnames
+                fn = aggs[a]
+                append(out[a], fn(sub))
+            next
+        next
         return out
     end function
 
@@ -644,46 +621,23 @@ library frame
             c = c + 1
         end while
 
-        ln = _nrows(left)
-        rcount = _nrows(right)
-        ' The right frame's rows by their key's signature, in order, so each left
-        ' row meets only its own matches: it compared every pair, and 10,000
-        ' rows against 10,000 did not finish in 300 s (columnar_analytics §3.3).
-        ' Rows come out as before: left order, then each left row's matches in
-        ' right order.
-        index = {}
-        j = 0
-        while j < rcount
-            s = _sig(right[key][j])
-            if is_unknown(index[s]) then
-                index[s] = []
+        ' The matches are found by hash and the joined rows gathered in C
+        ' (_frame.join_index, _frame.take; columnar §8.6): left order, each
+        ' left row's matches in right order, as the pairwise scan gave them.
+        if _nrows(left) = 0 or _nrows(right) = 0 then
+            return out
+        end if
+        pairs = _frame.join_index(left[key], right[key])
+        lt = _frame.take(left, pairs.left)
+        rt = _frame.take(right, pairs.right)
+        for each nm in lnames
+            out[nm] = lt[nm]
+        next
+        for each rn, c in rnames
+            if rn != key then
+                out[routnames[c]] = rt[rn]
             end if
-            append(index[s], j)
-            j = j + 1
-        end while
-        i = 0
-        while i < ln
-            lk = left[key][i]
-            matches = default(index[_sig(lk)], [])
-            m = 0
-            while m < len(matches)
-                j = matches[m]
-                m = m + 1
-                c = 0
-                while c < len(lnames)
-                    append(out[lnames[c]], left[lnames[c]][i])
-                    c = c + 1
-                end while
-                c = 0
-                while c < len(rnames)
-                    if rnames[c] != key then
-                        append(out[routnames[c]], right[rnames[c]][j])
-                    end if
-                    c = c + 1
-                end while
-            end while
-            i = i + 1
-        end while
+        next
         return out
     end function
 
