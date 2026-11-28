@@ -862,6 +862,7 @@ struct GbQtBlock {
     bool wasEmpty = false;   /* an empty line's cursors meet from the start */
     bool covers = false;
     bool collapsed = false;
+    bool headed = true;      /* `header: false` hides the title bar */
     int maxHeight = 240;
     QFrame *frame = nullptr;
     QWidget *body = nullptr;
@@ -5323,7 +5324,7 @@ void GbQtSourceEdit::paintBlockFrame(GbQtBlock *k) {
  * markdown, a table) or is scaled down (an image). */
 void GbQtSourceEdit::measureBlock(GbQtBlock *k) {
     int width = qMax(80, viewport()->width());
-    int header = k->toggle ? k->toggle->sizeHint().height() + 2 : 0;
+    int header = k->toggle && k->headed ? k->toggle->sizeHint().height() + 2 : 0;
     int room = qMax(header + 10, k->maxHeight) - header;
     int natural = 0;
     if (k->kind == "text") {
@@ -5517,6 +5518,7 @@ static QByteArray block_key(const GbUiBlockItem *it, QByteArray *image_bytes) {
     key += it->kind; key += '\x1f';
     key += it->title ? it->title : ""; key += '\x1f';
     key += QByteArray::number(it->max_height); key += '\x1f';
+    key += it->no_header ? "h0" : "h1"; key += '\x1f';
     if (strcmp(it->kind, "table") == 0) {
         key += QByteArray::number(it->columns); key += '\x1f';
         key += QByteArray::number(it->rows); key += '\x1f';
@@ -5600,6 +5602,8 @@ static bool block_build(GbQtSourceEdit *e, GbQtBlock *k, const GbUiBlockItem *it
     hl->addWidget(toggle);
     hl->addWidget(title, 1);
     lay->addWidget(head);
+    k->headed = !it->no_header;
+    head->setVisible(k->headed);
     QWidget *body = nullptr;
     QFont mono = e->font();
     if (strcmp(it->kind, "text") == 0) {

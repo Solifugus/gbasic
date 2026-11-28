@@ -16,6 +16,9 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`ui.blocks`' `header: false`** (2026-11-28, gBASIC Studio's ask): a block
+  drawn with no title bar or collapse control, so prose reads as part of the
+  page; with `collapsed: true` it is refused. run_ui_notebook (blocks_test).
 - **`GBASIC_PATH` is separated by `;` on Windows** (2026-11-28, gBASIC Studio's
   ask), as `PATH` is there, so an absolute entry (`C:\lib`) no longer comes
   apart at its drive letter. `:` elsewhere, unchanged. One macro

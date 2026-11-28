@@ -7579,7 +7579,7 @@ static Value qt_eval_call(AstExpr *expr) {
         QtNameSet owned = { NULL, 0, 0 };     /* every string made here, freed at the end */
         int ok = 1;
         static const char *const fields[] = { "id", "line", "kind", "content",
-            "title", "max_height", "collapsed", "covers", NULL };
+            "title", "max_height", "collapsed", "covers", "header", NULL };
         static const char *const kinds[] = { "text", "table", "image", "markdown", NULL };
         for (size_t i = 0; ok && i < count; i++) {
             Value *v = &list.as.array.store->items[i];
@@ -7603,8 +7603,8 @@ static Value qt_eval_call(AstExpr *expr) {
                     const char *near = gb_nearest_word(fname, fields);
                     snprintf(message, sizeof(message),
                              "ui.blocks: %s has a field `%s`%s%s%s; a block has "
-                             "id, line, kind, content, title, max_height, collapsed "
-                             "and covers", where, fname, near ? " -- did you mean `" : "",
+                             "id, line, kind, content, title, max_height, collapsed, "
+                             "covers and header", where, fname, near ? " -- did you mean `" : "",
                              near ? near : "", near ? "`?" : "");
                     ok = 0;
                 }
@@ -7675,8 +7675,8 @@ static Value qt_eval_call(AstExpr *expr) {
                 }
                 it->max_height = (int)m;
             }
-            const char *flags[2] = { "collapsed", "covers" };
-            for (int k = 0; ok && k < 2; k++) {
+            const char *flags[3] = { "collapsed", "covers", "header" };
+            for (int k = 0; ok && k < 3; k++) {
                 RecordField *fb = record_find(v, flags[k]);
                 if (fb && fb->value) {
                     if (fb->value->kind != VALUE_BOOL) {
@@ -7686,10 +7686,19 @@ static Value qt_eval_call(AstExpr *expr) {
                         break;
                     }
                     if (k == 0) { it->collapsed = fb->value->as.boolean; }
-                    else { it->covers = fb->value->as.boolean; }
+                    else if (k == 1) { it->covers = fb->value->as.boolean; }
+                    else { it->no_header = !fb->value->as.boolean; }
                 }
             }
             if (!ok) { break; }
+            /* the header is where the collapse control is, so a block without
+             * one could never be opened again */
+            if (it->no_header && it->collapsed) {
+                snprintf(message, sizeof(message), "ui.blocks: %s is `collapsed` with "
+                         "`header: false`, and the header is what opens it", where);
+                ok = 0;
+                break;
+            }
             RecordField *f_c = record_find(v, "content");
             Value *c = f_c ? f_c->value : NULL;
             if (!c) {

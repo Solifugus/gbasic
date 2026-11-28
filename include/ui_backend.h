@@ -108,6 +108,7 @@ typedef struct {
     int columns, rows, more_rows;
     const char *const *cells;
     int max_height, collapsed, covers;
+    int no_header;             /* `header: false`: no title bar, so no collapse control */
 } GbUiBlockItem;
 
 typedef struct {

@@ -123,9 +123,13 @@ program main(args)
         { id: "shut", line: 5, kind: "text", content: "one\ntwo\nthree\nfour", collapsed: true },
         { id: "over", line: 8, kind: "markdown", content: "prose *in place* of a comment", covers: true },
         { id: "tall", line: 10, kind: "text", content: lines_of(200), max_height: 100 },
-        { id: "far", line: 39, kind: "text", content: "far down" }
+        { id: "far", line: 39, kind: "text", content: "far down" },
+        { id: "prose", line: 12, kind: "markdown", content: "prose *in place* of a comment", covers: true, header: false }
     ])
     check("collapsed shows only its header", one("ed", "shut").height < one("ed", "open").height, true)
+    ' the same block with and without its header: the bar's height is the difference
+    check("header: false draws no title bar", one("ed", "prose").height < one("ed", "over").height, true)
+    check("and the body is all there is", one("ed", "over").height - one("ed", "prose").height > 10, true)
     check("and says so", one("ed", "shut").collapsed, true)
     check("a covering block says so", one("ed", "over").covers, true)
     check("max_height caps a block", one("ed", "tall").height <= 100, true)
@@ -222,6 +226,12 @@ program main(args)
     error.clear()
     ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "text", content: "a", max_height: 5000 }])
     check("a max_height out of range", contains(error.message, "from 20 to 2000"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "text", content: "a", collapsed: true, header: false }])
+    check("collapsed with no header, which is what opens it", contains(error.message, "`collapsed` with `header: false`"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "text", content: "a", header: "no" }])
+    check("header must be true or false", contains(error.message, "`header` must be true or false"), true)
     error.clear()
     ui.blocks(nb, "notes", [])
     check("a memo has no blocks", contains(error.message, "notes"), true)
