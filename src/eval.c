@@ -12778,9 +12778,146 @@ static size_t path_length_without_trailing_separators(const char *path) {
     return length;
 }
 
+/* normal_path(p): `.` dropped, `..` taken back against the name before it,
+ * separators run together and trailing ones gone, `/` written (gBASIC
+ * Studio's ask, 2026-11-28). LEXICAL: the path need not exist, which is why an
+ * editor can canonicalise a file it is about to create, and why `a/link/..`
+ * answers `a` where the filesystem might not (real_path asks the kernel). A
+ * `..` above a root is the root; above a relative start it is kept. On Windows
+ * a drive (`C:`) is kept as written and either separator is read. */
+static char *normal_path_utility(const char *path) {
+    size_t n = strlen(path);
+    char *out = malloc(n + 3);
+    if (!out) {
+        abort();
+    }
+    size_t o = 0;
+    const char *p = path;
+#ifdef _WIN32
+    if (isalpha((unsigned char)p[0]) && p[1] == ':') {
+        out[o++] = p[0];
+        out[o++] = ':';
+        p += 2;
+    }
+#endif
+    int rooted = path_is_sep(*p);
+    if (rooted) {
+        out[o++] = '/';
+    }
+    size_t base = o;            /* nothing before here is ever taken back */
+    size_t kept = 0;            /* names after base that a `..` may remove */
+    while (*p) {
+        while (path_is_sep(*p)) {
+            p++;
+        }
+        const char *start = p;
+        while (*p && !path_is_sep(*p)) {
+            p++;
+        }
+        size_t len = (size_t)(p - start);
+        if (len == 0 || (len == 1 && start[0] == '.')) {
+            continue;
+        }
+        if (len == 2 && start[0] == '.' && start[1] == '.') {
+            if (kept > 0) {
+                while (o > base && out[o - 1] != '/') {
+                    o--;
+                }
+                if (o > base) {
+                    o--;        /* the separator before the name removed */
+                }
+                kept--;
+                continue;
+            }
+            if (rooted) {
+                continue;       /* above the root is the root */
+            }
+        }
+        if (o > base) {
+            out[o++] = '/';
+        }
+        memcpy(out + o, start, len);
+        o += len;
+        if (!(len == 2 && start[0] == '.' && start[1] == '.')) {
+            kept++;
+        }
+    }
+    if (o == 0) {
+        out[o++] = '.';
+    }
+    out[o] = '\0';
+    return out;
+}
+
+/* the platform's per-user data directory for an application, not created:
+ * $XDG_DATA_HOME/name or ~/.local/share/name, macOS's Application Support,
+ * %LOCALAPPDATA%/name (`/` written, as the prompt's own cache is). NULL when
+ * the environment names no home at all. */
+static char *user_data_dir_utility(const char *name) {
+    char buf[4096];
+    const char *base = NULL;
+#ifdef _WIN32
+    base = getenv("LOCALAPPDATA");
+    if (base && *base) {
+        snprintf(buf, sizeof(buf), "%s/%s", base, name);
+        for (char *q = buf; *q; q++) {
+            if (*q == '\\') {
+                *q = '/';
+            }
+        }
+        return copy_string(buf);
+    }
+#elif defined(__APPLE__)
+    base = getenv("HOME");
+    if (base && *base) {
+        snprintf(buf, sizeof(buf), "%s/Library/Application Support/%s", base, name);
+        return copy_string(buf);
+    }
+#else
+    base = getenv("XDG_DATA_HOME");
+    if (base && base[0] == '/') {      /* the spec: a relative one is ignored */
+        snprintf(buf, sizeof(buf), "%s/%s", base, name);
+        return copy_string(buf);
+    }
+#endif
+    base = getenv("HOME");
+    if (base && *base) {
+        snprintf(buf, sizeof(buf), "%s/.local/share/%s", base, name);
+        return copy_string(buf);
+    }
+    return NULL;
+}
+
+/* same_path(a, b): one file by name? Each is made absolute against the
+ * current directory and normalised, then compared, ignoring case on Windows
+ * (ASCII letters). Lexical as normal_path is: two names of one file through a
+ * link differ; real_path of each settles that, for files that exist. */
+static int same_path_utility(const char *a, const char *b) {
+    char *full[2];
+    const char *in[2] = { a, b };
+    for (int i = 0; i < 2; i++) {
+        if (path_is_absolute(in[i])) {
+            full[i] = normal_path_utility(in[i]);
+        } else {
+            char cwd[4096];
+            char *joined = join_path_utility(getcwd(cwd, sizeof(cwd)) ? cwd : ".", in[i]);
+            full[i] = normal_path_utility(joined);
+            free(joined);
+        }
+    }
+#ifdef _WIN32
+    int same = strcasecmp(full[0], full[1]) == 0;
+#else
+    int same = strcmp(full[0], full[1]) == 0;
+#endif
+    free(full[0]);
+    free(full[1]);
+    return same;
+}
+
 static Value eval_path_call(AstExpr *expr) {
     const char *name = expr->as.call.name;
-    size_t expected_count = CALL_IS(expr, join_path) ? 2 : 1;
+    size_t expected_count = CALL_IS(expr, join_path) || CALL_IS(expr, same_path) ? 2 : 1;
     if (expr->as.call.args.count != expected_count) {
         char message[256];
         snprintf(message,
@@ -12895,6 +13032,18 @@ static Value eval_path_call(AstExpr *expr) {
         char *joined = join_path_utility(first_path, second_path);
         result = value_string(joined);
         free(joined);
+    } else if (CALL_IS(expr, normal_path)) {
+        char *normal = normal_path_utility(first_path);
+        result = value_string(normal);
+        free(normal);
+    } else if (CALL_IS(expr, same_path)) {
+        result = value_bool(same_path_utility(first_path, second_path));
+    } else if (CALL_IS(expr, is_absolute_path)) {
+        result = value_bool(path_is_absolute(first_path));
+    } else if (CALL_IS(expr, user_data_dir)) {
+        char *dir = user_data_dir_utility(first_path);
+        result = dir ? value_string(dir) : value_unknown();
+        free(dir);
     } else {
         size_t length = path_length_without_trailing_separators(first_path);
         const char *slash = NULL;
@@ -44285,7 +44434,11 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         CALL_IS(expr, real_path) ||
         CALL_IS(expr, file_type) ||
         CALL_IS(expr, extension) ||
-        CALL_IS(expr, stem)) {
+        CALL_IS(expr, stem) ||
+        CALL_IS(expr, normal_path) ||
+        CALL_IS(expr, same_path) ||
+        CALL_IS(expr, is_absolute_path) ||
+        CALL_IS(expr, user_data_dir)) {
         return eval_path_call(expr);
     }
 

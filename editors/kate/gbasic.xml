@@ -184,6 +184,7 @@
       <item>input</item>
       <item>insert</item>
       <item>iqr</item>
+      <item>is_absolute_path</item>
       <item>is_array</item>
       <item>is_boolean</item>
       <item>is_nothing</item>
@@ -231,6 +232,7 @@
       <item>move</item>
       <item>nearest</item>
       <item>norm</item>
+      <item>normal_path</item>
       <item>normalize</item>
       <item>now</item>
       <item>number</item>
@@ -286,6 +288,7 @@
       <item>rsa_to_pem</item>
       <item>rsa_verify</item>
       <item>runtime</item>
+      <item>same_path</item>
       <item>scrypt</item>
       <item>secure_token</item>
       <item>seed</item>
@@ -329,6 +332,7 @@
       <item>unlock</item>
       <item>unpack</item>
       <item>upper</item>
+      <item>user_data_dir</item>
       <item>valid_utf8</item>
       <item>values</item>
       <item>variance</item>

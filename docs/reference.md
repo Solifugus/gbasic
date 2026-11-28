@@ -10342,6 +10342,31 @@ plain string alike, so a value straight out of a listing needs no conversion:
   resolve `directory_name(p)` instead.
 - `file_type(p)` — `"file"`, `"folder"` or `"other"`, and `unknown` when
   nothing is there.
+- `normal_path(p)` — `p` tidied **lexically** (*2026-11-28*): `.` dropped, each
+  `..` taking back the name before it, repeated and trailing separators gone,
+  `/` written. `normal_path("a/./b/../c/")` is `"a/c"`, `normal_path("/../x")`
+  is `"/x"` (above the root is the root), `normal_path("../x")` keeps its `..`,
+  and an empty path is `"."`. The path **need not exist**, so an editor can
+  canonicalise a file it is about to create; for the same reason it does not
+  follow links (`a/link/..` is `a`), which `real_path` does. On Windows either
+  separator is read and a drive (`C:`) kept. Held to Python's
+  `posixpath.normpath` over 3000 paths; the one difference is two leading
+  slashes, which Python keeps and this writes as one.
+- `is_absolute_path(p)` — whether `p` names the same place from any working
+  directory: a leading `/`, and on Windows also `C:\`, `C:/` or a leading `\`.
+  `left(p, 1) = "/"` calls `C:\x` relative.
+- `same_path(a, b)` — whether two spellings name one file: each is made
+  absolute against the working directory and normalised as `normal_path`
+  does, then compared, **ignoring case on Windows** (ASCII letters).
+  `same_path("tests/../README.md", "./README.md")` is true. Lexical too, so
+  two names of a file through a link differ; compare `real_path`s for files
+  that exist.
+- `user_data_dir(name)` — where the platform keeps an application's per-user
+  data (*2026-11-28*), **not created**: `$XDG_DATA_HOME/name` (an absolute
+  one; a relative one is ignored, as the XDG specification says), else
+  `~/.local/share/name`; on macOS `~/Library/Application Support/name`; on
+  Windows `%LOCALAPPDATA%/name`, written with `/`. `unknown` when the
+  environment names no home at all. Make it with `make_dir(d, { parents: true })`.
 - `program_file()` — the running program's own file, as an absolute file
   reference with links resolved, so a program can find a file beside itself
   whatever the working directory (*after 0.10.0*). `read` resolves a relative
@@ -10354,7 +10379,7 @@ plain string alike, so a value straight out of a listing needs no conversion:
   spec = read({file}join_path(here, "open_po.ari"))
   ```
 
-The seven that take a path **refuse a path containing an interior NUL byte** rather than
+The ones that take a path **refuse a path containing an interior NUL byte** rather than
 splitting it, because a path crosses into the system as a NUL-terminated C
 string: a name split out of `"/a/b" + chr(0) + "x/c.txt"` describes a path that
 cannot be opened, and every answer here is used to build another path. Before

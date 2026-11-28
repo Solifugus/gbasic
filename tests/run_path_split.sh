@@ -29,6 +29,14 @@
 #              walk. The builtin replaces it and the GOLDEN MUST NOT MOVE,
 #              which is the only thing that says the replacement cuts the same
 #              way rather than merely compiling.
+#   NORMAL     (2026-11-28, gBASIC Studio's ask) normal_path, is_absolute_path
+#              and same_path over 3000 generated paths, judged by python3's
+#              posixpath.normpath and isabs (two leading slashes the one
+#              stated difference: gBASIC writes one); same_path by hand where it
+#              must answer FALSE (other files, case on POSIX, a link spelled two
+#              ways, since it is lexical) and true across relative/absolute
+#   DATADIR    user_data_dir(name) under XDG_DATA_HOME absolute, relative
+#              (ignored, as the spec says), only HOME, and neither (unknown)
 #   VALGRIND   `stem` is a new allocation path, and the NUL check moved.
 . "$(dirname "$0")/portable.sh"   # GNU coreutils behaviour where the tools are BSD
 set -euo pipefail
@@ -179,10 +187,53 @@ e=$(./gbasic "$work/pf/arg.bas" 2>&1) || true
 case "$e" in *"program_file expects no arguments"*) true ;; *) false ;; esac \
     && pass "an argument is refused" || fail "an argument was accepted"
 
+printf 'TIER normal: normal_path, is_absolute_path, same_path\n'
+if command -v python3 >/dev/null; then
+    python3 -I tests/path_normal_oracle.py gen 3000 7 >"$work/paths.txt"
+    ./gbasic tests/path_normal_test.bas "$work/paths.txt" "$PWD" >"$work/ans.txt" 2>"$work/ans.err" || true
+    verdict=$(python3 -I tests/path_normal_oracle.py judge "$work/paths.txt" "$work/ans.txt" 2>&1) || true
+    [ "$verdict" = "paths 3000, differences 0" ] && pass "$verdict (posixpath)" \
+        || { printf '%s\n' "$verdict" | head -6; head -3 "$work/ans.err"; fail "normal_path against posixpath"; }
+else
+    pass "SKIP oracle (no python3: normal_path was NOT held to posixpath)"
+fi
+mkdir -p "$work/sp/real"
+: >"$work/sp/real/f.txt"
+ln -s "$work/sp/real" "$work/sp/link"
+cat >"$work/same.bas" <<EOS
+print same_path("tests/../README.md", "$PWD/README.md")
+print same_path("README.md", "CHANGELOG.md")
+print same_path("$work/sp/real/f.txt", "$work/sp/real/F.txt")
+print same_path("$work/sp/link/f.txt", "$work/sp/real/f.txt")
+print same_path(real_path("$work/sp/link/f.txt"), "$work/sp/real/f.txt")
+print same_path("/a/b/", "/a//b")
+EOS
+got=$(./gbasic "$work/same.bas" 2>&1 | tr '\n' ' ')
+[ "$got" = "true false false false true true " ] \
+    && pass "same_path: relative and absolute true; other file, case, a link false; real_path settles the link" \
+    || fail "same_path by hand: $got"
+
+printf 'TIER datadir: user_data_dir\n'
+printf 'print user_data_dir("studio")\n' >"$work/dd.bas"
+a=$(env -i HOME=/home/u XDG_DATA_HOME=/xdg/data ./gbasic "$work/dd.bas" 2>&1)
+b=$(env -i HOME=/home/u XDG_DATA_HOME=rel/data ./gbasic "$work/dd.bas" 2>&1)
+c=$(env -i HOME=/home/u ./gbasic "$work/dd.bas" 2>&1)
+d=$(env -i ./gbasic "$work/dd.bas" 2>&1)
+if [ "$(uname)" = Darwin ]; then
+    pass "SKIP (macOS answers Application Support; the XDG cases are not its)"
+elif [ "$a|$b|$c|$d" = "/xdg/data/studio|/home/u/.local/share/studio|/home/u/.local/share/studio|unknown" ]; then
+    pass "XDG_DATA_HOME, a relative one ignored, HOME alone, neither unknown"
+else
+    fail "user_data_dir: $a | $b | $c | $d"
+fi
+
 printf 'TIER valgrind\n'
 if vg_available; then
-    if vg_run ./gbasic tests/path_split_test.bas >/dev/null 2>"$work/vg.err"; then
-        pass "no definite leak or invalid access"
+    head -300 "$work/paths.txt" 2>/dev/null >"$work/paths300.txt" || printf 'a/../b\n' >"$work/paths300.txt"
+    if vg_run ./gbasic tests/path_split_test.bas >/dev/null 2>"$work/vg.err" &&
+       vg_run ./gbasic tests/path_normal_test.bas "$work/paths300.txt" "$PWD" >/dev/null 2>"$work/vg.err" &&
+       vg_run ./gbasic "$work/same.bas" >/dev/null 2>"$work/vg.err"; then
+        pass "no definite leak or invalid access (stem, normal_path, same_path)"
     else
         tail -30 "$work/vg.err"; fail "valgrind objected"
     fi

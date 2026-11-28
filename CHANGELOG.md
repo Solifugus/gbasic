@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`normal_path`, `is_absolute_path`, `same_path` and `user_data_dir`**
+  (2026-11-28, gBASIC Studio's ask): a lexical normaliser (the path need not
+  exist; held to Python's posixpath over 3000 paths), the absolute test gBASIC
+  already used for `load` (a Windows drive included), a same-file comparison
+  of two spellings (case ignored on Windows), and the platform's per-user data
+  directory for an application. run_path_split, tiers normal and datadir.
 - **`process.run(... input: text)`** (2026-11-28, gBASIC Studio's ask): the
   text is the child's standard input, then its end; `input: ""` is end of input
   at once, so a child that reads cannot wait on the caller's terminal. Not
