@@ -7525,7 +7525,10 @@ process.exec({ command: "studio-bin", args: args, env: { STUDIO_HOME: home } })
 What would end with the program ends at the exec, since no exit handler runs:
 a `term` screen is closed, printed output is written out, the command
 inherits only standard input, output and error (a `with lock` still held is
-released), and every signal is back at its default and unblocked. The
+released), and the signals are as the program was given them: what gBASIC
+changed (a socket makes it ignore SIGPIPE) is undone, and what it inherited —
+a signal ignored under `nohup`, a blocked one — is passed on, as a shell's
+`exec` does. The
 command's exit status is the program's. A child `process.start` began stays a
 child of the same process. **A command that cannot run raises**, catchably,
 with the environment and directory put back; nothing else has changed. On

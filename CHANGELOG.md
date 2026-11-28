@@ -37,7 +37,8 @@ reader sees.
 - **`process.exec(options)`** (2026-11-28, gBASIC Studio's ask): the program
   becomes the command, as the same process, so a launcher written in gBASIC can
   hand over and a terminal's Ctrl+C reaches what it started. Only descriptors
-  0-2 are inherited (a held `with lock` is released), signals are reset, a
+  0-2 are inherited (a held `with lock` is released), signals are as the
+  program was given them (gBASIC's own SIGPIPE ignore undone, a `nohup`'s kept), a
   `term` screen is closed and output flushed first; a command that cannot run
   raises with the environment and directory put back. Refused on Windows for
   now. tests/run_process_exec.sh.

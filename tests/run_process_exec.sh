@@ -8,9 +8,11 @@
 #              python3 launcher started is the pid the command reports
 #   inherit    the command holds only descriptors 0-2 (a `with lock` held at
 #              the exec is free to another process), gets `env:` and `cwd:`
-#   signals    started with SIGPIPE ignored and SIGUSR1 blocked, the command
-#              sees neither -- beside the control, grep started the same way
-#              without gBASIC, which sees both
+#   signals    what gBASIC changed is undone and what it was given is passed
+#              on, as a shell's exec does: a datagram socket makes it ignore
+#              SIGPIPE (read from /proc before the exec, the control), and the
+#              command does not; the launcher's ignored SIGHUP (nohup) and
+#              blocked SIGUSR1 reach the command
 #   status     the command's exit status is the program's, and a command
 #              killed by a signal dies by it
 #   order      what the program printed before the exec comes out first, with
@@ -56,16 +58,24 @@ line() { printf '%s\n' "$out" | grep "^$1" | head -1; }
 printf '%s\n' "$out" | grep -q "never reached" && fail "same: the program went on after the exec"
 
 # ---- signals
-ctl=$(python3 -I tests/process_exec/launch.py grep -E '^Sig(Ign|Blk)' /proc/self/status)
+# bit N-1 of a /proc status mask is signal N; the gate may hand this runner
+# other signals ignored too (SIGINT, SIGQUIT in a background job), so each
+# claim reads one bit
+bit() { # mask-line signal
+    local hex; hex=$(printf '%s\n' "$1" | awk '{ print $NF }')
+    echo $(( (16#$hex >> ($2 - 1)) & 1 ))
+}
+HUP=1; PIPE=13; USR1=10
 got=$(python3 -I tests/process_exec/launch.py ./gbasic "$F" signals x)
-if printf '%s\n' "$ctl" | grep -q 'SigIgn:.*1000$' && printf '%s\n' "$ctl" | grep -q 'SigBlk:.*200$'; then
-    if printf '%s\n' "$got" | grep -qE 'SigIgn:\s+0+$' && printf '%s\n' "$got" | grep -qE 'SigBlk:\s+0+$'; then
-        pass "signals: SIGPIPE ignored and SIGUSR1 blocked before, neither in the command (the control saw both)"
-    else
-        fail "signals: the command inherited them ($got)"
-    fi
+before=$(printf '%s\n' "$got" | grep '^before SigIgn')
+ign=$(printf '%s\n' "$got" | grep '^SigIgn')
+blk=$(printf '%s\n' "$got" | grep '^SigBlk')
+if [ -z "$before" ] || [ "$(bit "$before" $PIPE)" != 1 ] || [ "$(bit "$before" $HUP)" != 1 ]; then
+    fail "signals: the program did not hold SIGPIPE and SIGHUP ignored before the exec, so nothing was measured ($got)"
+elif [ "$(bit "$ign" $PIPE)" = 0 ] && [ "$(bit "$ign" $HUP)" = 1 ] && [ "$(bit "$blk" $USR1)" = 1 ]; then
+    pass "signals: gBASIC's own ignored SIGPIPE is undone; the launcher's ignored SIGHUP and blocked SIGUSR1 are passed on, as exec does"
 else
-    fail "signals: the control did not set them up ($ctl), so nothing was measured"
+    fail "signals: $got"
 fi
 
 # ---- status

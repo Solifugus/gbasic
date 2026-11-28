@@ -35808,10 +35808,31 @@ static Value process_do_which(AstExpr *expr) {
  * the terminal is put back, buffered output is written, and every descriptor
  * past 2 is marked close-on-exec, so the command inherits only stdin, stdout
  * and stderr, and a `with lock` held is released by the kernel when its
- * descriptor closes. Signals are reset to their defaults and unblocked (the
- * webserver ignores SIGPIPE). A child started earlier stays a child of the
+ * descriptor closes. Signals go back to how the process was given them
+ * (process_note_startup_signals). A child started earlier stays a child of the
  * same process, now the command's. A failed exec raises, catchably, with the
  * program as it was. */
+#ifndef _WIN32
+/* How this process was handed its signals: which were ignored and which
+ * blocked, read before main runs. exec keeps an ignored signal ignored and the
+ * mask as it is, and a launcher that runs under `nohup` relies on the first, so
+ * process.exec puts back THESE rather than resetting every signal: what gBASIC
+ * itself changed (net's ignored SIGPIPE, term's handlers) is undone, and what
+ * it was given is passed on, as a shell's `exec` would. */
+static sigset_t process_startup_ignored;
+static sigset_t process_startup_mask;
+__attribute__((constructor)) static void process_note_startup_signals(void) {
+    sigemptyset(&process_startup_ignored);
+    sigprocmask(SIG_SETMASK, NULL, &process_startup_mask);
+    for (int sig = 1; sig < NSIG; sig++) {
+        struct sigaction now;
+        if (sigaction(sig, NULL, &now) == 0 && now.sa_handler == SIG_IGN) {
+            sigaddset(&process_startup_ignored, sig);
+        }
+    }
+}
+#endif
+
 static void process_exec_close_descriptors(void) {
     DIR *d = opendir("/proc/self/fd");
     if (!d) {
@@ -35933,17 +35954,16 @@ static Value process_do_exec(AstExpr *expr) {
     term_leave();
     fflush(NULL);
     process_exec_close_descriptors();
-    sigset_t none, old_mask;
-    sigemptyset(&none);
-    sigprocmask(SIG_SETMASK, &none, &old_mask);
+    sigset_t old_mask;
+    sigprocmask(SIG_SETMASK, &process_startup_mask, &old_mask);
     static struct sigaction old_actions[NSIG];
-    struct sigaction dfl;
-    memset(&dfl, 0, sizeof dfl);
-    dfl.sa_handler = SIG_DFL;
-    sigemptyset(&dfl.sa_mask);
+    struct sigaction given;
+    memset(&given, 0, sizeof given);
+    sigemptyset(&given.sa_mask);
     for (int sig = 1; sig < NSIG; sig++) {
         if (sig != SIGKILL && sig != SIGSTOP) {
-            sigaction(sig, &dfl, &old_actions[sig]);
+            given.sa_handler = sigismember(&process_startup_ignored, sig) == 1 ? SIG_IGN : SIG_DFL;
+            sigaction(sig, &given, &old_actions[sig]);
         }
     }
 
