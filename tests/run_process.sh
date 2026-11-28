@@ -355,3 +355,16 @@ refused process.start: options.limits must be a record, such as { memory: 200000
 else
     printf 'SKIP memory_limit (no /proc/self/limits: the limit was NOT checked from the kernel)\n'
 fi
+
+# process.run's `input:` (2026-11-28, Studio's ask): five texts round-trip
+# through cat byte for byte (empty, no newline, NUL-bearing, 2 MB); `input: ""`
+# is end of input at once, while beside it a run WITHOUT input reads the line
+# this runner gives the program -- the control that input: is what stopped it.
+in_got="$(printf 'from the runner\n' | timeout 60 ./gbasic tests/process/run_input.bas 2>&1 || true)"
+if [ "$in_got" = "$(cat tests/process/run_input.out)" ]; then
+    printf 'PASS input (the text is the child'"'"'s stdin then its end; without it the child reads ours)\n'
+else
+    printf 'FAIL input\n'
+    diff tests/process/run_input.out <(printf '%s\n' "$in_got") | head -10
+    exit 1
+fi

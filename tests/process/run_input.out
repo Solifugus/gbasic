@@ -1,0 +1,8 @@
+round trip 0: true 18
+round trip 1: true 0
+round trip 2: true 21
+round trip 3: true 4
+round trip 4: true 2000000
+empty: status 1 read []
+absent, inherited: read [from the runner]
+process.run: options.input must be text, the child's standard input

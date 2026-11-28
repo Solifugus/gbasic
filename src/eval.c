@@ -33962,7 +33962,7 @@ static Value process_do_run(AstExpr *expr) {
      * here with a sharper edge. */
     {
         static const char *const allowed[] = {
-            "command", "args", "cwd", "timeout", "env", "launch_failure"
+            "command", "args", "cwd", "timeout", "env", "launch_failure", "input"
         };
         if (!process_reject_unknown(&opts, "process.run", allowed,
                                     sizeof(allowed) / sizeof(allowed[0]))) {
@@ -34026,6 +34026,53 @@ static Value process_do_run(AstExpr *expr) {
             return process_raise("process.run: options.launch_failure must be \"raise\" or \"result\"");
         }
     }
+
+    /* --- input (optional text): the child's standard input, then its end
+     * (gBASIC Studio's ask, 2026-11-28). `input: ""` is end of input at once, so
+     * a program that calls `input` cannot wait on the caller's terminal. Absent,
+     * the child inherits ours, as it always has. Not `stdin:`, which is
+     * process.start's "pipe" or "inherit" and would read the TEXT "inherit" as
+     * a mode. */
+    RecordField *input_f = record_find(&opts, "input");
+    if (input_f && input_f->value->kind != VALUE_STRING) {
+        value_free(opts);
+        return process_raise("process.run: options.input must be text, the child's standard input");
+    }
+#ifdef _WIN32
+    if (input_f) {
+        value_free(opts);
+        return process_raise("process.run: options.input is not available on Windows yet");
+    }
+#else
+    /* A file, unlinked at once, rather than a pipe: the whole text is there
+     * before the child starts, so no write can wait on a child that is
+     * itself waiting for us to read its output. */
+    int input_fd = -1;
+    if (input_f) {
+        char path[4096];
+        if (gb_make_temp_file(NULL, "gbasic-input-", path, sizeof(path)) != 0 ||
+            (input_fd = open(path, O_RDWR)) < 0) {
+            value_free(opts);
+            return process_raise("process.run: could not hold options.input in a temporary file");
+        }
+        unlink(path);
+        const char *data = input_f->value->as.string;
+        size_t left = string_length(data);
+        while (left > 0) {
+            ssize_t w = write(input_fd, data, left);
+            if (w < 0 && errno == EINTR) continue;
+            if (w <= 0) {
+                close(input_fd);
+                value_free(opts);
+                return process_raise("process.run: could not write options.input to a temporary file");
+            }
+            data += w;
+            left -= (size_t)w;
+        }
+        lseek(input_fd, 0, SEEK_SET);
+        gb_set_cloexec(input_fd, 1);
+    }
+#endif
 
     /* argv borrows the record's NUL-terminated string buffers (valid until opts is
      * freed, which is after the child has been fully launched and drained). */
@@ -34091,6 +34138,7 @@ static Value process_do_run(AstExpr *expr) {
             if (exec_pipe[i] >= 0) close(exec_pipe[i]);
         }
         free(argv);
+        if (input_fd >= 0) close(input_fd);
         value_free(opts);
         return process_raise("process.run: could not create pipes");
     }
@@ -34107,6 +34155,7 @@ static Value process_do_run(AstExpr *expr) {
         close(err_pipe[0]); close(err_pipe[1]);
         close(exec_pipe[0]); close(exec_pipe[1]);
         free(argv);
+        if (input_fd >= 0) close(input_fd);
         value_free(opts);
         return process_raise("process.run: could not fork");
     }
@@ -34123,6 +34172,11 @@ static Value process_do_run(AstExpr *expr) {
         close(out_pipe[0]); close(out_pipe[1]);
         close(err_pipe[0]); close(err_pipe[1]);
         close(exec_pipe[0]);
+        if (input_fd >= 0 && dup2(input_fd, STDIN_FILENO) < 0) {
+            int e = errno;
+            ssize_t w = write(exec_pipe[1], &e, sizeof(e)); (void)w;
+            _exit(127);
+        }
         process_apply_env(run_env);
         if (cwd && chdir(cwd) != 0) {
             int e = errno;
@@ -34137,6 +34191,7 @@ static Value process_do_run(AstExpr *expr) {
 
     /* ---- parent ---- */
     setpgid(pid, pid);   /* race-free group setup (mirrors child) */
+    if (input_fd >= 0) close(input_fd);
     close(out_pipe[1]);
     close(err_pipe[1]);
     close(exec_pipe[1]);

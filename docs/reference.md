@@ -7460,6 +7460,13 @@ Options record:
   script, which puts a shell back into a code path whose point is that nothing
   is parsed as shell syntax.
 
+- `input` (text, optional; *2026-11-28*) — the child's **standard input**, then
+  its end. `input: ""` is end of input at once, so a program that calls `input`
+  or `read` sees nothing to read instead of waiting on the caller's terminal.
+  Absent, the child inherits the caller's standard input, as it always has.
+  Any bytes, NUL included. Not on Windows yet (refused, saying so). It is not
+  spelled `stdin:`, which in `process.start` is a mode (`"pipe"`, `"inherit"`).
+
 **Unknown options are refused by name** (*since 0.1.0-rc9*). They were
 previously dropped in silence, so a misspelling looked exactly like the feature
 working until the child reported an empty variable — the same argument

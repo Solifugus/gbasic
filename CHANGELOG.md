@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`process.run(... input: text)`** (2026-11-28, gBASIC Studio's ask): the
+  text is the child's standard input, then its end; `input: ""` is end of input
+  at once, so a child that reads cannot wait on the caller's terminal. Not
+  `stdin:`, which is process.start's mode. run_process, tier input.
 - **`process.exec(options)`** (2026-11-28, gBASIC Studio's ask): the program
   becomes the command, as the same process, so a launcher written in gBASIC can
   hand over and a terminal's Ctrl+C reaches what it started. Only descriptors
