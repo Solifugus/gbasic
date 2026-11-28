@@ -16,6 +16,13 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`process.exec(options)`** (2026-11-28, gBASIC Studio's ask): the program
+  becomes the command, as the same process, so a launcher written in gBASIC can
+  hand over and a terminal's Ctrl+C reaches what it started. Only descriptors
+  0-2 are inherited (a held `with lock` is released), signals are reset, a
+  `term` screen is closed and output flushed first; a command that cannot run
+  raises with the environment and directory put back. Refused on Windows for
+  now. tests/run_process_exec.sh.
 - **A line ending in a binary operator continues onto the next** (2026-11-28,
   gBASIC Studio's ask): `"total: " + string(n) +` at a line's end goes on with
   the next line, as an open bracket already did. The operators are `+ - * /`,

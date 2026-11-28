@@ -7502,6 +7502,28 @@ Semantics:
   (`error.source = "process"`), distinct from a child that ran and exited `127`.
   Opt out per call with `launch_failure: "result"` (above).
 
+`process.exec(options)` *(2026-11-28)* **becomes** the command, as a shell's
+`exec` does: the program ends and the command runs in its place, as the same
+process. A launcher written in gBASIC hands over this way, so a terminal's
+Ctrl+C reaches the command; a `process.start` child is in a process group of
+its own and would be left behind. The options are `process.run`'s `command`,
+`args`, `cwd` and `env`; anything else is refused by name.
+
+```basic
+process.exec({ command: "studio-bin", args: args, env: { STUDIO_HOME: home } })
+' not reached: the program is now studio-bin
+```
+
+What would end with the program ends at the exec, since no exit handler runs:
+a `term` screen is closed, printed output is written out, the command
+inherits only standard input, output and error (a `with lock` still held is
+released), and every signal is back at its default and unblocked. The
+command's exit status is the program's. A child `process.start` began stays a
+child of the same process. **A command that cannot run raises**, catchably,
+with the environment and directory put back; nothing else has changed. On
+Windows it is refused for now (`process.exec is not available on Windows
+yet`). Held by `tests/run_process_exec.sh`.
+
 `process.which(name)` (*since 0.1.0-rc3*) answers "what would `execvp` run for
 this name?" — the resolved path, or `unknown` when nothing runnable is found.
 It mirrors exec's own rules: a name containing `/` is tried as a literal path
@@ -7522,8 +7544,7 @@ end if
 Between a `which` and a `run` the file can still vanish (the classic
 check-then-use race); a caller who cares runs with `launch_failure: "result"`
 and reads `launch_failed` instead of checking first.
-- **Environment** is inherited from the interpreter (no per-call environment override
-  in this version).
+- **Environment** is inherited from the interpreter, with `env:` merged over it.
 - **Blocking** — `process.run` waits for the child to finish and captures its output
   fully into memory (no streaming; large output uses proportional memory). To keep a
   GUI responsive, run it inside a spawned actor and receive the result with a

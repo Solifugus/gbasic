@@ -35594,9 +35594,193 @@ static Value process_do_which(AstExpr *expr) {
     return result;
 }
 
+/* process.exec(options) -> does not return (gBASIC Studio's ask, Matthew
+ * 2026-11-28). The program BECOMES the command, as a shell's `exec` does: the
+ * same process id, so a launcher written in gBASIC can hand over to what it
+ * starts and a terminal's Ctrl+C reaches it, where process.start's child is in
+ * a group of its own and would be orphaned.
+ *
+ * What ends with the program ends here too, since exec runs no exit handler:
+ * the terminal is put back, buffered output is written, and every descriptor
+ * past 2 is marked close-on-exec, so the command inherits only stdin, stdout
+ * and stderr, and a `with lock` held is released by the kernel when its
+ * descriptor closes. Signals are reset to their defaults and unblocked (the
+ * webserver ignores SIGPIPE). A child started earlier stays a child of the
+ * same process, now the command's. A failed exec raises, catchably, with the
+ * program as it was. */
+static void process_exec_close_descriptors(void) {
+    DIR *d = opendir("/proc/self/fd");
+    if (!d) {
+        d = opendir("/dev/fd");
+    }
+    if (d) {
+        int own = dirfd(d);
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            int fd = atoi(e->d_name);
+            if (fd > 2 && fd != own) {
+                gb_set_cloexec(fd, 1);
+            }
+        }
+        closedir(d);
+        return;
+    }
+    long max = sysconf(_SC_OPEN_MAX);
+    if (max < 0 || max > 65536) {
+        max = 65536;
+    }
+    for (int fd = 3; fd < max; fd++) {
+        gb_set_cloexec(fd, 1);
+    }
+}
+
+static Value process_do_exec(AstExpr *expr) {
+    if (expr->as.call.args.count != 1) {
+        return process_raise("process.exec expects a single options record");
+    }
+    Value opts = eval_expr(expr->as.call.args.items[0]);
+    if (error_action_pending()) { value_free(opts); return value_null(); }
+    if (opts.kind != VALUE_RECORD) {
+        value_free(opts);
+        return process_raise("process.exec expects an options record");
+    }
+    RecordField *cmd_f = record_find(&opts, "command");
+    if (!cmd_f || cmd_f->value->kind != VALUE_STRING || !process_str_no_nul(cmd_f->value)) {
+        value_free(opts);
+        return process_raise("process.exec: options.command must be a string without NUL");
+    }
+    size_t nargs = 0;
+    Value *arg_items = NULL;
+    RecordField *args_f = record_find(&opts, "args");
+    if (args_f) {
+        if (args_f->value->kind != VALUE_ARRAY) {
+            value_free(opts);
+            return process_raise("process.exec: options.args must be an array");
+        }
+        arg_items = args_f->value->as.array.store->items;
+        nargs = args_f->value->as.array.store->count;
+        for (size_t i = 0; i < nargs; i++) {
+            if (arg_items[i].kind != VALUE_STRING || !process_str_no_nul(&arg_items[i])) {
+                value_free(opts);
+                return process_raise("process.exec: every args element must be a string without NUL");
+            }
+        }
+    }
+    {
+        static const char *const allowed[] = { "command", "args", "cwd", "env" };
+        if (!process_reject_unknown(&opts, "process.exec", allowed,
+                                    sizeof(allowed) / sizeof(allowed[0]))) {
+            value_free(opts);
+            return value_null();
+        }
+    }
+    Value *exec_env = NULL;
+    if (!process_validate_env(&opts, "process.exec", &exec_env)) {
+        value_free(opts);
+        return value_null();
+    }
+    const char *cwd = NULL;
+    RecordField *cwd_f = record_find(&opts, "cwd");
+    if (cwd_f) {
+        if (cwd_f->value->kind != VALUE_STRING || !process_str_no_nul(cwd_f->value)) {
+            value_free(opts);
+            return process_raise("process.exec: options.cwd must be a string without NUL");
+        }
+        cwd = cwd_f->value->as.string;
+    }
+#ifdef _WIN32
+    (void)nargs; (void)arg_items; (void)exec_env; (void)cwd;
+    value_free(opts);
+    return process_raise("process.exec is not available on Windows yet");
+#else
+    char **argv = calloc(nargs + 2, sizeof(char *));
+    if (!argv) {
+        abort();
+    }
+    argv[0] = cmd_f->value->as.string;
+    for (size_t i = 0; i < nargs; i++) {
+        argv[i + 1] = arg_items[i].as.string;
+    }
+    argv[nargs + 1] = NULL;
+
+    /* The directory and environment change in THIS process, so a failed exec
+     * must put them back before it raises. */
+    char *old_cwd = NULL;
+    if (cwd) {
+        old_cwd = getcwd(NULL, 0);
+        if (chdir(cwd) != 0) {
+            char msg[320];
+            snprintf(msg, sizeof(msg), "process.exec: could not enter '%s': %s", cwd, strerror(errno));
+            free(old_cwd);
+            free(argv);
+            value_free(opts);
+            return process_raise(msg);
+        }
+    }
+    size_t nenv = exec_env ? exec_env->as.record.count : 0;
+    char **saved_env = nenv ? calloc(nenv, sizeof(char *)) : NULL;
+    for (size_t i = 0; i < nenv; i++) {
+        const char *was = getenv(exec_env->as.record.fields[i].name);
+        saved_env[i] = was ? strdup(was) : NULL;
+    }
+    process_apply_env(exec_env);
+
+    term_close_now();
+    term_leave();
+    fflush(NULL);
+    process_exec_close_descriptors();
+    sigset_t none, old_mask;
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &none, &old_mask);
+    static struct sigaction old_actions[NSIG];
+    struct sigaction dfl;
+    memset(&dfl, 0, sizeof dfl);
+    dfl.sa_handler = SIG_DFL;
+    sigemptyset(&dfl.sa_mask);
+    for (int sig = 1; sig < NSIG; sig++) {
+        if (sig != SIGKILL && sig != SIGSTOP) {
+            sigaction(sig, &dfl, &old_actions[sig]);
+        }
+    }
+
+    execvp(argv[0], argv);
+    int e = errno;   /* only reached if exec failed */
+
+    for (int sig = 1; sig < NSIG; sig++) {
+        if (sig != SIGKILL && sig != SIGSTOP) {
+            sigaction(sig, &old_actions[sig], NULL);
+        }
+    }
+    sigprocmask(SIG_SETMASK, &old_mask, NULL);
+
+    for (size_t i = 0; i < nenv; i++) {
+        if (saved_env[i]) {
+            gb_setenv(exec_env->as.record.fields[i].name, saved_env[i]);
+            free(saved_env[i]);
+        } else {
+            gb_unsetenv(exec_env->as.record.fields[i].name);
+        }
+    }
+    free(saved_env);
+    if (old_cwd) {
+        if (chdir(old_cwd) != 0) { /* the raise below still says why exec failed */ }
+        free(old_cwd);
+    }
+    char msg[320];
+    snprintf(msg, sizeof(msg), "process.exec: could not execute '%s': %s",
+             cmd_f->value->as.string, strerror(e));
+    free(argv);
+    value_free(opts);
+    return process_raise(msg);
+#endif
+}
+
 static Value process_eval_call(AstExpr *expr) {
     if (CALL_IS(expr, run)) {
         return process_do_run(expr);
+    }
+    if (CALL_IS(expr, exec)) {
+        return process_do_exec(expr);
     }
     if (CALL_IS(expr, which)) {
         return process_do_which(expr);
