@@ -21,6 +21,7 @@
 #      held to the modules its build reports. The proof that deps.list's names
 #      are real is this tier; without it they are only read.
 # GATE-LANE: exclusive -- installs into a scratch prefix with make install PREFIX=..., and the install path is compiled in, so it recompiles and relinks ./gbasic in this tree (its first gate, 2026-11-15, broke eight suites beside it)
+# GATE-ROUTINE: when ^install\.sh$ ^Makefile$ ^tools/(deps|check-deps) ^tests/run_install_script\.sh$ -- installs into a scratch prefix; a routine gate runs it when the installer, its dependency list or the build moved
 . "$(dirname "$0")/portable.sh"   # GNU coreutils behaviour where the tools are BSD
 set -u
 cd "$(dirname "$0")/.."

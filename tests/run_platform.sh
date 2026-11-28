@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # GATE-LANE: exclusive -- runs `make clean` and rebuilds with each optional dependency switched OFF, so a suite beside it would test a different binary
+# GATE-ROUTINE: when ^Makefile$ HAVE_ ^tools/(deps|check-deps) ^tests/run_platform\.sh$ -- builds with each optional module switched off (9 minutes); a routine gate runs it when the build or a module guard moved, the daily full gate always
 # The PLATFORM LAYER (include/platform.h, src/platform_posix.c) and the build
 # configurations that reach it.
 #

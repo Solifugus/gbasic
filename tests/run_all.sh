@@ -84,6 +84,10 @@
 #                                    # QEMU): every timeout bound x50, speed
 #                                    # ceilings skipped as not measured
 #   RUN_MANUAL=1 tests/run_all.sh    # include the manual/very-slow tiers
+#   tests/run_all.sh --routine       # the ROUTINE gate (Matthew, 2026-11-28):
+#                                    # leaves out a suite marked GATE-ROUTINE
+#                                    # unless what changed since the last FULL
+#                                    # gate is what it guards; never gates a push
 #
 # Exit 0 only if every suite that ran passed. A suite that SKIPPED is reported
 # as such and does NOT count as a pass -- a green line that ran nothing is the
@@ -94,9 +98,11 @@ cd "$(dirname "$0")/.."
 
 filter=""
 changed_mode=0
+routine_mode=0
 for arg in "$@"; do
     case "$arg" in
         --changed) changed_mode=1 ;;
+        --routine) routine_mode=1 ;;
         --*) printf 'unknown option %s\n' "$arg" >&2; exit 1 ;;
         *) filter="$arg" ;;
     esac
@@ -167,6 +173,16 @@ lane_of() {
         *) printf 'malformed' ;;
     esac
 }
+
+# The commit under test, and whether the tree was clean when the gate began,
+# for the stamp at the end. The one tracked file the gate itself rewrites
+# (python's cache of decode_v3) does not make a tree dirty.
+gate_head="$(git rev-parse HEAD 2>/dev/null || true)"
+gate_clean=0
+if [ -n "$gate_head" ] && [ -z "$(git status --porcelain 2>/dev/null |
+        grep -v '__pycache__/decode_v3\.cpython')" ]; then
+    gate_clean=1
+fi
 
 if ! make >/dev/null; then
     printf 'FAIL: build failed\n'
@@ -269,6 +285,65 @@ selects_changed() {
     return 1
 }
 
+# ------------------------------------------------------------------ --routine
+# THE ROUTINE GATE (Matthew, 2026-11-28): work is committed and checked by it
+# as often as is useful, and PUSHED at most once a day, after a FULL gate (both
+# lanes, every suite) on the commit pushed -- tools/push_ready.sh checks that.
+# A suite whose cost is large and whose subject rarely moves says so beside
+# itself, as lanes are said:
+#
+#   # GATE-ROUTINE: when PATTERN [PATTERN ...] -- why
+#
+# and runs in a routine gate only when a file changed since the last full gate
+# matches one of the extended regular expressions, or, for the word HAVE_, when
+# the diff adds or removes a line holding `HAVE_` (an optional module's guard).
+# No marker: the suite always runs. "Since the last full gate" is from the
+# stamps below; with none, everything since upstream.
+stamp_dir="$(git rev-parse --git-dir 2>/dev/null)"
+stamp_lane="lane1"
+[ "${GBASIC_COMPILE:-}" = "all" ] && stamp_lane="lane2"
+stamp_of() { cat "$stamp_dir/gbasic-gate-$1" 2>/dev/null || true; }
+routine_skipped=0
+if [ "$routine_mode" = "1" ]; then
+    # GATE_ROUTINE_BASE names the base instead, so the leaving-out can be
+    # exercised (as GATE_BASE does for --changed)
+    rbase="${GATE_ROUTINE_BASE:-}"
+    s1="$(stamp_of lane1)"; s2="$(stamp_of lane2)"
+    if [ -n "$rbase" ]; then
+        :
+    elif [ -n "$s1" ] && [ "$s1" = "$s2" ] && git cat-file -e "$s1^{commit}" 2>/dev/null; then
+        rbase="$s1"
+    else
+        for cand in '@{upstream}' origin/master master; do
+            if git rev-parse --verify --quiet "$cand" >/dev/null 2>&1; then rbase="$cand"; break; fi
+        done
+    fi
+    rchanged="$( { git status --porcelain 2>/dev/null | sed 's/^...//' | sed 's/.* -> //'
+                   [ -n "$rbase" ] && git diff --name-only "$rbase" 2>/dev/null
+                 } | sed '/^$/d' | sort -u )"
+    rhave=0
+    { [ -n "$rbase" ] && git diff "$rbase" 2>/dev/null || git diff 2>/dev/null; } |
+        grep -qE '^[+-][^+-].*HAVE_' && rhave=1
+    printf -- '-- ROUTINE gate: changes since %s --\n' "${rbase:-nothing}"
+fi
+# 0 when the suite should run in this routine gate, 1 when it is left out
+routine_leaves_out() {
+    local path="$1" line pats p f
+    line="$(grep -m1 -E '^# GATE-ROUTINE: when ' "$path" 2>/dev/null)" || return 1
+    pats="${line#*when }"
+    pats="${pats%% -- *}"
+    for p in $pats; do
+        if [ "$p" = "HAVE_" ]; then
+            [ "$rhave" = "1" ] && return 1
+            continue
+        fi
+        while IFS= read -r f; do
+            [ -n "$f" ] && printf '%s\n' "$f" | grep -qE "$p" && return 1
+        done <<< "$rchanged"
+    done
+    return 0
+}
+
 # ---------------------------------------------------------------- partition
 par=(); ser=(); exc=()
 excluded=0
@@ -287,6 +362,12 @@ for path in tests/run_*.sh; do
     fi
     if [ "$changed_mode" = "1" ] && ! selects_changed "$path"; then
         narrowed=$((narrowed + 1))
+        continue
+    fi
+    if [ "$routine_mode" = "1" ] && routine_leaves_out "$path"; then
+        printf '%-32s ROUTINE (left out: %s)\n' "${name%.sh}" \
+            "$(grep -m1 -E '^# GATE-ROUTINE: when ' "$path" | sed 's/.* -- //')"
+        routine_skipped=$((routine_skipped + 1))
         continue
     fi
     case "$(lane_of "$path")" in
@@ -616,6 +697,11 @@ if [ "${#times[@]}" -gt 0 ]; then
     fi
 fi
 
+if [ "$routine_mode" = "1" ]; then
+    printf '\n*** THE ROUTINE GATE, NOT THE FULL ONE: %d suite(s) left out, and no lane 2.\n' "$routine_skipped"
+    printf '*** A push needs both lanes of the full gate on the commit pushed (tools/push_ready.sh).\n'
+fi
+
 printf '\n%d passed, %d failed, %d skipped entirely' "$pass" "$fail" "$skip"
 [ "$excluded" -gt 0 ] && printf ', %d manual excluded' "$excluded"
 printf '\n'
@@ -627,6 +713,15 @@ if [ "$fail" -gt 0 ]; then
     printf 'failed: %s\n' "${failed_names[*]}"
     printf 'logs in %s\n' "$logdir"
     exit 1
+fi
+
+# THE STAMP: this lane of the FULL gate passed on this commit. Only an
+# unfiltered, unnarrowed, non-routine run of a tree that was clean when it
+# started (`gate_clean`), so the commit is exactly what was tested.
+if [ -z "$filter" ] && [ "$changed_mode" = "0" ] && [ "$routine_mode" = "0" ] &&
+   [ "$narrowed" = "0" ] && [ "${gate_clean:-0}" = "1" ] && [ -n "$stamp_dir" ]; then
+    printf '%s\n' "$gate_head" >"$stamp_dir/gbasic-gate-$stamp_lane"
+    printf 'stamp: %s of the full gate passed on %s\n' "$stamp_lane" "$(printf '%s' "$gate_head" | cut -c1-10)"
 fi
 
 # Only if we made it -- see the note where $logdir is chosen.
