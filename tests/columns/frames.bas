@@ -105,6 +105,14 @@ program main(args)
         end if
         rows = frame_to_rows(f)
         cut = mod(s, 30)
+        ' a value the column holds, so equality is met: <= and < differ only there
+        pick = cut
+        for each x in qty
+            if not is_unknown(x) then
+                pick = x
+                break
+            end if
+        next
         answers = []
         append(answers, [frame_to_rows(f[.qty >= cut]), rows[.qty >= cut]])
         append(answers, [frame_to_rows(f[.qty = 7]), rows[.qty = 7]])
@@ -117,6 +125,14 @@ program main(args)
         append(answers, [frame_to_rows(f[.paid and .qty > 10]), rows[.paid and .qty > 10]])
         append(answers, [frame_to_rows(f[.paid or .region = "East"]), rows[.paid or .region = "East"]])
         append(answers, [frame_to_rows(f[.qty > 5, .price <= 20, not .paid]), rows[.qty > 5, .price <= 20, not .paid]])
+        ' inside brackets false and unknown both drop a row, so a wrong and/or table
+        ' shows only under a `not`; and <= differs from < only at equality
+        append(answers, [frame_to_rows(f[not (.paid and .qty > 10)]), rows[not (.paid and .qty > 10)]])
+        append(answers, [frame_to_rows(f[not (.paid or .region = "East")]), rows[not (.paid or .region = "East")]])
+        append(answers, [frame_to_rows(f[.qty <= pick]), rows[.qty <= pick]])
+        append(answers, [frame_to_rows(f[pick >= .qty]), rows[pick >= .qty]])
+        append(answers, [frame_to_rows(f[.qty = pick]), rows[.qty = pick]])
+        append(answers, [frame_to_rows(f[.region <= "West"]), rows[.region <= "West"]])
         append(answers, [frame_to_rows(f[.qty * 2 > cut]), rows[.qty * 2 > cut]])
         append(answers, [frame_to_rows(f[.qty > .price]), rows[.qty > .price]])
         append(answers, [frame_to_rows(f[is_unknown(.region)]), rows[is_unknown(.region)]])
