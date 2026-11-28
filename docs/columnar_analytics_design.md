@@ -1,6 +1,6 @@
 # Columnar analytics: what is slow, measured, and what to build
 
-**Status: Partial.** §5 A and B are built (run_frame, run_csv); C does not exist. Both B and C come before 1.0 (Matthew, 2026-11-28). §2–§4 are measurements, rerun
+**Status: Partial.** §5 A and B are built (run_frame, run_csv); C does not exist, and §8 is its design for review. Both B and C come before 1.0 (Matthew, 2026-11-28). §2–§4 are measurements, rerun
 with `tools/bench_analytics/run.sh WORKDIR`.
 
 Matthew, 2026-11-27: "the item that bothers me most is Numeric speed on large
@@ -193,3 +193,93 @@ at any time.
   and `join` refuses numbers.
 - **No sub-second clock** in gBASIC (by design), so every gBASIC time here is
   measured from outside the process.
+## 8. C, designed: the packed column (for review before building)
+
+Matthew, 2026-11-28: B and C both before 1.0. This section is C's shape, with
+the choices that are his marked **Q**.
+
+### 8.1 What a column is
+
+A value of its own kind, `column`, holding N elements of ONE element type,
+packed, immutable and shared by reference count, as a vector is
+(docs/vectors_design.md). Reading an element gives exactly the gBASIC value an
+array would hold, so a program that indexes, loops or prints cannot tell a
+column from an array except by `type()`; what differs is the cost.
+
+| element type | packed as | an element reads as |
+|---|---|---|
+| exact integer | int64 | an exact number |
+| exact decimal, scale s | int64 of 10^-s units | an exact decimal (`2.50` stays `2.50`) |
+| double | float64 | a number |
+| money(CCY) | int64 minor units | money |
+| date, datetime | int64 days / seconds | a date / datetime |
+| boolean | one byte | true / false |
+| text | dictionary-coded: int32 into a table of distinct texts | text |
+
+Every type has a missing-value bitmap, so `unknown` and `nothing` survive.
+
+A number column is EXACT when every value it is made from is exact and fits
+(the scale is the widest one seen), and DOUBLE otherwise, so `column([1, 2.5])`
+is exact decimal, `column([1, 0.1 + 1e0])` double. That is gBASIC's own rule
+for arithmetic, applied once per column.
+
+### 8.2 Making one
+
+- `column(array)`: packs it, choosing the element type as above; an array of
+  mixed kinds (a number beside text) is refused, naming the first element
+  that differs. **Q1**: refuse, or fall back to an ordinary array?
+  (recommended: refuse; a column's point is one type)
+- `csv.columns(f, shape, { packed: true })`: B's frame with each column packed
+  by its field's type. **Q2**: should packing be the DEFAULT for csv.columns
+  with a shape (and `packed: false` ask for arrays)? (recommended: yes once C
+  ships; B's arrays were the step before)
+- G-SQL: `db.query(q, { columns: true })` answering a frame of columns.
+  **Q3**: in C's first increment, or after? (recommended: after; read side
+  first)
+
+### 8.3 Using one: no new grammar
+
+- `c[i]`, `len(c)`, `for each x in c`, `for each x, i in c`, `print c`
+  (renders as an array does), `array(c)` back to an array.
+- Elementwise `+ - * /` between two columns of one length, and with a single
+  value: `t.qty * t.price` is a column. Exactness as `+ - *` give it, division
+  double, as for numbers.
+- `sum`, `mean`, `min`, `max`, `count`, `median` and the percentiles take a
+  column and work in C, skipping absences as they do for arrays.
+- `=` on columns is the deep comparison it is everywhere (never elementwise),
+  so contains, find, unique and watchers keep their meaning.
+- A FRAME, a record whose fields are columns (or arrays) of one length, answers
+  the brackets and braces already in the language: `t[.region = "West", .qty
+  >= 10]` is the frame of the rows that pass, evaluated over the columns (a
+  comparison of a column with a constant, `and`, `or`, `not`, arithmetic, done
+  as one pass each in C; anything else row by row as today); `t{qty, price}` is
+  the frame of those columns, shared. **Q4**: today `[.cond]` on a record is
+  refused ("chooses rows of an array"); making a record of equal columns answer
+  it is the only change of meaning C needs. Acceptable? (recommended: yes; it
+  is the "filter of rows" door §6 keeps open)
+
+### 8.4 Grouping and joining
+
+Builtins over frames, by hash, in C:
+
+    g = group_by(t, "region", { total: ["sum", "amount"], n: ["count"] })
+    j = join_on(orders, customers, "customer", "id")
+
+**Q5**: names. `join` is text's and `group` reads as a noun; `group_by` and
+`join_on` are proposed, or keep them in frame.bas (`frame.summarize` /
+`frame.join` taking columns fast), which avoids new builtin names. (recommended:
+frame.bas's verbs, made fast for columns, so one vocabulary; builtins only if
+measurement says the library call costs too much)
+
+### 8.5 Increments
+
+1. The kind: number (exact int, exact decimal, double), text, date, boolean;
+   `column()`, indexing, loops, printing, `array()`, serialize v3 (a tag of its
+   own), sum/mean/min/max/count; elementwise arithmetic. Measured against the
+   benchmark's `filter` and `group` arithmetic.
+2. Frames answering `[.cond]` and `{a, b}` over columns.
+3. `csv.columns(..., { packed: true })` and frame.bas's verbs over columns.
+4. money, datetime; G-SQL answering columns.
+
+Each with a model test against the same program over arrays (every answer
+identical), as the vector oracle did.
