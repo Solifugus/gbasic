@@ -8336,6 +8336,16 @@ static const char *syntax_error_basic_word(gb_parse_ctx *ctx) {
             ? "`wend` is not gBASIC; a while ends with `end while`, two words"
             : "`endwhile` is not gBASIC; a while ends with `end while`, two words";
     }
+    /* VB's `do ... loop`: `loop until c` is gBASIC's `until c`, a certain fix;
+       a bare `loop` has none, since gBASIC's needs a condition */
+    if (strcmp(word, "loop") == 0 && strcmp(ctx->tok_word, "until") == 0) {
+        fix_offer(ctx, w, p, "");
+        return "`loop` is not gBASIC; a do ends with `until <condition>` alone: drop `loop`";
+    }
+    if (strcmp(word, "loop") == 0) {
+        return "`loop` is not gBASIC; a do ends with `until <condition>`, which runs the body "
+               "until it holds (or write `while <condition> ... end while`)";
+    }
     return NULL;
 }
 

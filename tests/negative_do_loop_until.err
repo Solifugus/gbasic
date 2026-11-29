@@ -1,1 +1,1 @@
-syntax error at tests/negative_do_loop_until.bas:5:6: unexpected `until`
+syntax error at tests/negative_do_loop_until.bas:5:6: `loop` is not gBASIC; a do ends with `until <condition>` alone: drop `loop`

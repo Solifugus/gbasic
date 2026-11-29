@@ -1,0 +1,1 @@
+syntax error at tests/negative_wend.bas:5:5: `wend` is not gBASIC; a while ends with `end while`, two words

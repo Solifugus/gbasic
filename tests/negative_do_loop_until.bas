@@ -1,5 +1,5 @@
-' The retired spelling. `loop` is an ordinary identifier now, so this fails at
-' `until` rather than at `loop`.
+' VB's spelling, `loop until`: named, and the fix (drop `loop`) offered;
+' `loop` is still an ordinary identifier elsewhere.
 do
     x = 1
 loop until true

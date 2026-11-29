@@ -404,6 +404,8 @@ cases=(
     negative_library_not_loaded
     negative_library_lacks_function
     negative_number_of_money
+    negative_wend
+    negative_do_loop
 )
 
 for name in "${cases[@]}"; do

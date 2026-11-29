@@ -424,7 +424,8 @@ spelled() {
     fi
 }
 spelled 'a stray )'         ')'                        'unexpected `)`, expecting end of file'
-spelled 'a keyword'         'do'$'\n''loop until x'    'unexpected `until`'
+spelled 'a keyword'         'print 1 until'            'unexpected `until`, expecting end of line'
+spelled "VB's loop until"    'do'$'\n''loop until x'    '`loop` is not gBASIC; a do ends with `until <condition>` alone: drop `loop`'
 spelled 'an assignment to a call' 'len(s) = 3'         'unexpected `=`, expecting end of line'
 spelled 'a name where error goes' 'print to stdout, 1' 'unexpected name, expecting `error`'
 

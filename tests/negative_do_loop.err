@@ -1,0 +1,1 @@
+syntax error at tests/negative_do_loop.bas:5:5: `loop` is not gBASIC; a do ends with `until <condition>`, which runs the body until it holds (or write `while <condition> ... end while`)

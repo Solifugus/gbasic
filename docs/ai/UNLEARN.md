@@ -680,6 +680,98 @@ gBASIC function now warns, because a function cannot change its caller — so
 `pool_tick(p)` for effect does nothing at all. Builtins (`append`) and
 `return nothing` are exempt.
 
+## The newer features (2026-11): what surprises
+
+Each checked against the binary on 2026-11-29; each one-line snippet is the
+form that works.
+
+- **A missing field raises; a missing key in brackets answers `unknown`.**
+  `r.zz` on a record without `zz` raises `unknown record field: zz`;
+  `r["zz"]` answers `unknown`, which `is_unknown` tests. Use the brackets (or
+  `has(r, "zz")`) when the field may be absent.
+
+  ```basic
+  r = { a: 1 }
+  print is_unknown(r["zz"])     ' true
+  print has(r, "zz")            ' false
+  ```
+
+- **A column is not an array under `=`.** `column([1, 2]) = [1, 2]` is
+  `false`; compare `array(c)`. `serialize` gives a column its array's bytes,
+  so compare `type()` too when that matters.
+
+  ```basic
+  c = column([1, 2])
+  print array(c) = [1, 2]       ' true
+  print type(c)                 ' column
+  ```
+
+- **Options come after the parameters**: `gsql.query(db, q, [], { columns: true })`
+  answers a frame of columns. A record in the parameters' place, for a
+  statement that reads no such `:name`, is refused saying where options go.
+- **A parsed XML node takes the xml verbs as methods** (`doc.find("item").text()`,
+  `node.attr("id")`), but **a find that matches nothing answers `unknown`**,
+  and a method on it is refused: test with `is_unknown` first. A record built
+  by hand with the same fields has no methods, nor has a node after
+  `serialize` (an actor's message) or `merge`; the module form
+  (`xml.find(node, path)`) takes either.
+
+  ```basic
+  load xml
+  doc = xml.parse("<o><i n='1'>a</i></o>")
+  hit = doc.find("i")
+  if not is_unknown(hit) then
+      print hit.attr("n") + " " + hit.text()   ' 1 a
+  end if
+  ```
+
+- **Money does not become a number by itself.** `number(m)` is refused and
+  says the route: `number(money.text(m))`, every digit. Arithmetic on the
+  money itself stays exact, so convert only at the edge.
+
+  ```basic
+  m {USD}= 2.50
+  print number(money.text(m)) * 2   ' 5
+  ```
+
+- **A variable holding a function wins the call** over a builtin or a
+  function of the same name (Matthew's ruling, 2026-11-27): after
+  `len = double`, `len(4)` calls `double`. Do not name a function-valued
+  variable after a builtin you still mean to call.
+- **A line continues** inside an open `(`, `[` or `{`, and after a line's
+  last binary operator (`x = 1 +` then `2` on the next line). Not after `=`,
+  and not after a dot.
+
+  ```basic
+  total = 1 +
+      2
+  print total                   ' 3
+  ```
+
+- **`wait until <cond> [for <limit>]`** runs the event loop from inside a
+  function until the condition holds; it raises on the limit. It is a
+  statement, not a function.
+- **Loops: `while ... end while`, `do ... until`, `for i = 1 to n ... next`,
+  `for each x in xs ... next`.** `wend`, `endwhile` and `loop` are not
+  gBASIC, and each is refused by name: `wend` and `endwhile` with the fix
+  `end while`, `loop until c` with the fix `until c`.
+- **`llm` prices are per million tokens**, `{ input, output, cache_read,
+  cache_write }`, and `llm.cost` answers `unknown` when a count or a needed
+  price is missing rather than a cost that is too low. Money keeps 1e-6 USD,
+  so price a run from its SUMMED usage (`llm.add_usage`), not by adding
+  per-call costs.
+- **A SOAP fault's code is `error.details.fault`**, not `error.code`: a raised
+  record's `code` field becomes `error.code` itself, so `soap` names it
+  `fault` (`subfault`, `reason`, `actor`, `detail`, `status`, `version`
+  beside it).
+- **`gbasic --gsql DB` is a SQL prompt**, and it handles `BEGIN`, `COMMIT`
+  and `ROLLBACK` itself: G-SQL refuses them as SQL text in a program (use
+  `db.begin()`, `db.commit()`, `db.rollback()`), and one request is one
+  statement.
+- **`distance(a, b, metric)` is smaller-is-nearer for all three metrics**,
+  `"ip"` included (it is the negative inner product, as pgvector's `<#>`). A
+  vector is immutable: build a new one from `array(v)`.
+
 ## Performance traps (correctness-adjacent)
 
 - **Building a string by repeated `+` is O(n²)** — each concatenation allocates
@@ -720,7 +812,7 @@ gBASIC function now warns, because a function cannot change its caller — so
 ---
 
 Negative knowledge in one line each — feature you expect → gBASIC instead:
-numeric `for` → `for each`; `<>` → `!=`; `a % b` → `mod(a, b)` (floored);
+`wend` → `end while`; `<>` → `!=`; `a % b` → `mod(a, b)` (floored);
 `&` → `+`; `rem`/`//` → `'`; `let x = 1` → `x = 1`; `dim x` → just assign; `s[i]` → `mid(s,i,1)`;
 `print a, b` → `print(string(a)+" "+string(b))`; exception catch → `on error goto next` + `if error then`;
 `print #f` / stderr redirect → `print to error x`.
