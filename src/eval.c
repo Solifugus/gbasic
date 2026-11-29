@@ -3417,7 +3417,16 @@ typedef struct {
      * and `encode` (which read the fields) never see it, and a builtin
      * building a NEW record (merge, remove_key) answers a plain one. */
     const struct GbShape *shape;
+    /* WHICH NATIVE MODULE MADE THE RECORD, or RECORD_NATIVE_NONE: kept beside
+     * the shape for the same reasons (copies share it, `=` and `encode` never
+     * see it, a builtin's new record is plain). A parsed XML node is marked,
+     * so `node.find(path)` is `xml.find(node, path)` (handle_method_module);
+     * a record built by hand with the same fields is not, so nothing is
+     * guessed from field names (Matthew, 2026-11-29). */
+    unsigned char native;
 } RecordHeader;
+
+enum { RECORD_NATIVE_NONE = 0, RECORD_NATIVE_XML_NODE = 1 };
 
 #define RECORD_HEADER_SIZE (sizeof(RecordHeader))
 
@@ -3473,6 +3482,7 @@ static RecordField *record_fields_adopt(RecordField *fields, size_t count) {
     header->indexed = 0;
     header->buckets = NULL;
     header->shape = NULL;
+    header->native = RECORD_NATIVE_NONE;
     RecordField *slots = (RecordField *)(void *)(block + RECORD_HEADER_SIZE);
     memcpy(slots, fields, sizeof(RecordField) * count);
     free(fields);
@@ -3541,6 +3551,7 @@ static RecordField *record_fields_reserve(RecordField *fields, size_t need) {
         header->indexed = 0;
         header->buckets = NULL;
         header->shape = NULL;
+        header->native = RECORD_NATIVE_NONE;
     }
     header->capacity = newcap;
     return (RecordField *)(void *)(grown + RECORD_HEADER_SIZE);
@@ -3564,6 +3575,19 @@ static const struct GbShape *record_shape(const Value *value) {
 static void record_shape_set(Value *value, const struct GbShape *shape) {
     if (value->kind == VALUE_RECORD && value->as.record.fields) {
         record_header(value->as.record.fields)->shape = shape;
+    }
+}
+
+/* the native module that made a record (RECORD_NATIVE_*), NONE for any other */
+static int record_native(const Value *value) {
+    return value->kind == VALUE_RECORD && value->as.record.fields
+        ? record_header(value->as.record.fields)->native : RECORD_NATIVE_NONE;
+}
+
+/* mark a record as a native module's; the fields must be this value's own */
+static void record_native_set(Value *value, int native) {
+    if (value->kind == VALUE_RECORD && value->as.record.fields) {
+        record_header(value->as.record.fields)->native = (unsigned char)native;
     }
 }
 
@@ -8145,9 +8169,11 @@ static void record_ensure_unique(Value *record) {
         copy[i].value = shared[i].value;
     }
     const struct GbShape *shape = record_header(shared)->shape;
+    int native = record_header(shared)->native;
     record_header(shared)->refs--;
     record->as.record.fields = record_fields_adopt(copy, count);
     record_shape_set(record, shape);
+    record_native_set(record, native);
 }
 
 /* Find a field, handing back a writable pointer into the record.
@@ -36444,6 +36470,9 @@ static const char *handle_method_module(const Value *v) {
     case VALUE_WORKBOOK:         return "xlsx";
     default:                     break;
     }
+    if (record_native(v) == RECORD_NATIVE_XML_NODE) {
+        return "xml";
+    }
     if (v->kind == VALUE_RECORD) {
         RecordField *kind = record_find((Value *)v, "kind");
         if (kind && kind->value->kind == VALUE_STRING &&
@@ -36534,6 +36563,18 @@ static int assign_target_is_path(const AstExpr *target) {
 }
 #endif
 
+/* A receiver that names a place: a variable, or fields and indexes of one.
+ * `doc.find_all("i")[1].text()` and `(x)[0].m()` start at a value, not a
+ * place, and are evaluated instead: resolved as a place they were refused as
+ * "invalid assignment target" (2026-11-29, met as the XML node methods). */
+static int receiver_is_place(const AstExpr *recv) {
+    const AstExpr *e = recv;
+    while (e->kind == AST_EXPR_FIELD || e->kind == AST_EXPR_INDEX) {
+        e = e->kind == AST_EXPR_FIELD ? e->as.field.object : e->as.index.array;
+    }
+    return e->kind == AST_EXPR_IDENT;
+}
+
 static Value eval_method_call(AstExpr *expr) {
     AstExpr *recv = expr->as.call.receiver;
     const char *method = expr->as.call.name;
@@ -36563,8 +36604,7 @@ static Value eval_method_call(AstExpr *expr) {
         have_temp = 1;
     } else
 #endif
-    if (!library_block && (recv->kind == AST_EXPR_IDENT || recv->kind == AST_EXPR_FIELD ||
-        recv->kind == AST_EXPR_INDEX)) {
+    if (!library_block && receiver_is_place(recv)) {
         ref = resolve_lvalue_ref(recv);   /* evaluates index subexprs once; raises on error */
         if (!ref) {
             return value_null();
@@ -36627,9 +36667,16 @@ static Value eval_method_call(AstExpr *expr) {
         return value_null();
     }
 
-    char message[256];
-    snprintf(message, sizeof(message),
-             "value of kind '%s' is not method-callable", value_kind_name(ref->kind));
+    char message[320];
+    if (ref->kind == VALUE_UNKNOWN) {
+        /* most often a find that matched nothing: say what to do about it */
+        snprintf(message, sizeof(message),
+                 "the receiver is unknown, which has no methods, so .%s() cannot be called on it: a find that matched "
+                 "nothing answers unknown; check it with is_unknown first", method);
+    } else {
+        snprintf(message, sizeof(message),
+                 "value of kind '%s' is not method-callable", value_kind_name(ref->kind));
+    }
     runtime_error_raise(message, 1003, "invalid function call");
     if (have_temp) value_free(temp);
     return value_null();
@@ -39027,6 +39074,17 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
                         return value_null();
                     }
                 }
+            }
+            /* `n.text()` with n holding unknown: most often a find that
+             * matched nothing, as eval_method_call says for `f().text()` */
+            Symbol *held = env_find_known(CALL_LIBRARY_KEY(expr));
+            if (held && held->value.kind == VALUE_UNKNOWN) {
+                snprintf(message, sizeof(message),
+                         "%s is unknown, which has no methods, so .%s() cannot be called on it: a find "
+                         "that matched nothing answers unknown; check it with is_unknown first",
+                         expr->as.call.library, expr->as.call.name);
+                runtime_error_raise(message, 1003, "invalid function call");
+                return value_null();
             }
             /* The qualified half of the same change: with no alias hint to
              * offer, this is simply a name the named library or module does

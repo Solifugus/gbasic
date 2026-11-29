@@ -18,6 +18,12 @@
 #   more        sqlite, an xml reader, a process, an http handle (to a port
 #               nothing listens on, so no network) and an xlsx workbook, each
 #               method beside its module form
+#   nodes       a parsed XML node, a record the xml module MADE, takes its
+#               verbs (2026-11-29): each beside its module form, nodes from
+#               every builder, every receiver form (a call's index, a chain,
+#               a field), a record built by hand with the same fields given
+#               none and still `=` to the node, serialize and merge answering
+#               plain records, a method on a missed find said
 #   conn        an odbc connection over the SQLite3 driver, an ldap one bound
 #               to a port nothing listens on (`unreachable`, as a value)
 #   qt          a window opened, written, read, set, invoked and closed through
@@ -145,6 +151,16 @@ else
     else
         verdict "more" "$work/m.out" "$rc" 8
     fi
+fi
+
+printf 'TIER nodes: a parsed XML node takes the xml verbs\n'
+printf 'load xml\nprint "loaded"\n' > "$work/nprobe.bas"
+if ! nprobe=$(./gbasic "$work/nprobe.bas" 2>&1) || [ "$nprobe" != loaded ]; then
+    printf '  SKIP nodes (this build lacks xml: %s -- node methods were NOT measured)\n' "$nprobe"
+else
+    mkdir -p "$work/n"
+    timeout -k 5 60 ./gbasic tests/handle_methods/node_methods.bas "$work/n" >"$work/n.out" 2>&1
+    verdict "nodes" "$work/n.out" "$?" 37
 fi
 
 printf 'TIER conn: an odbc and an ldap connection\n'

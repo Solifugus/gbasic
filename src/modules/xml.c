@@ -586,6 +586,7 @@ static int xml_element_to_record(xmlNode *elem, int depth, int keep_space,
         }
     }
 
+    record_native_set(&rec, RECORD_NATIVE_XML_NODE);   /* node.find(...) is xml.find(node, ...) */
     *out = rec;
     return 1;
 }
