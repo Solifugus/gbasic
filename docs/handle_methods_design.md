@@ -19,6 +19,7 @@ What was missing was a method on a **handle**: a connection, a block, a window. 
 | a `window` declaration | `qt` | `app.read("who", "text")`, `app.set("save", "enabled", false)`, `app.open()` |
 | a `sqlite`, `pg`, `odbc` or `ldap` connection | that module | `db.query(sql)`, `db.exec(sql, params)`, `dir.bind(dn, password)` |
 | an `xml` reader | `xml` | `rd.skip_to("b")`, `rd.subtree()`, `rd.close()` |
+| a parsed XML node (`xml.parse`, `parse_file`, `parse_html`, a reader's `subtree`, and every node they hold) | `xml` | `doc.find("item")`, `node.attr("id")`, `node.text()`, `doc.find_all("item")`, `doc.encode()` |
 | a process | `process` | `p.poll()`, `p.read()`, `p.wait()`, `p.stop()` |
 | an `http` handle | `http` | `h.poll()`, `h.read()`, `h.wait()` |
 | an `xlsx` workbook | `xlsx` | `wb.sheets()`, `wb.cells("Sheet1")`, `wb.save(path)` |
@@ -30,6 +31,8 @@ What was missing was a method on a **handle**: a connection, a block, a window. 
 - **The variable wins.** A variable named `qt` or `gsql` holding a record or a handle is a receiver, as a record variable already was.
 
 A window is a record (`kind: "window"`), not an opaque handle, so its methods come from that kind. The same rule can serve any record a module makes and recognises.
+
+**An XML node is a record the module MADE** (2026-11-29, Matthew): `xml_element_to_record` marks it in the record's header (`RECORD_NATIVE_XML_NODE`, beside the shape), and a copy keeps the mark as it keeps a shape. Nothing is guessed from fields: a record built by hand with `name`, `qname`, `ns`, `attrs` and `children` is still `=` to the node and encodes the same, and has no methods. A builtin's NEW record (`merge`) is plain, and so is a node through `serialize` (an actor's message included): it travels as the record it is, as a column travels as its array. The module form takes either.
 
 ## 3. Not yet
 

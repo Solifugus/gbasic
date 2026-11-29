@@ -16,6 +16,13 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A parsed XML node takes the xml verbs as methods** (2026-11-29):
+  `doc.find("item").text()`, `node.attr("id")`, `doc.find_all("i")`,
+  `doc.encode()`, as the reference already documented them (they raised). A
+  record built by hand with the same fields gets none. Also: a method on a
+  receiver starting at a value (`f()[1].m()`) is no longer refused as
+  "invalid assignment target", and one on `unknown` says a missed find
+  answers unknown.
 - **`gsql.dump`, `gsql.restore` and `gsql.backup` take a file or directory
   value** (2026-11-29): `db.dump(temp_file())`, `db.restore({file}"shop.sql")`,
   `db.backup({dir}"copy.gsql")`, as the whole-file verbs do; text still works.

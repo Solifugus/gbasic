@@ -14518,6 +14518,12 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   `children`), not a handle, so h.verb() = module.verb(h) does not reach it.
   run_doc_examples runs reference.md in parse mode only, so nothing caught it.
 - **Workaround:** `xml.find(doc, "item")`, `xml.attr(doc, "id")`,
-  `xml.text(node)`. OPEN (Matthew's call): make a node answer those methods
-  (it would be the one record kind with verbs), or write the section in the
-  module form.
+  `xml.text(node)`. RESOLVED the same day (Matthew: make the node answer
+  them): a record the xml module made is marked in its header, and takes the
+  xml verbs as methods; one built by hand with the same fields does not
+  (run_handle_methods tier nodes). Building it found two more: a method on a
+  receiver that starts at a value (`doc.find_all("i")[1].text()`) was refused
+  as "invalid assignment target", now evaluated; and a method on a missed
+  find said only "value of kind 'unknown' is not method-callable", now how
+  to check it. Still open: reference.md's blocks are only parsed, never run
+  (to be counted before anything changes).

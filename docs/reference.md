@@ -5629,8 +5629,16 @@ Navigation (a *path* is a `/`-separated chain of child element names):
 - `node.attr(name[, default])` (`xml.attr`) — an attribute value as a string; returns
   `default` (or `unknown`) when the attribute is absent.
 - `node.text()` (`xml.text`) — the node's text content, trimmed. Given `unknown`, which is what a missed find answers, it raises rather than answering `""`. It also raises for anything that is not an element or a text child.
-- `xml.encode(node[, pretty])` — serialize a node back to an XML string; pass
+- `node.encode([pretty])` (`xml.encode`) — serialize a node back to an XML string; pass
   `true` to pretty-print.
+
+A node is a record (`name`, `qname`, `ns`, `attrs`, `children`) that the
+module made, so it takes these as methods, on any receiver: `doc.find("box").find("item").text()`,
+`doc.find_all("item")[1].attr("n")`, `doc.children[0].text()`. The module form
+(`xml.find(node, path)`) is the same call. A record built by hand with the
+same fields is `=` to the node but has no methods, and neither has a node
+after `serialize` (so after an actor's message) or `merge`: use the module
+form there. A method on a missed find (`unknown`) is refused saying so.
 - `xml.canonicalize(text[, options])` — the canonical bytes of a document, or
   of one element of it, as XML-DSig signs them: Exclusive XML Canonicalization
   1.0 by default, Canonical XML 1.0 with `exclusive: false`. It takes the
