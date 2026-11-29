@@ -12,7 +12,7 @@ warned: csv.columns: column 'extra' of the header on line 1 matches no field of 
 number money datetime
 true
 true
-column column array array
+column column column column
 column
 array array
 true

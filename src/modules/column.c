@@ -18,6 +18,70 @@ static GbColumn *column_new(GbColumnType type) {
     return c;
 }
 
+/* numbers, money and datetimes keep a tag per element; text and booleans an
+   index or 0/1 with the absences negative */
+static int column_tagged(const GbColumn *c) {
+    return c->type != GB_COL_TEXT && c->type != GB_COL_BOOL;
+}
+
+/* an empty column of c's type, with its currency and its texts at the same
+   indices (taking rows from c) */
+static GbColumn *column_new_like(const GbColumn *c) {
+    GbColumn *k = column_new(c->type);
+    k->currency = c->currency;
+    k->exponent = c->exponent;
+    if (c->type == GB_COL_TEXT && c->ntext) {
+        k->text = malloc(c->ntext * sizeof *k->text);
+        k->text_len = malloc(c->ntext * sizeof *k->text_len);
+        if (!k->text || !k->text_len) {
+            abort();
+        }
+        for (size_t t = 0; t < c->ntext; t++) {
+            k->text[t] = malloc(c->text_len[t] + 1);
+            if (!k->text[t]) {
+                abort();
+            }
+            memcpy(k->text[t], c->text[t], c->text_len[t] + 1);
+            k->text_len[t] = c->text_len[t];
+        }
+        k->ntext = k->text_cap = c->ntext;
+    }
+    return k;
+}
+
+/* A date or time as one integer, its fields from the year down in bit fields
+ * (month 4 bits, day 5, hour 5, minute 6, second 6), so the integers order as
+ * the fields do; its precision and whether it is a time of day alone are the
+ * tag. 0 when a field is outside what the packing holds: such a value is not
+ * put in a column (it stays an array), so every element reads back exactly. */
+#define GB_DT_YEAR_UNIT (INT64_C(1) << 26)
+static int column_datetime_pack(const DateTime *d, int64_t *v, unsigned char *tag) {
+    if (d->month < 0 || d->month > 15 || d->day < 0 || d->day > 31 || d->hour < 0 || d->hour > 31 ||
+        d->minute < 0 || d->minute > 63 || d->second < 0 || d->second > 63 ||
+        d->precision < PREC_YEAR || d->precision > PREC_SECOND || (d->time_only != 0 && d->time_only != 1)) {
+        return 0;
+    }
+    *v = (int64_t)d->year * GB_DT_YEAR_UNIT + ((int64_t)d->month << 22) + ((int64_t)d->day << 17) +
+         ((int64_t)d->hour << 12) + ((int64_t)d->minute << 6) + d->second;
+    *tag = (unsigned char)(d->precision + (d->time_only ? 8 : 0));
+    return 1;
+}
+
+static DateTime column_datetime_unpack(int64_t v, unsigned char tag) {
+    DateTime d;
+    memset(&d, 0, sizeof d);
+    int64_t rest = v & (GB_DT_YEAR_UNIT - 1);
+    d.year = (int)((v - rest) / GB_DT_YEAR_UNIT);
+    d.month = (int)(rest >> 22);
+    d.day = (int)((rest >> 17) & 31);
+    d.hour = (int)((rest >> 12) & 31);
+    d.minute = (int)((rest >> 6) & 63);
+    d.second = (int)(rest & 63);
+    d.time_only = tag >= 8;
+    d.precision = (DateTimePrecision)(tag & 7);
+    return d;
+}
+
 static void column_grow(GbColumn *c) {
     if (c->count < c->cap) {
         return;
@@ -28,7 +92,7 @@ static void column_grow(GbColumn *c) {
         abort();
     }
     c->v = v;
-    if (c->type == GB_COL_NUMBER) {
+    if (column_tagged(c)) {
         unsigned char *t = realloc(c->tag, cap);
         if (!t) {
             abort();
@@ -112,7 +176,7 @@ static void column_builder_init(ColumnBuilder *b, const char *verb) {
 
 static void column_put_absent(GbColumn *c, int nothing) {
     column_grow(c);
-    if (c->type == GB_COL_NUMBER) {
+    if (column_tagged(c)) {
         c->v[c->count] = 0;
         c->tag[c->count] = nothing ? GB_CN_NOTHING : GB_CN_UNKNOWN;
     } else {
@@ -121,13 +185,59 @@ static void column_put_absent(GbColumn *c, int nothing) {
     c->count++;
 }
 
-static const char *column_type_word(GbColumnType t) {
-    return t == GB_COL_NUMBER ? "numbers" : t == GB_COL_TEXT ? "text" : "true and false";
+static const char *column_type_word(const GbColumn *c, char *buf, size_t n) {
+    if (c->type == GB_COL_MONEY) {
+        snprintf(buf, n, "money in %s", currency_alpha_of(c->currency));
+        return buf;
+    }
+    return c->type == GB_COL_NUMBER ? "numbers" : c->type == GB_COL_TEXT ? "text"
+         : c->type == GB_COL_BOOL ? "true and false" : "dates and times";
+}
+
+/* what an element is, as a refusal names it: money by its currency */
+static const char *column_element_phrase(const Value *e, char *buf, size_t n) {
+    if (e->kind == VALUE_MONEY) {
+        snprintf(buf, n, "money in %s", currency_alpha_of(e->as.money.currency));
+        return buf;
+    }
+    return kind_phrase(e->kind, buf, n);
+}
+
+/* the column type a value goes in, and whether it goes in `c` (NULL: a new
+   column): 1 it fits, 0 it is of another type, -1 no column holds it */
+static int column_fits(const GbColumn *c, const Value *e, GbColumnType *want) {
+    int64_t v;
+    unsigned char tag;
+    switch (e->kind) {
+    case VALUE_NUMBER: *want = GB_COL_NUMBER; break;
+    case VALUE_STRING: *want = GB_COL_TEXT; break;
+    case VALUE_BOOL: *want = GB_COL_BOOL; break;
+    case VALUE_MONEY: *want = GB_COL_MONEY; break;
+    case VALUE_DATETIME:
+        if (!column_datetime_pack(&e->as.datetime, &v, &tag)) {
+            return -1;
+        }
+        *want = GB_COL_DATETIME;
+        break;
+    default:
+        return -1;
+    }
+    if (!c) {
+        return 1;
+    }
+    if (c->type != *want) {
+        return 0;
+    }
+    if (*want == GB_COL_MONEY &&
+        (c->currency != e->as.money.currency || c->exponent != e->as.money.exponent)) {
+        return 0;
+    }
+    return 1;
 }
 
 /* One more element. Takes ownership of `e`. Answers 0 having raised. */
 static int column_builder_put(ColumnBuilder *b, Value e, size_t index) {
-    char phrase[48];
+    char phrase[48], held[48];
     if (e.kind == VALUE_UNKNOWN || e.kind == VALUE_NULL) {
         int nothing = e.kind == VALUE_NULL;
         if (b->c) {
@@ -143,29 +253,34 @@ static int column_builder_put(ColumnBuilder *b, Value e, size_t index) {
         return 1;
     }
     GbColumnType want;
-    if (e.kind == VALUE_NUMBER) {
-        want = GB_COL_NUMBER;
-    } else if (e.kind == VALUE_STRING) {
-        want = GB_COL_TEXT;
-    } else if (e.kind == VALUE_BOOL) {
-        want = GB_COL_BOOL;
-    } else {
-        raise_fmt(1003, "column", "%s: the element at index %zu is %s; a column holds numbers, "
-                  "text, or true and false", b->verb, index, kind_phrase(e.kind, phrase, sizeof phrase));
+    int fits = column_fits(b->c, &e, &want);
+    if (fits < 0) {
+        if (e.kind == VALUE_DATETIME) {
+            raise_fmt(1003, "column", "%s: the element at index %zu is a datetime outside what a "
+                      "column holds (a year beyond 2^37); an array holds it", b->verb, index);
+        } else {
+            raise_fmt(1003, "column", "%s: the element at index %zu is %s; a column holds numbers, "
+                      "text, true and false, money, or dates and times", b->verb, index,
+                      kind_phrase(e.kind, phrase, sizeof phrase));
+        }
         value_free(e);
         return 0;
     }
     if (!b->c) {
         b->c = column_new(want);
+        if (want == GB_COL_MONEY) {
+            b->c->currency = e.as.money.currency;
+            b->c->exponent = e.as.money.exponent;
+        }
         for (size_t i = 0; i < b->absences; i++) {
             column_put_absent(b->c, b->pending[i]);
         }
         free(b->pending);
         b->pending = NULL;
-    } else if (b->c->type != want) {
+    } else if (!fits) {
         raise_fmt(1003, "column", "%s: the element at index %zu is %s, and this column holds %s; "
-                  "a column holds one type", b->verb, index, kind_phrase(e.kind, phrase, sizeof phrase),
-                  column_type_word(b->c->type));
+                  "a column holds one type", b->verb, index, column_element_phrase(&e, phrase, sizeof phrase),
+                  column_type_word(b->c, held, sizeof held));
         value_free(e);
         return 0;
     }
@@ -184,6 +299,11 @@ static int column_builder_put(ColumnBuilder *b, Value e, size_t index) {
         }
     } else if (want == GB_COL_TEXT) {
         c->v[c->count] = column_intern(c, e.as.string, string_length(e.as.string));
+    } else if (want == GB_COL_MONEY) {
+        c->v[c->count] = e.as.money.units;
+        c->tag[c->count] = 0;
+    } else if (want == GB_COL_DATETIME) {
+        column_datetime_pack(&e.as.datetime, &c->v[c->count], &c->tag[c->count]);
     } else {
         c->v[c->count] = e.as.boolean ? 1 : 0;
     }
@@ -270,6 +390,24 @@ static Value column_get(const GbColumn *c, size_t i) {
         }
         return value_number_decimal(c->v[i], t);
     }
+    if (c->type == GB_COL_MONEY || c->type == GB_COL_DATETIME) {
+        unsigned char t = c->tag[i];
+        if (t == GB_CN_UNKNOWN) {
+            return value_unknown();
+        }
+        if (t == GB_CN_NOTHING) {
+            return value_null();
+        }
+        if (c->type == GB_COL_DATETIME) {
+            return value_datetime(column_datetime_unpack(c->v[i], t));
+        }
+        MoneyValue m;
+        memset(&m, 0, sizeof m);
+        m.units = c->v[i];
+        m.currency = c->currency;
+        m.exponent = c->exponent;
+        return value_money(m);
+    }
     if (c->v[i] == GB_COL_UNKNOWN) {
         return value_unknown();
     }
@@ -354,6 +492,8 @@ static int column_storage_equal(const GbColumn *a, const GbColumn *b) {
  * called with the same expression, so exactness, unknown propagating and
  * every refusal are the operator's own, never a copy that could drift. */
 static Value binary_apply(AstExpr *expr, Value left, Value right, int previous_line, int previous_column);
+static void column_gather_put_parts(ColumnGather *g, unsigned char tag, int64_t bits);
+static void column_gather_abandon(ColumnGather *g);
 
 /* a number as the column holds one: 1, or 0 for anything else */
 static int column_number_parts(Value v, unsigned char *tag, int64_t *bits) {
@@ -465,8 +605,9 @@ static Value column_binary(AstExpr *expr, int opc, Value left, Value right, int 
         return value_null();
     }
     size_t n = lc ? a->count : b->count;
-    ColumnBuilder out;
-    column_builder_init(&out, expr->as.binary.op);
+    /* the answers as a column when they fit one, as the array they form when
+       they do not (a date less a date is a duration, which no column holds) */
+    ColumnGather *out = column_gather_new(expr->as.binary.op);
     /* numbers on both sides: the packed parts, each side's scalar read once */
     int numeric = (!lc || a->type == GB_COL_NUMBER) && (!rc || b->type == GB_COL_NUMBER);
     unsigned char st = 0;
@@ -480,7 +621,7 @@ static Value column_binary(AstExpr *expr, int opc, Value left, Value right, int 
             int64_t rv;
             if (column_pair_fast(opc, lc ? a->tag[i] : st, lc ? a->v[i] : sv,
                                  rc ? b->tag[i] : st, rc ? b->v[i] : sv, &rt, &rv)) {
-                column_put_parts(&out, rt, rv);
+                column_gather_put_parts(out, rt, rv);
                 continue;
             }
         }
@@ -489,21 +630,16 @@ static Value column_binary(AstExpr *expr, int opc, Value left, Value right, int 
         Value r = binary_apply(expr, x, y, previous_line, previous_column);
         if (error_action_pending()) {
             value_free(r);
-            column_builder_abandon(&out);
+            column_gather_abandon(out);
             value_free(left);
             value_free(right);
             return value_null();
         }
-        if (!column_builder_put(&out, r, i)) {
-            column_builder_abandon(&out);
-            value_free(left);
-            value_free(right);
-            return value_null();
-        }
+        column_gather_put(out, r);
     }
     value_free(left);
     value_free(right);
-    return value_column(column_builder_finish(&out));
+    return column_gather_finish(out);
 }
 
 /* --- The aggregates, without the array: fast where every element agrees ----
@@ -812,32 +948,12 @@ static Value frame_keep(const Value *field, const unsigned char *keep, size_t n)
         return out;
     }
     const GbColumn *c = field->as.column;
-    GbColumn *k = column_new(c->type);
-    if (c->type == GB_COL_TEXT) {
-        for (size_t t = 0; t < c->ntext; t++) {   /* the same texts, the same indices */
-            if (k->ntext == k->text_cap) {
-                size_t cap = k->text_cap ? k->text_cap * 2 : 16;
-                k->text = realloc(k->text, cap * sizeof *k->text);
-                k->text_len = realloc(k->text_len, cap * sizeof *k->text_len);
-                if (!k->text || !k->text_len) {
-                    abort();
-                }
-                k->text_cap = cap;
-            }
-            k->text[k->ntext] = malloc(c->text_len[t] + 1);
-            if (!k->text[k->ntext]) {
-                abort();
-            }
-            memcpy(k->text[k->ntext], c->text[t], c->text_len[t] + 1);
-            k->text_len[k->ntext] = c->text_len[t];
-            k->ntext++;
-        }
-    }
+    GbColumn *k = column_new_like(c);   /* the same texts, the same indices */
     for (size_t i = 0; i < n; i++) {
         if (keep[i]) {
             column_grow(k);
             k->v[k->count] = c->v[i];
-            if (c->type == GB_COL_NUMBER) {
+            if (column_tagged(c)) {
                 k->tag[k->count] = c->tag[i];
             }
             k->count++;
@@ -907,8 +1023,8 @@ static Value frame_filter(Value frame, long rows, AstExpr *expr) {
 /* --- Gathering a column a value at a time (csv.columns) -----------------------
  * The values as a column when every one is a kind a column holds and all one
  * kind (absences anywhere), and otherwise as the array they form, with nothing
- * raised: csv.columns packs what it can (a date column stays an array until
- * columns hold dates). A builder while the values fit, and the array from the
+ * raised: csv.columns packs what it can (a column of money in two currencies
+ * stays an array). A builder while the values fit, and the array from the
  * first that does not, the built part read back into it, so the answer is
  * what packing the whole array would give; no array is made for a column. */
 struct ColumnGather {
@@ -938,20 +1054,8 @@ static void column_gather_put(ColumnGather *g, Value v) {
     g->count++;
     if (g->array.kind == VALUE_NULL) {
         GbColumnType want;
-        int fits = 1;
-        if (v.kind == VALUE_NUMBER) {
-            want = GB_COL_NUMBER;
-        } else if (v.kind == VALUE_STRING) {
-            want = GB_COL_TEXT;
-        } else if (v.kind == VALUE_BOOL) {
-            want = GB_COL_BOOL;
-        } else if (v.kind == VALUE_NULL || v.kind == VALUE_UNKNOWN) {
-            want = g->b.c ? g->b.c->type : GB_COL_NUMBER;
-        } else {
-            fits = 0;
-            want = GB_COL_NUMBER;
-        }
-        if (fits && (!g->b.c || g->b.c->type == want)) {
+        int fits = v.kind == VALUE_NULL || v.kind == VALUE_UNKNOWN || column_fits(g->b.c, &v, &want) == 1;
+        if (fits) {
             column_builder_put(&g->b, v, g->count - 1);
             return;
         }
@@ -978,6 +1082,32 @@ static void column_gather_put_text(ColumnGather *g, const char *s, size_t n) {
         return;
     }
     column_gather_put(g, value_string_n(s, n));
+}
+
+/* a number's parts, as column_put_parts puts them */
+static void column_gather_put_parts(ColumnGather *g, unsigned char tag, int64_t bits) {
+    if (g->array.kind == VALUE_NULL && (!g->b.c || g->b.c->type == GB_COL_NUMBER)) {
+        g->count++;
+        column_put_parts(&g->b, tag, bits);
+        return;
+    }
+    Value v;
+    if (tag == GB_CN_INT) {
+        v = value_number_exact(bits);
+    } else if (tag == GB_CN_DOUBLE) {
+        double d;
+        memcpy(&d, &bits, sizeof d);
+        v = value_number(d);
+    } else {
+        v = value_number_decimal(bits, tag);
+    }
+    column_gather_put(g, v);
+}
+
+static void column_gather_abandon(ColumnGather *g) {
+    column_builder_abandon(&g->b);
+    value_free(g->array);
+    free(g);
 }
 
 /* the column, or the array when the values did not fit one; frees g */

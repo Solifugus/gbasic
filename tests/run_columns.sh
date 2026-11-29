@@ -27,7 +27,19 @@
 #            serialize's bytes; the first draft compared exact with double as
 #            doubles, and this tier found it), and a filter pass over a million
 #            rows at least 2x the same filter over an array of records
-#   valgrind basics and an oracle round
+#   typed    increment 4 (2026-11-29): money and datetimes. tests/columns/
+#            typed.bas: random money in dollars, yen and dinars (minor units 2,
+#            0 and 3; sub-cent amounts, amounts near money's edge, absences)
+#            and datetimes of every precision and times of day, read back, every
+#            operator a column takes three ways (a date less a date answers an
+#            array of durations, as no column holds one), sum/min/max, and a
+#            frame's conditions with every kept cell, each held to the arrays'
+#            answer as serialize's bytes, with floors on the census. Five
+#            perturbations (the exponent, a time of day, the tags a filter keeps,
+#            an absence's tag, a second's bits) each found; three of them passed
+#            the first draft, which made only dollars, no times, and compared
+#            only the kept row numbers
+#   valgrind basics, an oracle round and a typed round
 . "$(dirname "$0")/portable.sh"
 . "$(dirname "$0")/valgrind_tier.sh"
 set -u
@@ -58,6 +70,28 @@ for seed in 7 11 2026; do
 try:
     k = json.loads(sys.stdin.read()[len("kinds "):])
     print("ok" if all(k[x] >= 100 for x in ("unknown", "exact", "decimal", "double")) else "low " + str(k))
+except Exception as e:
+    print("unread " + str(e))' 2>/dev/null || echo "no python3")
+    case "$last" in
+        "checks "*", 0 differences")
+            if [ "$floors" = ok ] || [ "$floors" = "no python3" ]; then
+                pass "seed $seed: $last; $census"
+            else
+                fail "seed $seed: the generator made too few of a kind: $floors"
+            fi ;;
+        *) printf '%s\n' "$out" | grep '^DIFF' | head -8; fail "seed $seed: ${last:-no verdict}" ;;
+    esac
+done
+
+echo "TIER typed"
+for seed in 7 11 2026; do
+    out=$(timeout -k 5 600 ./gbasic tests/columns/typed.bas "$seed" 120 2>&1 </dev/null)
+    last=$(printf '%s\n' "$out" | tail -1)
+    census=$(printf '%s\n' "$out" | grep '^census ' | tail -1)
+    floors=$(printf '%s\n' "$census" | python3 -c 'import sys,json
+try:
+    k = json.loads(sys.stdin.read()[len("census "):])
+    print("ok" if all(k[x] >= 90 for x in ("money", "datetime", "absent", "answered", "refused")) and k["durations"] >= 50 and k["packed"] == 480 else "low " + str(k))
 except Exception as e:
     print("unread " + str(e))' 2>/dev/null || echo "no python3")
     case "$last" in
@@ -166,6 +200,13 @@ if vg_available; then
     else
         grep -E 'Invalid|definitely' "$work/vgo.err" | head -5
         fail "the oracle under valgrind"
+    fi
+    if vg_run ./gbasic tests/columns/typed.bas 7 12 >"$work/vgt.out" 2>"$work/vgt.err" </dev/null &&
+       tail -1 "$work/vgt.out" | grep -q ', 0 differences$'; then
+        pass "a typed round: no definite leak or invalid access ($(tail -1 "$work/vgt.out"))"
+    else
+        grep -E 'Invalid|definitely' "$work/vgt.err" | head -5
+        fail "the typed differential under valgrind"
     fi
 else
     printf '  SKIP valgrind (not installed -- memory was NOT measured)\n'

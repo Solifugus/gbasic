@@ -215,28 +215,12 @@ static Value frame_gather(const Value *field, const size_t *at, size_t m) {
         return value_array(items, m);
     }
     const GbColumn *c = field->as.column;
-    GbColumn *k = column_new(c->type);
-    if (c->type == GB_COL_TEXT && c->ntext) {
-        k->text = malloc(c->ntext * sizeof *k->text);
-        k->text_len = malloc(c->ntext * sizeof *k->text_len);
-        if (!k->text || !k->text_len) {
-            abort();
-        }
-        for (size_t t = 0; t < c->ntext; t++) {
-            k->text[t] = malloc(c->text_len[t] + 1);
-            if (!k->text[t]) {
-                abort();
-            }
-            memcpy(k->text[t], c->text[t], c->text_len[t] + 1);
-            k->text_len[t] = c->text_len[t];
-        }
-        k->ntext = k->text_cap = c->ntext;
-    }
+    GbColumn *k = column_new_like(c);
     k->v = malloc((m ? m : 1) * sizeof *k->v);
     if (!k->v) {
         abort();
     }
-    if (c->type == GB_COL_NUMBER) {
+    if (column_tagged(c)) {
         k->tag = malloc(m ? m : 1);
         if (!k->tag) {
             abort();
@@ -244,7 +228,7 @@ static Value frame_gather(const Value *field, const size_t *at, size_t m) {
     }
     for (size_t i = 0; i < m; i++) {
         k->v[i] = c->v[at[i]];
-        if (c->type == GB_COL_NUMBER) {
+        if (column_tagged(c)) {
             k->tag[i] = c->tag[at[i]];
         }
     }

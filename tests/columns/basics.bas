@@ -132,3 +132,31 @@ function not_a_frame()
     return { a: column([1, 2]), b: [1] }[.a > 1]
 end function
 print refusal(not_a_frame)
+
+' money and datetimes (increment 4): one currency a column; a date less a
+' date is a duration, which no column holds, so that answer is an array
+m = column([{USD}12.50, unknown, {USD}0.10])
+print type(m)
+print m
+print m * 2
+print sum(column([{USD}12.50, {USD}0.10]))
+print column([{JPY}1200, {JPY}5])
+w = column([{date}"2026-01-05", {date}"2026", {datetime}"2026-11-29 07:55:01", {time}"12:30", nothing])
+print w
+print w[2]
+print type(column([{date}"2026-01-05"]) - column([{date}"2026-01-01"]))
+print column([{date}"2026-01-05"]) - column([{date}"2026-01-01"])
+print column([{date}"2026-01-05"]) + {duration}"3 days"
+print { m: m, n: column([1, 2, 3]) }[.m > {USD}1]
+function two_currencies()
+    return column([{USD}1, {EUR}1])
+end function
+print refusal(two_currencies)
+function money_and_number()
+    return column([{USD}1, 1])
+end function
+print refusal(money_and_number)
+function duration_column()
+    return column([{duration}"1 day"])
+end function
+print refusal(duration_column)

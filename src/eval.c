@@ -4394,8 +4394,10 @@ static Value value_vector(GbVector *vector) {
  * array would hold: a number keeps its mantissa and a tag (an exact integer, an
  * exact decimal's scale, or a double's bits), so `3`, `3.0` and `3e0` stay
  * three values; text is an index into the column's own table of distinct
- * texts; an absence is a tag (numbers) or a negative index. */
-typedef enum { GB_COL_NUMBER, GB_COL_TEXT, GB_COL_BOOL } GbColumnType;
+ * texts; an absence is a tag (numbers) or a negative index. Money (increment
+ * 4) is its units, the column's one currency beside them; a date or time is
+ * its fields packed into one integer, its precision the tag. */
+typedef enum { GB_COL_NUMBER, GB_COL_TEXT, GB_COL_BOOL, GB_COL_MONEY, GB_COL_DATETIME } GbColumnType;
 enum { GB_CN_INT = 0, GB_CN_NOTHING = 0xFC, GB_CN_UNKNOWN = 0xFD, GB_CN_DOUBLE = 0xFE };
 #define GB_COL_UNKNOWN (-1)
 #define GB_COL_NOTHING (-2)
@@ -4404,7 +4406,11 @@ typedef struct GbColumn {
     GbColumnType type;
     size_t count, cap;
     int64_t *v;            /* a number's mantissa or bits; text's index; a boolean 0 or 1 */
-    unsigned char *tag;    /* numbers: GB_CN_INT, 1..250 a decimal's scale, or the codes */
+    unsigned char *tag;    /* numbers: GB_CN_INT, 1..250 a decimal's scale, or the codes;
+                              money: 0 or the codes; datetimes: the precision (+8 a time
+                              of day alone) or the codes */
+    unsigned short currency;   /* money: every element's */
+    unsigned char exponent;
     char **text;           /* text: the distinct texts, each counted */
     size_t *text_len;
     size_t ntext, text_cap;

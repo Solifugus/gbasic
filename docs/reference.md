@@ -9596,7 +9596,8 @@ next
 
 *(after 0.12.0, increment 1 of docs/columnar_analytics_design.md §8)* A
 **column** is a value kind of its own: many elements of one type — numbers,
-text, or `true`/`false` — packed, immutable and shared, as a vector is. Every
+text, `true`/`false`, money in one currency, or dates and times (increment
+4) — packed, immutable and shared, as a vector is. Every
 element reads back as exactly the value it was made from (`3`, `3.0` and `3e0`
 stay three values), so indexing, `len`, `for each`, `print` and `json_encode`
 treat it as the array it reads as; `type(c)` is `"column"`.
@@ -9613,10 +9614,18 @@ print array(q)            ' an ordinary array again
 - **`column(values)`** packs an array (or answers a column as it is). One type:
   an array mixing numbers and text, or holding a record, is refused naming the
   element. `unknown` and `nothing` are kept; an empty array makes an empty column.
+- **Money and dates** (increment 4): a column of money holds one currency, so
+  `column([{USD}1, {EUR}1])` is refused ("the element at index 1 is money in
+  EUR, and this column holds money in USD"); a column of datetimes holds every
+  precision (`{date}"2026"`, a date, a date and time, a time of day) and gives
+  each back as it was. No column holds a duration: `column([{duration}"1 day"])`
+  is refused, and an elementwise answer that is durations (`due - issued` over
+  two date columns) is the array of them, while every other answer that fits a
+  column is one.
 - **`+ - * /` are elementwise**, between two columns of one length or a column
   and one value, each element answered as the operator answers it (exact stays
-  exact, division is the double, `unknown` propagates, `"a" + x` renders), and
-  a refusal of any element refuses the whole. A million numbers multiplied and
+  exact, division is the double, `unknown` propagates, `"a" + x` renders,
+  `price * qty` is money), and a refusal of any element refuses the whole. A million numbers multiplied and
   summed take about a sixteenth of the loop over arrays (`tests/run_columns.sh`,
   tier speed).
 - **`sum`, `mean`, `min`, `max`, `median`** and the rest of that family take a

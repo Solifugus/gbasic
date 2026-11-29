@@ -53,7 +53,7 @@ column column array
 {"qty":[12,15,3,10,20],"paid":[true,false,true,unknown,true]}
 [1,2]
 column: the element at index 1 is a string, and this column holds numbers; a column holds one type
-column: the element at index 0 is a record; a column holds numbers, text, or true and false
+column: the element at index 0 is a record; a column holds numbers, text, true and false, money, or dates and times
 column expects an array, and this is a number
 a column is not changed in place; build a new one, such as column(values) after changing array(c)
 a column is compared with = and != as a whole; for a condition on each element, filter rows in brackets, as in t[.qty >= 10]
@@ -62,3 +62,17 @@ a column is compared with = and != as a whole; for a condition on each element, 
 division by zero
 column index out of range
 a condition in brackets chooses rows of an array (`rows[.paid]`) or of a frame, a record whose every field is a column or an array of one length; this record is not one
+column
+[12.50,unknown,0.10]
+[25.00,unknown,0.20]
+12.60
+[1200,5]
+[2026-01-05,2026,2026-11-29 07:55:01,12:30,nothing]
+2026-11-29 07:55:01
+array
+[4 days]
+[2026-01-08]
+{"m":[12.50],"n":[1]}
+column: the element at index 1 is money in EUR, and this column holds money in USD; a column holds one type
+column: the element at index 1 is a number, and this column holds money in USD; a column holds one type
+column: the element at index 0 is a duration; a column holds numbers, text, true and false, money, or dates and times

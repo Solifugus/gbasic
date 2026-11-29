@@ -16,6 +16,17 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Columns hold money and dates** (2026-11-29, columnar §8.5 increment 4):
+  money in one currency (a second currency refused by name) and datetimes of
+  every precision, each element read back exactly, so `csv.columns` with a
+  shape's money and date fields gives columns where it gave arrays. A date less
+  a date over columns answers the array of durations, since no column holds
+  one. Held to arrays by run_columns' typed tier (three currencies, every
+  precision, every operator, the aggregates and frame filters).
+- **`contains`, `find`, `unique` and `remove_value` beside money or a date**
+  (2026-11-29): `contains([{USD}1], "x")` raised "money comparison requires
+  money values" while `[{USD}1] = ["x"]` was false; the routes now answer
+  false. The operator still refuses `{USD}1 = "x"`.
 - **Warning 2125 widened: a record parameter written and never handed back**
   (2026-11-29, DOGFOOD 13, Matthew): reading the field back (`return st.seed`)
   no longer keeps it silent, since the caller still never sees the write; only

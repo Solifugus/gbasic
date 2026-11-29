@@ -133,7 +133,7 @@ for seed in 7 11; do
     got=$(timeout 120 ./gbasic tests/csv/columns_fast.bas "$work/fast" "$seed" 3000 2>&1 </dev/null)
     last=$(printf '%s\n' "$got" | tail -1)
     kinds=$(printf '%s\n' "$got" | grep '^kinds ')
-    if [ "$last" = "checks 11, 0 differences" ] && [ "$kinds" = "kinds n:column t:column b:column d:array u:column" ]; then
+    if [ "$last" = "checks 11, 0 differences" ] && [ "$kinds" = "kinds n:column t:column b:column d:column u:column" ]; then
         pass "seed $seed: packed is packed: false cell for cell, every refusal in its words ($kinds)"
     else
         printf '%s\n' "$got" | head -8

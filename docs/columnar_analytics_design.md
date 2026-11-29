@@ -412,7 +412,16 @@ frame.bas alone calls.
    benchmark's `filter` and `group` arithmetic.
 2. Frames answering `[.cond]` and `{a, b}` over columns.
 3. `csv.columns(..., { packed: true })` and frame.bas's verbs over columns.
-4. money, datetime; G-SQL answering columns.
+4. money, datetime; G-SQL answering columns. *Money and datetimes built
+   2026-11-29*: money as its units with the column's one currency (and its
+   minor-unit exponent) beside them; a datetime as its fields in bit fields of
+   one int64, ordered as the fields are, its precision and "time of day alone"
+   the tag (a value whose fields the packing cannot hold stays an array). The
+   arithmetic is still each element through the operator: `price * qty`, `p +
+   p`, two sums and a filter over a million money rows take about 0.2 s against
+   about 1.9 s for the loop, so no money fast path was added. An elementwise
+   answer of durations is an array (§8.1 has no duration column). G-SQL
+   answering columns not started.
 
 Each with a model test against the same program over arrays (every answer
 identical), as the vector oracle did.
