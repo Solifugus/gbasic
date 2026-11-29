@@ -795,6 +795,42 @@ static char *gsql_text_arg(AstExpr *expr, size_t index, const char *verb, const 
     return s;
 }
 
+/* A path argument: text, or a file value (`{file}"x.sql"`, `temp_file()`), or
+ * for a directory a directory value (`{dir}"copy.gsql"`), as the whole-file
+ * verbs take one (Matthew, 2026-11-29: less to remember). */
+static char *gsql_location_arg(AstExpr *expr, size_t index, const char *verb, const char *what, int is_dir) {
+    Value v = eval_expr(expr->as.call.args.items[index]);
+    if (error_action_pending()) {
+        value_free(v);
+        return NULL;
+    }
+    const char *text = NULL;
+    if (v.kind == VALUE_STRING) {
+        text = v.as.string;
+        if (memchr(text, 0, string_length(text))) {
+            char msg[200];
+            snprintf(msg, sizeof msg, "gsql.%s: %s holds a NUL byte", verb, what);
+            value_free(v);
+            gsql_module_refuse(msg);
+            return NULL;
+        }
+    } else if (!is_dir && v.kind == VALUE_FILE) {
+        text = v.as.file_path;
+    } else if (is_dir && v.kind == VALUE_DIR) {
+        text = v.as.dir_path;
+    } else {
+        char msg[200];
+        snprintf(msg, sizeof msg, "gsql.%s expects %s as text or a %s, not %s", verb, what,
+                 is_dir ? "directory" : "file", value_kind_name(v.kind));
+        value_free(v);
+        gsql_module_refuse(msg);
+        return NULL;
+    }
+    char *s = copy_string(text);
+    value_free(v);
+    return s;
+}
+
 static Value *gsql_field(Value *record, const char *name) {
     RecordField *f = record_find(record, name);
     return (f && f->value) ? f->value : NULL;
@@ -2788,7 +2824,7 @@ static Value gsql_eval_backup(AstExpr *expr) {
     if (!c) {
         return value_null();
     }
-    char *dir = gsql_text_arg(expr, 1, "backup", "the copy's directory");
+    char *dir = gsql_location_arg(expr, 1, "backup", "the copy's directory", 1);
     if (!dir) {
         return value_null();
     }
@@ -2912,7 +2948,7 @@ static Value gsql_eval_dump(AstExpr *expr) {
         }
         value_free(o);
     }
-    char *file = gsql_text_arg(expr, 1, "dump", "the file");
+    char *file = gsql_location_arg(expr, 1, "dump", "the file", 0);
     if (!file) {
         return value_null();
     }
@@ -3099,7 +3135,7 @@ static Value gsql_eval_restore(AstExpr *expr) {
     if (!c) {
         return value_null();
     }
-    char *file = gsql_text_arg(expr, 1, "restore", "the dump's file");
+    char *file = gsql_location_arg(expr, 1, "restore", "the dump's file", 0);
     if (!file) {
         return value_null();
     }

@@ -24,6 +24,20 @@ function check(label, got, want)
     return nothing
 end function
 
+function path_refusal(db, where)
+    on error goto next
+    r = gsql.dump(db, where)
+    if error then
+        return error.message
+    end if
+    return "no refusal"
+end function
+
+function dump_schema_text(db, dir)
+    gsql.dump(db, dir + "/schema_text.sql", { schema_only: true })
+    return read({file}(dir + "/schema_text.sql"))
+end function
+
 function code_of(e)
     if type(e) != "record" then
         return "(no error)"
@@ -198,6 +212,23 @@ function round_trip(dir)
     same_rows(a, b, "orphan", "")
     same_rows(a, b, "big", " order by id")
     same_rows(a, b, "cheaper", " order by k")
+
+    ' a file value is taken where the path is (2026-11-29), and is the same path
+    rf = gsql.dump(a, {file}(dir + "/a_file.sql"))
+    check("dump to a file value: rows", rf.rows, 5056)
+    check("dump to a file value writes what the text path writes", text_of(dir + "/a_file.sql"), text)
+    c = gsql.connect(dir + "/c.gsql", { create: true })
+    rc = gsql.restore(c, {file}(dir + "/a_file.sql"))
+    check("restore from a file value: rows", rc.rows, 5056)
+    same_rows(a, c, "item", " order by id")
+    same_rows(a, c, "big", " order by id")
+    t = temp_file()
+    check("dump to temp_file()", gsql.dump(a, t, { schema_only: true }).rows, 0)
+    check("its schema is the text path's", read(t), dump_schema_text(a, dir))
+    delete(t)
+    check("a number is refused naming both kinds", path_refusal(a, 7), "gsql.dump expects the file as text or a file, not number")
+    check("a directory value is not a file", path_refusal(a, {dir}dir), "gsql.dump expects the file as text or a file, not directory")
+    gsql.close(c)
 
     ' the dump of the restore is the dump it came from
     gsql.dump(b, dir + "/b.sql")

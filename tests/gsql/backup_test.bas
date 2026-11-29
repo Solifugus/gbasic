@@ -54,6 +54,10 @@ check("a refresh keeps files the copy already held", again.reused > 0, true)
 ' 32 MB of a 60 MB database, a floor that is negligible at many gigabytes
 check("a refresh copies less than the first backup", again.bytes < first.bytes, true)
 
+' a directory value is taken where the path is (2026-11-29), and is the same path
+by_value = gsql.backup(db, {dir}"copy.gsql")
+check("a backup to a directory value refreshes the same copy", by_value.reused > 0, true)
+
 ' The copy is read by a program of its own, as a report would be: an owner
 ' lives as long as the program that started it, so a copy THIS program opened
 ' would stay held, and refusing a refresh, until this program ended.
