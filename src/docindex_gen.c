@@ -10,7 +10,8 @@
  * A reference ENTRY is a line that opens a bullet (`- `), a bold term (`**`)
  * or a table row (`| `) whose head -- the words before its first dash,
  * colon or arrow, or a table row's first cell -- names one or more calls
- * (`name(`): every name in the head is indexed to the entry. The entry runs
+ * (`name(`), or gives a method form's module name in parentheses
+ * (`db.backup(dir)` (`gsql.backup`)): every name in the head is indexed to the entry. The entry runs
  * to a blank line, a heading, a fence or the next entry no deeper than it,
  * and takes the ```basic block that follows it, if one does. */
 #include <ctype.h>
@@ -133,11 +134,24 @@ static int entry_head(const char *l, char *head, size_t size) {
     }
     end = start + strlen(start);
     {
+        /* the first stop OUTSIDE a code span: `connection.query(sql[, p[,
+         * { columns: true }]])` held ": " inside its backticks, so the head
+         * ended there and the entry was indexed under nothing (2026-11-29) */
         static const char *const stops[] = { " \xe2\x80\x94 ", " - ", ": ", " \xe2\x86\x92 ", "** ", NULL };
-        for (int i = 0; stops[i]; i++) {
-            const char *s = strstr(start, stops[i]);
-            if (s && s < end) {
-                end = s;
+        int in_code = 0;
+        for (const char *c = start; *c && c < end; c++) {
+            if (*c == '`') {
+                in_code = !in_code;
+                continue;
+            }
+            if (in_code) {
+                continue;
+            }
+            for (int i = 0; stops[i]; i++) {
+                if (strncmp(c, stops[i], strlen(stops[i])) == 0) {
+                    end = c;
+                    break;
+                }
             }
         }
     }
@@ -163,7 +177,13 @@ static int head_names(const char *head, char names[][64], int max) {
         while (*q && (islower((unsigned char)*q) || isdigit((unsigned char)*q) || *q == '_' || *q == '.')) {
             q++;
         }
-        if (*q == '(' && q > n0 && (size_t)(q - n0) < 64 && islower((unsigned char)*n0)) {
+        /* `connection.backup(dir)` (`gsql.backup`): the module's name for a
+         * method form, a bare `module.verb` in parentheses. 130 entries are
+         * written so, and indexed only by the method spelling, `--doc
+         * gsql.backup` said "no entry" and `--doc connection.query` answered
+         * with SQLite's (2026-11-29) */
+        int module_form = *q == '`' && p > head && p[-1] == '(' && memchr(n0, '.', (size_t)(q - n0)) != NULL;
+        if ((*q == '(' || module_form) && q > n0 && (size_t)(q - n0) < 64 && islower((unsigned char)*n0)) {
             int dup = 0;
             for (int i = 0; i < count; i++) {
                 if (strncmp(names[i], n0, (size_t)(q - n0)) == 0 && names[i][q - n0] == '\0') {

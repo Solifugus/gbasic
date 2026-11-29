@@ -142,10 +142,57 @@ want "...its section beneath it"         csv.records 'reads the format properly 
 want "a verb's options under a heading"  sort 'sort(rows, { by: "amount", descending: true })'
 want "a cut section says where the rest is" csv.records '(the rest: docs/reference.md, under this heading)'
 want "csv.columns"                       csv.columns 'reads the whole file at'
+# a method form's module name, in parentheses beside it, is that entry's name too
+# (2026-11-29: 130 such entries answered only to `connection.backup`)
+want "a method form's module name"       gsql.backup '`connection.backup(dir)` (`gsql.backup`)'
+want "xml's verbs"                       xml.find '`node.find(path)` (`xml.find`)'
+# a ": " inside a code span does not end the head (`{ columns: true }` did)
+want "a head with a colon in its code"   gsql.query '`connection.query(sql[, parameters[, { columns: true }]])`'
 if ./gbasic --doc no_such_builtin >/dev/null 2>&1; then
     fail "an unknown name should exit 1"
 else
     pass "an unknown name exits 1"
+fi
+
+echo "--- TIER modules ---"
+# Every module name the reference gives a method form, (`gsql.backup`) beside
+# `connection.backup(dir)`, read by python3 separately from the generator, and
+# each must be answered by --doc. A floor, since a regex that stops matching
+# reports a clean run.
+mods=$(python3 - <<'PY'
+import re
+names = set()
+def head(t):
+    """An entry's head: a table row's first cell, else the text before the
+    first em dash outside backticks (a description mentioning a verb is not
+    its entry)."""
+    if t.startswith("| "):
+        return t.split("|")[1]
+    code = False
+    for i, ch in enumerate(t):
+        if ch == "`":
+            code = not code
+        elif not code and t.startswith(" \u2014 ", i):
+            return t[:i]
+    return t
+for line in open("docs/reference.md", encoding="utf-8"):
+    t = line.lstrip()
+    if t.startswith(("- ", "**", "| ")):
+        names.update(re.findall(r'`\s*\(`([a-z_]+\.[a-z_]+)`\)', head(t)))
+print("\n".join(sorted(names)))
+PY
+)
+mcount=$(printf '%s\n' "$mods" | grep -c .)
+missing=""
+for m in $mods; do
+    ./gbasic --doc "$m" >/dev/null 2>&1 || missing="$missing $m"
+done
+if [ "$mcount" -lt 80 ]; then
+    fail "only $mcount method forms' module names found in the reference (floor 80)"
+elif [ -n "$missing" ]; then
+    fail "--doc has no entry for:$missing"
+else
+    pass "$mcount module names given beside method forms, each answered by --doc"
 fi
 
 echo "--- TIER library ---"
