@@ -72,16 +72,27 @@ except Exception as e:
 done
 
 echo "TIER speed"
-t0=$(date +%s.%N)
-lr=$(timeout -k 5 300 ./gbasic tests/columns/speed.bas loop 1000000 2>&1 </dev/null)
-t1=$(date +%s.%N)
-br=$(timeout -k 5 300 ./gbasic tests/columns/speed.bas none 1000000 2>&1 </dev/null)
-t2=$(date +%s.%N)
-cr=$(timeout -k 5 300 ./gbasic tests/columns/speed.bas column 1000000 2>&1 </dev/null)
-t3=$(date +%s.%N)
+# Each process timed three times and the BEST taken: under the gate's
+# parallel load one slow run is noise, and a ratio of single runs measured the
+# load (3.5x in a full gate, against ~16x alone; 2026-11-29). Echoes seconds;
+# the fixture's answer goes to $work/best.out (a $(...) cannot set a variable).
+best3() { # cmd...
+    local best="" t0 t1 d
+    for _ in 1 2 3; do
+        t0=$(date +%s.%N)
+        timeout -k 5 300 "$@" >"$work/best.out" 2>&1 </dev/null
+        t1=$(date +%s.%N)
+        d=$(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.4f", b - a }')
+        best=$(awk -v x="$best" -v d="$d" 'BEGIN { print (x == "" || d < x) ? d : x }')
+    done
+    echo "$best"
+}
+tl=$(best3 ./gbasic tests/columns/speed.bas loop 1000000); lr=$(cat "$work/best.out")
+tb=$(best3 ./gbasic tests/columns/speed.bas none 1000000)
+tc=$(best3 ./gbasic tests/columns/speed.bas column 1000000); cr=$(cat "$work/best.out")
 if [ -n "$lr" ] && [ "$lr" = "$cr" ]; then
-    ratio=$(awk -v a="$t0" -v b="$t1" -v c="$t2" -v d="$t3" 'BEGIN {
-        build = c - b; loop = (b - a) - build; col = (d - c) - build
+    ratio=$(awk -v l="$tl" -v b="$tb" -v c="$tc" 'BEGIN {
+        loop = l - b; col = c - b
         if (col < 0.05) col = 0.05
         printf "%.1f", loop / col }')
     if awk -v r="$ratio" 'BEGIN { exit !(r >= 4) }'; then
@@ -109,20 +120,19 @@ for seed in 5 13; do
     esac
 done
 # Seconds a filter pass: the difference between 1 pass and 1 + EXTRA, over
-# EXTRA. The program's setup (a million elements built) is the same both ways
+# EXTRA, each the best of three (best3, above). The program's setup (a million elements built) is the same both ways
 # and cancels, but its NOISE does not, so EXTRA must make the passes outweigh
 # it: a frame's pass is milliseconds, and with 5 extra under the gate's load
 # the setup's jitter was the measurement (1.7x one run, 53x another, alone).
 per_pass() { # mode extra
-    local t0 t1 t2 a b
-    t0=$(date +%s.%N); a=$(timeout -k 5 300 ./gbasic tests/columns/frame_speed.bas "$1" 1000000 1 2>&1 </dev/null)
-    t1=$(date +%s.%N); b=$(timeout -k 5 300 ./gbasic tests/columns/frame_speed.bas "$1" 1000000 $((1 + $2)) 2>&1 </dev/null)
-    t2=$(date +%s.%N)
-    [ "$a" = 100000 ] && [ "$b" = 100000 ] || { echo "-1"; return; }
-    awk -v a="$t0" -v b="$t1" -v c="$t2" -v n="$2" 'BEGIN { d = ((c - b) - (b - a)) / n; if (d < 0.0005) d = 0.0005; printf "%.4f", d }'
+    local a b one more
+    a=$(best3 ./gbasic tests/columns/frame_speed.bas "$1" 1000000 1); one=$(cat "$work/best.out")
+    b=$(best3 ./gbasic tests/columns/frame_speed.bas "$1" 1000000 $((1 + $2))); more=$(cat "$work/best.out")
+    [ "$one" = 100000 ] && [ "$more" = 100000 ] || { echo "-1"; return; }
+    awk -v a="$a" -v b="$b" -v n="$2" 'BEGIN { d = (b - a) / n; if (d < 0.0005) d = 0.0005; printf "%.4f", d }'
 }
 fp=$(per_pass frame 100)
-rp=$(per_pass rows 5)
+rp=$(per_pass rows 20)
 if [ "$fp" = "-1" ] || [ "$rp" = "-1" ]; then
     fail "the speed fixture did not keep 100000 rows both ways"
 else
