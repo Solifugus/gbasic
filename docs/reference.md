@@ -3153,8 +3153,8 @@ The module provides:
 - `connection.backup(dir)` (`gsql.backup`) — a consistent copy as of now, made while the
   database stays in use (`docs/gsql_backup_design.md`). It answers
   `{ bytes, files, reused }`. Backing up into a copy of the same database
-  **refreshes** it, keeping the files it already holds. A relative `dir` is the
-  program's. It is refused as `STATE` when the copy is open (the live database
+  **refreshes** it, keeping the files it already holds. `dir` is text or a
+  directory value (`{dir}"copy.gsql"`); a relative one is the program's. It is refused as `STATE` when the copy is open (the live database
   itself included) and as `EXISTS` for a directory holding other files. The copy
   is an ordinary database; restore by using it, or by copying its directory back
   with no owner running.
@@ -3165,9 +3165,10 @@ The module provides:
   `skipped` counts what could not be written (a view that no longer runs, a
   foreign key whose parent is gone), each named by a `-- not written:` line. A
   record holding a date or money is refused as `TYPE`, naming its table and
-  column. A relative `file` is the program's, and a dump that fails leaves no file.
+  column. `file` is text or a file value (`{file}"shop.sql"`, `temp_file()`); a
+  relative one is the program's, and a dump that fails leaves no file.
 - `connection.restore(file)` (`gsql.restore`) — runs a dump into a database, the rows ten
-  statements a transaction, the file streamed. It answers `{ statements, rows }`.
+  statements a transaction, the file (text or a file value) streamed. It answers `{ statements, rows }`.
   It runs only what a dump writes, and only onto tables it created itself, so a
   file cannot change data that was already there; anything else is refused as
   `STATE` before it runs, naming its line. A restore that fails part way keeps

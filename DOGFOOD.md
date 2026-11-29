@@ -14491,8 +14491,11 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   and dump takes only a path as text, where the whole-file verbs (`read`,
   `write`, `copy`, ...) take either (run_file_path_string). backup and restore
   likely share it.
-- **Workaround:** `db.dump(string(f), ...)`. OPEN: whether dump, restore and
-  backup take a `file` value as `{file}` would (robust by default says yes).
+- **Workaround:** `db.dump(string(f), ...)`. RESOLVED the same day (Matthew:
+  "reducing work and cognitive burden for programmer is good"): dump and
+  restore take a file value, backup a directory value, where the path is
+  (src/modules/gsql.c gsql_location_arg; run_gsql_module's dump and backup
+  tiers, each beside the text path).
 - **Type:** bug (a second entry, the same session)
 - **Severity:** medium
 - **What:** a statement led by a comment, `exec(db, "-- note\ninsert ...")`,
