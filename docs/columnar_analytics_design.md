@@ -358,13 +358,18 @@ elements rather than copying them: a million rows into six typed columns
 3.12 s in the morning, 1.18, then 0.75 s. Where the benchmark stands (colbench,
 1M rows, whole process, one run each):
 
-| | load | filter | group | bycust | join |
-|---|---|---|---|---|---|
-| columns, now | 0.71 | 0.75 | 0.82 | 1.00 | 1.01 |
-| loop (§3.1) | 4.34 | 4.61 | 5.95 | 5.82 | 6.04 |
-| pandas, load + task | 0.46 | 0.51 | 0.52 | 0.48 | 0.58 |
+| | load | filter | group | bycust | top | join |
+|---|---|---|---|---|---|---|
+| columns, now | 0.71 | 0.75 | 0.82 | 1.00 | 1.26 | 1.01 |
+| loop (§3.1) | 4.34 | 4.61 | 5.95 | 5.82 | 7.87 | 6.04 |
+| pandas, load + task | 0.46 | 0.51 | 0.52 | 0.48 | 0.73 | 0.58 |
 
-Within about 1.5-2x of pandas on each, with every sum exact.
+Within about 1.5-2x of pandas on each, with every sum exact. The top ten was
+`sort(frame.to_rows(...))`, a million records made and sorted (5.46 s); it is
+now `frame.head(frame.sort_by(t, ["amount", "id"], { descending: ["amount"]
+}), 10)`, sort_by taking several keys and `descending` as core sort does
+(`_frame.order_by`, core sort's own spec over the columns, no row made; run_frame's
+differential judges it by core sort over the same rows).
 
 The design as it was put for decision:
 

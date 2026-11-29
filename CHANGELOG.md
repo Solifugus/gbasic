@@ -16,6 +16,11 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`frame.sort_by(df, by, options)`** (2026-11-28): several keys and
+  `{ descending: true }` or `{ descending: ["amount"] }`, ordering exactly as
+  `sort(frame.to_rows(df), { by, descending })` does without making a row. A
+  top ten of a million rows, 5.46 s through records, is 1.26 s. run_frame,
+  tier differential.
 - **`ui.blocks`' `header: false`** (2026-11-28, gBASIC Studio's ask): a block
   drawn with no title bar or collapse control, so prose reads as part of the
   page; with `collapsed: true` it is refused. run_ui_notebook (blocks_test).
