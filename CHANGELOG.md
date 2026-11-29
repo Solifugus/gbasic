@@ -16,6 +16,13 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`csv.columns` packs as it reads** (2026-11-28): each column is gathered
+  straight into a packed column, text interned from the cell's bytes and a
+  plain number cell parsed without a string or the lock (when no program's
+  `number` modifier could answer). A million rows into six typed columns
+  0.71 s -> 0.28 s and 415 MB -> 78 MB, answers unchanged; the analytics
+  benchmark is now faster than pandas on load, filter, group and month.
+  run_csv, tier columns, holds packed to `packed: false` cell for cell.
 - **`frame.sort_by(df, by, options)`** (2026-11-28): several keys and
   `{ descending: true }` or `{ descending: ["amount"] }`, ordering exactly as
   `sort(frame.to_rows(df), { by, descending })` does without making a row. A

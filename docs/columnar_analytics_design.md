@@ -364,7 +364,26 @@ elements rather than copying them: a million rows into six typed columns
 | loop (§3.1) | 4.34 | 4.61 | 5.95 | 5.82 | 7.87 | 6.04 |
 | pandas, load + task | 0.46 | 0.51 | 0.52 | 0.48 | 0.73 | 0.58 |
 
-Within about 1.5-2x of pandas on each, with every sum exact. The top ten was
+**Then packing as it reads** (2026-11-28, evening): csv.columns gathers each
+column straight into a column (column_gather_*, an array only from a value that
+does not fit one), a text cell interned from its bytes and a plain number cell
+parsed by exact_from_text from them, with no string, no lock and no array, when
+no program's `number` modifier could answer. A million rows into six typed
+columns 0.71 s -> 0.28 s, 415 MB -> 78 MB, every answer unchanged (run_csv holds
+packed to `packed: false` over every spelling a shortcut could misread). Best
+of three, whole process:
+
+| | load | filter | group | bycust | top | join | month |
+|---|---|---|---|---|---|---|---|
+| columns, now | 0.28 | 0.32 | 0.44 | 0.60 | 0.88 | 0.68 | 1.30 |
+| peak memory | 78 MB | 92 | 225 | 194 | 216 | 282 | 300 |
+| pandas, load + task | 0.46 | 0.51 | 0.52 | 0.48 | 0.73 | 0.58 | 3.25 |
+
+Faster than pandas on four of seven and within 1.25x on the rest, every sum
+exact. pandas' seconds are timed inside its process, so they leave out
+starting Python and importing pandas; gBASIC's are the whole process.
+
+Before that, within about 1.5-2x of pandas on each. The top ten was
 `sort(frame.to_rows(...))`, a million records made and sorted (5.46 s); it is
 now `frame.head(frame.sort_by(t, ["amount", "id"], { descending: ["amount"]
 }), 10)`, sort_by taking several keys and `descending` as core sort does
