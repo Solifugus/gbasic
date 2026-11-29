@@ -14527,3 +14527,18 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   find said only "value of kind 'unknown' is not method-callable", now how
   to check it. Still open: reference.md's blocks are only parsed, never run
   (to be counted before anything changes).
+
+## 2026-11-29 — CC — while: running reference.md's blocks (they are only parsed)
+- **Type:** bug (a message naming the wrong cause)
+- **Severity:** medium
+- **What:** `chart.spec("line", f)` with no `load chart` raised "undefined
+  function: chart.spec -- 'chart' does not define 'spec'", the same words as a
+  loaded library that lacks the function, and chart does define it. Met in
+  reference.md's gpdf and chart blocks, which leave their `load` to the
+  prose. A reader told a library lacks a function goes looking for another.
+- **Workaround:** none needed: RESOLVED the same day. A qualifier loaded
+  nowhere, held by no variable and not `this` says "no library called
+  `chart` is loaded; if it is one, write `load chart` first"
+  (run_negative: negative_library_not_loaded, beside
+  negative_library_lacks_function keeping the old words).
+

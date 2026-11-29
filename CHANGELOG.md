@@ -16,6 +16,9 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A library loaded nowhere is named as such** (2026-11-29): `chart.spec(...)`
+  without `load chart` says no library called `chart` is loaded, rather than
+  that chart does not define `spec`.
 - **A parsed XML node takes the xml verbs as methods** (2026-11-29):
   `doc.find("item").text()`, `node.attr("id")`, `doc.find_all("i")`,
   `doc.encode()`, as the reference already documented them (they raised). A
