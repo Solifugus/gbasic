@@ -14475,9 +14475,10 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   cannot tell a column from its array. The model test for
   `gsql.query(..., { columns: true })` compared fields that way, and a
   perturbation turning every column into its array stayed green.
-  docs/columnar_analytics_design.md §8.5 item 1 lists "serialize v3 (a tag of
-  its own)" as built; the reference does not say either way.
+  docs/columnar_analytics_design.md §8.5 item 1 listed "serialize v3 (a tag of
+  its own)" as built; the reference's Columns section says it rightly ("comes
+  back as the array it reads as"), which the test's author had not read.
 - **Workaround:** compare `type()` as well as the bytes (the frames tier does
-  now, and the perturbation is caught: 380 differences). OPEN: whether a
-  column gets a serialize tag of its own (a format change, so Matthew's call),
-  or the design doc and reference say it travels as an array.
+  now, and the perturbation is caught: 380 differences). RESOLVED the same day
+  (Matthew: keep it): a column travels as its array; the design doc now says
+  so, and a tag can be added later without breaking a reader.

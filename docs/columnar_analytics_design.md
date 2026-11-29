@@ -407,8 +407,11 @@ frame.bas alone calls.
 ### 8.5 Increments
 
 1. The kind: number (exact int, exact decimal, double), text, date, boolean;
-   `column()`, indexing, loops, printing, `array()`, serialize v3 (a tag of its
-   own), sum/mean/min/max/count; elementwise arithmetic. Measured against the
+   `column()`, indexing, loops, printing, `array()`, serialize v3 (as the
+   array it reads as, with no tag of its own: a column sent or stored comes
+   back an array, and `serialize(c) = serialize(array(c))`; Matthew 2026-11-29
+   kept it so, a tag being addable later since every reader takes arrays),
+   sum/mean/min/max/count; elementwise arithmetic. Measured against the
    benchmark's `filter` and `group` arithmetic.
 2. Frames answering `[.cond]` and `{a, b}` over columns.
 3. `csv.columns(..., { packed: true })` and frame.bas's verbs over columns.
