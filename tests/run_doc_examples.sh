@@ -86,7 +86,9 @@ export GBASIC_PATH="$root/stdlib"
 #           nothing useful; parsing them catches every defect that has actually
 #           occurred here -- `#` comments, an invented `try` keyword, a retired
 #           modifier spelling -- at a cost of one marker per real fragment.
-DOCS="docs/tutorial.md:run README.md:run docs/reference.md:parse docs/webclient_design.md:parse docs/intake_design.md:parse"
+#   docs/ai/UNLEARN.md runs (2026-11-29): its header says every item is
+#           checked against the binary, and nothing checked it.
+DOCS="docs/tutorial.md:run README.md:run docs/ai/UNLEARN.md:run docs/reference.md:parse docs/webclient_design.md:parse docs/intake_design.md:parse"
 
 failures=0
 checks=0

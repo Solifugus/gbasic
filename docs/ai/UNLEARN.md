@@ -409,6 +409,7 @@ day — so assume you will hit them too.
 - **`spawn` needs the call form, even with no arguments of your own.**
   `spawn worker` is a *syntax* error (``expecting `(` ``), not a runtime one.
 
+  <!--fragment: its second line is the syntax error being shown-->
   ```basic
   w = spawn worker(self())   ' right
   w = spawn worker           ' syntax error: unexpected end of line, expecting `(`
@@ -551,6 +552,7 @@ day — so assume you will hit them too.
   last-registration-wins scan as every other caller, so a library's internals
   were rewired by whatever was **loaded after** it:
 
+  <!--needs-context-->
   ```basic
   ' alpha and beta both define `helper`; alpha.outer() calls it unqualified.
   load alpha from "alpha.bas"
@@ -572,6 +574,7 @@ day — so assume you will hit them too.
   load-triggered (measured 2026-08-30) — two libraries sharing a name produced
   no warning at all while every call was qualified:
 
+  <!--needs-context-->
   ```basic
   load alpha from "alpha.bas"     ' both define ensure_dir
   load beta from "beta.bas"
