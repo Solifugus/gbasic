@@ -39086,6 +39086,24 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
                 runtime_error_raise(message, 1003, "invalid function call");
                 return value_null();
             }
+            /* `gpdf.document(...)` with no `load gpdf` anywhere said "'gpdf'
+             * does not define 'document'", the same words as a library that
+             * lacks it, and gpdf does define it (found running reference.md's
+             * blocks, 2026-11-29). Nothing of that name is loaded or bound. */
+            int written_loaded = 0;
+            for (size_t i = 0; i < library_name_count; i++) {
+                if (strcmp(library_names[i].written, expr->as.call.library) == 0) {
+                    written_loaded = 1;
+                }
+            }
+            if (!written_loaded && !held && !CALL_LIB_IS(expr, this)) {
+                snprintf(message, sizeof(message),
+                         "undefined function: %s -- no library called `%s` is loaded; if it is one, "
+                         "write `load %s` first",
+                         label, expr->as.call.library, expr->as.call.library);
+                runtime_error_raise(message, 1003, "invalid function call");
+                return value_null();
+            }
             /* The qualified half of the same change: with no alias hint to
              * offer, this is simply a name the named library or module does
              * not define. */

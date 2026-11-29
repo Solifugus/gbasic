@@ -401,6 +401,8 @@ cases=(
     negative_alias_same_declared_name
     negative_alias_declared_name_gone
     negative_qt_renamed_ui
+    negative_library_not_loaded
+    negative_library_lacks_function
 )
 
 for name in "${cases[@]}"; do
