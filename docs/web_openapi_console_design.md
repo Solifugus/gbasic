@@ -1,6 +1,7 @@
 # OpenAPI, Swagger UI and the G-SQL console on a `server` block
 
-Status: **Proposal, 2026-11-29; questions 1-8 ruled the same day (§6).**
+Status: **Proposal, 2026-11-29; questions 1-8 ruled the same day (§6), and
+error messages, branding and error pages agreed (§7).**
 Nothing here is built. It records what Matthew asked for, the proposal, and
 his rulings. The G-SQL shell (`gbasic --gsql`, built the
 same day) and the SOAP client (a separate increment) are not covered here.
@@ -215,3 +216,56 @@ dba> update invoice set status = 'void' where customer = 88 and status = 'open'
    API documentation may be public, the console never; the page lists only
    what its viewer may reach. Matthew's first idea of the console on the same
    page as the API documentation is dropped.
+
+## 7. Error messages, branding and error pages (agreed 2026-11-29)
+
+### 7.1 One error body: RFC 9457
+
+Every error is a Problem Details body (`application/problem+json`): `type`
+(`about:blank`), `title` (the status's own name), `status`, `detail` (a gBASIC
+sentence, written by the same code that words a lock's refusal, so a bad body
+reads as the same mistake in a program does), and two extensions, `field` and
+`code`, the last from a closed list (`INVALID_FIELD`, `MISSING_FIELD`,
+`UNKNOWN_FIELD`, `NOT_FOUND`, `UNAUTHORIZED`, `FORBIDDEN`, `CONFLICT`,
+`INTERNAL`): a client tests `code`, a person reads `detail`, and rewording a
+sentence breaks no client. It is §6 question 3's `errors:` default. A 500
+never shows internals: its detail carries a reference, and the reason goes to
+stderr and the log under it. `web.problem(404, "no invoice 1042")` makes a
+handler's own the same way. Held by `jsonschema` against the RFC's schema and
+the code list.
+
+### 7.2 Branding, and Swagger looking like Swagger
+
+`branding: { title, logo, accent }` is read by the `/admin` page, Swagger UI
+(its title, logo and custom CSS hooks only; its layout untouched, so every
+outside developer knows it) and the console. Our own pages share one small
+stylesheet: system fonts, no outside assets, light or dark as the browser
+says. The console looks unlike the documentation on purpose (a coloured bar,
+the database's name always shown; `console: { label: "PRODUCTION" }`). A site
+wanting another renderer serves `/openapi.json` to it.
+
+### 7.3 Error pages
+
+The same error, two forms by the request's `Accept`: a browser (`text/html`)
+gets a page, a program the §7.1 body; the status and message are the same.
+
+1. **Built in**, with nothing declared: a page in the `branding:` (logo,
+   title, accent), the status in words, the detail, a way home, a 500's
+   reference; inline and self-contained, so it cannot fail for want of a
+   stylesheet.
+2. **A designer's files**: `error_pages: { 404: "errors/404.html", 500: ...,
+   default: ... }`, plain HTML with slots `{{status}}` `{{title}}`
+   `{{detail}}` `{{reference}}` `{{path}}`, every slot HTML-escaped (a detail
+   can quote what the visitor typed).
+3. **In code**: `error_page: fn`, `fn(req, problem)` answering the page, so an
+   error page is drawn by the site's own helpers like any other.
+
+Rules: every error goes through it, those the server answers before any
+handler too (no route, 405, 413, 408, 504, a malformed request, a handler that
+failed); the real status is kept (a 404 page is a 404, never a 200); a page
+that cannot be drawn (a missing file, a raising `error_page`) falls back to
+the built-in one and is logged, and a missing file is refused when the server
+starts; a 500 page shows its reference only. Tests: each error through each
+level in both forms, a planted `<script>` in a path coming back escaped, a
+raising `error_page` falling back, a missing file refused at start. Built with
+§5's increment 1.
