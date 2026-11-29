@@ -51,7 +51,8 @@ library llm
             transport: unknown,
             sleep_fn: unknown,
             tools: unknown,
-            max_tool_rounds: 8
+            max_tool_rounds: 8,
+            prices: unknown
         }
     end function
 
@@ -241,18 +242,46 @@ library llm
         out.model = _field(d, "model")
         if m.format = "anthropic" then
             out.text = _anthropic_text(_field(d, "content"))
-            u = _field(d, "usage")
-            out.usage = { input: _field(u, "input_tokens"), output: _field(u, "output_tokens") }
+            out.usage = _usage_of(m, _field(d, "usage"))
             out.stop_reason = _field(d, "stop_reason")
         else
             ch0 = _at(_field(d, "choices"), 0)
             out.text = _field(_field(ch0, "message"), "content")
-            u = _field(d, "usage")
-            out.usage = { input: _field(u, "prompt_tokens"), output: _field(u, "completion_tokens") }
+            out.usage = _usage_of(m, _field(d, "usage"))
             out.stop_reason = _field(ch0, "finish_reason")
         end if
         out.tool_calls = _extract_tool_calls(m, d)
         return out
+    end function
+
+    ' --- usage: the provider's own counts, one shape (docs/llm_design.md §11) -
+    ' { input, output, cache_read, cache_write }: `input` is the tokens billed
+    ' at the input rate, so the four are disjoint and each has its own price.
+    ' Anthropic reports them so; OpenAI's prompt_tokens INCLUDES its cached
+    ' tokens, which are taken out of `input` into `cache_read` (OpenAI writes
+    ' no cache at a price, so cache_write is 0). A cache count the response
+    ' leaves out is 0; a count the response does not give at all is unknown,
+    ' never estimated.
+    function _count_or_zero(u, key)
+        v = _field(u, key)
+        if is_unknown(v) or is_nothing(v) then
+            return 0
+        end if
+        return v
+    end function
+
+    function _usage_of(m, u)
+        if not is_record(u) then
+            return { input: unknown, output: unknown, cache_read: unknown, cache_write: unknown }
+        end if
+        if m.format = "anthropic" then
+            return { input: _field(u, "input_tokens"), output: _field(u, "output_tokens"),
+                     cache_read: _count_or_zero(u, "cache_read_input_tokens"),
+                     cache_write: _count_or_zero(u, "cache_creation_input_tokens") }
+        end if
+        cached = _count_or_zero(_field(u, "prompt_tokens_details"), "cached_tokens")
+        return { input: _field(u, "prompt_tokens") - cached, output: _field(u, "completion_tokens"),
+                 cache_read: cached, cache_write: 0 }
     end function
 
     ' --- transport (injectable > offline fixture > real http) ----------------
@@ -1029,7 +1058,152 @@ library llm
         request = { model: m.model, system: system, messages: messages, tools: m.tools }
         canon = canonical_request(m, request)
         resp = _send(m, endpoint, headers, body, _fnv1a(canon), canon)
-        return _extract(m, resp)
+        out = _extract(m, resp)
+        if is_record(m.prices) then
+            out.cost = cost(out.usage, m.prices[m.model])
+        end if
+        return out
+    end function
+
+    ' --- cost (docs/llm_design.md §11; Matthew 2026-11-28: prices are the
+    ' caller's, a table per model; no price, no cost -- unknown, never an
+    ' estimate; a cost is exact money) ---------------------------------------
+
+    ' A price: money per MILLION tokens for each kind of token, one currency.
+    ' Refused, naming the problem, rather than priced wrong.
+    function _check_price(price)
+        if not is_record(price) then
+            error "llm.cost: a price is a record of money per million tokens, such as { input: {USD}3, output: {USD}15 }, not " + type(price)
+        end if
+        cur = unknown
+        for each k in keys(price)
+            if not contains(["input", "output", "cache_read", "cache_write"], k) then
+                error "llm.cost: unknown price '" + k + "' (the prices are: input, output, cache_read, cache_write)"
+            end if
+            v = price[k]
+            if type(v) != "money" then
+                error "llm.cost: the " + k + " price must be money per million tokens, such as {USD}3, not " + type(v)
+            end if
+            if v < v * 0 then
+                error "llm.cost: the " + k + " price is negative"
+            end if
+            if is_unknown(cur) then
+                cur = money.currency(v)
+            else if money.currency(v) != cur then
+                error "llm.cost: the prices are in " + cur + " and " + money.currency(v) + "; a price is in one currency"
+            end if
+        end for
+        return nothing
+    end function
+
+    ' The cost of `usage` at `price` (money per million tokens of each kind:
+    ' input, output, cache_read, cache_write): money, or unknown when a count is unknown
+    ' or tokens of a kind were used that the price does not name. Each count
+    ' times its price is exact; the sum is divided by a million ONCE, so it is
+    ' rounded once, to money's resolution (a ten-thousandth of a cent). Price
+    ' a run from its summed usage (add_usage) rather than summing its calls'
+    ' costs, each rounded on its own.
+    function cost(usage, price)
+        if is_unknown(price) then
+            return unknown
+        end if
+        _check_price(price)
+        if not is_record(usage) then
+            error "llm.cost: usage is a record { input, output, cache_read, cache_write }, not " + type(usage)
+        end if
+        total = unknown
+        for each k in ["input", "output", "cache_read", "cache_write"]
+            if has(usage, k) and is_unknown(usage[k]) then
+                return unknown
+            end if
+            n = _count_or_zero(usage, k)
+            if n != 0 then
+                if is_unknown(price[k]) then
+                    return unknown
+                end if
+                part = price[k] * n
+                if is_unknown(total) then
+                    total = part
+                else
+                    total = total + part
+                end if
+            end if
+        end for
+        if is_unknown(total) then
+            ' no tokens: nothing, in the price's currency (unknown with no price named)
+            if count(keys(price)) = 0 then
+                return unknown
+            end if
+            return price[keys(price)[0]] * 0
+        end if
+        return total / 1000000
+    end function
+
+    ' Two usages added field by field; an unknown count makes that field
+    ' unknown, and a field either leaves out counts 0.
+    function add_usage(a, b)
+        out = {}
+        for each k in ["input", "output", "cache_read", "cache_write"]
+            x = 0
+            y = 0
+            if is_record(a) then
+                x = a[k]
+                if is_nothing(x) or (not has(a, k)) then
+                    x = 0
+                end if
+            end if
+            if is_record(b) then
+                y = b[k]
+                if is_nothing(y) or (not has(b, k)) then
+                    y = 0
+                end if
+            end if
+            out[k] = x + y
+        end for
+        return out
+    end function
+
+    ' A table of prices by model name; each response of a model it names then
+    ' carries `cost`, that one call's, rounded on its own (see cost). A model
+    ' it does not name answers cost unknown.
+    function with_prices(m, prices)
+        if not is_record(prices) then
+            error "llm.with_prices expects a record of prices by model name, such as { \"claude-opus-5-5\": { input: {USD}5, output: {USD}25 } }"
+        end if
+        for each k in keys(prices)
+            _check_price(prices[k])
+        end for
+        m.prices = prices
+        return m
+    end function
+
+    ' --- counting a request's tokens before sending it -----------------------
+
+    ' The tokens a request would take as input: Anthropic's count endpoint, exact for that model, through the same
+    ' transport (so replay records it), keyed apart from a chat of the same
+    ' messages. An OpenAI-style API has no such endpoint; refused, by name.
+    function count_tokens(m, system, messages)
+        if m.format != "anthropic" then
+            error "llm.count_tokens: only Anthropic's API counts a request's tokens; an OpenAI-style endpoint has no count endpoint, so a request's tokens are known from its response's usage"
+        end if
+        key = _resolve_key(m)
+        b = {}
+        b.model = m.model
+        if is_string(system) and system != "" then
+            b.system = system
+        end if
+        b.messages = to_wire(m, messages)
+        if is_array(m.tools) then
+            b.tools = _tools_wire(m, m.tools)
+        end if
+        request = { count_tokens: true, model: m.model, system: system, messages: messages, tools: m.tools }
+        canon = canonical_request(m, request)
+        resp = _send(m, m.base_url + "/v1/messages/count_tokens", _headers(m, key), json_encode(b), _fnv1a(canon), canon)
+        n = _field(decode(resp.body), "input_tokens")
+        if not is_number(n) then
+            error "llm.count_tokens: the response gave no input_tokens"
+        end if
+        return n
     end function
 
     ' The 90% case: one user turn -> the assistant's text (a string, or unknown

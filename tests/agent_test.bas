@@ -188,6 +188,14 @@ check("and is after it", agent.is_expired(r0, r0.expires_at + 1), true)
 ' ---- usage accumulates -----------------------------------------------------
 check("usage adds up across turns", s3.run.usage.input, 10)
 check("both directions", s3.run.usage.output, 4)
+' the cache counts are summed as well (llm.add_usage), and an unknown count
+' leaves its field unknown rather than dropping it
+cu = agent.apply(open_run, agent.user_event("again"))
+cu = agent.apply(cu.run, agent.model_event(done_reply, { input: 3, output: 1, cache_read: 500, cache_write: 40 }))
+check("cache counts are summed", [cu.run.usage.cache_read, cu.run.usage.cache_write], [500, 40])
+cu2 = agent.apply(open_run, agent.user_event("once more"))
+cu2 = agent.apply(cu2.run, agent.model_event(done_reply, { input: unknown, output: 1 }))
+check("an unknown count stays unknown", is_unknown(cu2.run.usage.input), true)
 
 ' ---- refusals --------------------------------------------------------------
 y = agent.apply(f1.run, agent.user_event("more?"))

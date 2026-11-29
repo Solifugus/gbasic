@@ -65,14 +65,16 @@ text = llm.ask(m, system, prompt)          ' the 90% case -> string
 
 r = llm.chat(m, system, messages)          ' full form
 ' messages: [ {role:"user", content:"..."}, {role:"assistant", ...}, ... ]
-' r: { text, usage: {input, output}, stop_reason, model, raw }
+' r: { text, usage: {input, output, cache_read, cache_write}, stop_reason, model, raw }
+'    plus `cost` when the handle has prices (§11)
 ```
 
 - Conversation state is the caller's message list — the module is stateless,
   matching how the API actually works and how the project already thinks
   about context (`anthropic_api` patterns): resend history each call.
 - `usage` is always populated when the provider reports it, so cost tracking
-  is a fold over response records — no hidden ledger in the module.
+  is a fold over response records — no hidden ledger in the module
+  (`llm.add_usage` is the fold, `llm.cost` the price; §11).
 - `raw` carries the decoded provider response for anything the common shape
   omits; the common shape is the contract, `raw` is the escape hatch.
 
@@ -449,3 +451,76 @@ and the suite feeds a deliberately shuffled response.
 surface. An agent loop can be built and tested without them — `agent.apply`
 returns an *action* saying to call the model rather than calling it — so they
 follow the step that needs them rather than preceding it.
+
+## 11. Usage, cost and counting tokens (built 2026-11-29)
+
+docs/ai_engineering_gaps.md §2.5 and §2.9, as Matthew ruled them on
+2026-11-28: prices are the caller's, a table per model (input, output, cache
+read, cache write); with no price a cost is `unknown`, never estimated; the
+tokens are the response's own counts, recorded either way; a cost is exact
+`money`; the providers' count endpoints first, no vocabulary in the tree.
+
+### 11.1 One usage shape
+
+`r.usage` is `{ input, output, cache_read, cache_write }`, four DISJOINT
+counts, each billed at its own rate, so a cost is a sum with no overlap:
+
+| | Anthropic | OpenAI-style |
+|---|---|---|
+| `input` | `input_tokens` | `prompt_tokens` less `prompt_tokens_details.cached_tokens` |
+| `output` | `output_tokens` | `completion_tokens` |
+| `cache_read` | `cache_read_input_tokens` | `prompt_tokens_details.cached_tokens` |
+| `cache_write` | `cache_creation_input_tokens` | 0 (no priced cache write) |
+
+OpenAI's `prompt_tokens` INCLUDES its cached tokens, so `input` would count
+them twice at two prices if taken as it comes. A cache count the response
+leaves out is 0 (a local server reports none); a response with no usage at
+all gives four `unknown`s, never an estimate.
+
+### 11.2 Prices and cost
+
+```basic
+price = { input: {USD}3, output: {USD}15, cache_read: {USD}0.30, cache_write: {USD}3.75 }
+c = llm.cost(r.usage, price)          ' money per MILLION tokens -> the call's money
+m = llm.with_prices(m, { "claude-opus-5-5": price })   ' each response carries .cost
+run = llm.add_usage(run, r.usage)     ' exact sums, field by field
+total = llm.cost(run, price)          ' a run priced once
+```
+
+- A price is money per million tokens, one currency, from the closed set of
+  four kinds; anything else is refused by name (`with_prices` checks every
+  price when it is given, not at the first call).
+- `cost` is `unknown` when a count is unknown, or when tokens of a kind were
+  used that the price does not name: a missing cache price is not free. A
+  usage with none of that kind is priced without it.
+- **Rounding.** Each count times its price is exact; the sum is divided by a
+  million once and rounded half-even to money's resolution, the minor unit
+  and four guard digits (a millionth of a dollar). A single cheap call can
+  cost less than that: 3 tokens at $0.75 a million is $0.00000225, kept as
+  $0.000002. So **price a run from its summed usage** (`add_usage` is exact)
+  rather than summing its calls' `cost`, each rounded alone; the test holds
+  the two apart (1000 such calls: $0.00225 against $0.002).
+- `agent.bas` sums a run's usage with `add_usage`, the cache counts included.
+
+### 11.3 Counting before sending
+
+`llm.count_tokens(m, system, messages)` asks Anthropic's
+`/v1/messages/count_tokens` (exact for that model; the handle's tools
+included) through the same transport, so `replay` records it, keyed apart
+from a chat of the same messages. An OpenAI-style API has no such endpoint,
+and the call is refused saying so.
+
+### 11.4 Not built yet
+
+- A calibrated estimate for chunking and fitting (characters a token learned
+  from the program's own reported usage, per provider, in place of nlq's
+  fixed 2.5) — §2.5's second half.
+- Traces: each model call, tool call and retrieval of a run with its time,
+  tokens and cost, as data (§2.9's first half). Time is at seconds
+  resolution by design, so a latency would need its own clock.
+
+Tests: `tests/run_llm_transcript.sh` tiers cost (tests/llm_cost_test.bas, by
+hand) and the oracle (tests/llm/cost_cases.bas priced by Python's decimal
+from the text of each case, with a control rounding each kind alone that must
+disagree); six perturbations of llm.bas each found, one only after a check
+put an unknown on add_usage's first argument.

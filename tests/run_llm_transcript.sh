@@ -38,6 +38,15 @@
 #              committed fixtures are NAMED by it -- otherwise changing the
 #              rendering fails every fixture with "no recorded response",
 #              which is true and points at the wrong thing.
+#   COST       usage, cost and count_tokens (docs/llm_design.md §11): both
+#              providers' counts in one shape (OpenAI's cached tokens taken
+#              out of input), unknown for a missing count or a missing price,
+#              a run priced once from its summed usage told apart from its
+#              calls' costs summed (each rounded), the count endpoint keyed
+#              apart from a chat; then ORACLE: 3000 random usages and prices
+#              priced by Python's decimal from their text, with a control
+#              rounding each kind's part alone that must disagree. The oracle
+#              skips without python3.
 #   VALGRIND
 . "$(dirname "$0")/portable.sh"   # GNU coreutils behaviour where the tools are BSD
 set -euo pipefail
@@ -94,6 +103,24 @@ printf 'TIER batch embeddings, placed by index\n'
 # placement by index from a placement by arrival.
 run_fixture tests/llm_embed_test.bas 15 "embed"
 
+printf 'TIER usage, cost and count_tokens, worked by hand\n'
+run_fixture tests/llm_cost_test.bas 37 "cost"
+
+printf 'TIER the cost oracle: random usages and prices against Python decimal\n'
+if command -v python3 >/dev/null 2>&1; then
+    if timeout -k 5 120 ./gbasic tests/llm/cost_cases.bas 2026 3000 >"$work/cases" 2>"$work/cases.err" &&
+       [ ! -s "$work/cases.err" ] &&
+       python3 tests/llm/cost_oracle.py "$work/cases" 2000 >"$work/oracle" 2>&1; then
+        pass "cost oracle: $(tail -1 "$work/oracle") ($(sed -n 's/^census //p' "$work/oracle"))"
+    else
+        cat "$work/cases.err" 2>/dev/null || true
+        cat "$work/oracle" 2>/dev/null || true
+        fail "cost oracle"
+    fi
+else
+    pass "SKIP cost oracle (no python3; the cost was NOT held to an outside reckoning)"
+fi
+
 printf 'TIER every committed fixture is reachable\n'
 # A fixture nobody replays is a fixture that rots. Each recorded file must be
 # named by the key its own recorded request hashes to -- checked by the library
@@ -115,10 +142,11 @@ fi
 printf 'TIER valgrind\n'
 if vg_available; then
     if vg_run ./gbasic tests/llm_transcript_test.bas >/dev/null 2>"$work/vg1.err" &&
-       vg_run ./gbasic tests/llm_replay_test.bas >/dev/null 2>"$work/vg2.err"; then
+       vg_run ./gbasic tests/llm_replay_test.bas >/dev/null 2>"$work/vg2.err" &&
+       vg_run ./gbasic tests/llm_cost_test.bas >/dev/null 2>"$work/vg3.err"; then
         pass "no definite leak or invalid access"
     else
-        cat "$work/vg1.err" "$work/vg2.err" 2>/dev/null || true
+        cat "$work/vg1.err" "$work/vg2.err" "$work/vg3.err" 2>/dev/null || true
         fail "valgrind"
     fi
 else

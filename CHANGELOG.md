@@ -16,6 +16,15 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **What a model call used and what it cost** (2026-11-29, docs/llm_design.md
+  §11): `r.usage` is `{ input, output, cache_read, cache_write }` from both
+  providers (OpenAI's cached tokens taken out of `input`, which counted them
+  twice); `llm.cost(usage, price)` prices it from the caller's money per
+  million tokens, `unknown` with a count or a needed price missing;
+  `llm.add_usage` sums exactly, so a run is priced once; `llm.with_prices`
+  gives each response its `cost`; `llm.count_tokens` asks Anthropic's count
+  endpoint. `agent` sums the cache counts too. Held by run_llm_transcript's
+  cost tiers, the oracle Python's decimal.
 - **`gsql.query(db, q, params, { columns: true })` answers a frame of columns**
   (2026-11-29, columnar §8.5 increment 4): each result column packed as
   `csv.columns` packs (an array where no column holds the values), gathered

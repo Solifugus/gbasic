@@ -91,6 +91,9 @@ already is one) needs no new syntax; to be confirmed by building it.
 
 ### 2.5 Token counting (native or library: measure)
 
+*The count endpoint built 2026-11-29 (`llm.count_tokens`, Anthropic; docs/
+llm_design.md §11.3); the calibrated estimate not yet.*
+
 nlq.bas estimates 2.5 characters a token. A context budget needs the
 model's count. Two routes: the providers' count endpoints (exact, a network
 call), and a local BPE tokenizer for OpenAI-compatible models (fast, its
@@ -121,6 +124,9 @@ results compared between two versions with a paired test. Replay makes a run
 reproducible.
 
 ### 2.9 Tracing and cost (library)
+
+*Cost built 2026-11-29 (docs/llm_design.md §11): usage in one shape,
+`llm.cost`, `llm.add_usage`, `llm.with_prices`; tracing not yet.*
 
 Nothing records a model call's latency, tokens or cost, or the spans of an
 agent run. Wanted: a trace per run (each model call, tool call and retrieval

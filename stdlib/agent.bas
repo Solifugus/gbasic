@@ -116,7 +116,7 @@ library agent
             stage: "idle",
             pending: [],
             results: [],
-            usage: { input: 0, output: 0 },
+            usage: { input: 0, output: 0, cache_read: 0, cache_write: 0 },
             expires_at: epoch(now()) + 3600
         }
     end function
@@ -284,14 +284,7 @@ library agent
             msg = event.message
             run.transcript = append(run.transcript, msg)
             if is_record(event.usage) then
-                u = run.usage
-                if has(event.usage, "input") then
-                    u.input = u.input + event.usage.input
-                end if
-                if has(event.usage, "output") then
-                    u.output = u.output + event.usage.output
-                end if
-                run.usage = u
+                run.usage = llm.add_usage(run.usage, event.usage)
             end if
 
             calls = _calls_in(msg)
