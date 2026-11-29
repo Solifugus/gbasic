@@ -14482,3 +14482,24 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   now, and the perturbation is caught: 380 differences). RESOLVED the same day
   (Matthew: keep it): a column travels as its array; the design doc now says
   so, and a tag can be added later without breaking a reader.
+
+## 2026-11-29 — CC — while: the G-SQL shell (`gbasic --gsql`)
+- **Type:** language-surprise (undocumented)
+- **Severity:** low
+- **What:** `db.dump(temp_file(), { schema_only: true })` raises "gsql.dump
+  expects the file as text, not file": `temp_file()` answers a `file` value,
+  and dump takes only a path as text, where the whole-file verbs (`read`,
+  `write`, `copy`, ...) take either (run_file_path_string). backup and restore
+  likely share it.
+- **Workaround:** `db.dump(string(f), ...)`. OPEN: whether dump, restore and
+  backup take a `file` value as `{file}` would (robust by default says yes).
+- **Type:** bug (a second entry, the same session)
+- **Severity:** medium
+- **What:** a statement led by a comment, `exec(db, "-- note\ninsert ...")`,
+  answered `{ command: "SQL", rows_affected: nothing }` in sqlite, pg, odbc and
+  gsql alike: the shared sql_command_name read the first word after white
+  space only, and only INSERT, UPDATE, DELETE and REPLACE count rows. Met as
+  the G-SQL shell printing `SQL` for a script's first `create table`.
+- **Workaround:** none needed: RESOLVED the same day, the command is read past
+  `--` and block comments (src/eval.c sql_command_name). Held by
+  tests/sqlite_integration (run_sqlite) and run_gsql_module's semantics tier.

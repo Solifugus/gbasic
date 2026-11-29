@@ -11,6 +11,14 @@ print(inserted.command)
 print(inserted.rows_affected)
 print(sqlite.last_insert_rowid(db))
 
+' a statement led by a comment is still its command, and its rows counted
+' (it was "SQL" with no count, 2026-11-29)
+led = sqlite.exec(db, "-- a note\n/* another */ insert into gbasic_sqlite_test (id, name) values (2, 'Bo'), (3, 'Cy')")
+print(led.command)
+print(led.rows_affected)
+led = sqlite.exec(db, "-- a note\ndelete from gbasic_sqlite_test where id > 1")
+print(led.rows_affected)
+
 rows = sqlite.query(db, "select id, active, name, score, optional from gbasic_sqlite_test where id = ?", [1])
 print(count(rows))
 print(rows[0].id)

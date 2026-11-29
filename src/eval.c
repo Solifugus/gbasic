@@ -28570,8 +28570,22 @@ static void webserver_clear(void) {
  * `pg` does not use this -- libpq hands back its own command tag, which is
  * better than parsing the text, and it is the module that was already right. */
 static char *sql_command_name(const char *sql) {
-    while (*sql && isspace((unsigned char)*sql)) {
-        sql++;
+    /* past white space and comments (-- to the line's end, a block comment to its close):
+       a statement led by a comment was "SQL", so its rows went uncounted */
+    for (;;) {
+        while (*sql && isspace((unsigned char)*sql)) {
+            sql++;
+        }
+        if (sql[0] == '-' && sql[1] == '-') {
+            while (*sql && *sql != '\n') {
+                sql++;
+            }
+        } else if (sql[0] == '/' && sql[1] == '*') {
+            const char *close = strstr(sql + 2, "*/");
+            sql = close ? close + 2 : sql + strlen(sql);
+        } else {
+            break;
+        }
     }
     size_t length = 0;
     while (sql[length] && (isalpha((unsigned char)sql[length]) || sql[length] == '_')) {
