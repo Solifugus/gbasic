@@ -35,6 +35,12 @@ def flatten(patterns):
 
 RULES = flatten(GRAMMAR["patterns"])
 
+# the server block's verbs from the generator's own reading of src/frontend.c,
+# so a verb added there must open an indent here too
+sys.path.insert(0, str(ROOT / "tools"))
+import sync_editor_grammars  # noqa: E402
+SERVER_VERBS = sync_editor_grammars.server_words()[0]
+
 
 def tokenize(line):
     """[(text, scope)] for every matched token; unmatched text is skipped."""
@@ -126,12 +132,47 @@ expect('s = "a\\qb"', '\\q', "invalid.illegal")
 expect('s = "it\'s"', "'s\"", None)          # an apostrophe in a string is not a comment
 expect("x = 1 ' a comment", "' a comment", "comment.line")
 
+# words the lexer reads by POSITION (2026-11-29): constructs where they stand
+# there, names everywhere else -- each beside its neighbour
+expect("shape account", "shape", "keyword.control")
+expect("shape account", "account", "entity.name.type")
+expect("end shape", "shape", "keyword.control")
+expect("shape = 3", "shape", None)
+expect("if shape(t) != fam.shape then", "shape", None)
+expect("sql add on shop", "sql", "keyword.control")
+expect("sql add on shop", "add", "entity.name.type")
+expect("end sql", "sql", "keyword.control")
+expect('sql = "select 1"', "sql", None)
+expect('database shop( file: "shop.gsql" )', "database", "keyword.control")
+expect('database shop( file: "shop.gsql" )', "shop", "entity.name.type")
+expect("x = r.database", "database", None)
+expect("    wait until done", "wait", "keyword.control")
+expect("    wait until done", "until", "keyword.control")
+expect("wait = 5", "wait", None)
+expect('    get "/invoices/{id}"( req, id )', "get", "keyword.control")
+expect('    stream "/events"( req )', "stream", "keyword.control")
+expect("    end get", "get", "keyword.control")
+expect("get = 1", "get", None)
+expect('    root "public"', "root", "keyword.control")
+expect("root = 2", "root", None)
+expect('    web admin( host: "admin.example" )', "web", "keyword.control")
+expect("end web", "web", "keyword.control")
+expect("h = web.serve(cfg)", "web", None)
+expect("    on drain", "drain", "keyword.control")
+expect("drain = 0", "drain", None)
+
 # indentation: what opens a block and what closes one
 inc = re.compile(CONFIG["indentationRules"]["increaseIndentPattern"])
 dec = re.compile(CONFIG["indentationRules"]["decreaseIndentPattern"])
 for line, want_inc in [("if x > 1 then", True), ("if x > 1 then y = 2", False),
                        ("do", True), ("with lock(f)", True), ("else", True),
-                       ("for each r in rows", True), ("function f() return 1 end function", False)]:
+                       ("for each r in rows", True), ("function f() return 1 end function", False),
+                       ("shape account", True), ("sql add on shop", True), ("window app( title: \"x\" )", True),
+                       ("watch recalc(a, b)", True), ("web admin( host: \"a\" )", True), ("on drain", True),
+                       ("    on save.pressed", True), ("on error goto next", False), ("on error stop", False),
+                       ('database shop( file: "s.gsql" )', False), ("shape = 3", False),
+                       ('get "/x"( req ) ' + "' the root", True)] + [
+                       (f'{verb} "/x"( req )', True) for verb in sorted(SERVER_VERBS)]:
     checks += 1
     if bool(inc.match(line)) == want_inc:
         print(f"ok   indent after {line!r}: {want_inc}")

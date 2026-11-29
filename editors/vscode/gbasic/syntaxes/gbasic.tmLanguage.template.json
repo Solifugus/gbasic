@@ -2,11 +2,12 @@
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
   "name": "gBASIC",
   "scopeName": "source.gbasic",
-  "comment": "The keyword, constant, word-operator and builtin lists are GENERATED from src/lexer.c and src/builtins.c by tools/sync_vscode_grammar.py; tests/run_editor_grammar.sh fails when they drift. Edit everything else by hand.",
+  "comment": "The keyword, constant, word-operator and builtin lists are GENERATED from src/lexer.c and src/builtins.c by tools/sync_editor_grammars.py; tests/run_editor_grammar.sh fails when they drift. Edit everything else by hand.",
   "patterns": [
     { "include": "#comments" },
     { "include": "#modifiers" },
     { "include": "#strings" },
+    { "include": "#constructs" },
     { "include": "#definitions" },
     { "include": "#receiver" },
     { "include": "#constants" },
@@ -54,6 +55,45 @@
           "comment": "The parser keeps any other backslash pair as two characters and warns.",
           "name": "invalid.illegal.escape.gbasic",
           "match": "\\\\."
+        }
+      ]
+    },
+    "constructs": {
+      "comment": "Words the lexer reads by POSITION and never reserves (shape, sql, database, wait, a server block's routes and sites): keywords only where they stand there, so `shape = 3` is a name. The lists are GENERATED.",
+      "patterns": [
+        {
+          "match": "^\\s*(end)\\s+(@BLOCK_ENDS@)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.gbasic" },
+            "2": { "name": "keyword.control.gbasic" }
+          }
+        },
+        {
+          "match": "^\\s*(@BLOCK_HEADS@)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "keyword.control.gbasic" },
+            "2": { "name": "entity.name.type.gbasic" }
+          }
+        },
+        {
+          "match": "^\\s*(@ROUTE_WORDS@)(?=\\s*\")",
+          "captures": {
+            "1": { "name": "keyword.control.gbasic" }
+          }
+        },
+        {
+          "match": "^\\s*(on)\\s+(@HOOK_WORDS@)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.gbasic" },
+            "2": { "name": "keyword.control.gbasic" }
+          }
+        },
+        {
+          "match": "^\\s*(wait)\\s+(until)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.gbasic" },
+            "2": { "name": "keyword.control.gbasic" }
+          }
         }
       ]
     },

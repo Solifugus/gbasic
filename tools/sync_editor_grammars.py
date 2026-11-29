@@ -59,6 +59,24 @@ WORD_OPERATORS = {"and", "or", "not"}
 CONTEXTUAL = {
     "from": "`load NAME from \"path\"`",
 }
+# WORDS THE LEXER READS BY POSITION, never reserved, so `shape = 3` and a field
+# `r.database` stay names (2026-11-29). The generator read only the reserved
+# table, so every one of these went uncoloured in both editors, the Qt
+# `source` widget (Studio) included, while --check passed. Each is coloured
+# only where the lexer makes it a construct; a positional word the lexer gains
+# that is not named here stops the generator, so this cannot rot quietly.
+#   head:  `WORD NAME` at a line's start opens the construct (and `end WORD`)
+#   one:   `WORD NAME(...)` at a line's start, a one-line declaration
+#   wait:  `wait until`
+#   known: coloured by a hand-written rule already
+POSITIONAL = {
+    "shape": ("head", "`shape NAME ... end shape` (docs/shapes_design.md)"),
+    "sql": ("head", "`sql NAME on DB ... end sql`, a G-SQL block"),
+    "database": ("one", "`database NAME( file: ... )`, a G-SQL database"),
+    "wait": ("wait", "`wait until <cond> [for <limit>]`"),
+    "window": ("known", "`window NAME(...)`: the definitions rule"),
+    "end": ("known", "reserved, and the closer of every block"),
+}
 # GtkSourceView splits its keywords into two contexts and Kate does not. BOTH
 # OF ITS STYLES map-to="def:keyword", so the split is cosmetic -- it is kept
 # because the file is hand-written apart from its word lists and reproducing
@@ -74,6 +92,58 @@ def lexer_keywords():
     if len(words) < 20:
         sys.exit(f"sync_editor_grammars: found only {len(words)} keywords in src/lexer.c -- has its table changed shape?")
     return words
+
+
+def lexer_positional():
+    """Words src/lexer.c recognises by where they stand, not by its table."""
+    text = (ROOT / "src/lexer.c").read_text(encoding="utf-8")
+    words = set(re.findall(r'keyword_equals\(start, \(int\)\(lexer->current - start\), "([a-z_]+)"\)', text))
+    words |= set(re.findall(r'sql_word_is\(p, "([a-z_]+)"\)', text))
+    if len(words) < 5:
+        sys.exit(f"sync_editor_grammars: found only {len(words)} positional words in src/lexer.c -- "
+                 "has the lexer changed shape?")
+    unnamed = words - set(POSITIONAL)
+    if unnamed:
+        sys.exit(f"sync_editor_grammars: src/lexer.c reads {sorted(unnamed)} by position and "
+                 "POSITIONAL does not say how to colour it")
+    gone = set(POSITIONAL) - words
+    if gone:
+        sys.exit(f"sync_editor_grammars: POSITIONAL names {sorted(gone)}, which src/lexer.c no longer reads")
+    return words
+
+
+def server_words():
+    """A server block's words, from the checker that validates them (src/frontend.c):
+    route verbs (`get "/x"( req )`), directives (`root "public"`), the nested
+    site (`web NAME( ... )`) and its hook (`on drain`)."""
+    text = (ROOT / "src/frontend.c").read_text(encoding="utf-8")
+    table = re.search(r"static const char \*verbs\[\] = \{(.*?)\};", text, re.S)
+    if not table:
+        sys.exit("sync_editor_grammars: no verbs[] in src/frontend.c's srv_is_verb")
+    verbs = set(re.findall(r'"([a-z_]+)"', table.group(1)))
+    items = set(re.findall(r'strcmp\(item->word, "([a-z_]+)"\)', text))
+    sites = set(re.findall(r'strcmp\(site->word, "([a-z_]+)"\)', text))
+    hooks = set(re.findall(r"only 'on ([a-z_]+)' exists", text))
+    directives = items - verbs - hooks
+    if len(verbs) < 5 or not directives or not sites or not hooks:
+        sys.exit("sync_editor_grammars: src/frontend.c's server words changed shape "
+                 f"(verbs {sorted(verbs)}, directives {sorted(directives)}, sites {sorted(sites)}, hooks {sorted(hooks)})")
+    return verbs, directives, sites, hooks
+
+
+def positional_parts():
+    """The construct word lists the grammars' positional rules are built from."""
+    words = lexer_positional()
+    heads = {w for w in words if POSITIONAL[w][0] == "head"}
+    ones = {w for w in words if POSITIONAL[w][0] == "one"}
+    verbs, directives, sites, hooks = server_words()
+    return {
+        "heads": heads | ones | sites,            # WORD NAME
+        "ends": heads | verbs | sites,            # end WORD
+        "routes": verbs | directives,             # WORD "text"
+        "sites": sites,
+        "hooks": hooks,                           # on WORD
+    }
 
 
 def builtins():
@@ -131,8 +201,11 @@ def render():
     # A builtin that is also a keyword (print) is coloured as the keyword.
     calls = builtins() - reserved
     text = TEMPLATE.read_text(encoding="utf-8")
+    pos = positional_parts()
     for placeholder, words in (("@KEYWORDS@", keywords), ("@CONSTANTS@", CONSTANTS),
-                               ("@WORD_OPERATORS@", WORD_OPERATORS), ("@BUILTINS@", calls)):
+                               ("@WORD_OPERATORS@", WORD_OPERATORS), ("@BUILTINS@", calls),
+                               ("@BLOCK_HEADS@", pos["heads"]), ("@BLOCK_ENDS@", pos["ends"]),
+                               ("@ROUTE_WORDS@", pos["routes"]), ("@HOOK_WORDS@", pos["hooks"])):
         if placeholder not in text:
             sys.exit(f"sync_editor_grammars: {placeholder} missing from {TEMPLATE.name}")
         text = text.replace(placeholder, alternation(words))
@@ -161,6 +234,20 @@ def kate(keywords, calls):
                                for w in sorted(words)) + "    "
         text = replace_block(text, f'<list name="{name}">', "</list>", body,
                              f"kate {name}")
+    pos = positional_parts()
+    q = "&quot;"
+    rules = [
+        # `end shape`, `end get`: before the keyword list takes `end` alone
+        f'end\\s+({alternation(pos["ends"])})\\b',
+        f'({alternation(pos["heads"])})(?=\\s+[A-Za-z_])',
+        f'({alternation(pos["routes"])})(?=\\s*{q})',
+        f'on\\s+({alternation(pos["hooks"])})\\b',
+        'wait(?=\\s+until\\b)',
+    ]
+    body = "\n" + "".join(f'        <RegExpr attribute="Keyword" context="#stay" firstNonSpace="true" String="{r}"/>\n'
+                           for r in rules) + "        "
+    text = replace_block(text, "<!-- POSITIONAL: generated -->", "<!-- /POSITIONAL -->", body,
+                         "kate positional")
     return path, text
 
 

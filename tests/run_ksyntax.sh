@@ -135,6 +135,49 @@ else
     printf '%s\n' "$out"; fail "the definition loaded but classified too little: $formats formats, $kinds"
 fi
 
+printf 'TIER words: the words the lexer reads by position, coloured by KDE where they stand\n'
+# Each line beside a neighbour where the same word is a plain name (2026-11-29:
+# shape, sql, database, wait and a server block's words were uncoloured in
+# every editor, Studio's included, while the drift check passed).
+cat > "$work/words.txt" <<'LINES'
+shape account
+shape = 3
+sql add on shop
+sql = "select 1"
+database shop( file: "s.gsql" )
+x = r.database
+    wait until done
+wait = 5
+    get "/invoices"( req )
+get = 1
+    root "public"
+    end shape
+    on drain
+LINES
+set +e
+spans="$(cd "$work" && QT_QPA_PLATFORM=offscreen \
+        LD_LIBRARY_PATH="${libdir:-}${libdir:+:}${LD_LIBRARY_PATH:-}" \
+        timeout -k 5 60 ./probe "$work/words.txt" 2>/dev/null | grep "^span$(printf '\t')")"
+set -e
+# the format of the span on line $1 whose text starts with the word $2
+fmt() { printf '%s\n' "$spans" | awk -F'\t' -v l="$1" -v w="$2" '$2 == l && ($3 == w || index($3, w " ") == 1) { print $4; exit }'; }
+words_bad=0
+for want in "1 shape Keyword" "2 shape -" "3 sql Keyword" "4 sql -" "5 database Keyword" "6 database -" \
+            "7 wait Keyword" "8 wait -" "9 get Keyword" "10 get -" "11 root Keyword" "12 end Keyword" "13 on Keyword"; do
+    set -- $want
+    got=$(fmt "$1" "$2")
+    if [ "$3" = "-" ]; then
+        [ "$got" != Keyword ] || { printf '       line %s: %s coloured Keyword, and it is a name there\n' "$1" "$2"; words_bad=1; }
+    else
+        [ "$got" = "$3" ] || { printf '       line %s: %s is %s, want %s\n' "$1" "$2" "${got:-uncoloured}" "$3"; words_bad=1; }
+    fi
+done
+if [ "$words_bad" = 0 ]; then
+    pass "13 words: keywords where the lexer makes them constructs, names beside them"
+else
+    fail "a positional word is coloured wrong by KDE"
+fi
+
 printf 'TIER the extension collision, which fails SILENTLY\n'
 by_ext="$(field by_extension)"
 claims=$(printf '%s\n' "$out" | grep -c '^claims \*\.bas:')

@@ -57,7 +57,7 @@
     ]
   ],
   "indentationRules": {
-    "increaseIndentPattern": "^\\s*((program|library|function|modifier|server|for|while|consider|with)\\b(?!.*\\bend\\b).*|if\\b.*\\bthen\\s*('.*)?|else\\b.*|do\\s*('.*)?)$",
+    "increaseIndentPattern": "^\\s*((program|library|function|modifier|server|window|watch|for|while|consider|with)\\b(?!.*\\bend\\b).*|(shape|web)\\s+[A-Za-z_]\\w*\\b(?!.*\\bend\\b).*|sql\\s+[A-Za-z_]\\w*\\s+on\\b.*|(get|post|put|delete|patch|head|options|stream)\\s+\\\".*\\)\\s*('.*)?|on\\s+[A-Za-z_]\\w*(\\.[A-Za-z_]\\w*)?\\s*('.*)?|if\\b.*\\bthen\\s*('.*)?|else\\b.*|do\\s*('.*)?)$",
     "decreaseIndentPattern": "^\\s*(end|else|next|until)\\b.*$"
   }
 }

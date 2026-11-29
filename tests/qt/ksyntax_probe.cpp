@@ -35,6 +35,8 @@
 #include <QString>
 #include <QStringList>
 #include <cstdio>
+#include <QFile>
+#include <QTextStream>
 
 using namespace KSyntaxHighlighting;
 
@@ -51,7 +53,7 @@ protected:
     }
 };
 
-int main() {
+int main(int argc, char **argv) {
     Repository repo;
     repo.addCustomSearchPath(QStringLiteral("custom"));
     /* BY EXTENSION it is ambiguous -- a BUNDLED definition claims *.bas. */
@@ -100,5 +102,31 @@ int main() {
     }
     names.sort();
     printf("kinds=%s\n", names.join(QStringLiteral(",")).toUtf8().constData());
+
+    /* With a file: every span of each of its lines, one per output line as
+     * `span<TAB>line<TAB>text<TAB>format`, each line highlighted on its own, so a
+     * suite can ask how KDE colours one word (run_ksyntax's tier words). */
+    if (argc > 1) {
+        QFile f(QString::fromUtf8(argv[1]));
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return 2;
+        QTextStream in(&f);
+        int n = 0;
+        while (!in.atEnd()) {
+            QString text = in.readLine();
+            n++;
+            Recorder w;
+            w.setDefinition(def);
+            w.setTheme(repo.defaultTheme());
+            w.run(text, State());
+            for (const QString &e : w.seen) {
+                int offset = e.section(':', 0, 0).toInt();
+                int length = e.section(':', 1).section('=', 0, 0).toInt();
+                QString span = text.mid(offset, length).trimmed();
+                if (!span.isEmpty())
+                    printf("span\t%d\t%s\t%s\n", n, span.toUtf8().constData(),
+                           e.section('=', 1).toUtf8().constData());
+            }
+        }
+    }
     return 0;
 }
