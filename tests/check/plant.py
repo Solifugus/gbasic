@@ -5,7 +5,7 @@ plant.py KIND FILE OUT -> writes OUT, prints the 1-based line planted on, or
 exits 1 when FILE has no place for KIND. The mistake is put on code, never in
 a string or a comment: each line is read with its strings and comments
 blanked out first. Kinds: ne (`!=` -> `<>`), elseif (`else if` -> `elseif`),
-endif (`end if` -> `endif`), let (`x = ` at a statement's start -> `let x = `),
+endif (`end if` -> `endif`), wend (`end while` -> `wend`), let (`x = ` at a statement's start -> `let x = `),
 mod (`mod(a, b)` of two plain names or numbers, standing alone as an
 assignment's whole right side -> `a mod b`).
 """
@@ -78,6 +78,10 @@ for n, line in enumerate(lines):
         m = re.match(r"^(\s*)end if\s*$", code)
         if m:
             new = line[:m.end(1)] + "endif" + line[m.end(1) + 6:]
+    elif kind == "wend":
+        m = re.match(r"^(\s*)end while\s*$", code)
+        if m:
+            new = line[:m.end(1)] + "wend" + line[m.end(1) + 9:]
     elif kind == "let":
         m = re.match(r"^(\s*)([a-z_][a-z0-9_]*) = ", code)
         if m and m.group(2) not in ("let", "rem"):
