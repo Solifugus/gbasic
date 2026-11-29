@@ -10727,6 +10727,7 @@ other one is pure gBASIC over the core and works on any build.
 | `pdf` | libxml2 |
 | `retrieval` | libpq |
 | `screener` | libsqlite3 |
+| `soap` | libcurl, libxml2 |
 <!--LIBNEEDS:end-->
 
 **The column is what to install, not what the error says.** The modules refuse

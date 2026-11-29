@@ -14503,3 +14503,18 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
 - **Workaround:** none needed: RESOLVED the same day, the command is read past
   `--` and block comments (src/eval.c sql_command_name). Held by
   tests/sqlite_integration (run_sqlite) and run_gsql_module's semantics tier.
+
+## 2026-11-29 — CC — while: the SOAP client, increment 1
+- **Type:** doc-gap (a documented form that does not run)
+- **Severity:** medium (the XML section's own first example raises)
+- **What:** reference.md's XML Module section documents the navigation as
+  `node.find(path)` (`xml.find`), `node.attr(name)`, `node.text()`, and its
+  first example is `print(doc.attr("id"))` / `print(xml.text(doc.find("item")))`.
+  Run, it raises "undefined function: doc.attr -- 'doc' does not define
+  'attr'": a parsed node is a plain record (`name`, `qname`, `ns`, `attrs`,
+  `children`), not a handle, so h.verb() = module.verb(h) does not reach it.
+  run_doc_examples runs reference.md in parse mode only, so nothing caught it.
+- **Workaround:** `xml.find(doc, "item")`, `xml.attr(doc, "id")`,
+  `xml.text(node)`. OPEN (Matthew's call): make a node answer those methods
+  (it would be the one record kind with verbs), or write the section in the
+  module form.

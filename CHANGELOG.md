@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`load soap`: a SOAP 1.1 and 1.2 client** (2026-11-29, docs/soap_design.md
+  increment 1): `soap.client`, `soap.element` (escaped XML from a record,
+  qualified or not), `soap.call` answering the Body's first element and
+  raising a Fault with `error.details { fault, subfault, reason, actor,
+  detail, status, version }`, `soap.values` (text kept exactly). Held by
+  run_soap against spyne's validating services, every answer zeep's.
 - **`gbasic --gsql DATABASE [--create]`, a SQL prompt on a G-SQL database**
   (2026-11-29): statements end with `;` outside quotes and comments as
   SQLite's own rule has it, BEGIN/COMMIT/ROLLBACK through the protocol, rows
