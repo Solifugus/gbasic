@@ -121,21 +121,27 @@ best3() { # cmd...
     done
     echo "$best"
 }
-tl=$(best3 ./gbasic tests/columns/speed.bas loop 1000000); lr=$(cat "$work/best.out")
+# The ratio is per repetition: ten for the loop, 200 for the columns. With ten
+# each the columns' work was ~0.1 s on a ~1.1 s baseline (building the input),
+# so a tenth of a second of load in either run swung the ratio from ~18x to
+# ~1x (1.2x and 3.6x in the two lanes of a full gate, 2026-11-29); at 200 it
+# is ~2 s, and the baseline's noise is a small share of both.
+tl=$(best3 ./gbasic tests/columns/speed.bas loop 1000000 10); lr=$(cat "$work/best.out")
 tb=$(best3 ./gbasic tests/columns/speed.bas none 1000000)
-tc=$(best3 ./gbasic tests/columns/speed.bas column 1000000); cr=$(cat "$work/best.out")
-if [ -n "$lr" ] && [ "$lr" = "$cr" ]; then
+tc=$(best3 ./gbasic tests/columns/speed.bas column 1000000 200)
+tc10=$(./gbasic tests/columns/speed.bas column 1000000 10 2>&1)
+if [ -n "$lr" ] && [ "$lr" = "$tc10" ]; then
     ratio=$(awk -v l="$tl" -v b="$tb" -v c="$tc" 'BEGIN {
-        loop = l - b; col = c - b
-        if (col < 0.05) col = 0.05
+        loop = (l - b) / 10; col = (c - b) / 200
+        if (col < 0.0005) col = 0.0005
         printf "%.1f", loop / col }')
     if awk -v r="$ratio" 'BEGIN { exit !(r >= 4) }'; then
-        pass "a million numbers multiplied and summed ten times: the columns ${ratio}x the loop (floor 4x), both $lr"
+        pass "a million numbers multiplied and summed: a pass of the columns ${ratio}x a pass of the loop (floor 4x), both $lr"
     else
-        fail "the columns only ${ratio}x the loop (floor 4x)"
+        fail "the columns only ${ratio}x the loop (floor 4x): loop ${tl}s for 10, columns ${tc}s for 200, baseline ${tb}s"
     fi
 else
-    fail "the loop answered '$lr' and the columns '$cr'"
+    fail "the loop answered '$lr' and the columns '$tc10'"
 fi
 
 echo "TIER frames"
