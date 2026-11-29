@@ -4,7 +4,7 @@
 load gsql_shell
 program main(args)
     for each t in decode(read({file}args[0]))
-        if gsql_shell.is_ended(t) then
+        if gsql_shell._is_ended(t) then
             print 1
         else
             print 0

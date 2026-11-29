@@ -57,7 +57,7 @@ library gsql_shell
             end if
             line = _cli.read_line(prompt, hist)
             if is_unknown(line) then
-                if trim(strip_comments(buffer)) != "" then
+                if trim(_strip_comments(buffer)) != "" then
                     st = _failed(st, "the input ended inside a statement with no ';': " + _brief(buffer))
                 end if
                 st.quit = true
@@ -65,7 +65,7 @@ library gsql_shell
                 st = _command(st, trim(line))
             else
                 buffer = buffer + line + "\n"
-                parts = split_statements(buffer)
+                parts = _split_statements(buffer)
                 buffer = parts.rest
                 for each sql in parts.statements
                     if not st.quit then
@@ -141,7 +141,7 @@ library gsql_shell
     ' line, /* to */). The text is ended, as SQLite's sqlite3_complete has it,
     ' when one `;` was found, nothing but comments follows, and nothing but a
     ' -- comment is open (the oracle in tests/run_gsql_shell.sh is SQLite's).
-    function split_statements(text)
+    function _split_statements(text)
         out = []
         start = 0
         ends = 0
@@ -174,7 +174,7 @@ library gsql_shell
             else if c = ";" then
                 ends = ends + 1
                 one = mid(text, start, i - start)
-                if trim(strip_comments(one)) != "" then
+                if trim(_strip_comments(one)) != "" then
                     append(out, one)
                 end if
                 start = i + 1
@@ -188,14 +188,14 @@ library gsql_shell
     end function
 
     ' whether `text` is ended, as split_statements says it
-    function is_ended(text)
-        p = split_statements(text)
-        return p.ends > 0 and p.open = "" and trim(strip_comments(p.rest)) = ""
+    function _is_ended(text)
+        p = _split_statements(text)
+        return p.ends > 0 and p.open = "" and trim(_strip_comments(p.rest)) = ""
     end function
 
     ' text with its SQL comments removed (quotes kept), to tell an empty
     ' statement from one that is only a comment
-    function strip_comments(text)
+    function _strip_comments(text)
         out = ""
         quote = ""
         i = 0
@@ -237,7 +237,7 @@ library gsql_shell
 
     ' BEGIN, COMMIT and ROLLBACK, which G-SQL takes by its protocol
     function _transaction_word(sql)
-        w = lower(trim(strip_comments(sql)))
+        w = lower(trim(_strip_comments(sql)))
         w = replace(replace(w, "\n", " "), "\t", " ")
         if contains(["begin", "begin transaction", "start transaction", "begin work"], w) then
             return "begin"
@@ -298,7 +298,7 @@ library gsql_shell
                     append(names, c.name)
                 next
             end if
-            for each l in table_lines(names, r.rows)
+            for each l in _table_lines(names, r.rows)
                 print l
             next
         else if is_unknown(r.rows_affected) or is_nothing(r.rows_affected) then
@@ -310,7 +310,7 @@ library gsql_shell
     end function
 
     ' a value as a cell shows it: NULL for an absence, text as it is
-    function cell(v)
+    function _cell(v)
         if is_unknown(v) or is_nothing(v) then
             return "NULL"
         end if
@@ -320,7 +320,7 @@ library gsql_shell
     ' The rows as an aligned table, a header and a rule above, the count below:
     ' numbers and money to the right, the rest to the left. Widths count
     ' characters.
-    function table_lines(names, rows)
+    function _table_lines(names, rows)
         widths = []
         right_aligned = []
         for each nm in names
@@ -332,7 +332,7 @@ library gsql_shell
             line = []
             for each nm, k in names
                 v = row[nm]
-                t = cell(v)
+                t = _cell(v)
                 if len(t) > widths[k] then
                     widths[k] = len(t)
                 end if
@@ -429,8 +429,8 @@ library gsql_shell
         text = read(f)
         delete(f)
         items = []
-        for each one in split_statements(text).statements
-            sql = trim(strip_comments(one))
+        for each one in _split_statements(text).statements
+            sql = trim(_strip_comments(one))
             if sql != "" then
                 w = split(replace(sql, "\n", " "))
                 kind = lower(w[1])
