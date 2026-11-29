@@ -14449,3 +14449,18 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   and the oracle prints a census of the kinds it made, so a stuck generator is
   seen. OPEN: rule 14's wording; and whether 2125 should also cover a written
   parameter field that is read only before the function returns.
+
+## 2026-11-29 — CC — while: money and datetime columns (columnar §8.5, increment 4)
+- **Type:** bug
+- **Severity:** medium
+- **What:** `contains([{USD}1], "x")` raised "money comparison requires money
+  values", and so did `find`, `unique` and `remove_value` over any array
+  mixing money or a datetime with another kind (`contains([true], {USD}1)`,
+  `unique([{USD}1, "x"])`), while `[{USD}1] = ["x"]` answered false. The routes
+  answer "same value" for a number against text themselves and asked the
+  operator for every other pair, and the operator refuses money or a datetime
+  against another kind. Met in the column model test, whose
+  `contains(answers, "REFUSED")` over an array of money raised.
+- **Workaround:** none needed: RESOLVED the same day, the routes answer false
+  for money or a datetime against another kind (values_equal); the operator
+  still refuses `{USD}1 = "x"`. run_same_value's semantics tier holds both.

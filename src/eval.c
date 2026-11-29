@@ -17557,6 +17557,16 @@ static int values_equal(Value left, Value right) {
         value_free(right);
         return 0;
     }
+    /* Nor is money, or a date or time, the same value as anything of
+     * another kind: the operator refuses `{USD}1 = "x"`, and a route asked it
+     * (`contains([{USD}1], "x")`, `unique` over a mixed array) raised where
+     * `[{USD}1] = ["x"]` answered false (DOGFOOD, 2026-11-29). */
+    if ((left.kind == VALUE_MONEY) != (right.kind == VALUE_MONEY) ||
+        (left.kind == VALUE_DATETIME) != (right.kind == VALUE_DATETIME)) {
+        value_free(left);
+        value_free(right);
+        return 0;
+    }
     AstExpr fake = {0};
     fake.kind = AST_EXPR_BINARY;
     fake.as.binary.op = "=";

@@ -108,5 +108,21 @@ program main()
     check("find([unknown], text) is nothing", is_nothing(find([unknown], "R")), true)
     check("contains([unknown], unknown) is true", contains([1, unknown], unknown), true)
 
+    ' money and datetimes beside another kind: not the same value, answered
+    ' (each raised "money comparison requires money values", 2026-11-29),
+    ' with the same kind still found, and the operator itself unchanged
+    check("contains([money], text) is false", contains([{USD}1], "x"), false)
+    check("contains([true], money) is false", contains([true], {USD}1), false)
+    check("contains([text], a date) is false", contains(["2026-01-01"], {date}"2026-01-01"), false)
+    check("find over money and text finds the text", find([{USD}1, "x"], "x"), 1)
+    check("find a date beside money", find([{USD}1, {date}"2026-01-01"], {date}"2026-01-01"), 1)
+    check("unique over money, text and a date keeps each", len(unique([{USD}1, "x", {date}"2026-01-01", {USD}1, "x"])), 3)
+    check("remove_value leaves the money", string(remove_value([{USD}1, "x"], "x")), "[1.00]")
+    check("the control: contains([money], the same money)", contains([{USD}1], {USD}1), true)
+    on error goto next
+    q = {USD}1 = "x"
+    check("the operator still refuses money against text", is_nothing(error), false)
+    on error stop
+
     print "ok   " + string(tally.checks) + " checks, " + string(tally.mismatches) + " mismatches"
 end program
