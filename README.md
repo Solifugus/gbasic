@@ -175,10 +175,15 @@ The [tutorial](docs/tutorial.md) covers the language properly; the
 
 Implemented: a hand-written lexer, Bison parser, AST and tree-walking
 evaluator; strict expressions; compound assignment (`+=` `-=` `*=` `/=`);
-`if`/`else if`/`else`, `consider`, `while`, `do…until`; statements that
-continue across a line break inside an unclosed `(`, `[` or `{`; `for each` with
-`break`/`continue` that may name their loop; arrays, records and nested
-assignment; functions with literal default parameter values, programs,
+`if`/`else if`/`else`, `consider`, `while`, `do…until`, `for … to`; the
+conditional expression `a if c else b`; statements that continue across a line
+break inside an unclosed `(`, `[` or `{` or after a line's last operator;
+`for each` (with the index, `for each x, i in xs`) with `break`/`continue` that
+may name their loop; arrays, records and nested assignment; **typed variables**
+(`x:number = e` locks a variable to one type) and **shapes** (`shape account …
+end shape`, a declared record type that checks and converts what it holds, and
+gives `json_schema`); packed **columns** and **vectors** (float32, with
+`nearest` and pgvector's distances) as value kinds; functions with literal default parameter values, programs,
 libraries and `load` (with `as` to pick the qualifier); first-class function
 values; methods on records and on handles (`db.close()` is `gsql.close(db)`); **prototypal objects** with per-property inheritance policies;
 modifiers that validate or convert — as an
@@ -191,8 +196,8 @@ Unicode-aware strings; regular expressions as a value kind; bitwise builtins;
 and strict RFC 8259 JSON alongside a round-tripping gBASIC dialect.
 
 Notable absences: **no closures** (a function cannot rebind an enclosing
-scalar — see [UNLEARN.md](docs/ai/UNLEARN.md)), no user-defined types beyond
-records, and no module system beyond `load`.
+scalar — see [UNLEARN.md](docs/ai/UNLEARN.md)), no classes (records,
+prototypes and shapes instead), and no module system beyond `load`.
 
 ### The platform
 
@@ -209,17 +214,22 @@ records, and no module system beyond `load`.
 | **XML** — tree, lenient HTML, constant-memory streaming | Shipped | libxml2 | [reference](docs/reference.md#xml-module) |
 | **xlsx** — reads, edits and recalculates real workbooks | Shipped | zlib + libxml2 | [cookbook](docs/xlsx_cookbook.md) |
 | **Process** — run a child, or drive a live one | Shipped | — | [reference](docs/reference.md#process-module) |
+| **`net`** — TCP and Unix sockets, TLS, UDP; **WebSockets** over it | Shipped | libssl for TLS | [design](docs/networking_design.md) · [reference](docs/reference.md#net-module) |
+| **csv** — delimited files streamed a record at a time, or read as columns | Shipped | — | [design](docs/csv_design.md) |
+| **zip** — read, extract and write archives | Shipped | zlib | [reference](docs/reference.md#statements) |
+| **PDF** — write (`gpdf`, fonts embedded) and read, with OCR on request | Shipped | poppler-utils to read | [reference](docs/reference.md#pdf-documents-gpdf) · [reading](docs/pdf_read_design.md) |
+| **SOAP** — a 1.1 and 1.2 client for vendors' services (`load soap`) | Shipped (no server) | libcurl + libxml2 | [design](docs/soap_design.md) |
 | **`timer`** — periodic work on the event loop | Shipped | — | [design](docs/timer_design.md) · [reference](docs/reference.md#timer-module) |
 | **Actors** — shared-nothing multiprocessing | Shipped | — | [design](docs/multiprocessing_design.md) |
 | **LDAP** — bind and search against a directory | Shipped | libldap | [design](docs/ldap_design.md) |
 | **Cryptography** — hashing, HMAC, AES-GCM, Ed25519, JWT | Shipped | libcrypto | [reference](docs/reference.md#cryptography) |
-| **`qt`** — native windows, declared as data (Qt 6) | Shipped | Qt 6 Widgets | [design](docs/qt_gui_design.md) · [cookbook](docs/ui_cookbook.md) |
+| **`ui`** — windows declared as data, drawn by Qt 6 or in a terminal (the `term` module's screen of cells) | Shipped | Qt 6 Widgets for windows | [design](docs/qt_gui_design.md) · [terminal](docs/tui_design.md) · [cookbook](docs/ui_cookbook.md) |
 
 Every optional dependency is detected at build time. **The interpreter always
 builds**; a missing library turns its module into a clean runtime error rather
 than a build failure.
 
-Two of these deserve a sentence more than a table row:
+Three of these deserve a sentence more than a table row:
 
 - **xlsx** *edits* existing spreadsheets rather than only generating new ones.
   The reader keeps every part of a workbook, including parts it does not model,
