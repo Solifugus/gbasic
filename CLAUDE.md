@@ -63,10 +63,12 @@ sits:
   AST. Regenerated automatically by `make` when `parser.y` changes.
 - `src/ast.c` (`include/ast.h`) — AST node definitions and constructors.
   `AstStmtKind`/`AstExprKind` enumerate every node type.
-- `src/eval.c` — **the entire runtime, ~18k lines.** This is the file you will
-  most often edit. It contains the `Value` model, environment/scope handling,
-  watchers, locks, error handling, the date/time/money/file value types, AND the
-  full implementation of every optional module — `sqlite`, `pg` (PostgreSQL),
+- `src/eval.c` — **the runtime, ~55k lines, plus the `src/modules/*.c` files it
+  `#include`s (~44k more; one translation unit, so their statics are shared).**
+  This is the file you will most often edit. It contains the `Value` model,
+  environment/scope handling, watchers, locks, error handling, the
+  date/time/money/file value types, AND the implementation of every optional
+  module, its own or in `src/modules/` — `sqlite`, `pg` (PostgreSQL),
   `odbc` (any ODBC-reachable database), `ldap` (bind and search against a directory),
   `webclient`, `http` (the same requests non-blocking, over libcurl's multi
   interface, with readiness delivered by the webserver's event loop),
