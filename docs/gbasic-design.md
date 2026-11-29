@@ -20,7 +20,7 @@ Scope and companion documents:
 - `gbasic_dogfood_notes.md` — running list of language/library friction found
   while building real programs.
 
-Status: gBASIC is `0.2.2`. Where this document describes something not yet
+Status: gBASIC is `0.12.0` (*corrected 2026-11-29*, from `0.2.2`; this section's **(future)** markers on binary-safe strings, currencies beyond USD and exact integers predate their shipping: run_string_nul, run_money, run_exact). Where this document describes something not yet
 built, it is marked **(future)**.
 
 ---

@@ -1,6 +1,6 @@
 # gBASIC AI Support: Reference Application and Revised Primitives
 
-Status: design proposal, 2026-09-05. Nothing here is implemented.
+Status: design proposal, 2026-09-05; *corrected 2026-11-29*, since it said nothing here was implemented: most of it was built by 2026-09-07 (`http`, `with principal`, `tools`, `llm` canonical messages and replay, `agent`'s pure step, `mcp`, `retrieval`, Steward; Part 4 marks each). Not built: `llm` streaming handles, `sse.frame`, `reflect.signature`, the connector interface, the `tools` block and `rank`.
 Code sketches are illustrative gBASIC; exact syntax is deferred to the phase
 documents. The term used here for the "blessed path" is **reference
 application**, on the same footing as Studio: an application written in gBASIC

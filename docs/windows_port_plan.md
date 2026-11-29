@@ -1,6 +1,6 @@
 # Windows: what it is for, and the order to build it in
 
-**Status: Proposal.** A plan for the `windows-port` branch. Linux stays the
+**Status: Record** (*corrected 2026-11-29*, from Proposal): this plan was carried out, and the port shipped in 0.7.0 (2026-10-08); `docs/windows_port_status.md` is the current state. It was a plan for the `windows-port` branch. Linux stays the
 primary target and Windows lags it deliberately; this document is about making
 the lag *coherent* rather than making Windows a smaller Linux.
 

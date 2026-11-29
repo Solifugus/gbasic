@@ -545,7 +545,7 @@ Each step is independently shippable and each is measured before the next.
 
 5. **libpq, unixODBC, OpenLDAP**: `dlopen` if a consumer asks. Low value today.
 
-6. **GI/GTK**: documented, and waiting on the renderer seam.
+6. **GI/GTK**: moot since GTK and gi were removed (19a830fe, 2026-10-23; noted 2026-11-29).
 
 ## What this document does not know
 

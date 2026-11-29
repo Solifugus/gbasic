@@ -1,6 +1,6 @@
 # Library distribution: how someone else ships a gBASIC library
 
-**Status: Proposal. None of this exists.** `load x` resolves to a file beside
+**Status: Proposal, two pieces BUILT** (*corrected 2026-11-29*, from "none of this exists"): scoped modifiers (§5, 2026-10-01) and the vendored `libs/<name>/<name>.bas` lookup (§7.3, 194fa279). No manifest, `gbasic.deps`, fetch or registry exists. `load x` resolves to a file beside
 the program or in the installed stdlib, and there is no manifest, no version,
 no fetch and no registry.
 

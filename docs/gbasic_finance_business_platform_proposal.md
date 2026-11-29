@@ -1,6 +1,6 @@
 # gBASIC Finance and Business Platform
 
-**Status:** Proposal  
+**Status:** Proposal, partly built (*2026-11-29*): `finance`, `lending`, `deposits`, `accounting`, `credit` and `scoring` ship, and payment formats are in `finio` (NACHA, pain.001, camt.053, BAI2) and `acctexport`; fixed income, portfolio, derivatives, risk, insurance, treasury, forecasting and the rest are not built.  
 **Audience:** gBASIC maintainers, contributors, domain reviewers, and application developers  
 **Primary implementation language:** gBASIC standard-library code, with C primitives only where measurement demonstrates a need  
 **Location:** `docs/gbasic_finance_business_platform_proposal.md`

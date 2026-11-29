@@ -1,6 +1,6 @@
 # ARI Discover: Automatic ARI Specification Inference
 
-Status: Design draft — **revised 2026-09-16 to fit gBASIC as it now is.**
+Status: **built** (*corrected 2026-11-29*): §16 Phases 0-3 are `stdlib/ari_discover.bas` (run_ari_discover) and Phase 4 is `stdlib/ari_advisor.bas` (run_ari_advisor), 2026-09-16 to 09-20; what follows is the design they were built from. Design draft — **revised 2026-09-16 to fit gBASIC as it now is.**
 Unbuilt.  
 Target library: `stdlib/ari_discover.bas`  
 Companion runtime: `stdlib/ari.bas`  
