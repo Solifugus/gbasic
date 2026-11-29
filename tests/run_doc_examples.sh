@@ -80,15 +80,17 @@ export GBASIC_PATH="$root/stdlib"
 #   :run    PARSE + RUN. For pages that TEACH -- their examples are meant to be
 #           copied and to work, so a block that cannot run is a defect unless it
 #           says why.
-#   :parse  PARSE only. For the reference, whose blocks are mostly API SHAPES
-#           (`webclient.get(url [, options])`, a record's field list) rather
-#           than programs. Running them would need ~60 exemption markers to say
-#           nothing useful; parsing them catches every defect that has actually
-#           occurred here -- `#` comments, an invented `try` keyword, a retired
-#           modifier spelling -- at a cost of one marker per real fragment.
+#   :parse  PARSE only, for design pages whose blocks sketch proposals.
+#           The reference was parse-only until 2026-11-29, on the reasoning
+#           that running it needed ~60 markers "to say nothing useful". Run,
+#           it said something: its XML section's own first example raised
+#           (node.find, documented and missing), the server block's example
+#           called `serve` unqualified, and a library loaded nowhere was
+#           reported as lacking the function. Now 109 blocks run and 117 carry
+#           needs-context, each earned by failing.
 #   docs/ai/UNLEARN.md runs (2026-11-29): its header says every item is
 #           checked against the binary, and nothing checked it.
-DOCS="docs/tutorial.md:run README.md:run docs/ai/UNLEARN.md:run docs/reference.md:parse docs/webclient_design.md:parse docs/intake_design.md:parse"
+DOCS="docs/tutorial.md:run README.md:run docs/ai/UNLEARN.md:run docs/reference.md:run docs/webclient_design.md:parse docs/intake_design.md:parse"
 
 failures=0
 checks=0

@@ -69,6 +69,7 @@ could follow the operator on that line. The operators are `+ - * /`, `and`,
 `or`, `excluding`, `intersecting` and the comparisons other than `=`
 (`< > <= >= !=` and the `!<` family):
 
+<!--needs-context-->
 ```basic
 message = "total: " + string(n) +
           " items"
@@ -188,6 +189,7 @@ Operators and punctuation:
 
 Assignment:
 
+<!--needs-context-->
 ```basic
 x = expression
 x{modifier}= expression
@@ -196,6 +198,7 @@ x{modifier args}= expression
 
 **Compound assignment** (*since 0.1.0-rc9*) — `+=`, `-=`, `*=`, `/=`:
 
+<!--needs-context-->
 ```basic
 count += 1
 total -= discount
@@ -206,6 +209,7 @@ half  /= 2
 `x op= e` means **exactly** `x = x op e`. It inherits every type rule and every
 refusal the operator already has — so it works wherever the operator does:
 
+<!--needs-context-->
 ```basic
 tally  += 1              ' number
 line   += "\n"           ' string
@@ -226,6 +230,7 @@ the same two touches `x = x + 1` makes.
 
 Assignment targets may be variables, array elements, record fields, or nested paths combining indexes and fields:
 
+<!--needs-context-->
 ```basic
 customer.name = "Grace"
 inventory[0] = "lamp"
@@ -236,6 +241,7 @@ player.inventory[slot].name = "key"
 
 Print:
 
+<!--needs-context-->
 ```basic
 print(expression)
 ```
@@ -244,6 +250,7 @@ Compatibility note: statement-style `print expression` still parses for now.
 
 Print to standard error:
 
+<!--needs-context-->
 ```basic
 print to error expression
 print to error ("could not open " + path)
@@ -258,6 +265,7 @@ Use it for anything that is not the program's data: progress messages, warnings,
 usage text, diagnostics. That is what makes a gBASIC program compose in a shell
 pipeline, because a downstream reader then receives the data alone:
 
+<!--needs-context-->
 ```basic
 print to error "reading " + count(files) + " files..."
 for each row in rows
@@ -304,6 +312,7 @@ end if
 
 One simple statement may follow `then` or `else` on the same line:
 
+<!--needs-context-->
 ```basic
 if x = y then print("matches")
 
@@ -319,6 +328,7 @@ else print("no match")
 final branch starts on the line after `then` or `else`, it is a block and still
 requires `end if`:
 
+<!--needs-context-->
 ```basic
 if x = y then print("matches")
 else
@@ -411,6 +421,7 @@ ordinary variable, as do `loop` and `until`.
 
 Post-test loop — the body always runs at least once:
 
+<!--needs-context-->
 ```basic
 do
     line = input()
@@ -449,6 +460,7 @@ an ordinary name again.
 
 Consider:
 
+<!--needs-context-->
 ```basic
 consider command
 if "look" then
@@ -466,6 +478,7 @@ Normal `if` blocks are separate boolean control flow outside a consider block. I
 
 For-each (`next` closes it too, naming the element variable):
 
+<!--needs-context-->
 ```basic
 for item in items
     print(item.name)
@@ -493,6 +506,7 @@ streaming it against **750 MB** for `read_lines` over the same file, and flat
 across a 21× range of input where the whole-file route is proportional. A 10 GB
 extract is ordinary rather than impossible.
 
+<!--needs-context-->
 ```basic
 for each line, n in extract         ' `n` is the LINE NUMBER, 0-based
     if not parses(line) then
@@ -533,6 +547,7 @@ into the wrong column and makes two records out of one, with no error.
 do: CRLF, a lone CR, a UTF-8 byte order mark) and **streams**, holding one record
 rather than the file — measured flat at 31 MB over 40,000 and 400,000 records.
 
+<!--needs-context-->
 ```basic
 for each item, at in csv.records({file}"catalog.csv")
     if not at.ok then
@@ -605,6 +620,7 @@ The design and its evidence are `docs/csv_design.md`; the suite is
 Needs no `load`, and only zlib in the build. Partners often send several files
 in one ZIP:
 
+<!--needs-context-->
 ```basic
 for each m in zip.members({file}"partner.zip")
     if not m.folder and extension(m.name) = ".csv" then
@@ -647,6 +663,7 @@ end for
   at `f` is replaced. To change one part of a workbook, read every member,
   change the one, and write them all:
 
+<!--needs-context-->
 ```basic
 parts = []
 for each m in zip.members({file}"report.xlsx")
@@ -718,6 +735,7 @@ return expression
 
 Labels and jumps inside functions:
 
+<!--needs-context-->
 ```basic
 label:
 goto label
@@ -734,6 +752,7 @@ inside the loop around the gosub).
 
 Watchers:
 
+<!--needs-context-->
 ```basic
 watch(a, b)
     c = a + b
@@ -765,6 +784,7 @@ index-specific watcher identities.
 
 Named watchers are first-class values:
 
+<!--needs-context-->
 ```basic
 watch recalc(a, b)
     c = a + b
@@ -868,6 +888,7 @@ block, then restores the previous watcher state when the block exits.
 
 Lock block:
 
+<!--needs-context-->
 ```basic
 with lock(f)
     write(f, "text")
@@ -914,6 +935,7 @@ end library
 
 Load:
 
+<!--needs-context-->
 ```basic
 load math
 load tools from "libs/tools.bas"
@@ -957,6 +979,7 @@ a / b
 
 String concatenation uses `+`:
 
+<!--needs-context-->
 ```basic
 full = first + " " + last
 ```
@@ -1126,6 +1149,7 @@ customer[field]
 
 `customer.name` uses a static field name. `customer[field]` evaluates `field` at runtime and requires the left side to be a record and the key to be a string. Reading a missing dynamic field returns `unknown`; assigning one creates or updates that field:
 
+<!--needs-context-->
 ```basic
 field = "nickname"
 print(customer[field])
@@ -1136,6 +1160,7 @@ Bracket access keeps its array behavior when the left side is an array and the i
 
 Function calls:
 
+<!--needs-context-->
 ```basic
 add(2, 3)
 math.add(2, 3)
@@ -1143,6 +1168,7 @@ math.add(2, 3)
 
 Function calls may appear in comparisons:
 
+<!--needs-context-->
 ```basic
 if len(words) = 0 then
     print("empty")
@@ -1161,6 +1187,7 @@ get_player().name = "Bob"
 
 Nested lvalues may combine static fields, array indexes, and dynamic record keys:
 
+<!--needs-context-->
 ```basic
 areas[i][direction] = 4
 world.rooms[i][direction] = 3
@@ -1308,6 +1335,7 @@ family has its own search rather than sharing `find`.
   `0x8D`, `0x8F`, `0x90`, `0x9D`) are refused, as Python's codec does. Checked
   against Python's codecs over 4120 conversions (`tests/run_text_encoding.sh`).
 
+<!--needs-context-->
 ```basic
 raw {file}= "supplier.csv"
 text = read(raw)
@@ -1448,6 +1476,7 @@ print d(21)       ' 42
 **A qualified name works the same way**: `lib.fn` is a function value, so a
 library function can be passed as a callback directly.
 
+<!--needs-context-->
 ```basic
 load heartbeat
 beat = heartbeat.tick        ' a function value
@@ -1842,6 +1871,7 @@ migration).
 An assignment modifier's target may be a variable, a record field, or an array
 element:
 
+<!--needs-context-->
 ```basic
 r.when {date}= "2026-01-01"
 a[0] {USD}= 5
@@ -1871,6 +1901,7 @@ It binds like unary minus, tighter than any binary operator, so
 rule is `MODIFIER_PREFIX <expression>` and its result is itself an expression,
 so composition costs nothing and was never designed:
 
+<!--needs-context-->
 ```basic
 clean = {upper}{trimmed}raw            ' trim, then upcase
 n = {number}{trimmed}field             ' the common one
@@ -1885,6 +1916,7 @@ the tree.
 
 **A CLAUSE CHAINS WITH `;`** *(added 2026-10-03)*, applied left to right:
 
+<!--needs-context-->
 ```basic
 clean {trimmed; upper}= raw
 n {trimmed; number}= field
@@ -1958,6 +1990,7 @@ as possible.
 answers differently each call is handed the two operands separately, so **equal
 values compare unequal**:
 
+<!--needs-context-->
 ```basic
 ' A modifier that is not a pure function of its argument.
 ticks = []
@@ -2120,6 +2153,7 @@ Built-in/core modifiers include:
 `{KWD}` — and each carries its own minor-unit exponent, so JPY has no decimal
 places and KWD has three. A money value knows its currency:
 
+<!--needs-context-->
 ```basic
 u {USD}= "19.95"
 e {EUR}= "19.95"
@@ -2417,6 +2451,7 @@ it.** In script mode — statements at the top level, no `program` block — a
 function must be *declared before it is called*, because the statements run in
 the order they are written and a declaration is one of them:
 
+<!--needs-context-->
 ```basic
 print sq(3)             ' script mode: fails -- sq is not declared yet
 function sq(n)
@@ -2486,6 +2521,7 @@ load math
 
 Load from a specific file:
 
+<!--needs-context-->
 ```basic
 load tools from "libs/tools.bas"
 ```
@@ -2506,6 +2542,7 @@ Windows by `;` (*2026-11-28*), since a Windows directory (`C:\lib`) holds a `:`.
 `load NAME as ALIAS` gives the library the name **this file** wants to call it
 by (*since 0.1.0*):
 
+<!--needs-context-->
 ```basic
 load statistics_helpers as st
 print(st.zscore(2, 1, 1))
@@ -2515,6 +2552,7 @@ The alias works everywhere the library's own name would: qualified calls,
 qualified modifiers (`x {st.rounded}= 1.5`), and function values (`f = st.mean`).
 Both spellings of `load` take one — the deprecated `use` does not:
 
+<!--needs-context-->
 ```basic
 load toolkit from "vendor/a/toolkit.bas" as tools_a
 ```
@@ -2563,6 +2601,7 @@ function neither file defined twice and never mentions that there are two files.
 Now the collision is one refusal that names both sources and spells the fix, and
 either file can be loaded under another name:
 
+<!--needs-context-->
 ```basic
 load toolkit from "vendor/a/toolkit.bas" as tools_a
 load toolkit from "vendor/b/toolkit.bas" as tools_b
@@ -2582,6 +2621,7 @@ this order:
 and nothing else. **A function from another library must be qualified**
 (*since 0.1.0*). Builtins are tried before either, outside a library body.
 
+<!--needs-context-->
 ```basic
 load stats
 print(stats.ols(y, [x]))     ' correct
@@ -2616,12 +2656,14 @@ library; unlike functions they are used by name, with no prefix.
 
 Qualified function calls:
 
+<!--needs-context-->
 ```basic
 math.add(2, 3)
 ```
 
 Qualified modifier calls:
 
+<!--needs-context-->
 ```basic
 name {text.caseless}= "joe"
 ```
@@ -2738,6 +2780,7 @@ naming this form. Use `on error goto next` to check several statements, and
 statement, records the error, and execution continues at the next statement in
 the same list:
 
+<!--needs-context-->
 ```basic
 cfg_text = read(path)
 if error then
@@ -2803,6 +2846,7 @@ works inside the block after the condition consumed it. Fields: `message`,
 
 **Raising.** `error "message"`, or a record for a structured raise:
 
+<!--needs-context-->
 ```basic
 error { message: "insufficient funds", balance: b, needed: amt }
 ```
@@ -2891,6 +2935,7 @@ on warning goto next   ' record it; check with `if warning then`
 on warning stop        ' escalate: it becomes a raise at its own site
 ```
 
+<!--needs-context-->
 ```basic
 on warning goto next
 r = pool_tick(p)              ' completes normally; the warning is recorded
@@ -2948,6 +2993,7 @@ non-`nothing` return from a **gBASIC-defined** function warns, because a
 function cannot change its caller — so every update API returns the new value,
 and calling one for effect is a bug that always compiles:
 
+<!--needs-context-->
 ```basic
 pool_tick(p)        ' warns: the updated pool is discarded
 p = pool_tick(p).pool
@@ -3287,6 +3333,7 @@ never outlives its owner.
 A program can declare its database and its statements instead of passing
 strings:
 
+<!--needs-context-->
 ```basic
 load gsql
 
@@ -3394,6 +3441,7 @@ key joining them. Braces choose the columns read, and braces before a step
 join. A path is written by assigning it a record, and has `insert` and
 `delete`.
 
+<!--needs-context-->
 ```basic
 load gsql
 shop = gsql.connect("shop.gsql")
@@ -3464,6 +3512,7 @@ print (shop.invoice[11].customer).name       ' a child's parent: one row
 PostgreSQL support is available when gBASIC is built with libpq. Load the
 compiled standard module before using its qualified API:
 
+<!--needs-context-->
 ```basic
 load pg
 
@@ -3543,6 +3592,7 @@ position (`select $1`) is JSON text, as it always was. Records are always
 JSON. The describe costs about 1.3× a trivial local query and happens only
 when an array is passed.
 
+<!--needs-context-->
 ```basic
 rows = db.query("select id from chunks where acl && $1", [ctx.groups])
 rows = db.query("select id from orders where id = any($1)", [[3, 4, 99]])
@@ -3573,6 +3623,7 @@ reaches any database with an ODBC driver installed — SQL Server, MySQL,
 MariaDB, Oracle, DB2, Snowflake, Access, and SQLite among others — through one
 API. Load the compiled standard module before using its qualified API:
 
+<!--needs-context-->
 ```basic
 load odbc
 
@@ -3817,6 +3868,7 @@ turns the connection's autocommit off and `commit`/`rollback` turn it back on.
 WebClient support is available when gBASIC is built with libcurl. It performs
 synchronous outgoing HTTP and HTTPS requests:
 
+<!--needs-network-->
 ```basic
 load webclient
 
@@ -3862,6 +3914,7 @@ not what I expected".
 
 Use `webclient.request` for custom headers:
 
+<!--needs-context-->
 ```basic
 headers = {}
 headers["Content-Type"] = "application/json"
@@ -3885,6 +3938,7 @@ Every completed HTTP exchange returns a response record with:
 
 Test for the optional JSON field through dynamic record access:
 
+<!--needs-context-->
 ```basic
 response = webclient.get("https://api.example.com/events/1")
 if not is_unknown(response["json"]) then
@@ -3926,6 +3980,7 @@ message and is ordinary gBASIC, `smtp` speaks to the relay and is native. See
 [mail_design.md](mail_design.md) for why each refusal lives where it does.
 `mail.parse` reads a received message, below.
 
+<!--needs-context-->
 ```basic
 program main( args )
     load mail
@@ -4089,6 +4144,7 @@ made the loop wait for it.
 An interpreter has exactly one inbox, so it joins the loop's `poll` set and a
 message arrives as an event:
 
+<!--needs-context-->
 ```basic
 watch reader(inbox.messages)
     while count(inbox.messages) > 0
@@ -4124,6 +4180,7 @@ uses for exactly this, and it is deliberately not `context` — `reasoning`
 already defines a Context as `{objectives, thresholds, authority, approval}`,
 which is a different thing that will be loaded into the same program.
 
+<!--needs-context-->
 ```basic
 with principal({ user: "alice", groups: ["staff"], tenant: "acme" })
     post_entry(ledger, entry)        ' every layer below sees who asked
@@ -4176,6 +4233,7 @@ request — which is where it should come from anyway, since a request is acted
 on for whoever *sent* it, not for whatever the program was doing when it bound
 the socket.
 
+<!--needs-context-->
 ```basic
 watch(server.requests)
     while count(server.requests) > 0
@@ -4198,6 +4256,7 @@ else. It needs libcurl, like `webclient`.
 The six verbs are the ones `process` gives a child, and they mean the same
 things:
 
+<!--needs-network-->
 ```basic
 load http
 
@@ -4245,6 +4304,7 @@ A handle is **waited or watched, never both.**
 there, the way a request reaches `server.requests` — and `http.wait` *claims* a
 handle, so a transfer the program blocked on is not also reported.
 
+<!--needs-network-->
 ```basic
 load http
 
@@ -4285,6 +4345,7 @@ completion and the event carries the handle back, so the loop holds a reference
 of its own, taken when the transfer starts *if a watcher is already live*. This
 is what lets the natural deferred handler work:
 
+<!--needs-context-->
 ```basic
 watch(server.requests)
     while count(server.requests) > 0
@@ -4312,6 +4373,7 @@ decided when it is made: **watched** when a watcher on `net.events` is already
 live, so the event loop drives it; **waited** otherwise, so the program blocks
 on it, with timeouts.
 
+<!--needs-context-->
 ```basic
 load net
 
@@ -4322,6 +4384,7 @@ reply = c.read_exactly(n, 30 seconds)
 c.close()
 ```
 
+<!--needs-context-->
 ```basic
 load net
 
@@ -4604,6 +4667,7 @@ datagram is never split or joined**: one `receive`, or one `datagram` event,
 is one datagram, whatever arrived around it. Waited or watched, as a
 connection is.
 
+<!--needs-context-->
 ```basic
 load net
 
@@ -4614,6 +4678,7 @@ u.send_to("thanks", r.from)                     ' from is { address, port }: a r
 u.close()
 ```
 
+<!--needs-context-->
 ```basic
 load net
 
@@ -4675,6 +4740,7 @@ gBASIC library over `net`. It needs libcrypto in the build (the handshake is
 **`websocket.events(e)` turns one `net` event into the WebSocket events it
 means**, usually none or one, so a program keeps its one `watch(net.events)`:
 
+<!--needs-context-->
 ```basic
 load websocket
 
@@ -4699,6 +4765,7 @@ program main( args )
 end program
 ```
 
+<!--needs-context-->
 ```basic
 load websocket
 
@@ -4754,6 +4821,7 @@ sequences, which every terminal in use speaks (§2.1). This is POSIX only for
 now. On Windows, `term.can()` answers `false` and `term.open` refuses, saying
 so; the console is the next increment.
 
+<!--needs-context-->
 ```basic
 load term
 
@@ -4892,6 +4960,7 @@ reply, a transfer. Nothing fired because **time passed**, so periodic work had
 one spelling — `sleep` in a loop — and on the event loop that means the handler
 never returns and its worker never comes back.
 
+<!--needs-context-->
 ```basic
 t = timer.every(0.5)
 
@@ -4943,6 +5012,7 @@ program and registering its own timers.
 
 The shape this exists for is a parked stream poked on a schedule:
 
+<!--needs-context-->
 ```basic
 server app( port: 0 )
     stream "/events"( req )
@@ -4976,6 +5046,7 @@ end program
 WebServer provides an HTTP/1.1 server using live records, ordinary arrays, and
 watchers. It listens on loopback unless told otherwise:
 
+<!--needs-context-->
 ```basic
 load webserver
 
@@ -5016,6 +5087,7 @@ TLS), and `serve` does not return while the pool runs.
 `options` is a record accepting `address` (the local address to bind), `hold`,
 `timeout`, and `tls` (*all since 0.1.0-rc4*):
 
+<!--needs-context-->
 ```basic
 ' loopback -- the default, reachable only from this machine
 server = webserver.listen(8080)
@@ -5028,6 +5100,7 @@ server = webserver.listen(8080, { address: "192.168.1.20" })
 server = webserver.listen(8080, { address: "::" })
 ```
 
+<!--needs-context-->
 ```basic
 ' bind and listen but NEVER accept: the supervisor's grip on a port whose
 ' serving it delegates to workers (see the worker pool below)
@@ -5055,6 +5128,7 @@ in `tls` is refused by name. A `server` block takes both as head options, or
 from `web.configure`. (Until 2026-11-07 `webserver.listen` dropped both, and
 any misspelling, in silence.)
 
+<!--needs-context-->
 ```basic
 server = webserver.listen(8443, { tls: { cert: "site.crt", key: "site.key",
     client_ca: "clients-ca.crt", require_client_cert: true } })
@@ -5136,6 +5210,7 @@ parameters and request headers use last-wins behavior.
 
 Application code appends response records to `server.responses`:
 
+<!--needs-context-->
 ```basic
 headers = {}
 headers["content-type"] = "application/json"
@@ -5249,6 +5324,7 @@ answers the request's *head* and keeps the connection open. The body is
 EOF-framed (no `Content-Length`; the connection closing *is* the end), and is
 written with:
 
+<!--needs-context-->
 ```basic
 ok = webserver.emit(server, req.id, "data: tick\n\n")
 webserver.finish(server, req.id)
@@ -5286,6 +5362,7 @@ elsewhere; loop in the handler only when the handler itself is the source.
 A declarative front end over everything above — a listener, its sites and
 their handlers in one place, in source order:
 
+<!--needs-context-->
 ```basic
 server myapp( port: 8080 )
 
@@ -5307,7 +5384,7 @@ server myapp( port: 8080 )
 end server
 
 program main( args )
-    h = serve(myapp)
+    h = web.serve(myapp)
     print "listening on " + string(h.port)
 end program
 ```
@@ -5318,7 +5395,7 @@ most service authors reach for —
 
 <!--fragment: the anti-pattern this warning exists for; it hangs by design-->
 ```basic
-h = serve(app)
+h = web.serve(app)
 while h.running        ' never reaches the event loop
     sleep(0.25)
 end while
@@ -5370,6 +5447,7 @@ settings merged in, so a value known only at run time — a port from `/etc`, a
 worker count from the environment — reaches the runtime without the head giving
 up its literals:
 
+<!--needs-context-->
 ```basic
 cfg = web.configure(app, {
     port:    number(conf.port),
@@ -5417,7 +5495,7 @@ request. `on drain ... end on` runs once when draining begins.
   `hold:`, prints `PORT <n>`, spawns N copies of **this program** via
   `process.self()` over `web.pool`, ticks until asked to stop, then drains.
 - Otherwise it listens and returns the live server record. **Bind it** —
-  `h = serve(myapp)` — for two reasons: `h.port` is how you learn the port when
+  `h = web.serve(myapp)` — for two reasons: `h.port` is how you learn the port when
   you bound `port: 0`, and a bare call discards a non-`nothing` return, so the
   `unused-result` warning fires on every start and lands in an operator's
   journal. Dispatch is installed natively (`webserver.on_request`) rather than
@@ -5442,6 +5520,7 @@ the length of the stream: the connection outlives the handler, so the shape
 that keeps a stream alive is to emit whatever opening event the client needs,
 **park the request** in a program global, and return.
 
+<!--needs-context-->
 ```basic
 server app( port: 0 )
     stream "/events"( req )
@@ -5528,6 +5607,7 @@ serving — the supervisor loop's exit condition).
 
 Shutdown forms:
 
+<!--needs-context-->
 ```basic
 webserver.close(server)
 server.running = false
@@ -5581,6 +5661,7 @@ handling of the byte differs and is not measured here.
 **Positions are opt-in** (*since 0.2.2*). With `positions: true` every element
 record carries a `line` — the 1-based line its start tag begins on:
 
+<!--needs-context-->
 ```basic
 doc = xml.parse(text, { positions: true })
 print doc.line                        ' 3
@@ -5598,6 +5679,7 @@ and a comment between them does not shift it.
 Each element also carries **`byte_start` and `byte_end`**, a half-open range
 over the source that spans the element's whole text, opening tag to closing tag:
 
+<!--needs-context-->
 ```basic
 doc = xml.parse(text, { positions: true })
 t = doc.find("total")
@@ -5761,6 +5843,7 @@ gets run on a backend that has everything. It only refuses what a missing
 group would refuse: a smaller backend also lays out and draws differently,
 so a program that passes with groups withheld has not been run on one.
 
+<!--needs-context-->
 ```basic
 window customer( title: "Customer", width: 480 )
     column( margin: 8, spacing: 8 )
@@ -5926,6 +6009,7 @@ invoice: a declaration cannot contain a loop, and `ui.open` asks only that the
 record carry `kind: "window"`. So the block is one door and ordinary values are
 the other, exactly as `server` and `web.routes` are two doors on one thing.
 
+<!--needs-context-->
 ```basic
 rows = []
 for each line in invoice.lines
@@ -6364,6 +6448,7 @@ not a ruler:
 source code( language: "gBASIC", line_numbers: true, marks: true )
 ```
 
+<!--needs-context-->
 ```basic
 win.mark("code", "section", [1, 12, 31])   ' ▶ where each section starts
 win.mark("code", "error", [18])            ' where the parse failed
@@ -6950,6 +7035,7 @@ fonts, measured text and word wrap; then tables that flow across pages
 subset to the glyphs a document draws (`gpdf.font_file`), for text the core
 fonts cannot write.
 
+<!--needs-context-->
 ```basic
 when {datetime}= "2026-01-01 12:00:00"
 d = gpdf.document({ size: "letter", title: "Invoice 1041", created: when })
@@ -7012,6 +7098,7 @@ has to repair it.
 has a name the core fonts cannot write. `gpdf.font_file` reads a TrueType font,
 and a document set in it carries the font **subset** to the glyphs it drew:
 
+<!--needs-context-->
 ```basic
 body = gpdf.font_file("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 d = gpdf.document({ title: "Zakład Mechaniczny Łódź", created: when })
@@ -7057,6 +7144,7 @@ The shape every business document takes — invoices, statements, ledgers,
 reports. In a cursor API you write the page-break arithmetic by hand each time,
 which is where the header stops repeating and a row lands half on each page.
 
+<!--needs-context-->
 ```basic
 spec = { columns: [ { name: "line",        heading: "#",           width: 30, align: "right" },
                     { name: "description", heading: "Description", width: 300 },
@@ -7101,6 +7189,7 @@ next one.
 bottom-left corner. `width`/`height` scale it; giving **one** keeps the aspect
 ratio, and giving neither uses the pixel count as points.
 
+<!--needs-context-->
 ```basic
 d = gpdf.image(d, "logo.png", 72, 700, { width: 160 })
 ```
@@ -7131,6 +7220,7 @@ black box where the transparency was).
 `gpdf.svg(doc, svg_text, x, y, options)` translates it — `x, y` is the
 bottom-left corner, and `width`/`height` scale it.
 
+<!--needs-context-->
 ```basic
 s = chart.spec("line", frame)
 s = chart.x(s, "quarter")
@@ -7216,6 +7306,7 @@ program reading a file it did not write gets a bound rather than an
 out-of-memory. The default is 256 MB and `max_bytes:` raises it; the refusal
 names the limit that was hit rather than reporting corruption.
 
+<!--needs-context-->
 ```basic
 z = compress(report_text)                  ' zlib, for PDF /FlateDecode
 raw = compress(part, { format: "raw" })    ' for a ZIP member
@@ -7292,6 +7383,7 @@ Password-based key derivation — turning a **passphrase** into key bytes:
   cannot give is refused, naming how much it asked for, rather than derived
   with less.
 
+<!--needs-context-->
 ```basic
 salt = random_bytes(16)                                  ' store this beside the ciphertext
 key  = pbkdf2_sha256(passphrase, salt, 600000, 32)       ' 32 bytes = AES-256
@@ -7530,6 +7622,7 @@ Ctrl+C reaches the command; a `process.start` child is in a process group of
 its own and would be left behind. The options are `process.run`'s `command`,
 `args`, `cwd` and `env`; anything else is refused by name.
 
+<!--needs-context-->
 ```basic
 process.exec({ command: "studio-bin", args: args, env: { STUDIO_HOME: home } })
 ' not reached: the program is now studio-bin
@@ -7583,6 +7676,7 @@ read it as it goes, and end it on its own terms — six primitives expose the sa
 machinery while the child is alive. They are additive: `process.run` is unchanged
 and remains the right tool whenever you only want the finished result.
 
+<!--needs-context-->
 ```basic
 h = process.start({ command: "./long-job", args: ["--verbose"] })
 
@@ -7691,6 +7785,7 @@ what a shelled-out command usually wants. A conversation is the case that needs
 it: `mcp.connect({transport: "stdio", ...})` launches a server and then has to
 *speak* to it, and a child you can only listen to cannot hold a conversation.
 
+<!--needs-context-->
 ```basic
 h = process.start({ command: "./server", args: [], stdin: "pipe" })
 n = h.write(line + "\n")
@@ -7890,6 +7985,7 @@ point.
 It tests **presence, not truthiness**: `false`, `0` and `""` are values and are
 returned unchanged.
 
+<!--needs-context-->
 ```basic
 port  = default(env("PORT"), "8080")
 where = default(find(names, "zed"), -1)
@@ -7938,6 +8034,7 @@ answered: they dispatch inside each module and there is no unified table of
 them, and a probe that can answer wrongly is worse than one that says it
 cannot answer.
 
+<!--needs-context-->
 ```basic
 if has_builtin("file_type") then
     kind = file_type(path)          ' the precise check (newer builds)
@@ -7981,6 +8078,7 @@ second). `sleep(0)` returns immediately. The pause resumes across signal
 interruptions, so the full requested interval always elapses — the property
 polling loops such as a filing monitor rely on.
 
+<!--needs-context-->
 ```basic
 poll_interval = 60          ' seconds between checks
 while watching
@@ -8453,6 +8551,7 @@ Added 2026-10-02, reported by the gbasic-books session.
 **`string(value)`** - Converts values to strings using canonical string representation.
 
 **`number(value)`** - Converts strings to numbers:
+<!--needs-context-->
 ```basic
 number("42")     ' 42
 number("3.14")   ' 3.14
@@ -8460,6 +8559,7 @@ number("abc")    ' runtime error
 ```
 
 **`boolean(value)`** - Converts strings to booleans:
+<!--needs-context-->
 ```basic
 boolean("true")   ' true
 boolean("false")  ' false
@@ -8634,6 +8734,7 @@ duplicate key, so `merge(defaults, overrides)` reads the way it looks. Shallow:
 a nested record is copied, not merged into. The sources are untouched, which is
 what makes it the answer to composing onto a library's return value:
 
+<!--needs-context-->
 ```basic
 response = merge(web.static(rel, root), { id: req.id })
 ```
@@ -8662,6 +8763,7 @@ uses given a literal default — `function f(x, ctx = nothing)`.
 reference; `bound` captures **one named value, copied at bind time**. So
 mutating the original afterwards is *not* seen by the callback:
 
+<!--needs-context-->
 ```basic
 c = { cost: 10.00 }
 held = bound(price, c)
@@ -8695,6 +8797,7 @@ reports. **A separator inside the data merges two keys**: with `|`, the pairs
 absence renders as a word**, so `nothing` collides with the literal text
 `"nothing"` and every absent value keys the same as every other.
 
+<!--needs-context-->
 ```basic
 k = key(row.start, row.end, row.period)      ' safe whatever they contain
 k = row.start + "|" + row.end                ' merges if either holds a "|"
@@ -8827,6 +8930,7 @@ count({})                      ' 0
 refuses the typed values a business record is mostly made of; `serialize` keeps
 every type and cannot be read. Neither can be reviewed by eye:
 
+<!--needs-context-->
 ```basic
 load notation
 
@@ -8916,6 +9020,7 @@ tells you only that the JSON was bad; `try_decode` also tells you **where**,
 which is what a program reading a file it did not write usually needs to report.
 It answers with a record instead:
 
+<!--needs-context-->
 ```basic
 r = try_decode(text)
 if r.ok then
@@ -9029,6 +9134,7 @@ A raise here *is* catchable — `on error` has been frame-scoped since PLAT-ERR
 a side-effect-free predicate with the same rules, still reads better than
 recovering afterwards, because it lets you branch instead of unwind:
 
+<!--needs-context-->
 ```basic
 if json_encodable(payload) then
     body = json_encode(payload)
@@ -9179,6 +9285,7 @@ also **exact** *(after 0.10.0)*: `[9007199254740993] = [9007199254740992]` is
 
 *(since 0.6.0)* `sort` takes an optional second argument, an options record:
 
+<!--needs-context-->
 ```basic
 sort(rows, { by: "amount" })                          ' one field
 sort(rows, { by: "amount", descending: true })        ' reversed
@@ -9290,6 +9397,7 @@ Aggregates:
 ragged row — and real business data is ragged. The rule is **SQL's, with SQL's
 warning**:
 
+<!--needs-context-->
 ```basic
 sum([10, unknown, 7])      ' 17        -- and warns, code 2111
 mean([10, unknown, 7])     ' 8.5       -- 17 / 2, the PRESENT count
@@ -9984,6 +10092,7 @@ argument the call supplied and the child fills the rest itself.
 
 `string(value)` and the `(string)` modifier use the same canonical conversion:
 
+<!--needs-context-->
 ```basic
 text = string(project)
 label{string}= count
@@ -9996,6 +10105,7 @@ and records use the same textual shape as `encode(value)`.
 
 `encode`/`decode` are serialization meant to round-trip through `decode`:
 
+<!--needs-context-->
 ```basic
 text = encode(project)
 loaded = decode(text)
@@ -10013,6 +10123,7 @@ serialization.
 `quote(value)` returns a complete gBASIC string literal, surrounding double
 quotes included:
 
+<!--needs-context-->
 ```basic
 line = "description = " + quote(description)
 ```
@@ -10108,6 +10219,7 @@ and the other two were taken for the array verb and refused.
   resident chunked against 115 MB by line**, and flat across a 4× change in
   file size.
 
+  <!--needs-context-->
   ```basic
   pos = 0
   while true
@@ -10194,6 +10306,7 @@ and the other two were taken for the array verb and refused.
   be swapped onto a destination beside the program's own data. It fails
   cleanly, naming the requirement, rather than degrading to a copy.
 
+  <!--needs-context-->
   ```basic
   here {dir}= directory_name(dest)
   t = temp_file({ in: here, prefix: "stage-" })
@@ -10358,6 +10471,7 @@ plain string alike, so a value straight out of a listing needs no conversion:
 
   To change a file's suffix, which is what this exists for:
 
+  <!--needs-context-->
   ```basic
   done = join_path(directory_name(p), stem(p) + ".done")
   ```
@@ -10402,6 +10516,7 @@ plain string alike, so a value straight out of a listing needs no conversion:
   loading file. It answers the program that was run even when a library asks,
   and `unknown` at the prompt:
 
+  <!--needs-context-->
   ```basic
   here = directory_name(program_file())
   spec = read({file}join_path(here, "open_po.ari"))
@@ -10464,6 +10579,7 @@ Listing a directory — two functions, and the difference matters:
   **With no pattern all three list one level.** With one they walk, and the
   pattern is matched against the path **relative to `d`**:
 
+  <!--needs-context-->
   ```basic
   files(d)                            ' one level, every file
   files(d, "*.xlsx")                  ' one level, matching
@@ -10672,6 +10788,7 @@ end if
 form desugared — `--ast` shows the nesting. When every branch tests the *same
 subject*, `consider` says so once instead of repeating it:
 
+<!--needs-context-->
 ```basic
 consider file_type(target)
 if "file" then
@@ -11080,6 +11197,7 @@ General-purpose:
   you at scale. It returns `{ rows, planted }`: the population, and one report
   record per anomaly (`anomaly`, `id`, `index`, `was`, `now`, `source`).
 
+  <!--needs-context-->
   ```basic
   rigged = fake.plant(ledger, { anomaly: "round_dollar", count: 12, at: 7 })
   ```
