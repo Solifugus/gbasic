@@ -11418,7 +11418,7 @@ static size_t library_name_count = 0;
  * directions are refused rather than silently not working. */
 static int library_is_native_qualifier(const char *name) {
     static const char *native[] = {
-        "_frame", "csv", "gsql", "http", "ldap", "money", "net", "odbc", "pg", "process",
+        "_cli", "_frame", "csv", "gsql", "http", "ldap", "money", "net", "odbc", "pg", "process",
         "reflect", "smtp", "sqlite", "term", "this", "timer", "ui",
         "webclient", "webserver", "xlsx", "xml", "zip", NULL
     };
@@ -11473,6 +11473,9 @@ static const GbCapability gb_capability_table[] = {
     /* a database in a file, served by an owner process this one starts:
        the process is gbasic itself, never a program the caller names */
     /* csv.records and csv.parse read, csv.write replaces a file */
+    /* the prompt's line reader for gbasic's own commands (gbasic --gsql):
+       standard input, as input() reads it */
+    { "_cli",      "" },
     /* frame.bas's native internals (columnar §8.6): pure computation */
     { "_frame",    "" },
     { "csv",       "fs:read fs:write" },
@@ -38076,6 +38079,7 @@ static int pack_fits(char letter, long long v) {
 #include "modules/vector.c"
 #include "modules/column.c"
 #include "modules/frame_native.c"
+#include "modules/cli_native.c"
 
 static Value eval_pack_family(AstExpr *expr) {
     const char *verb = expr->as.call.name;
@@ -38880,6 +38884,10 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
 
         if (CALL_LIB_IS(expr, _frame)) {
             return frame_native_eval_call(expr);
+        }
+
+        if (CALL_LIB_IS(expr, _cli)) {
+            return cli_native_eval_call(expr);
         }
 
         if (CALL_LIB_IS(expr, term)) {

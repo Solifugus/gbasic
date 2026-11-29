@@ -16,6 +16,17 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`gbasic --gsql DATABASE [--create]`, a SQL prompt on a G-SQL database**
+  (2026-11-29): statements end with `;` outside quotes and comments as
+  SQLite's own rule has it, BEGIN/COMMIT/ROLLBACK through the protocol, rows
+  as an aligned table, `.tables`, `.schema`, line editing and its own history
+  at a terminal; through a pipe no prompt and the first error ends the run
+  with exit 1. Access is the database directory's (0700). Held by
+  run_gsql_shell (a golden script, SQLite's `sqlite3_complete` as the
+  splitter's oracle, a real pty, valgrind).
+- **A statement led by a comment** (2026-11-29): `exec(db, "-- note\ninsert
+  ...")` answered `{ command: "SQL", rows_affected: nothing }` in sqlite, pg,
+  odbc and gsql; it is the statement's own command and count now.
 - **What a model call used and what it cost** (2026-11-29, docs/llm_design.md
   §11): `r.usage` is `{ input, output, cache_read, cache_write }` from both
   providers (OpenAI's cached tokens taken out of `input`, which counted them

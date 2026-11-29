@@ -3,6 +3,7 @@
  * the number kept on the node; the name is compared as text only the first
  * time the site runs. A name missing here is a compile error at its
  * CALL_IS, so the list cannot fall behind the code. Sorted. */
+CALL_NAME(_cli)
 CALL_NAME(_frame)
 CALL_NAME(abort)
 CALL_NAME(abs)
@@ -201,6 +202,7 @@ CALL_NAME(inherited)
 CALL_NAME(input)
 CALL_NAME(insert)
 CALL_NAME(inspect)
+CALL_NAME(interactive)
 CALL_NAME(invoke)
 CALL_NAME(iqr)
 CALL_NAME(is_absolute_path)

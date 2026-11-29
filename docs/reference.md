@@ -13532,6 +13532,32 @@ nothing: no output, no file written, no process started. Each diagnostic is a
 lines means clean. It exits 1 if any is an error, 0 otherwise. What only a run
 can find, it cannot: a misspelt variable is still found when the line runs.
 
+A SQL prompt on a G-SQL database *(after 0.12.0)*:
+
+```sh
+gbasic --gsql DATABASE            # the database must be there
+gbasic --gsql DATABASE --create   # or make it
+gbasic --gsql DATABASE < fix.sql  # a script: no prompt, and it ends at its first error
+```
+
+A statement ends with `;` outside quotes and comments (`-- ...`, `/* ... */`),
+as SQLite's `sqlite3_complete` decides it, and may span lines; the prompt is
+`gsql> `, `  ...> ` inside a statement and `gsql*> ` inside a transaction.
+`BEGIN [READ]`, `COMMIT` and `ROLLBACK` are the connection's `begin`, `commit`
+and `rollback` (G-SQL takes them by its protocol, not as SQL text). Rows print
+as an aligned table with an absence as `NULL`, numbers and money to the right
+and the count below; any other statement prints its command and count
+(`INSERT 2`). `.tables`, `.schema [NAME]`, `.help`, `.quit` (or end of input).
+At a terminal the line is edited as at the gBASIC prompt, with its own history
+(`GBASIC_GSQL_HISTORY` names the file, `""` none; else `gsql_history` in
+`user_data_dir("gbasic")`). Through a pipe there is no prompt, and the first
+error ends the run with exit status 1, so a script never goes on past a
+statement that failed; a transaction still open at the end is rolled back,
+saying so. Who may use it is the operating system's: a database's directory
+is 0700, so only the user that owns it reaches its owner. The prompt is
+`stdlib/gsql_shell.bas`; one of that name in the working directory is not run
+in its place. Held by `tests/run_gsql_shell.sh`.
+
 Ask the binary about itself:
 
 ```sh

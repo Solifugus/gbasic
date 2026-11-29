@@ -129,4 +129,16 @@ void gb_stack_base_note(const void *local, char **argv, char **envp);
  * status. */
 int gb_gsql_owner_main(int argc, char **argv);
 
+/* The prompt's line editor, which a library gbasic runs as a command
+ * (`gbasic --gsql`, its `_cli.read_line`) reads through: main.c sets it from
+ * src/lineedit.c, which libgbasic.a does not hold, so an embedder that sets
+ * none gets a plain read. */
+typedef struct {
+    char *(*edit)(const char *prompt);
+    void (*history_add)(const char *line);
+    void (*history_load)(const char *path);
+    void (*history_save)(const char *path);
+} GbLineEditor;
+void gb_set_line_editor(const GbLineEditor *editor);
+
 #endif

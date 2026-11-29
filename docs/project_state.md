@@ -514,6 +514,7 @@ document list, with a status column, is `docs/README.md`.
   `docs/edgar_tutorial.md` and `docs/edgar_reference.md`.
 - **application platform** — `web` (routing), `filetree`, `persist` (crash-safe versioned
   storage), `intake` (what arrived, what was taken, what to keep),
+  `gsql_shell` (the SQL prompt `gbasic --gsql` runs),
   `dates`/`schedule` (business calendars, appointment slots), `ari`
   (anchor-relative report parsing), `matrix`, `crypto` (JWT, CSRF, signed
   cookies), `mail` (RFC 5322 composition, for the native SMTP transport), and

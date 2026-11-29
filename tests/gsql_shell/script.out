@@ -1,0 +1,58 @@
+CREATE
+INSERT 2
+INSERT 1
+id | name                     | bal   | since
+---+--------------------------+-------+-----------
+ 1 | Ana; Bo                  | 12.50 | 2026-01-05
+ 2 | NULL                     |  3.00 | NULL
+ 3 | it's /* not */ a comment | -0.25 | 2026-11-29
+(3 rows)
+id
+--
+(0 rows)
+n | total
+--+------
+3 | 15.25
+(1 row)
+UPDATE 1
+table cust
+CREATE TABLE cust (
+    id INTEGER NOT NULL,
+    name TEXT,
+    bal MONEY(USD),
+    since DATE,
+    PRIMARY KEY (id)
+);
+CREATE
+CREATE TABLE cust (
+    id INTEGER NOT NULL,
+    name TEXT,
+    bal MONEY(USD),
+    since DATE,
+    PRIMARY KEY (id)
+);
+CREATE INDEX cust_name ON cust (name);
+BEGIN
+DELETE 1
+left_
+-----
+    2
+(1 row)
+ROLLBACK
+name
+------------------------
+Ana; Bo
+Cy
+it's /* not */ a comment
+(3 rows)
+BEGIN
+id
+--
+ 1
+(1 row)
+COMMIT
+  a statement ends with ';' and may span lines
+  BEGIN [READ], COMMIT, ROLLBACK   a transaction (the prompt shows gsql*>)
+  .tables                          the tables and views
+  .schema [NAME]                   CREATE statements, all or NAME's
+  .quit                            leave (also end of input, Ctrl-D)

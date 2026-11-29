@@ -9,6 +9,7 @@
 #include "repl.h"
 #include "docindex.h"
 #include "lexer.h"
+#include "lineedit.h"
 #include "platform.h"
 
 #include <dirent.h>
@@ -31,6 +32,7 @@ static void print_help(const char *argv0) {
     printf("  %s --add-uses FILE\n", argv0);
     printf("  %s --json-diagnostics FILE [args...]\n", argv0);
     printf("  %s --check FILE\n", argv0);
+    printf("  %s --gsql DATABASE [--create]\n", argv0);
     printf("  %s --line-buffered FILE [args...]\n", argv0);
     printf("\n");
     printf("flags:\n");
@@ -49,6 +51,8 @@ static void print_help(const char *argv0) {
     printf("  --check FILE     parse FILE and every library it loads, and run every check\n");
     printf("                   made before a statement runs; RUN NOTHING. Each diagnostic\n");
     printf("                   is a JSON line on stdout (none: clean); exits 1 on an error\n");
+    printf("  --gsql DATABASE  a SQL prompt on a G-SQL database (stdlib/gsql_shell.bas); --create\n");
+    printf("                   makes it. Statements end with ';'; .help lists the rest\n");
     printf("  --json-diagnostics FILE [args...]  run FILE, emitting diagnostics as JSON\n");
     printf("                   lines to stderr. Runs the program, so it takes program\n");
     printf("                   arguments; the inspect-only modes above do not.\n");
@@ -1061,6 +1065,7 @@ int main(int argc, char **argv) {
     int tokens_only = 0;
     int json_diagnostics = 0;
     int check_only = 0;
+    int gsql_shell = 0;
     const char *add_loads_keyword = NULL;
     const char *path = NULL;
     char *const *program_args = NULL;
@@ -1209,6 +1214,16 @@ int main(int argc, char **argv) {
         check_only = 1;
         json_diagnostics = 1;
         path = argv[2];
+    } else if (argc >= 3 && strcmp(argv[1], "--gsql") == 0) {
+        /* A SQL prompt on a database (stdlib/gsql_shell.bas), run as a small
+         * program. Who may use the database is the operating system's: its
+         * directory is 0700, so only the user that owns it reaches its owner's
+         * socket. The program's path is put in the stdlib directory, so the
+         * library "beside the loading file" is the stdlib's own and a
+         * gsql_shell.bas in the current directory is not run in its place. */
+        gsql_shell = 1;
+        program_args = &argv[2];
+        program_arg_count = (size_t)(argc - 2);
     } else if (argc >= 3 && strcmp(argv[1], "--json-diagnostics") == 0) {
         /* This mode RUNS the program (it falls through to eval_program below,
          * unlike --ast/--tokens/--add-loads which only inspect it), so program
@@ -1236,7 +1251,29 @@ int main(int argc, char **argv) {
         return 2;
     }
 
-    char *source = read_file(path);
+    char *source;
+    static char shell_path[4096];
+    if (gsql_shell) {
+        const char *dir = getenv("GBASIC_PATH");
+        if (!dir || !*dir || strchr(dir, ':')) {
+            dir = gb_exe_relative_stdlib();
+        }
+#ifdef GBASIC_DEFAULT_STDLIB
+        if (!dir) {
+            dir = GBASIC_DEFAULT_STDLIB;
+        }
+#endif
+        snprintf(shell_path, sizeof shell_path, "%s/gsql_shell.command", dir ? dir : ".");
+        path = shell_path;
+        static const char wrapper[] = "load gsql_shell\nprogram main(args)\n    exit(gsql_shell.run(args))\nend program\n";
+        source = malloc(sizeof wrapper);
+        if (!source) {
+            abort();
+        }
+        memcpy(source, wrapper, sizeof wrapper);
+    } else {
+        source = read_file(path);
+    }
     if (!source) {
         return 1;
     }
@@ -1283,6 +1320,9 @@ int main(int argc, char **argv) {
     } else {
         eval_set_source_path(path);
         eval_set_program_args(program_args, program_arg_count);
+        /* the prompt's editor for a library gbasic runs as a command */
+        GbLineEditor editor = { line_edit, line_history_add, line_history_load, line_history_save };
+        gb_set_line_editor(&editor);
         /* Install the sink so a STOP-mode runtime error is collected rather than
          * printed mid-run, then drained below in the exact legacy format. The
          * error is terminal, so it stays the last line on stderr. */
