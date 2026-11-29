@@ -420,8 +420,20 @@ frame.bas alone calls.
    arithmetic is still each element through the operator: `price * qty`, `p +
    p`, two sums and a filter over a million money rows take about 0.2 s against
    about 1.9 s for the loop, so no money fast path was added. An elementwise
-   answer of durations is an array (§8.1 has no duration column). G-SQL
-   answering columns not started.
+   answer of durations is an array (§8.1 has no duration column). *G-SQL
+   answering columns built 2026-11-29*: `gsql.query(db, q, params, { columns:
+   true })`, the options AFTER the parameters (as pg's and odbc's `max_rows`;
+   Q3's `db.query(q, { columns: true })` cannot be, since a record second is
+   the statement's `:name` values, so that spelling is refused saying where
+   the options go unless the statement reads `:columns`). Each result column
+   gathered from the owner's raw batches by column_gather (src/modules/
+   gsql.c, gsql_rows_as_frame), no record per row. Measured at 200,000 rows
+   of four columns: 0.29-0.32 s against 0.39-0.46 s for the rows, peak 41 MB
+   against 196 MB; the fetch is most of the time. Model test
+   tests/gsql/query_columns_test.bas (every G-SQL column kind, against the
+   rows packed by `column()`, by type AND bytes, since serialize gives a
+   column its array's bytes: a perturbation turning every column into its
+   array passed until the type was compared).
 
 Each with a model test against the same program over arrays (every answer
 identical), as the vector oracle did.

@@ -30,6 +30,14 @@
 #               past 1024 parameters
 #   columns     gsql.columns: a query's columns and kinds from its plan, run
 #               nothing (a 1/0 query is described), refused for no rows
+#   frames      gsql.query(db, q, params, { columns: true }), a frame of
+#               columns (docs/columnar_analytics_design.md §8.5 item 4): by
+#               hand over every form of the call and each refusal beside it,
+#               then random tables of every column kind against the same
+#               query's rows packed by column() (each field the column it makes,
+#               or the array when it makes none, by type and serialize's bytes;
+#               past one batch; frame conditions against the rows'), floors on
+#               its census
 #   close       gsql.close(db, { wait }): true once the owner has exited (the
 #               database can then be deleted), false while another connection
 #               or the linger keeps it
@@ -863,6 +871,38 @@ if [ -s "$work/cols.err" ]; then
     fail "columns: the fixture wrote to stderr"
 fi
 
+printf 'TIER frames: gsql.query with { columns: true }, a frame of columns\n'
+mkdir -p "$work/frames"
+(cd "$work/frames" && timeout -k 5 60 "$OLDPWD/gbasic" "$OLDPWD/tests/gsql/query_columns_hand.bas" "$work/frames/db") \
+    >"$work/frames.out" 2>"$work/frames.err"
+verdict "frames by hand" "$work/frames.out" $? 31
+if [ -s "$work/frames.err" ]; then
+    sed 's/^/       /' "$work/frames.err" | head -5
+    fail "frames by hand: the fixture wrote to stderr"
+fi
+# floors a third under what seeds 7, 11 and 2026 give at 20 rounds (columns
+# 742-753, arrays 67-78, empty 20-35, past a batch 11-12), so a generator that
+# stopped making a kind cannot pass by checking less
+for seed in 7 11 2026; do
+    out=$(timeout -k 5 120 ./gbasic tests/gsql/query_columns_test.bas "$work/frames/m$seed" "$seed" 20 2>&1)
+    rc=$?
+    last=$(printf '%s\n' "$out" | tail -1)
+    census=$(printf '%s\n' "$out" | sed -n 's/^census //p')
+    field() { printf '%s' "$census" | sed -n "s/.*\"$1\":\([0-9]*\).*/\1/p"; }
+    if [ "$rc" != 0 ]; then
+        printf '%s\n' "$out" | tail -5 | sed 's/^/       /'
+        fail "frames model, seed $seed: exited $rc"
+    elif ! printf '%s\n' "$last" | grep -qE '^checks (1[1-9][0-9]{2}|[2-9][0-9]{3}), 0 differences$'; then
+        printf '%s\n' "$out" | grep '^DIFF' | head -8 | sed 's/^/       /'
+        fail "frames model, seed $seed: $last"
+    elif [ "$(field columns)" -lt 500 ] || [ "$(field arrays)" -lt 45 ] || [ "$(field empty)" -lt 13 ] ||
+         [ "$(field batches)" -lt 7 ] || [ "$(field absent)" -lt 2000 ]; then
+        fail "frames model, seed $seed: the census is under its floors: $census"
+    else
+        pass "frames model, seed $seed: $last ($census)"
+    fi
+done
+
 printf 'TIER close: gsql.close with wait answers whether the owner stopped\n'
 mkdir -p "$work/close"
 GSQL_DIR="$work/close" timeout -k 5 120 ./gbasic tests/gsql/close_test.bas >"$work/close.out" 2>"$work/close.err"
@@ -1056,6 +1096,32 @@ if vg_available; then
         tail -3 "$work/vglib.out"
         vg_program_stderr "$work/vglib.err"
         fail "valgrind: the library blocks fixture did not pass under valgrind (exit $vgst)"
+    fi
+    mkdir -p "$work/vgframes"
+    (cd "$work/vgframes" && vg_run "$OLDPWD/gbasic" "$OLDPWD/tests/gsql/query_columns_hand.bas" "$work/vgframes/db") \
+        >"$work/vgframes.out" 2>"$work/vgframes.err"
+    vgst=$?
+    if [ "$vgst" = 0 ] && tail -1 "$work/vgframes.out" | grep -q ' 0 mismatches$'; then
+        pass "valgrind: query frames by hand, clean over $(tail -1 "$work/vgframes.out" | sed 's/^ok //')"
+    elif [ "$vgst" = "$VG_EXIT" ]; then
+        grep -m8 'Invalid\|definitely lost\|uninitialised' "$work/vgframes.err"
+        fail "valgrind objected to query frames"
+    else
+        tail -3 "$work/vgframes.out"
+        vg_program_stderr "$work/vgframes.err"
+        fail "valgrind: the query frames fixture did not pass under valgrind (exit $vgst)"
+    fi
+    vg_run ./gbasic tests/gsql/query_columns_test.bas "$work/vgframes/m" 7 6 >"$work/vgfm.out" 2>"$work/vgfm.err"
+    vgst=$?
+    if [ "$vgst" = 0 ] && grep -q ', 0 differences$' "$work/vgfm.out"; then
+        pass "valgrind: query frames model, 6 rounds, clean over $(tail -1 "$work/vgfm.out")"
+    elif [ "$vgst" = "$VG_EXIT" ]; then
+        grep -m8 'Invalid\|definitely lost\|uninitialised' "$work/vgfm.err"
+        fail "valgrind objected to the query frames model"
+    else
+        tail -3 "$work/vgfm.out"
+        vg_program_stderr "$work/vgfm.err"
+        fail "valgrind: the query frames model did not pass under valgrind (exit $vgst)"
     fi
     mkdir -p "$work/vgb"
     (cd "$work/vgb" && vg_run "$OLDPWD/gbasic" "$BLOCKS") >"$work/vgb.out" 2>"$work/vgb.err"

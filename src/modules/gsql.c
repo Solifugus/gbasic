@@ -1205,7 +1205,7 @@ static int gsql_statement_body_of(AstExpr *expr, const char *verb, Value text, c
     value_free(text);
     *body = value_record(NULL, 0);
     record_set(body, "statement", value_string(*sql));
-    if (argc == 3) {
+    if (argc >= 3) {
         Value params = eval_expr(expr->as.call.args.items[2]);
         if (error_action_pending()) {
             value_free(params);
@@ -1359,18 +1359,13 @@ static struct GsqlRows *gsql_rows_begin_ex(GsqlConnectionValue *c, const char *w
     return r;
 }
 
-/* The next row as a record: 1, or 0 at the end or with a raise. */
-static int gsql_rows_next(struct GsqlRows *r, Value *row) {
+/* The next row as the owner sent it, an array of its values borrowed from
+ * the batch until the next call: 1, or 0 at the end or with a raise. */
+static int gsql_rows_next_raw(struct GsqlRows *r, const Value **raw) {
     for (;;) {
         Value *rows = gsql_field(&r->batch, "rows");
         if (rows && rows->kind == VALUE_ARRAY && r->next < rows->as.array.store->count) {
-            Value raw = rows->as.array.store->items[r->next++];
-            Value rec = value_record(NULL, 0);
-            size_t n = raw.kind == VALUE_ARRAY ? raw.as.array.store->count : 0;
-            for (size_t k = 0; k < r->ncols && k < n; k++) {
-                record_set(&rec, r->names[k], value_copy(raw.as.array.store->items[k]));
-            }
-            *row = rec;
+            *raw = &rows->as.array.store->items[r->next++];
             return 1;
         }
         Value *cur = gsql_field(&r->batch, "cursor");
@@ -1392,6 +1387,59 @@ static int gsql_rows_next(struct GsqlRows *r, Value *row) {
         r->batch = next;
         r->next = 0;
     }
+}
+
+/* The next row as a record: 1, or 0 at the end or with a raise. */
+static int gsql_rows_next(struct GsqlRows *r, Value *row) {
+    const Value *raw;
+    if (!gsql_rows_next_raw(r, &raw)) {
+        return 0;
+    }
+    Value rec = value_record(NULL, 0);
+    size_t n = raw->kind == VALUE_ARRAY ? raw->as.array.store->count : 0;
+    for (size_t k = 0; k < r->ncols && k < n; k++) {
+        record_set(&rec, r->names[k], value_copy(raw->as.array.store->items[k]));
+    }
+    *row = rec;
+    return 1;
+}
+
+/* Every row, as a frame: a record with a field for each result column, in
+ * the result's order, holding that column's values -- a column when they are
+ * all one kind a column holds (absences anywhere), else their array, as
+ * csv.columns gathers (docs/columnar_analytics_design.md §8.2). No row is made
+ * as a record. Ends r; unknown with a raise. */
+static Value gsql_rows_as_frame(struct GsqlRows *r) {
+    ColumnGather **gather = calloc(r->ncols ? r->ncols : 1, sizeof *gather);
+    if (!gather) {
+        abort();
+    }
+    for (size_t k = 0; k < r->ncols; k++) {
+        gather[k] = column_gather_new("gsql.query");
+    }
+    const Value *raw;
+    while (gsql_rows_next_raw(r, &raw)) {
+        size_t n = raw->kind == VALUE_ARRAY ? raw->as.array.store->count : 0;
+        for (size_t k = 0; k < r->ncols; k++) {
+            column_gather_put(gather[k], k < n ? value_copy(raw->as.array.store->items[k]) : value_null());
+        }
+    }
+    Value out = value_record(NULL, 0);
+    int failed = error_action_pending();
+    for (size_t k = 0; k < r->ncols; k++) {
+        if (failed) {
+            column_gather_abandon(gather[k]);
+        } else {
+            record_set(&out, r->names[k], column_gather_finish(gather[k]));
+        }
+    }
+    free(gather);
+    gsql_rows_end(r);
+    if (failed) {
+        value_free(out);
+        return value_null();
+    }
+    return out;
 }
 
 static void gsql_rows_end(struct GsqlRows *r) {
@@ -1838,15 +1886,95 @@ static int gsql_with_arg(AstExpr *expr, size_t index, const char *verb, const ch
     return 1;
 }
 
+/* gsql.query's options: `{ columns: true }` answers the rows as a frame of
+ * columns. A closed set, as pg's and odbc's options are. */
+typedef struct {
+    int columns;
+} GsqlQueryOptions;
+
+static int gsql_query_options_arg(AstExpr *expr, size_t index, GsqlQueryOptions *options) {
+    Value o = eval_expr(expr->as.call.args.items[index]);
+    if (error_action_pending()) {
+        value_free(o);
+        return 0;
+    }
+    if (o.kind != VALUE_RECORD) {
+        char msg[200];
+        snprintf(msg, sizeof msg, "gsql.query's options must be a record, such as { columns: true }, not %s",
+                 value_kind_name(o.kind));
+        value_free(o);
+        gsql_module_refuse(msg);
+        return 0;
+    }
+    for (size_t i = 0; i < o.as.record.count; i++) {
+        const RecordField *f = &o.as.record.fields[i];
+        if (!record_name_is(f, "columns")) {
+            char msg[300];
+            snprintf(msg, sizeof msg, "gsql.query: unknown option '%s' (the options are: columns)", f->name);
+            value_free(o);
+            gsql_module_refuse(msg);
+            return 0;
+        }
+        if (f->value->kind != VALUE_BOOL) {
+            value_free(o);
+            gsql_module_refuse("gsql.query: columns must be true or false");
+            return 0;
+        }
+        options->columns = f->value->as.boolean;
+    }
+    value_free(o);
+    return 1;
+}
+
+/* `db.query(q, { columns: true })`: options where the parameters go, which
+ * would be read as :name values and answer rows. Refused when the record names
+ * `columns` and the statement, whose :names are `names`, reads no :columns. 1
+ * with the refusal. */
+static int gsql_options_misplaced(char **names, size_t n, Value *params, const char *example) {
+    if (!params || params->kind != VALUE_RECORD || !gsql_field(params, "columns")) {
+        return 0;
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(names[i], "columns") == 0) {
+            return 0;
+        }
+    }
+    char msg[300];
+    snprintf(msg, sizeof msg, "gsql.query: this record is in the parameters' place, and the statement reads no "
+             ":columns; options come after the parameters, as in %s", example);
+    gsql_module_refuse(msg);
+    return 1;
+}
+
+static int gsql_options_in_parameters(const char *sql, Value *params) {
+    if (!params || params->kind != VALUE_RECORD || !gsql_field(params, "columns")) {
+        return 0;
+    }
+    size_t n;
+    char **names = gsql_statement_params(sql, &n);
+    int refused = gsql_options_misplaced(names, n, params, "gsql.query(db, statement, [], { columns: true })");
+    for (size_t i = 0; i < n; i++) {
+        free(names[i]);
+    }
+    free(names);
+    return refused;
+}
+
 /* The first argument of query and exec: a connection, then the statement and
  * its parameters; or an sql block alone. 1 with the connection, the statement,
  * the request and the name to refuse under; 0 with a raise. */
 static int gsql_call_target(AstExpr *expr, const char *verb, GsqlConnectionValue **c, char **sql, Value *body,
-                            char *who, size_t who_cap, GsqlBlockRun *run) {
+                            char *who, size_t who_cap, GsqlBlockRun *run, GsqlQueryOptions *options) {
     size_t argc = expr->as.call.args.count;
     int answers_rows = strcmp(verb, "query") == 0 ? 1 : -1;
     run->statements = value_null();
     run->own = run->multi = run->rows = 0;
+    /* query's options come last, after the parameters (as pg.query's and
+       odbc.query's max_rows): one argument more, read before anything runs */
+    size_t extra = 0;
+    if (options) {
+        memset(options, 0, sizeof *options);
+    }
     if (argc < 1) {
         char msg[200];
         snprintf(msg, sizeof msg, "gsql.%s expects a connection, a statement, and optionally its parameters", verb);
@@ -1861,18 +1989,23 @@ static int gsql_call_target(AstExpr *expr, const char *verb, GsqlConnectionValue
     if (v.kind == VALUE_GSQL_STATEMENT) {
         GsqlStatementValue *st = v.as.gsql_statement;
         Value with = value_null();
-        if (argc > 2 || (argc == 2 && !gsql_with_arg(expr, 1, verb, st->name, &with))) {
-            if (argc > 2) {
+        extra = options && argc == 3;
+        if (argc > 2 + extra || (argc >= 2 && !gsql_with_arg(expr, 1, verb, st->name, &with)) ||
+            (extra && !gsql_query_options_arg(expr, 2, options)) ||
+            (options && argc == 2 && gsql_options_misplaced(st->params, st->nparams, &with, "gsql.query(block, {}, { columns: true })"))) {
+            if (argc > 2 + extra) {
                 char msg[300];
-                snprintf(msg, sizeof msg, "gsql.%s(%s, record) takes the block and, optionally, a record of its "
-                         ":name values", verb, st->name);
+                snprintf(msg, sizeof msg, "gsql.%s(%s, record%s) takes the block and, optionally, a record of its "
+                         ":name values%s", verb, st->name, options ? ", options" : "",
+                         options ? " and a record of options" : "");
                 gsql_module_refuse(msg);
             }
+            value_free(with);
             value_free(v);
             return 0;
         }
         gsql_who(st, who, who_cap);
-        g_block_with = argc == 2 ? &with : NULL;
+        g_block_with = argc >= 2 ? &with : NULL;
         int ok = gsql_block_start(st, NULL, who, answers_rows, c, sql, body, run);
         g_block_with = NULL;
         value_free(with);
@@ -1884,9 +2017,11 @@ static int gsql_call_target(AstExpr *expr, const char *verb, GsqlConnectionValue
     if (!*c) {
         return 0;
     }
-    if (argc < 2 || argc > 3) {
-        char msg[200];
-        snprintf(msg, sizeof msg, "gsql.%s expects a connection, a statement, and optionally its parameters", verb);
+    extra = options && argc == 4;
+    if (argc < 2 || argc > 3 + extra) {
+        char msg[240];
+        snprintf(msg, sizeof msg, "gsql.%s expects a connection, a statement, and optionally its parameters%s", verb,
+                 options ? " and then a record of options" : "");
         gsql_module_refuse(msg);
         return 0;
     }
@@ -1901,11 +2036,14 @@ static int gsql_call_target(AstExpr *expr, const char *verb, GsqlConnectionValue
         GsqlStatementValue *st = second.as.gsql_statement;
         gsql_who(st, who, who_cap);
         Value with = value_null();
-        if (argc == 3 && !gsql_with_arg(expr, 2, verb, st->name, &with)) {
+        if ((argc >= 3 && !gsql_with_arg(expr, 2, verb, st->name, &with)) ||
+            (extra && !gsql_query_options_arg(expr, 3, options)) ||
+            (options && argc == 3 && gsql_options_misplaced(st->params, st->nparams, &with, "gsql.query(block, {}, { columns: true })"))) {
+            value_free(with);
             value_free(second);
             return 0;
         }
-        g_block_with = argc == 3 ? &with : NULL;
+        g_block_with = argc >= 3 ? &with : NULL;
         int ok = gsql_block_start(st, *c, who, answers_rows, c, sql, body, run);
         g_block_with = NULL;
         value_free(with);
@@ -1913,6 +2051,16 @@ static int gsql_call_target(AstExpr *expr, const char *verb, GsqlConnectionValue
         return ok;
     }
     int ok = gsql_statement_body_of(expr, verb, second, sql, body);
+    if (ok && extra && !gsql_query_options_arg(expr, 3, options)) {
+        value_free(*body);
+        free(*sql);
+        return 0;
+    }
+    if (ok && options && argc == 3 && gsql_options_in_parameters(*sql, gsql_field(body, "parameters"))) {
+        value_free(*body);
+        free(*sql);
+        return 0;
+    }
     run->rows = ok && gsql_statement_returns_rows(*sql);
     return ok;
 }
@@ -1973,7 +2121,8 @@ static Value gsql_eval_query(AstExpr *expr) {
     Value body;
     char who[160];
     GsqlBlockRun run;
-    if (!gsql_call_target(expr, "query", &c, &sql, &body, who, sizeof who, &run)) {
+    GsqlQueryOptions options;
+    if (!gsql_call_target(expr, "query", &c, &sql, &body, who, sizeof who, &run, &options)) {
         return value_null();
     }
     value_free(run.statements);   /* a query's changes are already kept */
@@ -1986,6 +2135,9 @@ static Value gsql_eval_query(AstExpr *expr) {
     struct GsqlRows *r = gsql_rows_begin(c, who, sql, body, remedy);
     if (!r) {
         return value_null();
+    }
+    if (options.columns) {
+        return gsql_rows_as_frame(r);
     }
     Value out = value_array(NULL, 0);
     Value row;
@@ -2007,7 +2159,7 @@ static Value gsql_eval_exec(AstExpr *expr) {
     Value body;
     char who[160];
     GsqlBlockRun run;
-    if (!gsql_call_target(expr, "exec", &c, &sql, &body, who, sizeof who, &run)) {
+    if (!gsql_call_target(expr, "exec", &c, &sql, &body, who, sizeof who, &run, NULL)) {
         return value_null();
     }
     if (run.rows) {

@@ -14464,3 +14464,20 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
 - **Workaround:** none needed: RESOLVED the same day, the routes answer false
   for money or a datetime against another kind (values_equal); the operator
   still refuses `{USD}1 = "x"`. run_same_value's semantics tier holds both.
+
+## 2026-11-29 — CC — while: G-SQL answering columns (columnar §8.5, increment 4)
+- **Type:** language-surprise (undocumented), doc-gap
+- **Severity:** medium (a check that passed on a broken build)
+- **What:** `serialize(column([1, 2])) = serialize([1, 2])` is true: a column
+  is serialized as the array it reads as (src/eval.c, "increment 1 has no tag
+  of its own"), so a column sent to an actor, stored in G-SQL or written by
+  `persist` comes back an array, and two answers compared by serialize's bytes
+  cannot tell a column from its array. The model test for
+  `gsql.query(..., { columns: true })` compared fields that way, and a
+  perturbation turning every column into its array stayed green.
+  docs/columnar_analytics_design.md §8.5 item 1 lists "serialize v3 (a tag of
+  its own)" as built; the reference does not say either way.
+- **Workaround:** compare `type()` as well as the bytes (the frames tier does
+  now, and the perturbation is caught: 380 differences). OPEN: whether a
+  column gets a serialize tag of its own (a format change, so Matthew's call),
+  or the design doc and reference say it travels as an array.

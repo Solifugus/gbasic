@@ -16,6 +16,14 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`gsql.query(db, q, params, { columns: true })` answers a frame of columns**
+  (2026-11-29, columnar §8.5 increment 4): each result column packed as
+  `csv.columns` packs (an array where no column holds the values), gathered
+  from the owner's batches with no record made per row; measured at 200,000
+  rows, about 0.3 s against 0.4 s for the rows and a fifth of their peak
+  memory. Options go after the parameters, as `pg.query`'s; the record in the
+  parameters' place naming `columns` is refused with where it goes. Held to the
+  same query's rows by run_gsql_module's frames tier.
 - **Columns hold money and dates** (2026-11-29, columnar §8.5 increment 4):
   money in one currency (a second currency refused by name) and datetimes of
   every precision, each element read back exactly, so `csv.columns` with a
