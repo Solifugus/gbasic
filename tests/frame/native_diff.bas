@@ -3,6 +3,8 @@
 ' frames, of arrays and of columns, keyed by exact integers, decimals, doubles,
 ' NaN, an integer past 2^53, text, unknown and nothing, each answer compared as
 ' serialize's bytes (a column read back as its array), a refusal by its words.
+' sort_by with several keys and `descending` (2026-11-28) is judged by core sort
+' over the same rows made by hand, its own record comparison.
 ' Prints a count, a census, and every difference. usage: native_diff.bas SEED ROUNDS
 load frame
 load frame_reference
@@ -59,6 +61,10 @@ function answer_of(kind, df, other)
         r = frame.summarize(df, "k", { n: n_rows, total: total })
     else if kind = "join" then
         r = frame.join(df, other, "k")
+    else if kind = "sort_desc" then
+        r = frame.sort_by(df, ["k", "v"], { descending: ["k"] })
+    else if kind = "sort_all" then
+        r = frame.sort_by(df, "k", { descending: true })
     else
         r = frame.sort_by(df, "k")
     end if
@@ -68,6 +74,22 @@ function answer_of(kind, df, other)
     return serialize(plain(r))
 end function
 
+' core sort over the frame's rows, made here, then back into a frame of arrays
+function sorted_rows_of(df, by, options)
+    p = plain(df)
+    rows = []
+    for each x, i in p.k
+        append(rows, { k: x, v: p.v[i] })
+    next
+    rows = sort(rows, options)
+    out = { k: [], v: [] }
+    for each row in rows
+        append(out.k, row.k)
+        append(out.v, row.v)
+    next
+    return out
+end function
+
 function reference_of(kind, df, other)
     on error goto next
     r = nothing
@@ -75,6 +97,10 @@ function reference_of(kind, df, other)
         r = frame_reference.summarize(df, "k", { n: n_rows, total: total })
     else if kind = "join" then
         r = frame_reference.join(df, other, "k")
+    else if kind = "sort_desc" then
+        r = sorted_rows_of(df, ["k", "v"], { by: ["k", "v"], descending: ["k"] })
+    else if kind = "sort_all" then
+        r = sorted_rows_of(df, "k", { by: "k", descending: true })
     else
         r = frame_reference.sort_by(df, "k")
     end if
@@ -133,7 +159,7 @@ program main(args)
                 df = { k: as_column_if_one_kind(ks), v: column(vs) }
                 other = { k: as_column_if_one_kind(rk), w: column(ws) }
             end if
-            for each kind in ["summarize", "join", "sort_by"]
+            for each kind in ["summarize", "join", "sort_by", "sort_desc", "sort_all"]
                 got = answer_of(kind, df, other)
                 want = reference_of(kind, df, other)
                 checks += 1

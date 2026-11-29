@@ -425,17 +425,26 @@ library frame
     '
     ' Still stable, which core `sort` now guarantees for portability, so ties keep
     ' input order exactly as the insertion sort did.
-    function sort_by(df, colname)
+    '
+    ' frame.sort_by(df, by, options) (2026-11-28): `by` a column's name or a list
+    ' of them, `options` { descending: true } or { descending: ["amount"] }, so
+    ' the order is exactly sort(frame.to_rows(df), { by, descending })'s without
+    ' a row made: frame.head(frame.sort_by(t, ["amount", "id"],
+    ' { descending: ["amount"] }), 10) is a top ten.
+    function sort_by(df, by, options = nothing)
         if _nrows(df) = 0 then
             return _empty_like(df)
         end if
-        if not has(df, colname) then
-            ' every row's key is missing, so a stable sort keeps the order
-            return df
+        if type(by) = "text" and is_nothing(options) then
+            if not has(df, by) then
+                ' every row's key is missing, so a stable sort keeps the order
+                return df
+            end if
+            ' the order by sort's own comparison and gate, computed in C and
+            ' the rows taken by it (_frame.order, _frame.take; columnar §8.6)
+            return _frame.take(df, _frame.order(df[by], by))
         end if
-        ' the order by sort's own comparison and gate, computed in C and the
-        ' rows taken by it (_frame.order, _frame.take; columnar §8.6)
-        return _frame.take(df, _frame.order(df[colname], colname))
+        return _frame.take(df, _frame.order_by(df, by, options))
     end function
 
     ' --- Numeric-string helpers (used by read_csv inference and coerce) ---

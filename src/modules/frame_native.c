@@ -409,10 +409,142 @@ static Value frame_native_order(Value field, Value name) {
     return value_array(items, n);
 }
 
+/* _frame.order_by(df, by, options) -> the row order of sort(rows, { by,
+ * descending }) over the frame's rows, without making them: `by` a name or a
+ * list of names, `options` nothing or { descending: true | [names] }, read by
+ * core sort's own sort_spec_from_options, so the refusals and the order are
+ * sort's. Each key compares as sort_record_compare does (a missing column is
+ * every row unknown), in a stable merge sort over row numbers. */
+static Value frame_native_order_by(Value df, Value by, Value options) {
+    Value spec_rec = value_record(NULL, 0);
+    record_set(&spec_rec, "by", by);
+    if (options.kind == VALUE_RECORD) {
+        for (size_t i = 0; i < options.as.record.count; i++) {
+            const char *f = options.as.record.fields[i].name;
+            if (strcmp(f, "descending") != 0) {
+                raise_fmt(1003, "frame", "frame.sort_by: unknown option '%s' (known: descending)", f);
+                value_free(spec_rec);
+                value_free(options);
+                value_free(df);
+                return value_null();
+            }
+        }
+        const RecordField *d = record_find_const(&options, "descending");
+        if (d) {
+            record_set(&spec_rec, "descending", value_copy(*d->value));
+        }
+    } else if (options.kind != VALUE_NULL) {
+        char phrase[48];
+        raise_fmt(1003, "frame", "frame.sort_by: options are a record, such as { descending: true }; got %s",
+                  kind_phrase(options.kind, phrase, sizeof phrase));
+        value_free(spec_rec);
+        value_free(options);
+        value_free(df);
+        return value_null();
+    }
+    value_free(options);
+    SortSpec spec;
+    if (!sort_spec_from_options(spec_rec, &spec)) {
+        value_free(spec_rec);
+        value_free(df);
+        return value_null();
+    }
+    long rows = frame_rows(&df);
+    size_t nk = spec.key_count;
+    Value keys[SORT_MAX_KEYS];
+    for (size_t k = 0; k < nk; k++) {
+        keys[k] = value_null();
+    }
+    int ok = 1;
+    for (size_t k = 0; ok && k < nk; k++) {
+        RecordField *f = record_find(&df, spec.keys[k]);
+        if (!f) {
+            continue;       /* every row's key is unknown: no effect, as in sort */
+        }
+        keys[k] = frame_field_values(value_copy(*f->value), "frame.sort_by", spec.keys[k]);
+        if (error_action_pending()) {
+            ok = 0;
+            break;
+        }
+        char what[160];
+        snprintf(what, sizeof what, "sort by `%s`", spec.keys[k]);
+        const ArrayStorage *st = keys[k].as.array.store;
+        if (st && st->count && !values_all_sort_comparable(st->items, st->count, what)) {
+            ok = 0;
+        }
+    }
+    /* a frame's row count; frame.bas's frames may carry a ragged column, so
+     * then the longest key column's, as frame.take reads them */
+    size_t n = rows > 0 ? (size_t)rows : 0;
+    if (rows < 0) {
+        for (size_t k = 0; k < nk; k++) {
+            if (keys[k].kind == VALUE_ARRAY && keys[k].as.array.store &&
+                keys[k].as.array.store->count > n) {
+                n = keys[k].as.array.store->count;
+            }
+        }
+    }
+    Value result = value_null();
+    if (ok) {
+        size_t *a = malloc((n ? n : 1) * sizeof *a), *b = malloc((n ? n : 1) * sizeof *b);
+        if (!a || !b) {
+            abort();
+        }
+        for (size_t i = 0; i < n; i++) {
+            a[i] = i;
+        }
+        Value unknown = value_unknown();
+        size_t *src = a, *dst = b;
+        for (size_t width = 1; width < n; width *= 2) {
+            for (size_t lo = 0; lo < n; lo += 2 * width) {
+                size_t mid = lo + width < n ? lo + width : n;
+                size_t hi = lo + 2 * width < n ? lo + 2 * width : n;
+                size_t x = lo, y = mid, o = lo;
+                while (x < mid && y < hi) {
+                    int cmp = 0;
+                    for (size_t k = 0; k < nk && cmp == 0; k++) {
+                        if (keys[k].kind != VALUE_ARRAY) {
+                            continue;
+                        }
+                        const Value *items = keys[k].as.array.store->items;
+                        size_t cnt = keys[k].as.array.store->count;
+                        const Value *l = src[x] < cnt ? &items[src[x]] : &unknown;
+                        const Value *r = src[y] < cnt ? &items[src[y]] : &unknown;
+                        cmp = sort_value_compare(l, r);
+                        if (spec.descending[k]) {
+                            cmp = -cmp;
+                        }
+                    }
+                    dst[o++] = cmp <= 0 ? src[x++] : src[y++];
+                }
+                while (x < mid) { dst[o++] = src[x++]; }
+                while (y < hi)  { dst[o++] = src[y++]; }
+            }
+            size_t *swap = src; src = dst; dst = swap;
+        }
+        Value *items = malloc((n ? n : 1) * sizeof *items);
+        if (!items) {
+            abort();
+        }
+        for (size_t i = 0; i < n; i++) {
+            items[i] = value_number_exact((long long)src[i]);
+        }
+        free(a);
+        free(b);
+        result = value_array(items, n);
+    }
+    for (size_t k = 0; k < nk; k++) {
+        value_free(keys[k]);
+    }
+    value_free(spec_rec);
+    value_free(df);
+    return result;
+}
+
 static Value frame_native_eval_call(AstExpr *expr) {
     size_t argc = expr->as.call.args.count;
-    Value args[2] = { value_null(), value_null() };
-    size_t want = CALL_IS(expr, group) ? 1 : 2;
+    Value args[3] = { value_null(), value_null(), value_null() };
+    size_t want = CALL_IS(expr, group) ? 1 : CALL_IS(expr, order_by) ? 3 : 2;
     if (argc != want) {
         raise_fmt(1003, "frame", "_frame.%s takes %zu argument%s", expr->as.call.name, want,
                   want == 1 ? "" : "s");
@@ -436,11 +568,15 @@ static Value frame_native_eval_call(AstExpr *expr) {
     if (CALL_IS(expr, join_index)) {
         return frame_native_join_index(args[0], args[1]);
     }
+    if (CALL_IS(expr, order_by)) {
+        return frame_native_order_by(args[0], args[1], args[2]);
+    }
     if (CALL_IS(expr, order)) {
         return frame_native_order(args[0], args[1]);
     }
     value_free(args[0]);
     value_free(args[1]);
+    value_free(args[2]);
     char message[200];
     module_unknown_verb(message, sizeof message, "_frame", expr->as.call.name);
     raise_fmt(1003, "frame", "%s", message);

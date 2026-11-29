@@ -52,10 +52,10 @@ program main(args)
         next
         print join(out, " ")
     else if task = "top" then
-        rows = sort(frame.to_rows({ id: o.id, amount: o.amount }), { by: ["amount", "id"], descending: ["amount"] })
+        t = frame.head(frame.sort_by({ id: o.id, amount: o.amount }, ["amount", "id"], { descending: ["amount"] }), 10)
         out = []
-        for i = 0 to 9
-            append(out, rows[i].id)
+        for each x in t.id
+            append(out, x)
         next
         print join(out, " ")
     else if task = "join" then
