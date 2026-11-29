@@ -40935,8 +40935,21 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
             }
             return value_number(e);
         }
+        /* named, with the way out (2026-11-29: "unsupported type" was all
+         * it said, met checking docs/ai/UNLEARN.md against the binary) */
+        if (value.kind == VALUE_MONEY) {
+            value_free(value);
+            runtime_error_raise("number conversion failed: money does not become a number by itself; "
+                                "its amount, every digit, is number(money.text(m)), and arithmetic on "
+                                "the money itself stays exact", 1003, "invalid conversion");
+            return value_null();
+        }
+        char message[200];
+        snprintf(message, sizeof message,
+                 "number conversion failed: number() takes text, a number or a datetime, not %s",
+                 value_kind_name(value.kind));
         value_free(value);
-        runtime_error_raise("number conversion failed: unsupported type", 1003, "invalid conversion");
+        runtime_error_raise(message, 1003, "invalid conversion");
         return value_null();
     }
 

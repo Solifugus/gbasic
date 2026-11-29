@@ -8439,8 +8439,10 @@ problem is that the name does not exist.
 need reading together.** `1 = true` is **true** and `1 > false` **orders**, because
 a boolean compares as 0 or 1 — the one real coercion the comparison chain keeps,
 measured at 1,472 of 1,500 mixed-kind comparisons in this tree and argued under
-*Expressions*. But `number(true)` and `boolean(1)` both raise
-`unsupported type`.
+*Expressions*. But `number(true)` and `boolean(1)` both raise:
+`number() takes text, a number or a datetime, not boolean`, and
+`unsupported type`. **Money does not become a number by itself** either:
+its amount, every digit, is `number(money.text(m))`, and `number(m)` says so.
 
 Both choices are defensible and they are not in tension: comparing is answering a
 question about two values, while converting is asserting that one value *is*

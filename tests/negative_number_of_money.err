@@ -1,0 +1,1 @@
+runtime error at tests/negative_number_of_money.bas:3:1: number conversion failed: money does not become a number by itself; its amount, every digit, is number(money.text(m)), and arithmetic on the money itself stays exact

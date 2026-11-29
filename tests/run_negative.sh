@@ -403,6 +403,7 @@ cases=(
     negative_qt_renamed_ui
     negative_library_not_loaded
     negative_library_lacks_function
+    negative_number_of_money
 )
 
 for name in "${cases[@]}"; do
