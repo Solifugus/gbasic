@@ -8328,6 +8328,14 @@ static const char *syntax_error_basic_word(gb_parse_ctx *ctx) {
         fix_offer(ctx, w, w + n, "end if");
         return "`endif` is not gBASIC; an if ends with `end if`, two words";
     }
+    /* QBasic's and VB's loop closers (2026-11-29): `wend` said only
+       `unexpected end of line`, at the line after it */
+    if (strcmp(word, "wend") == 0 || strcmp(word, "endwhile") == 0) {
+        fix_offer(ctx, w, w + n, "end while");
+        return strcmp(word, "wend") == 0
+            ? "`wend` is not gBASIC; a while ends with `end while`, two words"
+            : "`endwhile` is not gBASIC; a while ends with `end while`, two words";
+    }
     return NULL;
 }
 
