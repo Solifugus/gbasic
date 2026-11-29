@@ -904,29 +904,89 @@ static Value frame_filter(Value frame, long rows, AstExpr *expr) {
     return out;
 }
 
-/* An array as a column when every element is one of the kinds a column holds,
- * and all one kind (absences anywhere); otherwise the array as it is, with
- * nothing raised: csv.columns packs what it can (a date column stays an array
- * until columns hold dates). Takes ownership. */
-static Value column_pack_if_one_kind(Value array) {
-    if (array.kind != VALUE_ARRAY) {
-        return array;
+/* --- Gathering a column a value at a time (csv.columns) -----------------------
+ * The values as a column when every one is a kind a column holds and all one
+ * kind (absences anywhere), and otherwise as the array they form, with nothing
+ * raised: csv.columns packs what it can (a date column stays an array until
+ * columns hold dates). A builder while the values fit, and the array from the
+ * first that does not, the built part read back into it, so the answer is
+ * what packing the whole array would give; no array is made for a column. */
+struct ColumnGather {
+    ColumnBuilder b;
+    Value array;          /* VALUE_NULL until the values stop fitting */
+    size_t count;
+};
+
+static ColumnGather *column_gather_new(const char *verb) {
+    ColumnGather *g = calloc(1, sizeof *g);
+    if (!g) {
+        abort();
     }
-    const ArrayStorage *st = array.as.array.store;
-    size_t n = st ? st->count : 0;
-    ValueKind kind = VALUE_NULL;
-    for (size_t i = 0; i < n; i++) {
-        ValueKind k = st->items[i].kind;
-        if (k == VALUE_NULL || k == VALUE_UNKNOWN) {
-            continue;
-        }
-        if (k != VALUE_NUMBER && k != VALUE_STRING && k != VALUE_BOOL) {
-            return array;
-        }
-        if (kind != VALUE_NULL && k != kind) {
-            return array;
-        }
-        kind = k;
-    }
-    return column_from_value(array, "csv.columns");
+    column_builder_init(&g->b, verb);
+    g->array = value_null();
+    return g;
 }
+
+/* the built part as an array, and the gather an array from here on */
+static void column_gather_spill(ColumnGather *g) {
+    GbColumn *c = column_builder_finish(&g->b);
+    g->array = column_to_array(c);
+    column_release(c);
+}
+
+static void column_gather_put(ColumnGather *g, Value v) {
+    g->count++;
+    if (g->array.kind == VALUE_NULL) {
+        GbColumnType want;
+        int fits = 1;
+        if (v.kind == VALUE_NUMBER) {
+            want = GB_COL_NUMBER;
+        } else if (v.kind == VALUE_STRING) {
+            want = GB_COL_TEXT;
+        } else if (v.kind == VALUE_BOOL) {
+            want = GB_COL_BOOL;
+        } else if (v.kind == VALUE_NULL || v.kind == VALUE_UNKNOWN) {
+            want = g->b.c ? g->b.c->type : GB_COL_NUMBER;
+        } else {
+            fits = 0;
+            want = GB_COL_NUMBER;
+        }
+        if (fits && (!g->b.c || g->b.c->type == want)) {
+            column_builder_put(&g->b, v, g->count - 1);
+            return;
+        }
+        column_gather_spill(g);
+    }
+    Value grown = append_to_array_ref(&g->array, v, 0);
+    value_free(grown);
+}
+
+static void column_gather_put_text(ColumnGather *g, const char *s, size_t n) {
+    if (g->array.kind == VALUE_NULL && (!g->b.c || g->b.c->type == GB_COL_TEXT)) {
+        g->count++;
+        if (!g->b.c) {
+            g->b.c = column_new(GB_COL_TEXT);
+            for (size_t i = 0; i < g->b.absences; i++) {
+                column_put_absent(g->b.c, g->b.pending[i]);
+            }
+            free(g->b.pending);
+            g->b.pending = NULL;
+        }
+        GbColumn *c = g->b.c;
+        column_grow(c);
+        c->v[c->count++] = column_intern(c, s, n);
+        return;
+    }
+    column_gather_put(g, value_string_n(s, n));
+}
+
+/* the column, or the array when the values did not fit one; frees g */
+static Value column_gather_finish(ColumnGather *g) {
+    Value out = g->array.kind == VALUE_NULL ? value_column(column_builder_finish(&g->b)) : g->array;
+    if (g->array.kind != VALUE_NULL) {
+        column_builder_abandon(&g->b);
+    }
+    free(g);
+    return out;
+}
+

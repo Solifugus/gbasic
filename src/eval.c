@@ -4436,7 +4436,14 @@ static Value column_binary(AstExpr *expr, int opc, Value left, Value right, int 
                            int previous_column);
 static int column_sum_fast(const GbColumn *c, Value *out);
 static long frame_rows(const Value *rec);
-static Value column_pack_if_one_kind(Value array);
+typedef struct ColumnGather ColumnGather;
+static ColumnGather *column_gather_new(const char *verb);
+static void column_gather_put(ColumnGather *g, Value v);
+static void column_gather_put_text(ColumnGather *g, const char *s, size_t n);
+static Value column_gather_finish(ColumnGather *g);
+static int shape_cell_number_fast(const struct GbShape *shape, int field, const char *cell,
+                                  size_t len, Value *out);
+static int shape_field_is_text(const struct GbShape *shape, int field);
 static Value frame_filter(Value frame, long rows, AstExpr *expr);
 
 static Value value_column(GbColumn *column) {
@@ -49824,6 +49831,40 @@ static int shape_cell_value(const struct GbShape *shape, int field, const char *
     }
     *out = v;
     return 1;
+}
+
+/* A cell into a number field the short way, when that is the same answer:
+ * the field typed number and no program's `number` modifier reachable, so
+ * lock_convert would hand the text to builtin_number_modifier_value, which
+ * trims it and asks exact_from_text first. Asked of the same trimmed text
+ * here, with no string made. Answers 0 (nothing written) for anything else --
+ * an exponent, a refusal, a long cell -- which takes shape_cell_value's way. */
+static int shape_cell_number_fast(const struct GbShape *shape, int field, const char *cell,
+                                  size_t len, Value *out) {
+    const GbShapeField *f = &shape->fields[field];
+    if (f->kind != SHAPE_FIELD_TYPED || f->lock.kind != LOCK_NUMBER || assign_modifier_may_be_number()) {
+        return 0;
+    }
+    while (len > 0 && isspace((unsigned char)*cell)) {
+        cell++;
+        len--;
+    }
+    while (len > 0 && isspace((unsigned char)cell[len - 1])) {
+        len--;
+    }
+    char buf[48];
+    if (len == 0 || len >= sizeof buf || memchr(cell, '\0', len)) {
+        return 0;
+    }
+    memcpy(buf, cell, len);
+    buf[len] = '\0';
+    return exact_from_text(buf, out);
+}
+
+/* a field typed text, whose lock admits a cell's text as it is */
+static int shape_field_is_text(const struct GbShape *shape, int field) {
+    const GbShapeField *f = &shape->fields[field];
+    return f->kind == SHAPE_FIELD_TYPED && f->lock.kind == LOCK_STRING;
 }
 
 /* a shape's fields, for a module that cannot see the struct (csv.columns) */

@@ -1035,6 +1035,20 @@ static Value csv_columns(AstExpr *expr) {
     for (size_t k = 0; k < ncols; k++) {
         cols[k] = value_array(NULL, 0);
     }
+    /* PACKED, each column is gathered straight into a column (an array only
+     * from a value that does not fit one), and a text cell or a plain number
+     * cell goes in from its bytes, so no array or string is made for a column
+     * that packs (column_gather_*, columnar §8.6, 2026-11-28) */
+    ColumnGather **gather = NULL;
+    if (s->packed) {
+        gather = calloc(ncols ? ncols : 1, sizeof *gather);
+        if (!gather) {
+            abort();
+        }
+        for (size_t k = 0; k < ncols; k++) {
+            gather[k] = column_gather_new("csv.columns");
+        }
+    }
     /* a field no column fills: its default (or nothing) in every row */
     int *filled = shape ? calloc(ncols, sizeof *filled) : NULL;
     if (shape) {
@@ -1085,6 +1099,14 @@ static Value csv_columns(AstExpr *expr) {
             size_t len;
             const char *bytes = gb_csv_field(r, i, &len);
             Value v;
+            if (gather && (!shape || shape_field_is_text(shape, k))) {
+                column_gather_put_text(gather[k], bytes, len);
+                continue;
+            }
+            if (gather && len > 0 && shape_cell_number_fast(shape, k, bytes, len, &v)) {
+                column_gather_put(gather[k], v);
+                continue;
+            }
             if (shape) {
                 int before = error_generation;
                 if (!shape_cell_value(shape, k, bytes, len, &v)) {
@@ -1105,6 +1127,10 @@ static Value csv_columns(AstExpr *expr) {
             } else {
                 v = value_string_n(bytes, len);
             }
+            if (gather) {
+                column_gather_put(gather[k], v);
+                continue;
+            }
             Value grown = append_to_array_ref(&cols[k], v, 0);
             value_free(grown);
         }
@@ -1113,7 +1139,9 @@ static Value csv_columns(AstExpr *expr) {
         }
         if (shape) {
             for (size_t k = 0; k < ncols; k++) {
-                if (!filled[k]) {
+                if (!filled[k] && gather) {
+                    column_gather_put(gather[k], shape_field_default(shape, k));
+                } else if (!filled[k]) {
                     Value grown = append_to_array_ref(&cols[k], shape_field_default(shape, k), 0);
                     value_free(grown);
                 }
@@ -1123,8 +1151,10 @@ static Value csv_columns(AstExpr *expr) {
     Value out = value_null();
     if (ok) {
         out = value_record(NULL, 0);
-        for (size_t k = 0; k < ncols && s->packed; k++) {
-            cols[k] = column_pack_if_one_kind(cols[k]);
+        for (size_t k = 0; k < ncols && gather; k++) {
+            value_free(cols[k]);
+            cols[k] = column_gather_finish(gather[k]);
+            gather[k] = NULL;
         }
         for (size_t k = 0; k < ncols; k++) {
             if (shape) {
@@ -1137,8 +1167,12 @@ static Value csv_columns(AstExpr *expr) {
     }
     for (size_t k = 0; k < ncols; k++) {
         value_free(cols[k]);
+        if (gather && gather[k]) {
+            value_free(column_gather_finish(gather[k]));
+        }
     }
     free(cols);
+    free(gather);
     free(filled);
     csv_cursor_close(&c);
     value_free(src);

@@ -124,6 +124,25 @@ if [ "$have_python" = 1 ]; then
         esac
     done
 fi
+# Packed, cells go straight into columns and a plain number cell skips the
+# string and the lock (2026-11-28): held to packed: false, the cell-by-cell
+# path unchanged, over every spelling a shortcut could misread, refusals word
+# for word; and a program's own number modifier still answers.
+mkdir -p "$work/fast"
+for seed in 7 11; do
+    got=$(timeout 120 ./gbasic tests/csv/columns_fast.bas "$work/fast" "$seed" 3000 2>&1 </dev/null)
+    last=$(printf '%s\n' "$got" | tail -1)
+    kinds=$(printf '%s\n' "$got" | grep '^kinds ')
+    if [ "$last" = "checks 11, 0 differences" ] && [ "$kinds" = "kinds n:column t:column b:column d:array u:column" ]; then
+        pass "seed $seed: packed is packed: false cell for cell, every refusal in its words ($kinds)"
+    else
+        printf '%s\n' "$got" | head -8
+        fail "seed $seed: packed against packed: false"
+    fi
+done
+got=$(timeout 30 ./gbasic tests/csv/columns_own_number.bas "$work/fast" 2>&1 </dev/null | tr '\n' ' ')
+[ "$got" = "[42,42,42] [42,42,42] " ] && pass "a program's own number modifier answers a packed column too" \
+    || fail "the program's number modifier was bypassed: $got"
 awk 'BEGIN { print "id,qty,price,day"; for (i = 1; i <= 200000; i++) printf "%d,%d,%d.%02d,2026-%02d-%02d\n", i, i % 20 + 1, i % 500 + 1, i % 100, i % 12 + 1, i % 28 + 1 }' >"$work/speed.csv"
 t0=$(date +%s.%N)
 lr=$(timeout 300 ./gbasic tests/csv/columns_speed.bas "$work/speed.csv" loop 2>&1 </dev/null)
