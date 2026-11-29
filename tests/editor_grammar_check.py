@@ -37,6 +37,7 @@ RULES = flatten(GRAMMAR["patterns"])
 
 # the server block's verbs from the generator's own reading of src/frontend.c,
 # so a verb added there must open an indent here too
+sys.dont_write_bytecode = True   # importing the generator must leave nothing in the tree
 sys.path.insert(0, str(ROOT / "tools"))
 import sync_editor_grammars  # noqa: E402
 SERVER_VERBS = sync_editor_grammars.server_words()[0]
