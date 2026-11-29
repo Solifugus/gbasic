@@ -1,0 +1,191 @@
+# OpenAPI, Swagger UI and the G-SQL console on a `server` block
+
+Status: **Proposal, 2026-11-29.** Nothing here is built. It records what
+Matthew asked for and what he has answered so far, my proposal for the rest,
+and the questions that are his. The G-SQL shell (`gbasic --gsql`, built the
+same day) and the SOAP client (a separate increment) are not covered here.
+
+## 1. What was asked
+
+> gBASIC needs the option to provide a swagger and we also need a G-SQL
+> interface for run-time maintenance. What if we provide options for one, the
+> other, or both via the same page. This would use the same auth as the REST
+> API with additional measures for the G-SQL? Separately, we provide a CLI
+> interface using local user (same user as app) for auth.
+
+His answers on 2026-11-29: **bundle the real Swagger UI** (familiar to anyone
+outside the organization who is handed the API); **the console may share the
+API's port**, as an option, since in some places only web ports are reachable
+(remote administration; an SSH tunnel is the better route where there is
+one); **an IP allowlist with wildcards, default 127.0.0.1**; **read-only by
+default**; he asked to see how a write would play out (§4.3).
+
+## 2. What there is today
+
+- A `server` block declares its routes as data (docs/plat-web-design-draft.md,
+  docs/web_routing.md), each handler `get "/path"( req )` returning a
+  response record. Nothing in a handler says what its body or answer is.
+- Auth is the handler's own: `with principal`, `crypto` (JWT, CSRF, signed
+  cookies), `otp`, client certificates (`client_ca`, `require_client_cert`),
+  `web.trust_proxy`. Per-route auth declarations were listed as a non-goal of
+  the first web design.
+- Shapes give a JSON Schema (`json_schema(shape)`), held by run_shapes' schema
+  tier to what the lock converts: what the schema admits, the lock converts.
+- G-SQL's owner is reached through a socket in the database's 0700 directory.
+
+## 3. OpenAPI: the handler header is the specification
+
+### 3.1 The proposal
+
+A handler takes shape locks as a function does, so one declaration both
+**checks** and **documents**:
+
+```
+shape invoice_in
+    customer:integer
+    lines:array
+    due:date
+end shape
+
+shape invoice
+    id:integer
+    customer:integer
+    total:money(USD)
+    status:text = "open"
+end shape
+
+server billing( port: 8443, tls: { cert: "c.pem", key: "k.pem" },
+                openapi: { title: "Billing API", version: "1.4.0", ui: "/docs" } )
+
+    ' Create an invoice.
+    post "/invoices"( req, body:invoice_in ):invoice
+        return create_invoice(body)
+    end post
+
+    ' One invoice by its number.
+    get "/invoices/{id}"( req, id:integer ):invoice
+        return find_invoice(id)
+    end get
+end server
+```
+
+- **Checked.** The request body is converted into `invoice_in` before the
+  handler runs; one that does not convert is a 400 naming the field
+  (`{"problem": "due: '2026-13-01' is not a date"}`), and the handler never
+  sees it. `{id}` arrives an integer; `/invoices/abc` is a 400. What the
+  handler returns converts into `invoice`, a failure being a 500 with the
+  reason on stderr (as run_web_handler_errors holds today).
+- **Documented.** `GET /openapi.json` is generated from the same headers:
+  paths, path parameters, the request and response schemas (each shape once,
+  in `components.schemas`, from `json_schema`), the 400, and the comment above
+  a handler as its `summary`.
+- **The specification cannot lie**, because it is not a second description.
+  A test holds it so: random bodies generated from the published schema are
+  accepted by the server, and random violations of it refused (the schema
+  oracle of run_shapes, pointed at a live server).
+- `ui:` serves the bundled Swagger UI at that path, pointed at the document.
+
+### 3.2 Swagger UI, bundled
+
+`swagger-ui-dist` (Apache-2.0, about 1.5 MB), one pinned release under
+`stdlib/web/swagger-ui/` with its LICENSE, listed in LICENSING.md, its
+sha256 recorded and checked by a suite, served read-only from memory with
+long cache headers. No CDN: an API inside an organization often cannot reach
+one, and a page that loads code from outside is a page someone has to audit.
+
+### 3.3 Questions (Matthew's)
+
+1. **Grammar, before 1.0.** A lock in a handler header is a syntax error
+   today; allowing it is new grammar (the lock syntax a programmer already
+   knows from functions, nothing else). Before 1.0, or a contextual form
+   after (docs/shapes_design.md §9's rule)?
+2. **Query parameters.** `( req, limit:integer = 50 )` needs literal defaults
+   on handlers, refused today; or query parameters stay in `req.query`,
+   undocumented. (proposed: allow literal defaults here, as functions have)
+3. **Other answers.** A 404 or 409 a handler returns: declared in the header
+   options (`responses: { 404: problem }`), or the document lists only what
+   the header says (200 and 400). (proposed: the option)
+4. **Auth in the document.** `securitySchemes` needs to know how the server
+   authenticates, which nothing declares today (§2). A server option naming
+   the scheme (`auth: "bearer"`, `"cookie"`, `"client_cert"`) that both the
+   document and the console (§4) read, or leave it out of the document?
+
+## 4. The G-SQL console
+
+### 4.1 Reach: the allowlist narrows, it does not authenticate
+
+```
+server billing( port: 443, tls: {...},
+                console: { database: "billing", path: "/admin/gsql",
+                           allow: ["127.0.0.1", "::1", "10.20.0.0/16", "203.0.113.7"],
+                           writes: ["dba"], second_factor: "totp" } )
+```
+
+- **Off unless declared.** `allow` defaults to `["127.0.0.1", "::1"]`.
+- **The same port** is allowed (Matthew), and so is a listener of its own.
+  Off loopback the console **refuses to start without TLS**.
+- `10.20.*` is accepted as `10.20.0.0/16` and messages show the CIDR form;
+  `*` and `0.0.0.0/0` are refused by name.
+- **Behind a reverse proxy** every request comes from the proxy, so the
+  allowlist reads the client address from `web.trust_proxy`'s chain, and only
+  when trusted proxies are declared; otherwise it would admit everyone the
+  proxy forwards. A test holds exactly that case.
+- An address on the list still has to **sign in**: the API's own login, plus
+  a second factor (`otp`'s TOTP, or a client certificate), a session bound to
+  the address it was made from, a short idle timeout, CSRF and a rate limit.
+
+### 4.2 Read-only unless granted
+
+A principal not in `writes` reads. A write runs only after a preview and a
+confirmation; DDL (`create`, `alter`, `drop`) needs a grant of its own.
+Every statement, reads included, is written to an audit log with the
+principal and address:
+
+```
+2026-11-29 14:02:11Z dba 10.20.4.17 COMMIT "update invoice set ..." rows=3 preview=a91f
+```
+
+### 4.3 A write, as it plays out
+
+```
+dba> update invoice set status = 'void' where customer = 88 and status = 'open'
+
+  PREVIEW -- nothing is changed yet; 3 rows would change
+  id    status  ->  status
+  1042  open        void
+  1043  open        void
+  1051  open        void
+  [Confirm 3 rows]  [Cancel]          preview a91f, valid 120 s
+```
+
+- **The preview** runs the statement in a transaction, reads the rows it
+  touches before and after (their keys from the WHERE, their new values by
+  RETURNING), then **rolls back**. No write transaction is held across
+  requests: G-SQL has one writer, and holding it while a person decides would
+  stop every other writer.
+- **Confirm** runs it again in a new transaction and commits **only if it
+  touches the same rows** (the same keys, from the same values); otherwise
+  it refuses, "the rows changed since the preview; preview again".
+- An `insert` previews the new rows with their defaults and serials; a
+  `delete` previews the rows that would go.
+- `update` or `delete` with no `where` is refused unless the row count is
+  typed to confirm it.
+
+### 4.4 Questions (Matthew's)
+
+5. The console's login: the API's own (the program names a function that
+   answers a principal for a request), or a separate account list of its own?
+6. TOTP for the second factor by default, or a client certificate?
+7. Where the audit log goes: a G-SQL table of the database itself (readable
+   in the console, but an administrator with DDL could drop it), a file, or
+   both?
+8. One page for both halves (§1): the console's path and Swagger UI's under
+   one `/admin` page with a link each, or each at its own path?
+
+## 5. Increments (once ruled)
+
+1. The OpenAPI document from handler headers (needs question 1), with the
+   generated-bodies test.
+2. Swagger UI bundled and served.
+3. The console read-only: allowlist, login, second factor, audit log.
+4. Writes: preview and confirm, grants, DDL.
