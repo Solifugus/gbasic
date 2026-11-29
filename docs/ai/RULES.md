@@ -192,8 +192,11 @@ load dates
 print dates.days_between({date}"2026-01-01", {date}"2026-01-03")
 ```
 
-**14. A function cannot assign an outer variable.** Assigning one makes a
-local; return the value instead (or change a field of a shared record).
+**14. A function cannot assign an outer variable, and a parameter is a copy.**
+Assigning an outer name makes a local, so return the value instead. A field of
+a record the function reaches BY NAME (`g.count = g.count + 1`) is changed for
+everyone; a record or list it was PASSED is a copy, so changing one changes
+nothing the caller sees: return it, and assign it at the call.
 
 ```basic
 ' wrong -> this assignment creates a new function-local
@@ -212,6 +215,27 @@ end function
 total = 0
 total = bump(total)
 print total
+```
+
+```basic
+' wrong -> a COPY of what the caller passed
+function advance(st)
+    st.seed = st.seed + 1
+    return st.seed
+end function
+s = { seed: 7 }
+print advance(s)
+```
+
+```basic
+' right -> 8
+function advance(st)
+    st.seed = st.seed + 1
+    return st
+end function
+s = { seed: 7 }
+s = advance(s)
+print s.seed
 ```
 
 **15. Types have gBASIC's names, and the conditional is Python's.** Use

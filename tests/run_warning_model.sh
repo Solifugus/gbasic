@@ -315,13 +315,19 @@ end function'
 printf 'PASS warn_library_boundary control 4 (intra-program nearest-wins is unchanged)\n'
 rm -rf "$wm_dir"
 
-# --- 2125: a field write to a record parameter that nothing reads ----------
+# --- 2125: a field write to a record parameter never handed back ---------
 # DOGFOOD 2026-11-06, from Transward: a helper given a record as an argument
 # changed a COPY, and its sequence-number updates vanished with no word. The
 # warning must fire on that shape and stay silent on the right ones, so it is
-# asserted as a DIFFERENCE and the controls outnumber the positive case.
-# Measured before it shipped: silent across the tree's 1,520 programs (its
-# first draft fired once, falsely, on a parameter rebound inside a loop).
+# asserted as a DIFFERENCE and the controls outnumber the positive cases.
+# Widened 2026-11-29 (DOGFOOD 13, Matthew): it was "nothing reads it
+# afterwards", so a field READ BACK in the function kept it silent, which is
+# the shape that stalled a generator (state.seed written, then returned as
+# state.seed); now it is "never handed back", where only a use of the
+# parameter AS A WHOLE (returned, passed on, assigned, a method's receiver)
+# counts. Measured before it shipped: a routine gate over the tree found it
+# in no library or example, only two test fixtures that write a parameter on
+# purpose, which now say so with `on warning ignore`.
 w25() {
     printf '%s\n' "$1" > "$scratch/w25.bas"
     ./gbasic "$scratch/w25.bas" 2>&1 >/dev/null </dev/null | grep -c '\[2125\]' || true
@@ -332,33 +338,64 @@ end function
 x = { n: 1 }
 bump(x)
 bump(x)')" = 1 ] || fail "2125: a field write to a record parameter nothing reads was not reported once"
+[ "$(w25 'function advance(state)
+    state.seed = state.seed + 1
+    return state.seed
+end function
+print advance({ seed: 7 })')" = 1 ] || fail "2125: a field written and READ BACK (DOGFOOD 13) was not reported"
+[ "$(w25 'function count_up(r)
+    while r.n < 3
+        r.n = r.n + 1
+    end while
+    return r.n
+end function
+print count_up({ n: 1 })')" = 1 ] || fail "2125: writes inside a loop, never handed back, were not reported"
+[ "$(w25 'function first(xs)
+    xs[0] = 99
+    return xs[0]
+end function
+print first([1, 2])')" = 1 ] || fail "2125: an element written and read back was not reported"
+[ "$(w25 'function late(r, out)
+    append(out, r)
+    r.n = 5
+    return len(out)
+end function
+print late({ n: 1 }, [])')" = 1 ] || fail "2125: a write after the last hand-off was not reported"
 [ "$(w25 'function bump(r)
     r.n = r.n + 1
     return r
 end function
 x = { n: 1 }
 x = bump(x)')" = 0 ] || fail "2125 control: a parameter returned after the write was reported"
-[ "$(w25 'function show(r)
+[ "$(w25 'function keep(r, out)
     r.n = r.n + 1
-    print r.n
+    append(out, r)
+    return len(out)
 end function
-show({ n: 1 })')" = 0 ] || fail "2125 control: a write read afterwards was reported"
+print keep({ n: 1 }, [])')" = 0 ] || fail "2125 control: a parameter passed on after the write was reported"
 [ "$(w25 'function count_up(r)
     while r.n < 3
         r.n = r.n + 1
     end while
+    return r
 end function
-count_up({ n: 1 })')" = 0 ] || fail "2125 control: a write inside a loop was judged"
+print count_up({ n: 1 }).n')" = 0 ] || fail "2125 control: a parameter returned after a loop of writes was reported"
 [ "$(w25 'function rebind(r)
     r = { n: 0 }
     r.n = 5
 end function
 rebind({ n: 1 })')" = 0 ] || fail "2125 control: a rebound parameter was judged"
+[ "$(w25 'function scratch(r)
+    w = r
+    w.n = 5
+    return w.n
+end function
+print scratch({ n: 1 })')" = 0 ] || fail "2125 control: a local copy of the parameter was judged"
 [ "$(w25 'function bump(r)
     r.n = r.n + 1
 end function
 bump(7)')" = 0 ] || fail "2125 control: a value that is not a record (no copy to lose) was reported"
-printf 'PASS warn_param_copy (2125 reports a lost write to a record parameter, once, and not five legitimate shapes)\n'
+printf 'PASS warn_param_copy (2125 reports a lost write to a record parameter five ways, read back included, and not six legitimate shapes)\n'
 # a HANDLE is not a copy: setting a G-SQL connection's attribute in a function
 # changes the caller's connection, so it must stay silent (skipped without G-SQL)
 if ./gbasic --modules 2>/dev/null | grep -q '^gsql	built'; then

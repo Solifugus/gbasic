@@ -669,11 +669,15 @@ single pass rewrites what it walks. The index is an ordinary number in the
 enclosing scope and survives the loop, exactly as the element and the counted
 loop's counter do. The element and the index may not share a name.
 
-**A write to a function's record parameter that nothing reads is reported too**
-(warning `2125`, *after 0.12.0*): a parameter is a copy of what the caller
-passed, so `r.n = r.n + 1` in a function that neither reads nor returns `r`
-afterwards changes nothing the caller sees. Return it (`return r`) and assign
-it at the call (`x = bump(x)`).
+**A write to a function's record parameter that is never handed back is
+reported too** (warning `2125`, *after 0.12.0*; widened 2026-11-29): a
+parameter is a copy of what the caller passed, so `r.n = r.n + 1` changes
+nothing the caller sees unless the function then uses `r` as a whole --
+returns it, passes it on, assigns it. Reading the field back (`return r.n`)
+does not hand it back, and is the shape that went unseen. Return it
+(`return r`) and assign it at the call (`x = bump(x)`). A function that writes
+its copy on purpose is silenced where it is called (`on warning ignore` in the
+calling function), since the warning is decided as the call begins.
 
 **A write the loop never reads is reported** (warning `2107`). Because the
 element is a copy, `item.x = 1` with nothing reading `item` afterwards is

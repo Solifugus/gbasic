@@ -36,6 +36,13 @@ function changes(xs)
     return xs[0]
 end function
 
+' changes writes the COPY on purpose (the caller's array must not move), so
+' 2125 is right; it is decided at the call, so the call is where it is silenced
+function changed(xs)
+    on warning ignore
+    return changes(xs)
+end function
+
 function fails(x)
     return x / 0 + undefined_name
 end function
@@ -117,7 +124,7 @@ function not_numbers()
     d = 0.1
     xs = [5, 6]
     r = texts("ab") + string(add3(d, d, d)) + string(first_of(xs))
-    y = changes(xs)
+    y = changed(xs)
     return r + " " + string(y) + " " + string(xs[0])
 end function
 

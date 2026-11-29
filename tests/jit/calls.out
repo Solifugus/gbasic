@@ -17,8 +17,8 @@ refused: n is locked to number by n:number at line 22, and this value does not c
 abab0.35 99 5
 11
 raised: division by zero
-  at fails line 138
-  at callee_raises line 206
+  at fails line 145
+  at callee_raises line 213
 5
 deep: 1005
 survived

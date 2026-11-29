@@ -52536,9 +52536,11 @@ typedef struct {
     int last_write_line;   /* the latest write rooted at the name */
     int last_write_column;
     int unanalysable;      /* a jump, or a construct this walk does not model */
-    /* 2125's stricter reading (param_copy_check); 2107 leaves both 0 */
-    int params_mode;       /* a rebinding (`p = ...`) or a write in a loop refuses judgment */
+    /* 2125's reading (param_copy_check); 2107 leaves these 0 */
+    int params_mode;       /* judge a parameter: is it handed back after it is written? */
     int loop_depth;
+    int max_whole_line;    /* the latest line using the name AS A WHOLE (not `p.x`, `p[i]`) */
+    int write_in_loop;     /* a write inside a loop, where a use above it may run after */
 } DeadScan;
 
 static void dead_scan_expr(const AstExpr *e, DeadScan *s);
@@ -52563,24 +52565,51 @@ static void dead_scan_expr(const AstExpr *e, DeadScan *s) {
     }
     switch (e->kind) {
     case AST_EXPR_IDENT:
-        if (e->as.ident && strcmp(e->as.ident, s->name) == 0 &&
-            e->line > s->max_mention_line) {
-            s->max_mention_line = e->line;
+        if (e->as.ident && strcmp(e->as.ident, s->name) == 0) {
+            if (e->line > s->max_mention_line) {
+                s->max_mention_line = e->line;
+            }
+            if (e->line > s->max_whole_line) {
+                s->max_whole_line = e->line;
+            }
         }
         break;
     case AST_EXPR_ARRAY:   dead_scan_exprs(e->as.array, s); break;
     case AST_EXPR_RECORD:  dead_scan_fields(e->as.record, s); break;
     case AST_EXPR_INDEX:
-        dead_scan_expr(e->as.index.array, s);
+        if (s->params_mode && e->as.index.array && e->as.index.array->kind == AST_EXPR_IDENT &&
+            strcmp(e->as.index.array->as.ident, s->name) == 0) {
+            /* `p[i]` reads a part of the copy, which hands nothing back */
+            if (e->line > s->max_mention_line) {
+                s->max_mention_line = e->line;
+            }
+        } else {
+            dead_scan_expr(e->as.index.array, s);
+        }
         dead_scan_expr(e->as.index.index, s);
         break;
-    case AST_EXPR_FIELD:   dead_scan_expr(e->as.field.object, s); break;
+    case AST_EXPR_FIELD:
+        if (s->params_mode && e->as.field.object && e->as.field.object->kind == AST_EXPR_IDENT &&
+            strcmp(e->as.field.object->as.ident, s->name) == 0) {
+            /* `p.x` reads a part of the copy (DOGFOOD 13: the write read back) */
+            if (e->line > s->max_mention_line) {
+                s->max_mention_line = e->line;
+            }
+            break;
+        }
+        dead_scan_expr(e->as.field.object, s);
+        break;
     case AST_EXPR_CALL:
         /* A bare identifier that is a library/receiver name is not a read of a
-         * variable, but counting it as one only makes this quieter. */
-        if (e->as.call.library && strcmp(e->as.call.library, s->name) == 0 &&
-            e->line > s->max_mention_line) {
-            s->max_mention_line = e->line;
+         * variable, but counting it as one only makes this quieter: for 2125
+         * `p.verb()` hands the copy to a method, a use as a whole. */
+        if (e->as.call.library && strcmp(e->as.call.library, s->name) == 0) {
+            if (e->line > s->max_mention_line) {
+                s->max_mention_line = e->line;
+            }
+            if (e->line > s->max_whole_line) {
+                s->max_whole_line = e->line;
+            }
         }
         dead_scan_expr(e->as.call.receiver, s);
         dead_scan_exprs(e->as.call.args, s);
@@ -52640,11 +52669,21 @@ static void dead_scan_stmt(const AstStmt *st, DeadScan *s) {
                 }
             }
         }
-        if (root && strcmp(root, s->name) == 0 && s->params_mode &&
-            (lvalue_hops(st->as.assign.target) == 0 || s->loop_depth > 0)) {
-            /* a parameter rebound is a local in use, and a write in a loop
-             * may be read on its next pass by a line above it */
-            s->unanalysable = 1;
+        if (root && strcmp(root, s->name) == 0 && s->params_mode) {
+            if (lvalue_hops(st->as.assign.target) == 0) {
+                /* a parameter rebound is a local in use */
+                s->unanalysable = 1;
+            } else {
+                /* a write into the copy, at any depth; whether it is handed
+                 * back is param_copy_check's question */
+                if (st->line > s->last_write_line) {
+                    s->last_write_line = st->line;
+                    s->last_write_column = st->column;
+                }
+                if (s->loop_depth > 0) {
+                    s->write_in_loop = 1;
+                }
+            }
         } else if (root && strcmp(root, s->name) == 0) {
             if (lvalue_hops(st->as.assign.target) > 1) {
                 /* Not judged (see lvalue_hops), and counted as a MENTION: at
@@ -52781,7 +52820,10 @@ static void param_copy_check(AstStmt *stmt) {
                 sc.name = params->items[i];
                 sc.params_mode = 1;
                 dead_scan_list(stmt->as.function.body, &sc);
-                if (!sc.unanalysable && sc.last_write_line > 0 && sc.max_mention_line <= sc.last_write_line) {
+                /* never handed back: no use of the whole after the last
+                 * write (or, a write in a loop, none at all) */
+                if (!sc.unanalysable && sc.last_write_line > 0 && sc.max_whole_line <= sc.last_write_line &&
+                    !(sc.write_in_loop && sc.max_whole_line > 0)) {
                     stmt->as.function.param_dead[2 * i] = sc.last_write_line;
                     stmt->as.function.param_dead[2 * i + 1] = sc.last_write_column;
                     stmt->as.function.param_dead_checked = 2;
@@ -52803,9 +52845,10 @@ static void param_copy_check(AstStmt *stmt) {
         }
         warn_fmt_at(2125, "discarded write", line, stmt->as.function.param_dead[2 * i + 1],
                     "this changes `%s`, a COPY of what the caller passed (a gBASIC function cannot change its "
-                    "caller), and nothing in `%s` reads it afterwards -- the change is lost when it returns. "
+                    "caller), and `%s` never hands `%s` back afterwards -- the change is lost when it returns. "
                     "Return it (`return %s`) and assign it at the call (`x = %s(x)`).",
-                    params->items[i], stmt->as.function.name, params->items[i], stmt->as.function.name);
+                    params->items[i], stmt->as.function.name, params->items[i], params->items[i],
+                    stmt->as.function.name);
         /* once per write: the warning names the site, and each call of a
          * hot helper would repeat it */
         stmt->as.function.param_dead[2 * i] = 0;

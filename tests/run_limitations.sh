@@ -120,7 +120,6 @@ spawn_bare_name|resolves a bare function **name**
 nul_string_literal|is refused in a string literal
 deep_value_teardown|segfaults when it is RELEASED
 decimal_key_collision|share an index key
-param_field_read_back|read back in the same function draws no warning
 "
 
 # Bullets that no program can decide, each with the reason. This list is the
@@ -304,18 +303,6 @@ probe_decimal_key_collision() {
 
 
 
-
-probe_param_field_read_back() {
-    # Red when gBASIC warns at the write (or the caller sees it).
-    printf 'function bump(st)\n    st.s = st.s + 1\n    return st.s\nend function\nprogram main(args)\n    st = { s: 1 }\n    x = bump(st)\n    x = bump(st)\n    print x\n    print st.s\nend program\n' > "$WORK/pf2.bas"
-    pf2_out=$(timeout 30 ./gbasic "$WORK/pf2.bas" 2>&1 | tr '\n' ' ')
-    if [ "$pf2_out" = "2 1 " ]; then
-        ok "a parameter's field written then read in the function still draws no warning"
-    else
-        printf '     %s\n' "$pf2_out"
-        fixed "a written-then-read parameter field now warns (or the caller sees it)"
-    fi
-}
 
 probe_atomic_replace_inode() {
     mkdir -p "$WORK/ar"

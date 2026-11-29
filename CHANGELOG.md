@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Warning 2125 widened: a record parameter written and never handed back**
+  (2026-11-29, DOGFOOD 13, Matthew): reading the field back (`return st.seed`)
+  no longer keeps it silent, since the caller still never sees the write; only
+  using the parameter as a whole (returned, passed on, assigned) does, and
+  writes in a loop are judged. Found in no library or example; the rules
+  card's rule 14 now says a passed record is a copy, with a tested pair.
 - **`csv.columns` packs as it reads** (2026-11-28): each column is gathered
   straight into a packed column, text interned from the cell's bytes and a
   plain number cell parsed without a string or the lock (when no program's

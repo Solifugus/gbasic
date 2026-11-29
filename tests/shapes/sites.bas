@@ -26,10 +26,10 @@ program main(args)
     print check("write wide", type_and(write_b(wide(20, 6), "7")), "string 7")
 
     ' a compound write reads and writes at one site
-    print check("bump plain", bump_b({ a: 1, b: 2 }), 3)
-    print check("bump pair", bump_b(new pair), 11)
-    print check("bump flip", bump_b(new flip), "201")
-    print check("bump wide", bump_b(wide(20, 6)), 7)
+    print check("bump plain", bumped({ a: 1, b: 2 }), 3)
+    print check("bump pair", bumped(new pair), 11)
+    print check("bump flip", bumped(new flip), "201")
+    print check("bump wide", bumped(wide(20, 6)), 7)
 
     ' the other fields are untouched by a write through a cached slot
     p = write_b(new flip, "x")
@@ -69,6 +69,13 @@ end function
 function bump_b(r)
     r.b += 1
     return r.b
+end function
+
+' bump_b writes the COPY on purpose (a write site on a parameter), so 2125 is
+' right; it is decided at the call, so the call is where it is silenced
+function bumped(r)
+    on warning ignore
+    return bump_b(r)
 end function
 
 function type_and(r)
