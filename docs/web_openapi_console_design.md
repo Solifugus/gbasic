@@ -1,8 +1,8 @@
 # OpenAPI, Swagger UI and the G-SQL console on a `server` block
 
-Status: **Proposal, 2026-11-29.** Nothing here is built. It records what
-Matthew asked for and what he has answered so far, my proposal for the rest,
-and the questions that are his. The G-SQL shell (`gbasic --gsql`, built the
+Status: **Proposal, 2026-11-29; questions 1-8 ruled the same day (§6).**
+Nothing here is built. It records what Matthew asked for, the proposal, and
+his rulings. The G-SQL shell (`gbasic --gsql`, built the
 same day) and the SOAP client (a separate increment) are not covered here.
 
 ## 1. What was asked
@@ -42,14 +42,14 @@ A handler takes shape locks as a function does, so one declaration both
 
 ```
 shape invoice_in
-    customer:integer
+    customer:number
     lines:array
     due:date
 end shape
 
 shape invoice
-    id:integer
-    customer:integer
+    id:number
+    customer:number
     total:money(USD)
     status:text = "open"
 end shape
@@ -63,7 +63,7 @@ server billing( port: 8443, tls: { cert: "c.pem", key: "k.pem" },
     end post
 
     ' One invoice by its number.
-    get "/invoices/{id}"( req, id:integer ):invoice
+    get "/invoices/{id}"( req, id:number ):invoice
         return find_invoice(id)
     end get
 end server
@@ -72,7 +72,7 @@ end server
 - **Checked.** The request body is converted into `invoice_in` before the
   handler runs; one that does not convert is a 400 naming the field
   (`{"problem": "due: '2026-13-01' is not a date"}`), and the handler never
-  sees it. `{id}` arrives an integer; `/invoices/abc` is a 400. What the
+  sees it. `{id}` arrives a number; `/invoices/abc` is a 400. What the
   handler returns converts into `invoice`, a failure being a 500 with the
   reason on stderr (as run_web_handler_errors holds today).
 - **Documented.** `GET /openapi.json` is generated from the same headers:
@@ -99,7 +99,7 @@ one, and a page that loads code from outside is a page someone has to audit.
    today; allowing it is new grammar (the lock syntax a programmer already
    knows from functions, nothing else). Before 1.0, or a contextual form
    after (docs/shapes_design.md §9's rule)?
-2. **Query parameters.** `( req, limit:integer = 50 )` needs literal defaults
+2. **Query parameters.** `( req, limit:number = 50 )` needs literal defaults
    on handlers, refused today; or query parameters stay in `req.query`,
    undocumented. (proposed: allow literal defaults here, as functions have)
 3. **Other answers.** A 404 or 409 a handler returns: declared in the header
@@ -189,3 +189,29 @@ dba> update invoice set status = 'void' where customer = 88 and status = 'open'
 2. Swagger UI bundled and served.
 3. The console read-only: allowlist, login, second factor, audit log.
 4. Writes: preview and confirm, grants, DDL.
+
+## 6. Rulings (Matthew, 2026-11-29)
+
+1. **Locks in handler headers: before 1.0.**
+2. **Literal defaults on handler parameters: yes**; a parameter not in the
+   path comes from the query string, converted by its lock, and is in the
+   document as an optional query parameter. Functions already take a lock
+   with a default (`function f(a, limit:number = 50)`, `f(1, "7")` converting),
+   so a handler follows the function's rule.
+3. **One error shape for the server, a short list of statuses per route**:
+   `errors: problem` on the server is every error body's shape; a route names
+   the statuses it can answer beyond 200 and 400 (spelling to settle: a header
+   option, so no grammar beyond question 1's).
+4. **`auth: { scheme, check }`, enforced**: `check(req)` answers a principal
+   or unknown (401); the handler runs `with principal(p)`; every route is
+   protected unless it says `public: true`. One declaration documents,
+   enforces, and is the console's login.
+5. **The console uses the API's login**, plus `writes:` grants and the second
+   factor.
+6. **TOTP by default**, `second_factor: "client_cert"` as the option;
+   enrolment only over loopback or the CLI.
+7. **The audit log is an append-only file**, shown read-only in the console.
+8. **One `/admin` page linking what is enabled**, each at its own path; the
+   API documentation may be public, the console never; the page lists only
+   what its viewer may reach. Matthew's first idea of the console on the same
+   page as the API documentation is dropped.
