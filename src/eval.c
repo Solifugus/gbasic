@@ -49355,6 +49355,11 @@ struct GbShape {
 
 static struct GbShape **shapes = NULL;
 static size_t shape_count = 0;
+/* shapes a session prompt REPLACED, kept alive until teardown: a record made
+ * from one, a lock naming it and a `.field` site's cache still point at it */
+static struct GbShape **retired_shapes = NULL;
+static size_t retired_shape_count = 0;
+static int session_chunk_index(const AstStmt *stmt);
 
 static const char *shape_name_of(const struct GbShape *shape) {
     return shape->name;
@@ -49614,6 +49619,12 @@ static void shapes_teardown(void) {
     free(shapes);
     shapes = NULL;
     shape_count = 0;
+    for (size_t i = 0; i < retired_shape_count; i++) {
+        shape_free(retired_shapes[i]);
+    }
+    free(retired_shapes);
+    retired_shapes = NULL;
+    retired_shape_count = 0;
     gb_parse_shape_known = NULL;
 }
 
@@ -49628,6 +49639,33 @@ static int shape_register(AstStmt *stmt) {
         return 1;
     }
     char message[512];
+    /* AT A PROMPT, A REDECLARATION IS AN EDIT, as a function's is: the shape
+     * typed again replaces the one an EARLIER chunk declared (one chunk, or a
+     * library, declaring it twice is still the file's mistake). The old one is
+     * retired, not freed: what was made from it keeps it, as an instance in
+     * Python keeps the class it was made from (2026-11-29, Studio's live
+     * session). */
+    if (existing && session_redefines_allowed) {
+        int was = session_chunk_index(existing->decl);
+        int now = session_chunk_index(stmt);
+        if (was >= 0 && now > was) {
+            for (size_t i = 0; i < shape_count; i++) {
+                if (shapes[i] == existing) {
+                    struct GbShape **grown = realloc(retired_shapes,
+                                                     sizeof *retired_shapes * (retired_shape_count + 1));
+                    if (!grown) {
+                        abort();
+                    }
+                    retired_shapes = grown;
+                    retired_shapes[retired_shape_count++] = shapes[i];
+                    memmove(&shapes[i], &shapes[i + 1], sizeof *shapes * (shape_count - i - 1));
+                    shape_count--;
+                    break;
+                }
+            }
+            existing = NULL;
+        }
+    }
     if (existing) {
         snprintf(message, sizeof message, "shape %s is declared twice: first at line %d",
                  name, existing->line);
@@ -55082,6 +55120,22 @@ typedef struct {
 } ReplSession;
 
 static ReplSession repl_session = {0};
+
+/* which of the session's chunks holds this top-level statement, or -1 (not a
+ * session's, such as a library's) */
+static int session_chunk_index(const AstStmt *stmt) {
+    if (!repl_session.open || !stmt) {
+        return -1;
+    }
+    for (size_t c = 0; c < repl_session.chunk_count; c++) {
+        for (size_t i = 0; i < repl_session.chunks[c].count; i++) {
+            if (repl_session.chunks[c].items[i] == stmt) {
+                return (int)c;
+            }
+        }
+    }
+    return -1;
+}
 
 /* Did the last chunk ANSWER rather than act? Set when a single expression
  * statement produced a value worth showing. The prompt uses it to decide what

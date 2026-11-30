@@ -508,6 +508,28 @@ printf 'function sq(n)\nreturn 1\nend function\nfunction sq(n)\nreturn 2\nend fu
 contains "a file with two definitions is still refused" "defined twice" \
     "$("$GB" "$work/twice.bas" 2>&1)"
 
+# A SHAPE TOO (2026-11-29, Studio's live session): typed again, it replaces the
+# earlier chunk's; what was made from the old one keeps it, and a lock names
+# the new one. It was refused "declared twice", which a file still is.
+check "a shape typed again replaces it, and the old record keeps its own" '{"b":2}
+{"a":1}
+{"b":5}' "$(repl 'shape s
+a:number = 1
+end shape
+old = new s
+shape s
+b:number = 2
+end shape
+print new s
+print old
+x:s = { b: 5 }
+print x
+quit
+')"
+printf 'shape s\n    a:number = 1\nend shape\nshape s\n    b:number = 2\nend shape\n' > "$work/twice_shape.bas"
+contains "a file declaring a shape twice is still refused" "declared twice" \
+    "$("$GB" "$work/twice_shape.bas" 2>&1)"
+
 echo
 echo "== ERRORS: a failed line does not end the session =="
 check "after a runtime error" "alive" "$(repl 'print undefined_thing
