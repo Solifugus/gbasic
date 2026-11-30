@@ -269,8 +269,13 @@ program main(args)
     check("a table's rows are numbered from 1, as Qt draws them", one_block("t").row_names, ["1", "2"])
     check("a text block has no row header", has(one_block("p"), "row_names"), false)
     g.events = []
+    shot = ui.capture(nb, join_path(dir, "corner0.png"), { part: "ed" })
     ui.block_press(nb, "ed", "t", "corner")
     check("a press on the corner is a corner event", g.events, ["t:corner"])
+    shot = ui.capture(nb, join_path(dir, "corner1.png"), { part: "ed" })
+    ' Qt's own corner selects every cell, which would be drawn
+    check("and selects nothing: drawn the same before and after",
+          read({file}join_path(dir, "corner0.png")) = read({file}join_path(dir, "corner1.png")), true)
     named = { columns: rates.columns, rows: rates.rows, row_names: ["first", {date}"2027-01-03"] }
     ui.blocks(nb, "ed", [{ id: "t", line: 3, kind: "table", content: named }])
     check("row_names name the rows, each through string()", one_block("t").row_names, ["first", "2027-01-03"])

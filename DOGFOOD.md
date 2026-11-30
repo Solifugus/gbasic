@@ -14542,3 +14542,16 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   (run_negative: negative_library_not_loaded, beside
   negative_library_lacks_function keeping the old words).
 
+
+## 2026-11-30 — CC — while: tests/qt_notebook/tone_test.bas (a table block's row names)
+- **Type:** surprise (a fumble with a bare message)
+- **Severity:** low
+- **What:** wrote `one_block("q").row_names[0:3]` for the first three names,
+  Python's slice. gBASIC has none, and the parser says only
+  "unexpected `:`, expecting `]` or `,`", which names no way forward.
+  `slice(array, at, count)` exists (0-based, as byte_slice), and an AI
+  writer reaching for `[a:b]` is the ordinary case.
+- **Workaround:** `slice(one_block("q").row_names, 0, 3)`.
+- **Suggestion:** at a `:` inside an index's brackets, say "gBASIC has no
+  `[a:b]`; write `slice(xs, a, count)`" (and a `fix` for --check where the
+  bounds are literals: count = b - a). Not built; for Matthew's order.
