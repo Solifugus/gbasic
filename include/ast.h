@@ -868,4 +868,10 @@ void gb_format_unknown_block(char *out, size_t size, const char *word);
  * line declared; NULL until then, and then the parse asks only its own file. */
 extern int (*gb_parse_shape_known)(const char *name);
 
+/* Is `name` a `database` the RUNTIME already has? Set while a session is open
+ * (gb_session_open), so an `sql` block on a prompt line or a kernel chunk may
+ * be on a database an earlier one declared; NULL otherwise, and then a block
+ * must find its database in its own file. */
+extern int (*gb_parse_database_known)(const char *name);
+
 #endif

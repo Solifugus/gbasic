@@ -2776,6 +2776,7 @@ int parse_source_reentrant(const char *source, const char *path,
 }
 
 int (*gb_parse_shape_known)(const char *name) = NULL;
+int (*gb_parse_database_known)(const char *name) = NULL;
 
 /* the innermost function or program whose lines hold `line`, or -1 for the
    file's top level */

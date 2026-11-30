@@ -530,6 +530,19 @@ printf 'shape s\n    a:number = 1\nend shape\nshape s\n    b:number = 2\nend sha
 contains "a file declaring a shape twice is still refused" "declared twice" \
     "$("$GB" "$work/twice_shape.bas" 2>&1)"
 
+# AN `sql` BLOCK ON AN EARLIER LINE'S DATABASE (2026-11-29, Studio's live
+# session): the check that a block's database is declared was the file's, so a
+# database on one prompt line and its queries on the next was refused. A block
+# on a database no line declared still is.
+if [ "$(printf 'load gsql\nprint "yes"\n' | GBASIC_PATH="$root/stdlib" "$GB" --repl 2>/dev/null)" != yes ]; then
+    printf 'ok   SKIP sql-on-an-earlier-database (no G-SQL in this build)\n'; pass=$((pass+1))
+else
+    sqlout="$(printf 'load gsql\ndatabase d( file: "%s/repl_sql.gsql", create: true )\nsql q on d\nselect 41 + 1 as x\nend sql\nprint q.query()[0].x\nsql r on nosuch\nselect 2 as x\nend sql\nquit\n' "$work" \
+        | GBASIC_PATH="$root/stdlib" "$GB" --repl 2>&1)"
+    contains "an sql block finds the database an earlier line declared" "42" "$sqlout"
+    contains "and one on a database no line declared is refused" "there is no \`database nosuch" "$sqlout"
+fi
+
 echo
 echo "== ERRORS: a failed line does not end the session =="
 check "after a runtime error" "alive" "$(repl 'print undefined_thing

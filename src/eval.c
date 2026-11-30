@@ -55165,9 +55165,17 @@ static void repl_note_effect(void) {
     repl_last_acted = 1;
 }
 
+/* gb_parse_database_known in a session: a `database` an earlier chunk
+ * declared is a global holding its connection */
+static int session_database_known(const char *name) {
+    Symbol *sym = env_find_in_frame(&global_env, name);
+    return sym && sym->value.kind == VALUE_GSQL_CONNECTION && sym->value.as.gsql_connection->decl;
+}
+
 void gb_session_open(void) {
     memset(&repl_session, 0, sizeof(repl_session));
     repl_session.open = 1;
+    gb_parse_database_known = session_database_known;
     repl_effect_watch = 1;
     session_redefines_allowed = 1;
 }
@@ -55334,6 +55342,7 @@ void gb_session_close(void) {
     free(repl_session.root);
     memset(&repl_session, 0, sizeof(repl_session));
     session_redefines_allowed = 0;
+    gb_parse_database_known = NULL;
     interrupt_requested = 0;
     exit_code_requested = -1;
 }

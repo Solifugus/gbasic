@@ -872,6 +872,10 @@ static void gsq_check_sql(SrvCheck *chk, const AstStmt *stmt, const GsqDecls *d,
         gsq_error(chk, stmt->line, stmt->column,
                   "sql '%s' is on `%s`, another library's database: a library's blocks are on its own databases",
                   stmt->as.sql.name, stmt->as.sql.database);
+    } else if (!db && !qualified && !in_library && gb_parse_database_known &&
+               gb_parse_database_known(stmt->as.sql.database)) {
+        /* a session's earlier chunk declared it (a prompt line, a kernel
+           chunk): the runtime has it, which is all the block needs */
     } else if (!db && !qualified) {
         /* a program's block on a library's database (`store.shop`, gap G6) is
            found in that library when it runs, since libraries load after
