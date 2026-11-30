@@ -5570,6 +5570,9 @@ void GbQtSourceEdit::wireBlocks() {
             });
 }
 
+static int alignment_from_text(const char *align);
+static const char *alignment_text(int flags);
+
 /* What a block shows, as bytes: two items with the same key show the same
  * thing, so a replace keeps the widget (no flicker, and no cost). An image
  * named by path is keyed by its file's bytes, so a rerun that rewrote the
@@ -5581,6 +5584,12 @@ static QByteArray block_key(const GbUiBlockItem *it, QByteArray *image_bytes) {
     key += QByteArray::number(it->max_height); key += '\x1f';
     key += it->no_header ? "h0" : "h1"; key += '\x1f';
     key += it->tone ? it->tone : "plain"; key += '\x1f';
+    if (it->aligns) {
+        for (int c = 0; c < it->columns; c++) {
+            key += it->aligns[c]; key += ',';
+        }
+    }
+    key += '\x1f';
     if (strcmp(it->kind, "table") == 0) {
         key += QByteArray::number(it->columns); key += '\x1f';
         key += QByteArray::number(it->rows); key += '\x1f';
@@ -5708,6 +5717,17 @@ static bool block_build(GbQtSourceEdit *e, GbQtBlock *k, const GbUiBlockItem *it
             t->setSpan(it->rows, 0, 1, qMax(1, it->columns));
             t->setItem(it->rows, 0, new QTableWidgetItem(
                 QString("%1 more row%2 not shown").arg(it->more_rows).arg(it->more_rows == 1 ? "" : "s")));
+        }
+        if (it->aligns) {
+            for (int c = 0; c < it->columns; c++) {
+                Qt::Alignment flags = Qt::Alignment(alignment_from_text(it->aligns[c]));
+                if (QTableWidgetItem *h = t->horizontalHeaderItem(c)) {
+                    h->setTextAlignment(flags);
+                }
+                for (int r = 0; r < it->rows; r++) {
+                    t->item(r, c)->setTextAlignment(flags);
+                }
+            }
         }
         t->resizeColumnsToContents();
         body = t;
@@ -5864,6 +5884,18 @@ extern "C" int gb_qt_blocks_get(void *window, const char *name,
         out[n].visible = k->frame->isVisible() ? 1 : 0;
         out[n].collapsed = k->collapsed ? 1 : 0;
         out[n].tone = dup_qbytes(k->tone.toUtf8());
+        if (k->kind == "table") {
+            /* each column as Qt draws its first row's cell, as ui.alignment
+               asks of Qt rather than of what was sent */
+            QTableWidget *t = static_cast<QTableWidget *>(k->body);
+            QByteArray al;
+            for (int c = 0; c < t->columnCount(); c++) {
+                QTableWidgetItem *cell = t->rowCount() ? t->item(0, c) : t->horizontalHeaderItem(c);
+                al += c ? "," : "";
+                al += alignment_text(cell ? cell->textAlignment() : 0);
+            }
+            out[n].align = dup_qbytes(al);
+        }
         out[n].covers = k->covers ? 1 : 0;
         n++;
     }

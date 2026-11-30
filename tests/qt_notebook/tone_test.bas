@@ -28,6 +28,19 @@ function tones_of(part)
     return out
 end function
 
+function one_block(id)
+    for each b in ui.blocks(nb, "ed")
+        if b.id = id then
+            return b
+        end if
+    next
+    return unknown
+end function
+
+function align_of(id)
+    return one_block(id).align
+end function
+
 ' each picture's block heights, for the runner: a theme draws its own header
 function heights(picture)
     out = []
@@ -110,6 +123,31 @@ program main(args)
     shot = ui.capture(nb, join_path(dir, "light.png"), { part: "ed" })
     check("captured in the light theme", shot.width > 0, true)
     heights("light")
+
+    print ""
+    print "-- a table block's columns, aligned (asked of Qt)"
+    rates = { columns: ["date", { name: "rate", align: "right" }, { name: "n", align: "center" }],
+              rows: [[{date}"2027-01-02", 4.1, 3], [{date}"2027-01-03", 4.25, 12]] }
+    ui.blocks(nb, "ed", [{ id: "t", line: 3, kind: "table", content: rates }])
+    check("each column as Qt draws it", align_of("t"), ["left", "right", "center"])
+    ui.blocks(nb, "ed", [{ id: "t", line: 3, kind: "table", content: { columns: ["a", "b"], rows: [[1, 2]] } }])
+    check("columns given as names are left", align_of("t"), ["left", "left"])
+    ui.blocks(nb, "ed", [{ id: "p2", line: 1, kind: "text", content: "x" },
+                         { id: "t", line: 3, kind: "table",
+                           content: { columns: ["a", { name: "b", align: "right" }], rows: [[1, 2]] } }])
+    check("an alignment changed on a kept id is drawn anew", align_of("t"), ["left", "right"])
+    check("a text block has no columns to align", has(one_block("p2"), "align"), false)
+    on error goto next
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: [{ name: "a", align: "rigth" }], rows: [] } }])
+    check("an alignment that is not one", contains(error.message, "column 1: `align:` is \"left\", \"right\" or \"center\""), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: [{ align: "right" }], rows: [] } }])
+    check("a column record without its name", contains(error.message, "column 1 needs a `name` as text"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: [{ name: "a", width: 3 }], rows: [] } }])
+    check("a column record with a field it has not", contains(error.message, "has a field `width`; a column is its name, or { name, align }"), true)
+    error.clear()
+    on error stop
 
     ui.close(nb)
     print ""

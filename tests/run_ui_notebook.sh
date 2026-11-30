@@ -33,7 +33,8 @@
 #   TONES (2026-11-30, Studio's ask) -- tests/qt_notebook/tone_test.bas: a
 #     block's `tone` (plain, output, error, note) read back from Qt, none given
 #     reading as plain, a tone changed on a kept id, refusals by name (a tone,
-#     a theme's `error`). Floor 12 checks. Pixels, on pictures with no theme
+#     a theme's `error`); a table block's columns `{ name, align }`, read back
+#     as Qt draws them, and their refusals. Floor 19 checks. Pixels, on pictures with no theme
 #     and in a dark and a light theme record: a bar down each toned block's
 #     edge as tall as Qt says, none on the plain block, the output bar the
 #     theme's accent and the error bar its `error` (else #c94f4f), each body
@@ -219,7 +220,7 @@ fi
 printf 'TIER [C] tones\n'
 mkdir -p "$work/tone"
 tone_ran=0
-run_fixture tone_test 12 "$work/tone" && tone_ran=1
+run_fixture tone_test 19 "$work/tone" && tone_ran=1
 
 # How a tone is drawn is Qt's (a bar down the block's left edge in the tone's
 # colour, the body tinted toward it), measured on the three pictures the

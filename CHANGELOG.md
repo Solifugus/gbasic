@@ -28,7 +28,8 @@ reader sees.
   `tone: "output"`, `"error"` or `"note"` (`"plain"` the default) to be set
   apart from the code around them. Qt draws a bar down the block's edge in
   the theme's accent or new optional `error` colour, and tints its
-  background slightly. Read back by `ui.blocks(win, part)`.
+  background slightly. Read back by `ui.blocks(win, part)`. And a table
+  block's column may be `{ name, align }`, `align` read back as Qt draws it.
 - **`spawn` in a kernel's chunk, and `vars`** (2026-11-29, increment 3): an
   actor re-reads a file the kernel keeps of the session's declarations and
   loads. Before this, a chunk whose path was a real document spawned from

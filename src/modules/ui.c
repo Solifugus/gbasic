@@ -7565,9 +7565,19 @@ static Value qt_eval_call(AstExpr *expr) {
                 record_set(&r, "collapsed", value_bool(info[i].collapsed));
                 record_set(&r, "covers", value_bool(info[i].covers));
                 record_set(&r, "tone", value_string(info[i].tone ? info[i].tone : "plain"));
+                if (info[i].align) {
+                    /* how each column is drawn, asked of Qt, as ui.alignment is */
+                    Value al = value_array(NULL, 0);
+                    char *rest = info[i].align;
+                    for (char *tok = strtok(rest, ","); tok; tok = strtok(NULL, ",")) {
+                        al = append_to_array_value(al, value_string(tok), 0);
+                    }
+                    record_set(&r, "align", al);
+                }
                 free(info[i].id);
                 free(info[i].kind);
                 free(info[i].tone);
+                free(info[i].align);
                 out = append_to_array_value(out, r, 0);
             }
             return out;
@@ -7792,6 +7802,56 @@ static Value qt_eval_call(AstExpr *expr) {
                 }
                 const char **cells = calloc(ncols * (shown + 1), sizeof(char *));
                 qt_names_add(&owned, (const char *)cells);
+                /* A column is its name, or { name, align } as a table part's
+                   `field x(align: ...)` is (Studio's ask, 2026-11-26) */
+                const char **aligns = NULL;
+                for (size_t k = 0; ok && k < ncols; k++) {
+                    Value *col = &fc->value->as.array.store->items[k];
+                    if (col->kind != VALUE_RECORD) {
+                        continue;
+                    }
+                    for (size_t f = 0; f < col->as.record.count; f++) {
+                        const char *fn = col->as.record.fields[f].name;
+                        if (strcmp(fn, "name") != 0 && strcmp(fn, "align") != 0) {
+                            snprintf(message, sizeof(message), "ui.blocks: %s's column %zu has a field "
+                                     "`%s`; a column is its name, or { name, align }", where, k + 1, fn);
+                            ok = 0;
+                        }
+                    }
+                    RecordField *cn = record_find(col, "name");
+                    RecordField *ca = record_find(col, "align");
+                    if (ok && (!cn || !cn->value || cn->value->kind != VALUE_STRING)) {
+                        snprintf(message, sizeof(message), "ui.blocks: %s's column %zu needs a `name` "
+                                 "as text", where, k + 1);
+                        ok = 0;
+                    }
+                    const char *al = ca && ca->value && ca->value->kind == VALUE_STRING ? ca->value->as.string
+                                                                                      : NULL;
+                    if (ok && ca && (!al || (strcmp(al, "left") != 0 && strcmp(al, "right") != 0 &&
+                                             strcmp(al, "center") != 0))) {
+                        snprintf(message, sizeof(message), "ui.blocks: %s's column %zu: `align:` is "
+                                 "\"left\", \"right\" or \"center\"", where, k + 1);
+                        ok = 0;
+                    }
+                    if (ok && al) {
+                        if (!aligns) {
+                            aligns = calloc(ncols + 1, sizeof(char *));
+                            qt_names_add(&owned, (const char *)aligns);
+                        }
+                        aligns[k] = al;
+                    }
+                }
+                if (!ok) {
+                    break;
+                }
+                if (aligns) {
+                    for (size_t k = 0; k < ncols; k++) {
+                        if (!aligns[k]) {
+                            aligns[k] = "left";
+                        }
+                    }
+                }
+                it->aligns = aligns;
                 for (size_t r = 0; ok && r <= shown; r++) {
                     Value *row = r == 0 ? fc->value : &fr->value->as.array.store->items[r - 1];
                     if (row->kind != VALUE_ARRAY ||
@@ -7802,7 +7862,11 @@ static Value qt_eval_call(AstExpr *expr) {
                         break;
                     }
                     for (size_t k = 0; k < ncols; k++) {
-                        Value s = builtin_string_value(value_copy(row->as.array.store->items[k]));
+                        Value *cell = &row->as.array.store->items[k];
+                        if (r == 0 && cell->kind == VALUE_RECORD) {
+                            cell = record_find(cell, "name")->value;   /* checked above */
+                        }
+                        Value s = builtin_string_value(value_copy(*cell));
                         char *text = copy_string(s.kind == VALUE_STRING ? s.as.string : "");
                         value_free(s);
                         qt_names_add(&owned, text);
