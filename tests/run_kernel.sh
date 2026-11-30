@@ -1,5 +1,4 @@
 #!/bin/bash
-# GATE-LANE: parallel
 # `gbasic --kernel` (docs/kernel_design.md, increment 1, 2026-11-29; Studio's
 # live session): the prompt's session as a protocol, newline-delimited JSON
 # requests on stdin, replies on stdout.
