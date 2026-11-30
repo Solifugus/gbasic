@@ -195,6 +195,12 @@ program main(args)
     check("the release says resize", g.events, ["r:resize"])
     ui.block_press(nb, "ed", "r", "resize", "-5000")
     check("dragged past the least, it stops at 20", one_block("r").max_height, 20)
+    ' the same short content with and without a grip: the grip takes room
+    ' of its own, so it adds to the block rather than squeezing the body
+    ui.blocks(nb, "ed", [{ id: "g1", line: 2, kind: "text", content: "one line", resizable: true },
+                         { id: "g0", line: 4, kind: "text", content: "one line" },
+                         { id: "fixed", line: 6, kind: "text", content: "x" }])
+    check("a grip adds to the block's height, squeezing nothing", one_block("g1").height > one_block("g0").height, true)
     on error goto next
     ui.block_press(nb, "ed", "fixed", "resize", "40")
     check("a block that is not resizable has no grip", contains(error.message, "block `fixed` is not `resizable`"), true)
