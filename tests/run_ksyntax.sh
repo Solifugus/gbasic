@@ -136,13 +136,15 @@ else
 fi
 
 printf 'TIER words: the words the lexer reads by position, coloured by KDE where they stand\n'
-# Each line beside a neighbour where the same word is a plain name (2026-11-29:
+# The lines are highlighted in order, state carried, as an editor does. Each
+# line beside a neighbour where the same word is a plain name (2026-11-29:
 # shape, sql, database, wait and a server block's words were uncoloured in
 # every editor, Studio's included, while the drift check passed).
 cat > "$work/words.txt" <<'LINES'
 shape account
 shape = 3
 sql add on shop
+end sql
 sql = "select 1"
 database shop( file: "s.gsql" )
 x = r.database
@@ -153,6 +155,10 @@ get = 1
     root "public"
     end shape
     on drain
+sql add on shop
+    select count(*) from t where id = :id -- the note
+end sql
+x = count(xs) -- not a comment here
 LINES
 set +e
 spans="$(cd "$work" && QT_QPA_PLATFORM=offscreen \
@@ -162,9 +168,12 @@ set -e
 # the format of the span on line $1 whose text starts with the word $2
 fmt() { printf '%s\n' "$spans" | awk -F'\t' -v l="$1" -v w="$2" '$2 == l && ($3 == w || index($3, w " ") == 1) { print $4; exit }'; }
 words_bad=0
-for want in "1 shape Keyword" "2 shape -" "3 sql Keyword" "4 sql -" "5 database Keyword" "6 database -" \
-            "7 wait Keyword" "8 wait -" "9 get Keyword" "10 get -" "11 root Keyword" "12 end Keyword" "13 on Keyword"; do
+for want in "1 shape Keyword" "2 shape -" "3 sql Keyword" "4 end Keyword" "5 sql -" "6 database Keyword" \
+            "7 database -" "8 wait Keyword" "9 wait -" "10 get Keyword" "11 get -" "12 root Keyword" \
+            "13 end Keyword" "14 on Keyword" "15 sql Keyword" "16 count Function" "16 :id External_Variable" \
+            "16 -- Comment" "17 end Keyword" "18 count Builtin" "18 -- -"; do
     set -- $want
+    set -- "$1" "$2" "${3//_/ }"
     got=$(fmt "$1" "$2")
     if [ "$3" = "-" ]; then
         [ "$got" != Keyword ] || { printf '       line %s: %s coloured Keyword, and it is a name there\n' "$1" "$2"; words_bad=1; }
@@ -173,7 +182,7 @@ for want in "1 shape Keyword" "2 shape -" "3 sql Keyword" "4 sql -" "5 database 
     fi
 done
 if [ "$words_bad" = 0 ]; then
-    pass "13 words: keywords where the lexer makes them constructs, names beside them"
+    pass "21 spans: keywords where the lexer makes them constructs, names beside them, and an sql block's body as KDE's SQL (COUNT a Function, :id a parameter, -- a comment) and the same words outside it as gBASIC"
 else
     fail "a positional word is coloured wrong by KDE"
 fi

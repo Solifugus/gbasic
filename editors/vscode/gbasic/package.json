@@ -57,7 +57,10 @@
       {
         "language": "gbasic",
         "scopeName": "source.gbasic",
-        "path": "./syntaxes/gbasic.tmLanguage.json"
+        "path": "./syntaxes/gbasic.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.sql": "sql"
+        }
       }
     ],
     "snippets": [

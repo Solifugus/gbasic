@@ -4,6 +4,7 @@
   "scopeName": "source.gbasic",
   "comment": "The keyword, constant, word-operator and builtin lists are GENERATED from src/lexer.c and src/builtins.c by tools/sync_editor_grammars.py; tests/run_editor_grammar.sh fails when they drift. Edit everything else by hand.",
   "patterns": [
+    { "include": "#sqlblock" },
     { "include": "#comments" },
     { "include": "#modifiers" },
     { "include": "#strings" },
@@ -57,6 +58,24 @@
           "match": "\\\\."
         }
       ]
+    },
+    "sqlblock": {
+      "comment": "`sql NAME on DB ... end sql`: the body is SQL, coloured by the editor's own SQL grammar (2026-11-29, Studio's ask).",
+      "begin": "^\\s*(sql)\\s+([A-Za-z_]\\w*)\\s+(on)\\s+([A-Za-z_][\\w.]*)\\s*('.*)?$",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.gbasic" },
+        "2": { "name": "entity.name.type.gbasic" },
+        "3": { "name": "keyword.control.gbasic" },
+        "4": { "name": "variable.other.gbasic" },
+        "5": { "name": "comment.line.apostrophe.gbasic" }
+      },
+      "end": "^\\s*(end)\\s+(sql)\\b",
+      "endCaptures": {
+        "1": { "name": "keyword.control.gbasic" },
+        "2": { "name": "keyword.control.gbasic" }
+      },
+      "contentName": "meta.embedded.block.sql",
+      "patterns": [{ "include": "source.sql" }]
     },
     "constructs": {
       "comment": "Words the lexer reads by POSITION and never reserves (shape, sql, database, wait, a server block's routes and sites): keywords only where they stand there, so `shape = 3` is a name. The lists are GENERATED.",

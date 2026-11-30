@@ -43,9 +43,22 @@ import sync_editor_grammars  # noqa: E402
 SERVER_VERBS = sync_editor_grammars.server_words()[0]
 
 
+OPEN = []   # the block a line is inside, as an editor carries it between lines
+
+
 def tokenize(line):
     """[(text, scope)] for every matched token; unmatched text is skipped."""
     tokens, pos = [], 0
+    if OPEN:
+        rule = OPEN[-1]
+        m = re.compile(rule["end"]).search(line)
+        if not m:
+            return [(line.strip(), rule["contentName"])]
+        OPEN.pop()
+        for idx, cap in rule.get("endCaptures", {}).items():
+            if m.group(int(idx)):
+                tokens.append((m.group(int(idx)), cap["name"]))
+        return tokens
     while pos < len(line):
         best = None
         for rule in RULES:
@@ -56,6 +69,14 @@ def tokenize(line):
         if best is None:
             break
         rule, m = best
+        if "begin" in rule and "contentName" in rule:
+            # a block across lines (an sql block): the opener's captures, and
+            # the lines after it are the block's until `end` matches
+            for idx, cap in rule.get("beginCaptures", {}).items():
+                if m.group(int(idx)):
+                    tokens.append((m.group(int(idx)), cap["name"]))
+            OPEN.append(rule)
+            return tokens
         if "begin" in rule:
             end = re.compile(rule["end"]).search(line, m.end())
             stop = end.end() if end else len(line)
@@ -82,6 +103,7 @@ bad = 0
 
 
 def scope_of(line, text):
+    OPEN.clear()    # each single line on its own, as a line nothing opened before
     for t, s in tokenize(line):
         if t == text:
             return s
@@ -161,6 +183,38 @@ expect("end web", "web", "keyword.control")
 expect("h = web.serve(cfg)", "web", None)
 expect("    on drain", "drain", "keyword.control")
 expect("drain = 0", "drain", None)
+
+# an sql block's body is SQL (2026-11-29, Studio's ask): the opener's words,
+# then each line the embedded scope, and `count` there is not gBASIC's builtin
+def lines_scope(lines, at, text):
+    """scope of `text` on line `at` of `lines`, tokenized in order"""
+    OPEN.clear()
+    found = None
+    for i, line in enumerate(lines):
+        toks = tokenize(line)
+        if i == at:
+            found = next((sc for t, sc in toks if t == text), None)
+    OPEN.clear()
+    return found
+
+
+def expect_lines(lines, at, text, want):
+    global checks, bad
+    checks += 1
+    got = lines_scope(lines, at, text)
+    ok = (got is None) if want is None else (got is not None and got.startswith(want))
+    print(("ok   " if ok else "MISMATCH ") + f"{text!r} on line {at} of an sql block -> {got}, want {want}")
+    bad += not ok
+
+
+block = ["sql add on shop", "    select count(*) from t where id = :id", "end sql", "n = count(xs)"]
+expect_lines(block, 0, "sql", "keyword.control")
+expect_lines(block, 0, "add", "entity.name.type")
+expect_lines(block, 0, "on", "keyword.control")
+expect_lines(block, 1, "select count(*) from t where id = :id", "meta.embedded.block.sql")
+expect_lines(block, 2, "sql", "keyword.control")
+expect_lines(block, 3, "count", "support.function.builtin")
+expect_lines(["sql = 1", "n = count(xs)"], 1, "count", "support.function.builtin")
 
 # indentation: what opens a block and what closes one
 inc = re.compile(CONFIG["indentationRules"]["increaseIndentPattern"])
