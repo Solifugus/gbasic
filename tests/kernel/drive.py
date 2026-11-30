@@ -6,6 +6,7 @@ drive.py GBASIC WORKDIR: every check prints `ok` or `MISMATCH`, then
 own -- the protocol's first promise -- so the reader fails on any that does
 not, and a chunk's replies are collected up to its `done`.
 """
+import atexit
 import json
 import os
 import signal
@@ -32,10 +33,22 @@ def check(label, got, want):
         print(f"MISMATCH {label}: got {got!r}, want {want!r}")
 
 
+_kernels = []
+
+
+@atexit.register
+def _no_orphans():
+    # a failing check can leave a kernel in a busy chunk; none may outlive us
+    for p in _kernels:
+        if p.poll() is None:
+            p.kill()
+
+
 class Kernel:
     def __init__(self):
         self.p = subprocess.Popen([GB, "--kernel"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, cwd=WORK)
+        _kernels.append(self.p)
         self.lines = []
         self.cv = threading.Condition()
         self.broken = []
