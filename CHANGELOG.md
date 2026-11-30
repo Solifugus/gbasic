@@ -24,6 +24,11 @@ reader sees.
   stuck in a call; a server or timer a chunk starts goes on between chunks;
   a server declared again while it serves takes the new declaration, on the
   same port when its options are unchanged (note 2128, at the prompt too).
+- **A block's `tone`** (2026-11-30, Studio's ask): `ui.blocks` items take
+  `tone: "output"`, `"error"` or `"note"` (`"plain"` the default) to be set
+  apart from the code around them. Qt draws a bar down the block's edge in
+  the theme's accent or new optional `error` colour, and tints its
+  background slightly. Read back by `ui.blocks(win, part)`.
 - **`spawn` in a kernel's chunk, and `vars`** (2026-11-29, increment 3): an
   actor re-reads a file the kernel keeps of the session's declarations and
   loads. Before this, a chunk whose path was a real document spawned from

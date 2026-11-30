@@ -1,0 +1,129 @@
+' SPDX-License-Identifier: Apache-2.0
+' Copyright 2026 Matthew C. Tedder. See LICENSE and LICENSING.md.
+'
+' A block's `tone` (Studio's ask, 2026-11-30): how a block is set apart from
+' the code around it. What is set is read back from Qt; how each tone is drawn
+' is the runner's, from the pictures this writes (args[0]): with no theme, then
+' a dark and a light theme record, each naming its accent and error colours.
+
+window nb( title: "Tones", width: 600, height: 700 )
+    column
+        source ed( language: "gBASIC" )
+    end column
+end window
+
+function lines_of(n)
+    out = []
+    for i = 1 to n
+        append(out, "x" + string(i) + " = " + string(i))
+    next
+    return join(out, "\n")
+end function
+
+function tones_of(part)
+    out = []
+    for each b in ui.blocks(nb, part)
+        append(out, b.id + ":" + b.tone)
+    next
+    return out
+end function
+
+' each picture's block heights, for the runner: a theme draws its own header
+function heights(picture)
+    out = []
+    for each b in ui.blocks(nb, "ed")
+        append(out, string(b.height))
+    next
+    print "heights " + picture + " " + join(out, " ")
+    return nothing
+end function
+
+' every tone, one block each, with a tall run of lines so each body is wide
+' and plain past its text
+function all_tones()
+    return [
+        { id: "plain", line: 2, kind: "text", content: "no tone given" },
+        { id: "out", line: 4, kind: "text", content: "42\n43\n44", tone: "output" },
+        { id: "err", line: 6, kind: "text", content: "runtime error\nat line 6\n!", tone: "error" },
+        { id: "note", line: 8, kind: "text", content: "a note\nsecond", tone: "note" }
+    ]
+end function
+
+program main(args)
+    g = { checks: 0, bad: 0 }
+    if not ui.can_display() then
+        print "NODISPLAY"
+        return
+    end if
+    dir = args[0]
+    ui.open(nb)
+    ui.write(nb, "ed", lines_of(12))
+
+    print "-- tones set and read back"
+    ui.blocks(nb, "ed", all_tones())
+    check("each block's tone, as Qt holds it; none given reads as plain", tones_of("ed"),
+          ["plain:plain", "out:output", "err:error", "note:note"])
+    ui.blocks(nb, "ed", [{ id: "p", line: 1, kind: "text", content: "a", tone: "plain" }])
+    check("plain may be written, as it is read", tones_of("ed"), ["p:plain"])
+    ui.blocks(nb, "ed", [{ id: "p", line: 1, kind: "text", content: "a", tone: "error" }])
+    check("a tone changed on a kept id is the new tone", tones_of("ed"), ["p:error"])
+
+    print ""
+    print "-- refused by name"
+    on error goto next
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "text", content: "a", tone: "eror" }])
+    check("an unknown tone, with the near miss", contains(error.message, "`tone` is `eror` -- did you mean `error`?"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "text", content: "a", tone: 3 }])
+    check("a tone that is not text", contains(error.message, "`tone` is not text; the tones are plain, output, error and note"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "text", content: "a", tones: "note" }])
+    check("a misspelt field names tone", contains(error.message, "did you mean `tone`?"), true)
+    error.clear()
+    ui.theme({ bg: "#2e3440", base: "#3b4252", ctl: "#434c5e", hi: "#4c566a", fg: "#eceff4", faint: "#7b88a1",
+               line: "#4c566a", sel: "#5e81ac", on_sel: "#eceff4", eror: "#bf616a" })
+    check("a theme's error colour misspelt, with the near miss", contains(error.message, "did you mean `error`?"), true)
+    error.clear()
+    ui.theme({ bg: "#2e3440", base: "#3b4252", ctl: "#434c5e", hi: "#4c566a", fg: "#eceff4", faint: "#7b88a1",
+               line: "#4c566a", sel: "#5e81ac", on_sel: "#eceff4", error: "not a colour" })
+    check("a theme's error that is not a colour", contains(error.message, "`error` is not a colour"), true)
+    error.clear()
+    on error stop
+    check("and the refused set left the last good one", tones_of("ed"), ["p:error"])
+
+    print ""
+    print "-- drawn: no theme, a dark theme, a light theme (pixels: the runner)"
+    ui.blocks(nb, "ed", all_tones())
+    shot = ui.capture(nb, join_path(dir, "none.png"), { part: "ed" })
+    check("captured with no theme", shot.width > 0, true)
+    heights("none")
+    ui.theme({ bg: "#2e3440", base: "#3b4252", ctl: "#434c5e", hi: "#4c566a", fg: "#eceff4", faint: "#7b88a1",
+               line: "#4c566a", sel: "#5e81ac", on_sel: "#eceff4", accent: "#88c0d0", error: "#bf616a" })
+    ' the same blocks sent again: kept widgets, painted in the new theme
+    ui.blocks(nb, "ed", all_tones())
+    shot = ui.capture(nb, join_path(dir, "dark.png"), { part: "ed" })
+    check("captured in the dark theme", shot.width > 0, true)
+    heights("dark")
+    ui.theme({ bg: "#eceff4", base: "#ffffff", ctl: "#e5e9f0", hi: "#d8dee9", fg: "#2e3440", faint: "#7b88a1",
+               line: "#d8dee9", sel: "#81a1c1", on_sel: "#2e3440", accent: "#5e81ac", error: "#b03a2e" })
+    ui.blocks(nb, "ed", all_tones())
+    shot = ui.capture(nb, join_path(dir, "light.png"), { part: "ed" })
+    check("captured in the light theme", shot.width > 0, true)
+    heights("light")
+
+    ui.close(nb)
+    print ""
+    print "checks: " + string(g.checks)
+    print "mismatches: " + string(g.bad)
+end program
+
+function check(what, got, want)
+    g.checks = g.checks + 1
+    if string(got) = string(want) then
+        print "ok   " + what
+    else
+        g.bad = g.bad + 1
+        print "MISMATCH " + what + ": got " + string(got) + ", want " + string(want)
+    end if
+    return nothing
+end function

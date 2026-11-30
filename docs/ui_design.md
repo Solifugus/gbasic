@@ -383,6 +383,7 @@ as gBASIC's:
 | `faint` | secondary ink, disabled |
 | `line` | borders, separators, splitter handles |
 | `sel`, `on_sel` | selection and the ink on it; also a checked tool button |
+| `accent`, `error` | optional: emphasis and an `output` block's tone; an `error` block's tone (2026-11-30) |
 | `arrow`, `tick`, `dock_close`, `dock_float` | icon files: a choice's drop-down arrow, a check box's tick (palette-painted under Qt, so it drew no box in dark), a dock's close and float buttons |
 
 `ui.theme(record)` is every backend's. `ui.theme(text)` is a QSS and

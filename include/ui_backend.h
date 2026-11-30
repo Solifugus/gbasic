@@ -109,12 +109,14 @@ typedef struct {
     const char *const *cells;
     int max_height, collapsed, covers;
     int no_header;             /* `header: false`: no title bar, so no collapse control */
+    const char *tone;          /* "plain" (today's look) | "output" | "error" | "note" */
 } GbUiBlockItem;
 
 typedef struct {
     char *id;
     char *kind;
     int line, height, visible, collapsed, covers;
+    char *tone;                /* as set; NULL for a backend that keeps none */
 } GbUiBlockInfo;
 
 /* The modifier bits `scroll` takes, so a caller does not depend on Qt's

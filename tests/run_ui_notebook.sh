@@ -30,7 +30,16 @@
 #     and line count unchanged by blocks and folds; copying across a block; a
 #     click below a gap and the Down key; the scrollbar's end; an unchanged
 #     block keeping its widget. Floor 20 checks.
-#   VALGRIND, over the figures and blocks fixtures.
+#   TONES (2026-11-30, Studio's ask) -- tests/qt_notebook/tone_test.bas: a
+#     block's `tone` (plain, output, error, note) read back from Qt, none given
+#     reading as plain, a tone changed on a kept id, refusals by name (a tone,
+#     a theme's `error`). Floor 12 checks. Pixels, on pictures with no theme
+#     and in a dark and a light theme record: a bar down each toned block's
+#     edge as tall as Qt says, none on the plain block, the output bar the
+#     theme's accent and the error bar its `error` (else #c94f4f), each body
+#     tinted at most an eighth of the way toward its bar; blocks sent again
+#     after a theme changes are painted in it.
+#   VALGRIND, over the figures, blocks and tone fixtures.
 #
 # Skips without Qt in the build; the pixel tier without python3's PIL.
 . "$(dirname "$0")/portable.sh"
@@ -207,6 +216,107 @@ else
     fail "pixels"
 fi
 
+printf 'TIER [C] tones\n'
+mkdir -p "$work/tone"
+tone_ran=0
+run_fixture tone_test 12 "$work/tone" && tone_ran=1
+
+# How a tone is drawn is Qt's (a bar down the block's left edge in the tone's
+# colour, the body tinted toward it), measured on the three pictures the
+# fixture wrote: no theme, then a dark and a light theme record naming their
+# accent and error colours.
+printf 'TIER [Q] tone pixels\n'
+if ! ui_tier_qt; then
+    :
+elif [ "$tone_ran" != 1 ]; then
+    printf 'SKIP tone pixels (the fixture did not finish, so there are no pictures)\n'
+elif ! python3 -c 'import PIL' 2>/dev/null; then
+    printf 'SKIP tone pixels (no python3 PIL: the pixels were not measured)\n'
+elif o=$(python3 -I - "$work/tone" "$work/tone_test.out" 2>&1 <<'EOF'
+import sys
+from PIL import Image
+d = sys.argv[1]
+# "heights PICTURE plain out err note", as Qt reported them for each picture
+heights = {}
+for line in open(sys.argv[2]):
+    if line.startswith("heights "):
+        f = line.split()
+        heights[f[1]] = [int(x) for x in f[2:]]
+bad = 0
+checks = 0
+def check(label, ok, detail=""):
+    global bad, checks
+    checks += 1
+    if not ok:
+        bad += 1
+        print("MISMATCH", label, detail)
+def rgb(h):
+    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+def column_of(im, colour):
+    # the leftmost column holding `colour` for 20 rows running
+    w, h = im.size
+    for x in range(min(w, 12)):
+        n = 0
+        for y in range(h):
+            n = n + 1 if im.getpixel((x, y)) == colour else 0
+            if n >= 20:
+                return x
+    return None
+def runs(im, x, base):
+    # every run of one colour, not the base, 20 rows or more, down column x
+    w, h = im.size
+    out, y = [], 0
+    while y < h:
+        c = im.getpixel((x, y))
+        n = 1
+        while y + n < h and im.getpixel((x, y + n)) == c:
+            n += 1
+        if c != base and n >= 20:
+            out.append((c, y, n))
+        y += n
+    return out
+# picture: (base, output's colour, error's colour); None where the platform decides
+pictures = {"dark": ("#3b4252", "#88c0d0", "#bf616a"), "light": ("#ffffff", "#5e81ac", "#b03a2e"),
+            "none": (None, None, "#c94f4f")}
+for name, (base, accent, error) in pictures.items():
+    im = Image.open("%s/%s.png" % (d, name)).convert("RGB")
+    w, h = im.size
+    plain_h, out_h, err_h, note_h = heights[name]
+    assert plain_h >= 20   # so the plain block, had it a bar, would be a run
+    x = column_of(im, rgb(error))
+    check("%s: the error block's bar was found" % name, x is not None)
+    if x is None:
+        continue
+    base = rgb(base) if base else im.getpixel((x, h - 10))
+    rs = runs(im, x, base)
+    # a bar down each toned block's edge, as tall as the block; the plain block
+    # (line 2, first) has none, its edge the editor's base
+    check("%s: a bar on each toned block, as tall as Qt says, and none on the plain one" % name,
+          [n for c, y, n in rs] == [out_h, err_h, note_h], (rs, heights[name]))
+    if len(rs) != 3:
+        continue
+    for (c, y0, n), tone in zip(rs, ("output", "error", "note")):
+        header = im.getpixel((w - 30, y0 + 4))
+        check("%s: the %s block's bar is unlike its header" % (name, tone), c != header, (c, header))
+        # inside the body, past its text: near the right edge, near its bottom
+        tint = im.getpixel((w - 30, y0 + n - 6))
+        diff = max(abs(a - b) for a, b in zip(tint, base))
+        toward = sum((a - k) ** 2 for a, k in zip(tint, c)) < sum((b - k) ** 2 for b, k in zip(base, c))
+        check("%s: the %s block's body is tinted, quietly, toward its bar" % (name, tone),
+              0 < diff <= 32 and toward, (tint, base, diff, toward))
+    check("%s: the error bar is the error colour" % name, rs[1][0] == rgb(error), rs[1][0])
+    if accent:
+        check("%s: the output bar is the theme's accent" % name, rs[0][0] == rgb(accent), rs[0][0])
+print("checks: %d" % checks)
+sys.exit(1 if bad else 0)
+EOF
+); then
+    printf 'PASS tone pixels (%s)\n' "$(printf '%s\n' "$o" | tail -1)"
+else
+    printf '%s\n' "$o" | head -12
+    fail "tone pixels"
+fi
+
 printf 'TIER [C] valgrind\n'
 if ui_tier_once; then   # nothing new without its groups
 # Access errors only, as the other Qt suites run it: Qt's own allocations at
@@ -229,6 +339,15 @@ if vg_available; then
         fail "valgrind objected to the blocks fixture"
     else
         printf 'PASS valgrind tests/qt_notebook/blocks_test.bas (access)\n'
+    fi
+    mkdir -p "$work/vgtone"
+    QT_ENABLE_REGEXP_JIT=0 QT_QPA_PLATFORM=offscreen GBASIC_SYNTAX_PATH="$work/kate" \
+        vg_run_access_only ./gbasic tests/qt_notebook/tone_test.bas "$work/vgtone" >/dev/null 2>"$work/vgt"
+    if [ "$?" = "$VG_EXIT" ]; then
+        grep -E "Invalid|uninitialised" "$work/vgt" | head -5
+        fail "valgrind objected to the tone fixture"
+    else
+        printf 'PASS valgrind tests/qt_notebook/tone_test.bas (access)\n'
     fi
 else
     printf 'SKIP valgrind (not installed)\n'

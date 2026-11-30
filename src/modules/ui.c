@@ -5899,7 +5899,7 @@ static Value qt_eval_call(AstExpr *expr) {
             static const char *allowed[] = {"bg", "base", "ctl", "hi", "fg",
                                             "faint", "line", "sel", "on_sel",
                                             "accent", "arrow", "tick",
-                                            "dock_close", "dock_float", NULL};
+                                            "dock_close", "dock_float", "error", NULL};
             size_t n = v.as.record.count;
             const char **names = calloc(n + 1, sizeof(char *));
             const char **vals = calloc(n + 1, sizeof(char *));
@@ -5918,7 +5918,7 @@ static Value qt_eval_call(AstExpr *expr) {
                              "ui.theme: a theme has no `%s`%s%s%s -- its fields "
                              "are bg, base, ctl, hi, fg, faint, line, sel, "
                              "on_sel, and optionally accent, arrow, tick, "
-                             "dock_close and dock_float", f->name,
+                             "dock_close, dock_float and error", f->name,
                              near ? " (did you mean `" : "", near ? near : "",
                              near ? "`?)" : "");
                     bad = 1;
@@ -7546,6 +7546,7 @@ static Value qt_eval_call(AstExpr *expr) {
         value_free(win); value_free(which);
         if (argc == 2) {
             static GbUiBlockInfo info[1024];
+            memset(info, 0, sizeof info);   /* a backend need not fill `tone` */
             int n = ui->blocks_get(root, pname, info, 1024, err, sizeof(err));
             free(pname);
             if (n < 0) {
@@ -7563,8 +7564,10 @@ static Value qt_eval_call(AstExpr *expr) {
                 record_set(&r, "visible", value_bool(info[i].visible));
                 record_set(&r, "collapsed", value_bool(info[i].collapsed));
                 record_set(&r, "covers", value_bool(info[i].covers));
+                record_set(&r, "tone", value_string(info[i].tone ? info[i].tone : "plain"));
                 free(info[i].id);
                 free(info[i].kind);
+                free(info[i].tone);
                 out = append_to_array_value(out, r, 0);
             }
             return out;
@@ -7579,8 +7582,13 @@ static Value qt_eval_call(AstExpr *expr) {
         QtNameSet owned = { NULL, 0, 0 };     /* every string made here, freed at the end */
         int ok = 1;
         static const char *const fields[] = { "id", "line", "kind", "content",
-            "title", "max_height", "collapsed", "covers", "header", NULL };
+            "title", "max_height", "collapsed", "covers", "header", "tone", NULL };
         static const char *const kinds[] = { "text", "table", "image", "markdown", NULL };
+        /* How a block is set apart from the code around it (Studio's ask,
+         * 2026-11-30): each backend draws a tone its own way, from the
+         * window's theme. "plain" is the look a block had before tones, and
+         * is what one reads back for a block given none. */
+        static const char *const tones[] = { "plain", "output", "error", "note", NULL };
         for (size_t i = 0; ok && i < count; i++) {
             Value *v = &list.as.array.store->items[i];
             GbUiBlockItem *it = &items[i];
@@ -7604,7 +7612,7 @@ static Value qt_eval_call(AstExpr *expr) {
                     snprintf(message, sizeof(message),
                              "ui.blocks: %s has a field `%s`%s%s%s; a block has "
                              "id, line, kind, content, title, max_height, collapsed, "
-                             "covers and header", where, fname, near ? " -- did you mean `" : "",
+                             "covers, header and tone", where, fname, near ? " -- did you mean `" : "",
                              near ? near : "", near ? "`?" : "");
                     ok = 0;
                 }
@@ -7663,6 +7671,24 @@ static Value qt_eval_call(AstExpr *expr) {
                     break;
                 }
                 it->title = f_title->value->as.string;
+            }
+            it->tone = "plain";
+            RecordField *f_tone = record_find(v, "tone");
+            if (f_tone && f_tone->value) {
+                const char *t = f_tone->value->kind == VALUE_STRING ? f_tone->value->as.string : NULL;
+                int tone_ok = 0;
+                for (int k = 0; t && tones[k]; k++) {
+                    if (strcmp(t, tones[k]) == 0) { tone_ok = 1; it->tone = tones[k]; }
+                }
+                if (!tone_ok) {
+                    const char *near = t ? gb_nearest_word(t, tones) : NULL;
+                    snprintf(message, sizeof(message), "ui.blocks: %s's `tone` is %s%s%s%s%s%s; the "
+                             "tones are plain, output, error and note", where, t ? "`" : "not text",
+                             t ? t : "", t ? "`" : "", near ? " -- did you mean `" : "", near ? near : "",
+                             near ? "`?" : "");
+                    ok = 0;
+                    break;
+                }
             }
             RecordField *f_max = record_find(v, "max_height");
             if (f_max && f_max->value) {

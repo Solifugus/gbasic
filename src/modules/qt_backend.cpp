@@ -863,6 +863,7 @@ struct GbQtBlock {
     bool covers = false;
     bool collapsed = false;
     bool headed = true;      /* `header: false` hides the title bar */
+    QString tone = "plain";  /* how it is set apart from the code around it */
     int maxHeight = 240;
     QFrame *frame = nullptr;
     QWidget *body = nullptr;
@@ -1325,6 +1326,10 @@ bool GbQtCloser::eventFilter(QObject *obj, QEvent *event) {
 static QString g_theme;
 static QPalette g_theme_palette;
 static QString g_accent = QStringLiteral("#d08770");
+/* whether a theme record named an accent, and its `error` colour: a block's
+ * tone takes them when set, and the platform palette's otherwise */
+static bool g_accent_set = false;
+static QString g_error;
 static bool g_theme_palette_set = false;
 
 extern "C" int gb_qt_theme_set(const char *css, char *err, size_t err_size) {
@@ -1482,7 +1487,7 @@ extern "C" int gb_qt_theme_record(const char *const *names,
                                   char *err, size_t err_size) {
     QHash<QString, QString> t;
     static const char *colours[] = {"bg", "base", "ctl", "hi", "fg", "faint",
-                                    "line", "sel", "on_sel", "accent", nullptr};
+                                    "line", "sel", "on_sel", "accent", "error", nullptr};
     for (size_t i = 0; i < n; i++) {
         QString k = QString::fromUtf8(names[i]);
         QString v = QString::fromUtf8(values[i]);
@@ -1497,6 +1502,8 @@ extern "C" int gb_qt_theme_record(const char *const *names,
         t.insert(k, v);
     }
     g_accent = t.value("accent", QStringLiteral("#d08770"));
+    g_accent_set = t.contains("accent");
+    g_error = t.value("error");
     g_theme = sheet_from(t);
     g_theme_palette = palette_from(t);
     g_theme_palette_set = true;
@@ -5310,9 +5317,63 @@ static QColor block_header_colour(const QPalette &pal) {
     return base.lightness() < 128 ? base.lighter(135) : base.darker(107);
 }
 
+/* A block's frame, with a bar down its left edge (in the frame's own margin)
+ * in its tone's colour; no bar for a plain block. */
+class GbQtBlockFrame : public QFrame {
+public:
+    using QFrame::QFrame;
+    QColor bar;
+protected:
+    void paintEvent(QPaintEvent *ev) override {
+        QFrame::paintEvent(ev);
+        if (bar.isValid()) {
+            QPainter p(this);
+            p.fillRect(0, 0, 3, height(), bar);
+        }
+    }
+};
+
+static QColor colour_mix(const QColor &a, const QColor &b, double t) {
+    return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t, a.greenF() + (b.greenF() - a.greenF()) * t,
+                            a.blueF() + (b.blueF() - a.blueF()) * t);
+}
+
+/* A tone's colour (Studio's ask, 2026-11-30): output the theme's accent,
+ * error its `error`, note the text half-way to the base, each from the
+ * platform palette when no theme names it. Invalid for "plain". */
+static QColor block_tone_colour(const QString &tone, const QPalette &pal) {
+    if (tone == "output") {
+        return g_accent_set ? QColor(g_accent) : pal.color(QPalette::Highlight);
+    }
+    if (tone == "error") {
+        return !g_error.isEmpty() ? QColor(g_error) : QColor(QStringLiteral("#c94f4f"));
+    }
+    if (tone == "note") {
+        return colour_mix(pal.color(QPalette::Base), pal.color(QPalette::Text), 0.5);
+    }
+    return QColor();
+}
+
 void GbQtSourceEdit::paintBlockFrame(GbQtBlock *k) {
     QPalette pal = palette();
-    pal.setColor(QPalette::Window, block_header_colour(pal));
+    QColor header = block_header_colour(pal);
+    QColor bar = block_tone_colour(k->tone, pal);
+    if (bar.isValid()) {
+        /* quiet: the base moved a tenth of the way to the tone's colour on a
+           dark editor, a fourteenth on a light one, the header a little more */
+        QColor base = pal.color(QPalette::Base);
+        double t = base.lightness() < 128 ? 0.10 : 0.07;
+        QColor tint = colour_mix(base, bar, t);
+        header = colour_mix(header, bar, t * 1.5);
+        /* A stylesheet, not the palette: a theme's own sheet sets every
+           editor's and table's background, and a widget's sheet is the one
+           thing it does not overrule. */
+        k->body->setStyleSheet(QString::fromLatin1("%1 { background: %2; }")
+                                   .arg(QString::fromLatin1(k->body->metaObject()->className()),
+                                        tint.name()));
+    }
+    static_cast<GbQtBlockFrame *>(k->frame)->bar = bar;
+    pal.setColor(QPalette::Window, header);
     pal.setColor(QPalette::WindowText, pal.color(QPalette::Text));
     pal.setColor(QPalette::ButtonText, pal.color(QPalette::Text));
     k->frame->setPalette(pal);
@@ -5519,6 +5580,7 @@ static QByteArray block_key(const GbUiBlockItem *it, QByteArray *image_bytes) {
     key += it->title ? it->title : ""; key += '\x1f';
     key += QByteArray::number(it->max_height); key += '\x1f';
     key += it->no_header ? "h0" : "h1"; key += '\x1f';
+    key += it->tone ? it->tone : "plain"; key += '\x1f';
     if (strcmp(it->kind, "table") == 0) {
         key += QByteArray::number(it->columns); key += '\x1f';
         key += QByteArray::number(it->rows); key += '\x1f';
@@ -5585,7 +5647,7 @@ static QImage block_image(const QByteArray &bytes, const char *format,
  * body of its kind. Children of the viewport, so they inherit its palette. */
 static bool block_build(GbQtSourceEdit *e, GbQtBlock *k, const GbUiBlockItem *it,
                         const QByteArray &image_bytes, char *err, size_t err_size) {
-    QFrame *frame = new QFrame(e->viewport());
+    GbQtBlockFrame *frame = new GbQtBlockFrame(e->viewport());
     frame->setFrameShape(QFrame::NoFrame);
     QVBoxLayout *lay = new QVBoxLayout(frame);
     lay->setContentsMargins(4, 0, 4, 0);
@@ -5743,6 +5805,7 @@ extern "C" int gb_qt_blocks_set(void *window, const char *name,
             k->key = key;
             k->collapsed = it->collapsed != 0;
             k->maxHeight = it->max_height;
+            k->tone = QString::fromUtf8(it->tone ? it->tone : "plain");
             if (!block_build(e, k, it, image_bytes, err, err_size)) {
                 delete k;
                 /* what was built in this call goes; the rest stays as it was */
@@ -5756,6 +5819,8 @@ extern "C" int gb_qt_blocks_set(void *window, const char *name,
             }
         } else {
             old.remove(id);
+            /* kept, but painted again: the theme may have changed since */
+            e->paintBlockFrame(k);
         }
         QTextBlock b = d->findBlockByNumber(it->line - 1);
         k->start = QTextCursor(b);
@@ -5798,6 +5863,7 @@ extern "C" int gb_qt_blocks_get(void *window, const char *name,
         out[n].height = k->height;
         out[n].visible = k->frame->isVisible() ? 1 : 0;
         out[n].collapsed = k->collapsed ? 1 : 0;
+        out[n].tone = dup_qbytes(k->tone.toUtf8());
         out[n].covers = k->covers ? 1 : 0;
         n++;
     }
