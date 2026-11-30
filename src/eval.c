@@ -55547,6 +55547,23 @@ void gb_session_close(void) {
     exit_code_requested = -1;
 }
 
+/* Every name the session's global frame holds, with its kind and the text
+ * `print` shows for it: a kernel's `vars`. Display mode, so it cannot raise. */
+void gb_session_each_var(void (*fn)(const char *name, const char *kind, const char *text, size_t len, void *ctx),
+                         void *ctx) {
+    for (size_t i = 0; i < global_env.count; i++) {
+        Value v = global_env.items[i].value;
+        Value text = builtin_string_value(value_copy(v));
+        if (text.kind == VALUE_STRING) {
+            fn(global_env.items[i].name, value_kind_name(v.kind), text.as.string, string_length(text.as.string),
+               ctx);
+        } else {
+            fn(global_env.items[i].name, value_kind_name(v.kind), "", 0, ctx);
+        }
+        value_free(text);
+    }
+}
+
 /* THE LIBRARIES THE SESSION'S PROGRAM LOADED, as `load` lines that work from a
  * file anywhere (docs/kernel_design.md §4): each by the path it was resolved
  * to, under the name the program wrote. A kernel's spawned actor re-reads a

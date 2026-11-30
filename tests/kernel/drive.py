@@ -186,7 +186,7 @@ else:
     print("ok   SKIP the G-SQL cases (no G-SQL in this build)")
 
 # ---- refusals ------------------------------------------------------------
-check("an unknown op", done(k.ask({"op": "nope"})).get("error"), 'unknown op "nope" (the ops are: run, interrupt, shutdown)')
+check("an unknown op", done(k.ask({"op": "nope"})).get("error"), 'unknown op "nope" (the ops are: run, interrupt, vars, shutdown)')
 check("run without code", done(k.ask({"op": "run"})).get("error"), "run needs its code, as text")
 k.raw("not json\n")
 m = k._next(lambda m: m.get("done") and m.get("id") is None)
@@ -385,6 +385,29 @@ if done(k.run("load gsql"))["ok"]:
     check("an actor reaches a database and sql block earlier cells declared", spawned("reader"), "bolt\n")
 check("the actor file is the kernel's own, outside the document's directory",
       [os.path.basename(d) for d in os.listdir(KTMP)][:1] and os.listdir(KTMP)[0].startswith("gbasic-kernel-"), True)
+
+# ---- increment 3: vars --------------------------------------------------------
+k2 = Kernel()
+k2.run('x = 41\ns = "héllo"\nbig = repeat("ab", 500)\nm = {USD}3.50\nr = { a: 1, b: [1, 2] }\n'
+       'function f()\n    return 1\nend function\nb = hex_decode("ff00")\nu = unknown')
+r = k2.ask({"op": "vars"})
+vs = {v["name"]: v for v in done(r).get("vars", [])}
+check("vars lists the session's globals, not its functions", sorted(vs), ["b", "big", "m", "r", "s", "u", "x"])
+check("each with the text print shows", (vs["x"]["text"], vs["s"]["text"], vs["r"]["text"]),
+      ("41", "héllo", '{"a":1,"b":[1,2]}'))
+check("each kind what type() answers in the same session",
+      [vs[n]["kind"] for n in sorted(vs)], [out(k2.run(f"print type({n})")).strip() for n in sorted(vs)])
+check("a long value cut at 200 bytes, saying so and its length",
+      (len(vs["big"]["text"]), vs["big"].get("cut"), vs["big"].get("length")), (200, True, 1000))
+check("bytes that are not UTF-8 sent as bytes", (vs["b"].get("bytes"), "text" in vs["b"]), ("/wA=", False))
+# one ASCII byte first, so 200 bytes ends inside a two-byte character
+k2.run('long = "a" + repeat("é", 150)')
+v = {v["name"]: v for v in done(k2.ask({"op": "vars"}))["vars"]}["long"]
+check("a cut never splits a character", (v["text"] == "a" + "é" * 99, v["length"]), (True, 301))
+empty = Kernel()
+check("vars of an empty session is an empty list", done(empty.ask({"op": "vars"})).get("vars"), [])
+empty.close()
+k2.close()
 
 # ---- leaving -------------------------------------------------------------
 r = k.run("exit(3)")

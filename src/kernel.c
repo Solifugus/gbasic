@@ -946,6 +946,53 @@ static char *read_request_line(int fd) {
 }
 
 
+/* ---- vars ------------------------------------------------------------------ */
+
+/* At most this much of a value's text goes in a `vars` reply, cut at a whole
+ * character and marked: a million-row frame's rendering is no listing. */
+#define KERNEL_VAR_TEXT_MAX 200
+
+static void var_one(const char *name, const char *kind, const char *text, size_t len, void *ctx) {
+    KBuf *b = ctx;
+    if (b->p[b->n - 1] != '[') {
+        kb_put(b, ",", 1);
+    }
+    kb_str(b, "{\"name\":");
+    kb_json(b, name, strlen(name));
+    kb_str(b, ",\"kind\":");
+    kb_json(b, kind, strlen(kind));
+    size_t take = len > KERNEL_VAR_TEXT_MAX ? KERNEL_VAR_TEXT_MAX : len;
+    int bad = 0;
+    size_t whole = utf8_whole((const unsigned char *)text, take, &bad);
+    if (bad) {
+        kb_str(b, ",\"bytes\":");
+        kb_base64(b, (const unsigned char *)text, take);
+    } else {
+        take = whole;
+        kb_str(b, ",\"text\":");
+        kb_json(b, text, take);
+    }
+    if (take < len) {
+        char n[48];
+        snprintf(n, sizeof n, ",\"cut\":true,\"length\":%zu", len);
+        kb_str(b, n);
+    }
+    kb_str(b, "}");
+}
+
+static void send_vars(void) {
+    KBuf b = {0};
+    kb_str(&b, "[");
+    gb_session_each_var(var_one, &b);
+    kb_str(&b, "]");
+    KBuf member = {0};
+    kb_str(&member, "\"vars\":");
+    kb_put(&member, b.p, b.n);
+    send_reply(NULL, 1, NULL, -1, member.p);
+    free(member.p);
+    free(b.p);
+}
+
 /* ---- the requests, read by a thread of their own ------------------------- */
 
 /* `interrupt` is answered by the reader itself, which is the point of having
@@ -1247,7 +1294,7 @@ int kernel_main(void) {
         if (!ok) {
             send_done(0, r.error, -1);
         } else if (!r.op) {
-            send_done(0, "a request names its op (run, interrupt or shutdown)", -1);
+            send_done(0, "a request names its op (run, interrupt, vars or shutdown)", -1);
         } else if (strcmp(r.op, "run") == 0) {
             if (!r.code) {
                 send_done(0, "run needs its code, as text", -1);
@@ -1274,13 +1321,15 @@ int kernel_main(void) {
                     break;
                 }
             }
+        } else if (strcmp(r.op, "vars") == 0) {
+            send_vars();
         } else if (strcmp(r.op, "shutdown") == 0) {
             send_done(1, NULL, -1);
             request_free(&r);
             break;
         } else {
             char msg[160];
-            snprintf(msg, sizeof msg, "unknown op \"%.40s\" (the ops are: run, interrupt, shutdown)", r.op);
+            snprintf(msg, sizeof msg, "unknown op \"%.40s\" (the ops are: run, interrupt, vars, shutdown)", r.op);
             send_done(0, msg, -1);
         }
         request_free(&r);

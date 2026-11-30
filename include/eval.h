@@ -110,6 +110,9 @@ void gb_session_close(void);
 /* The session's global names and their values, one per line -- the REPL's
  * `vars`. Rendered in display mode, so it cannot raise. */
 void gb_session_list_vars(FILE *out);
+/* The same, one call each: name, kind, and the text `print` shows (len bytes). */
+void gb_session_each_var(void (*fn)(const char *name, const char *kind, const char *text, size_t len, void *ctx),
+                         void *ctx);
 
 /* The libraries the session's program loaded, as `load NAME from "PATH"`
  * lines usable from a file anywhere (a kernel's actor file). Malloc'd. */
