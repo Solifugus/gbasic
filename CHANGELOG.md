@@ -32,7 +32,9 @@ reader sees.
   block's column may be `{ name, align }`, `align` read back as Qt draws it.
   A block's title bar raises the `block` event as `title`, and
   `resizable: true` gives a block a grip the user drags taller, `resize`
-  said on release and the chosen `max_height` read back.
+  said on release and the chosen `max_height` read back. A table block may
+  ask for its cells, `{ columns, count, ask }`, as a `table x to ask` part
+  does: only what is shown is asked for.
 - **`spawn` in a kernel's chunk, and `vars`** (2026-11-29, increment 3): an
   actor re-reads a file the kernel keeps of the session's declarations and
   loads. Before this, a chunk whose path was a real document spawned from

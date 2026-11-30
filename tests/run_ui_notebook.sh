@@ -37,7 +37,10 @@
 #     as Qt draws them, and their refusals; the title bar's `title` event
 #     apart from the collapse control and the body; `resizable` (a real drag
 #     of the grip: max_height and the drawn height move by the pixels
-#     dragged, clamped at 20, `resize` on release). Floor 31 checks. Pixels, on pictures with no theme
+#     dragged, clamped at 20, `resize` on release); a table block that asks
+#     for its cells (a million rows, under 500 asked, counted by the asking
+#     function; a resend re-asks at the new count; a library's function, seen
+#     answering on stdout by the runner; refusals). Floor 42 checks. Pixels, on pictures with no theme
 #     and in a dark and a light theme record: a bar down each toned block's
 #     edge as tall as Qt says, none on the plain block, the output bar the
 #     theme's accent and the error bar its `error` (else #c94f4f), each body
@@ -223,7 +226,16 @@ fi
 printf 'TIER [C] tones\n'
 mkdir -p "$work/tone"
 tone_ran=0
-run_fixture tone_test 31 "$work/tone" && tone_ran=1
+run_fixture tone_test 42 "$work/tone" && tone_ran=1
+# an asking block's `ask` from a library is found by its library: its own
+# function says so on stdout, since an unfound one only draws empty cells
+if [ "$tone_ran" = 1 ]; then
+    if grep -q '^library asked 1,0$' "$work/tone_test.out"; then
+        printf 'PASS a library function asked for a block'"'"'s cells (row 1 among them)\n'
+    else
+        fail "an asking block's library function was never asked"
+    fi
+fi
 
 # How a tone is drawn is Qt's (a bar down the block's left edge in the tone's
 # colour, the body tinted toward it), measured on the three pictures the

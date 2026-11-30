@@ -112,6 +112,9 @@ typedef struct {
     const char *tone;          /* "plain" (today's look) | "output" | "error" | "note" */
     const char *const *aligns; /* a table's, one a column: "left" | "right" | "center" */
     int resizable;             /* a grip on its bottom edge: the user drags it taller */
+    const char *ask;           /* an asking table's cell function ("name" or "lib.name"),
+                                  `rows` its count and `cells` its column names only;
+                                  NULL for a table that holds its rows */
 } GbUiBlockItem;
 
 /* A block's tones (Studio's ask, 2026-11-30): how it is set apart from the

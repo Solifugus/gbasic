@@ -1027,7 +1027,17 @@ static int qt_cell_text(const char *fn, int row, int column, char **text) {
     if (text) {
         *text = NULL;
     }
-    FunctionDef *def = function_resolve(NULL, fn);
+    /* a table part names a function of the program; a block's `ask` may be a
+       library's, "lib.name" */
+    FunctionDef *def = NULL;
+    const char *dot = strchr(fn, '.');
+    if (dot) {
+        char lib[256];
+        snprintf(lib, sizeof lib, "%.*s", (int)(dot - fn), fn);
+        def = function_resolve(lib, dot + 1);
+    } else {
+        def = function_resolve(NULL, fn);
+    }
     if (!def || !def->stmt) {
         return 0;
     }
@@ -7788,15 +7798,71 @@ static Value qt_eval_call(AstExpr *expr) {
             } else {   /* table */
                 RecordField *fc = c->kind == VALUE_RECORD ? record_find(c, "columns") : NULL;
                 RecordField *fr = c->kind == VALUE_RECORD ? record_find(c, "rows") : NULL;
+                /* AN ASKING TABLE (Studio's ask, 2026-11-26), as `table x to
+                   ask fn` is: { columns, count, ask }, each visible cell asked
+                   of `ask` (row, column, from 0), so the rows are never all
+                   held; sending the block again is how "the data changed" is
+                   said, as ui.rows is for the part */
+                RecordField *fa = c->kind == VALUE_RECORD ? record_find(c, "ask") : NULL;
+                RecordField *fn = c->kind == VALUE_RECORD ? record_find(c, "count") : NULL;
+                if (fa && fr) {
+                    snprintf(message, sizeof(message), "ui.blocks: %s's table has both `rows` and "
+                             "`ask`; it holds its rows or asks for them, not both", where);
+                    ok = 0;
+                    break;
+                }
+                if (fa) {
+                    Value *f = fa->value;
+                    if (!f || f->kind != VALUE_FUNCTION) {
+                        snprintf(message, sizeof(message), "ui.blocks: %s's `ask` is the function "
+                                 "asked for each cell (row, column, from 0)", where);
+                        ok = 0;
+                        break;
+                    }
+                    if (f->as.function.context) {
+                        snprintf(message, sizeof(message), "ui.blocks: %s's `ask` cannot be a bound "
+                                 "function: it is kept by NAME, so the context would be dropped -- pass "
+                                 "the plain function", where);
+                        ok = 0;
+                        break;
+                    }
+                    double cnt = fn && fn->value && fn->value->kind == VALUE_NUMBER ? fn->value->as.num.value : -1;
+                    if (cnt < 0 || cnt != floor(cnt) || cnt > 2000000000.0) {
+                        snprintf(message, sizeof(message), "ui.blocks: %s asks for its cells, so it "
+                                 "says how many rows there are: a `count`, a whole number from 0", where);
+                        ok = 0;
+                        break;
+                    }
+                    char *name = NULL;
+                    if (f->as.function.library && f->as.function.library[0]) {
+                        size_t len = strlen(f->as.function.library) + strlen(f->as.function.name) + 2;
+                        name = malloc(len);
+                        if (!name) {
+                            abort();
+                        }
+                        snprintf(name, len, "%s.%s", f->as.function.library, f->as.function.name);
+                    } else {
+                        name = copy_string(f->as.function.name);
+                    }
+                    qt_names_add(&owned, name);
+                    it->ask = name;
+                    it->rows = (int)cnt;
+                } else if (fn) {
+                    snprintf(message, sizeof(message), "ui.blocks: %s has a `count` and no `ask`; a "
+                             "table that holds its rows counts them itself", where);
+                    ok = 0;
+                    break;
+                }
                 if (!fc || !fc->value || fc->value->kind != VALUE_ARRAY ||
-                    !fr || !fr->value || fr->value->kind != VALUE_ARRAY) {
+                    (!fa && (!fr || !fr->value || fr->value->kind != VALUE_ARRAY))) {
                     snprintf(message, sizeof(message), "ui.blocks: %s is a table, so its "
-                             "content is { columns: [...], rows: [[...], ...] }", where);
+                             "content is { columns: [...], rows: [[...], ...] }, or { columns: [...], "
+                             "count, ask } to ask for each cell", where);
                     ok = 0;
                     break;
                 }
                 size_t ncols = fc->value->as.array.store ? fc->value->as.array.store->count : 0;
-                size_t nrows = fr->value->as.array.store ? fr->value->as.array.store->count : 0;
+                size_t nrows = fa ? 0 : (fr->value->as.array.store ? fr->value->as.array.store->count : 0);
                 size_t shown = nrows > 1000 ? 1000 : nrows;
                 if (ncols == 0 || ncols > 200) {
                     snprintf(message, sizeof(message), "ui.blocks: %s's table has %zu "
@@ -7878,8 +7944,10 @@ static Value qt_eval_call(AstExpr *expr) {
                     }
                 }
                 it->columns = (int)ncols;
-                it->rows = (int)shown;
-                it->more_rows = (int)(nrows - shown);
+                if (!fa) {
+                    it->rows = (int)shown;
+                    it->more_rows = (int)(nrows - shown);
+                }
                 it->cells = cells;
             }
         }

@@ -5443,10 +5443,17 @@ void GbQtSourceEdit::measureBlock(GbQtBlock *k) {
         b->document()->setTextWidth(width - 8);
         natural = (int)b->document()->size().height() + 6;
     } else if (k->kind == "table") {
-        QTableWidget *t = static_cast<QTableWidget *>(k->body);
+        QTableView *t = static_cast<QTableView *>(k->body);
         natural = t->horizontalHeader()->sizeHint().height() + 4;
-        for (int r = 0; r < t->rowCount(); r++) {
-            natural += t->rowHeight(r);
+        int nrows = t->model() ? t->model()->rowCount() : 0;
+        if (dynamic_cast<GbQtAskModel *>(t->model())) {
+            /* rows all of one height, counted rather than walked: an asking
+               table may say a million */
+            natural += (int)qMin<long long>((long long)nrows * t->verticalHeader()->defaultSectionSize(), 100000);
+        } else {
+            for (int r = 0; r < nrows; r++) {
+                natural += t->rowHeight(r);
+            }
         }
         if (t->horizontalScrollBar()->maximum() > 0) {
             natural += t->horizontalScrollBar()->sizeHint().height();
@@ -5639,7 +5646,14 @@ static QByteArray block_key(const GbUiBlockItem *it, QByteArray *image_bytes) {
         }
     }
     key += '\x1f';
-    if (strcmp(it->kind, "table") == 0) {
+    if (strcmp(it->kind, "table") == 0 && it->ask) {
+        /* the function and the columns, not the count: a new count keeps the
+           widget (and where it is scrolled) and asks again */
+        key += "ask:"; key += it->ask; key += '\x1f';
+        for (int c = 0; c < it->columns; c++) {
+            key += it->cells[c]; key += '\x1e';
+        }
+    } else if (strcmp(it->kind, "table") == 0) {
         key += QByteArray::number(it->columns); key += '\x1f';
         key += QByteArray::number(it->rows); key += '\x1f';
         key += QByteArray::number(it->more_rows); key += '\x1f';
@@ -5753,6 +5767,26 @@ static bool block_build(GbQtSourceEdit *e, GbQtBlock *k, const GbUiBlockItem *it
                              e->fireBlock(id, "link", u.toString());
                          });
         body = b;
+    } else if (strcmp(it->kind, "table") == 0 && it->ask) {
+        /* the asking model a `table x to ask` part has: Qt asks for the cells
+           it shows, so the cost is the viewport and not the table */
+        QTableView *t = new QTableView(frame);
+        GbQtAskModel *m = new GbQtAskModel();
+        m->setParent(t);
+        m->cell_fn = QByteArray(it->ask);
+        for (int c = 0; c < it->columns; c++) {
+            m->headers << QString::fromUtf8(it->cells[c]);
+            if (it->aligns) {
+                m->aligns.insert(c, alignment_from_text(it->aligns[c]));
+            }
+        }
+        m->rows = it->rows;
+        t->setModel(m);
+        t->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        t->setSortingEnabled(false);
+        t->setFrameShape(QFrame::NoFrame);
+        t->verticalHeader()->setVisible(false);
+        body = t;
     } else if (strcmp(it->kind, "table") == 0) {
         QTableWidget *t = new QTableWidget(it->rows + (it->more_rows > 0 ? 1 : 0),
                                            it->columns, frame);
@@ -5905,6 +5939,14 @@ extern "C" int gb_qt_blocks_set(void *window, const char *name,
             old.remove(id);
             /* kept, but painted again: the theme may have changed since */
             e->paintBlockFrame(k);
+            /* and an asking table asks again, at its new count: sending the
+               block is how "the data changed" is said */
+            if (k->kind == "table") {
+                QTableView *tv = static_cast<QTableView *>(k->body);
+                if (GbQtAskModel *m = dynamic_cast<GbQtAskModel *>(tv->model())) {
+                    m->set_rows(it->rows);
+                }
+            }
         }
         QTextBlock b = d->findBlockByNumber(it->line - 1);
         k->start = QTextCursor(b);
@@ -5951,12 +5993,21 @@ extern "C" int gb_qt_blocks_get(void *window, const char *name,
         if (k->kind == "table") {
             /* each column as Qt draws its first row's cell, as ui.alignment
                asks of Qt rather than of what was sent */
-            QTableWidget *t = static_cast<QTableWidget *>(k->body);
+            QTableView *tv = static_cast<QTableView *>(k->body);
+            QAbstractItemModel *m = tv->model();
             QByteArray al;
-            for (int c = 0; c < t->columnCount(); c++) {
-                QTableWidgetItem *cell = t->rowCount() ? t->item(0, c) : t->horizontalHeaderItem(c);
+            for (int c = 0; m && c < m->columnCount(); c++) {
+                /* the model's own answer for the first row's cell, which is
+                   what Qt draws, whichever model it is */
+                QVariant v = m->rowCount() ? m->data(m->index(0, c), Qt::TextAlignmentRole) : QVariant();
+                if (!v.isValid()) {
+                    if (QTableWidget *tw = qobject_cast<QTableWidget *>(tv)) {
+                        QTableWidgetItem *h = tw->horizontalHeaderItem(c);
+                        v = h ? QVariant(h->textAlignment()) : QVariant();
+                    }
+                }
                 al += c ? "," : "";
-                al += alignment_text(cell ? cell->textAlignment() : 0);
+                al += alignment_text(v.isValid() ? v.toInt() : 0);
             }
             out[n].align = dup_qbytes(al);
         }

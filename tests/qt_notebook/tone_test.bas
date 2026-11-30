@@ -6,6 +6,8 @@
 ' is the runner's, from the pictures this writes (args[0]): with no theme, then
 ' a dark and a light theme record, each naming its accent and error colours.
 
+load blockcells
+
 window nb( title: "Tones", width: 600, height: 700 )
     column
         source ed( language: "gBASIC" )
@@ -31,6 +33,12 @@ function tones_of(part)
         append(out, b.id + ":" + b.tone)
     next
     return out
+end function
+
+' an asking table block's cells, each ask counted, so the cost can be seen
+function cell_of(row, column)
+    g.asked = g.asked + 1
+    return "r" + string(row) + "c" + string(column)
 end function
 
 function one_block(id)
@@ -68,7 +76,7 @@ function all_tones()
 end function
 
 program main(args)
-    g = { checks: 0, bad: 0, events: [] }
+    g = { checks: 0, bad: 0, events: [], asked: 0 }
     if not ui.can_display() then
         print "NODISPLAY"
         return
@@ -207,6 +215,44 @@ program main(args)
     error.clear()
     ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "text", content: "a", resizable: "yes" }])
     check("resizable is true or false", contains(error.message, "`resizable` must be true or false"), true)
+    error.clear()
+    on error stop
+
+    print ""
+    print "-- a table block that asks for its cells"
+    ui.write(nb, "ed", lines_of(12))
+    asking = { columns: ["a", { name: "b", align: "right" }], count: 1000000, ask: cell_of }
+    g.asked = 0
+    ui.blocks(nb, "ed", [{ id: "q", line: 2, kind: "table", content: asking, max_height: 200 }])
+    shot = ui.capture(nb, join_path(dir, "asking.png"), { part: "ed" })
+    first = g.asked
+    check("a million rows, and only what is shown is asked for", first > 0 and first < 500, true)
+    check("its columns aligned as a held table's are", align_of("q"), ["left", "right"])
+    check("and drawn no taller than its max_height", one_block("q").height <= 200, true)
+    g.asked = 0
+    ui.blocks(nb, "ed", [{ id: "q", line: 2, kind: "table", content: { columns: asking.columns, count: 3, ask: cell_of }, max_height: 200 }])
+    shot = ui.capture(nb, join_path(dir, "asking3.png"), { part: "ed" })
+    check("sent again with a new count, it asks again, for the rows there are", g.asked > 0 and g.asked <= 6, true)
+    ui.blocks(nb, "ed", [{ id: "lib", line: 2, kind: "table", content: { columns: ["x"], count: 2, ask: blockcells.cell } }])
+    shot = ui.capture(nb, join_path(dir, "asklib.png"), { part: "ed" })
+    ' that it was the library's function that answered is the runner's: it
+    ' prints "library asked" each time, which this program cannot see
+    check("a library's function asks too (the block is drawn, nothing raised)", one_block("lib").height > 0, true)
+    on error goto next
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], rows: [], count: 1, ask: cell_of } }])
+    check("rows and ask both", contains(error.message, "has both `rows` and `ask`"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], ask: cell_of } }])
+    check("ask with no count", contains(error.message, "says how many rows there are: a `count`"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], count: -1, ask: cell_of } }])
+    check("a negative count", contains(error.message, "a whole number from 0"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], count: 1, ask: "cell_of" } }])
+    check("ask as text, not the function", contains(error.message, "`ask` is the function asked for each cell"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], rows: [[1]], count: 1 } }])
+    check("a count with no ask", contains(error.message, "has a `count` and no `ask`"), true)
     error.clear()
     on error stop
 
