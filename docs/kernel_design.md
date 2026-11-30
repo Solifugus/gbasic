@@ -115,8 +115,12 @@ Built 2026-11-29.
     served as `web.serve` serves it, and the note names both ports.
   - This holds at the prompt too, where a server is reached again after a
     Ctrl-C.
-- **Measured** by `tests/kernel/drive.py`, 64 checks:
+- **Measured** by `tests/kernel/drive.py`, 65 checks:
   - each interrupt case, with the order of the two `done`s;
+  - 300 interrupts sent on chunks' heels, each reply held to how its chunk
+    really ended. The first routine gate found a reply claiming to have
+    stopped a chunk that had ended by itself; the code before the fix gave
+    74 to 91 such replies in 300;
   - a server answering between chunks, and while other chunks run;
   - both kinds of re-declaration, the old port refusing afterwards;
   - five timer ticks delivered between chunks;
