@@ -10,6 +10,11 @@ window nb( title: "Tones", width: 600, height: 700 )
     column
         source ed( language: "gBASIC" )
     end column
+
+    on ed.block
+        e = ui.block_event()
+        append(g.events, e.id + ":" + e.action)
+    end on
 end window
 
 function lines_of(n)
@@ -63,7 +68,7 @@ function all_tones()
 end function
 
 program main(args)
-    g = { checks: 0, bad: 0 }
+    g = { checks: 0, bad: 0, events: [] }
     if not ui.can_display() then
         print "NODISPLAY"
         return
@@ -146,6 +151,56 @@ program main(args)
     error.clear()
     ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: [{ name: "a", width: 3 }], rows: [] } }])
     check("a column record with a field it has not", contains(error.message, "has a field `width`; a column is its name, or { name, align }"), true)
+    error.clear()
+    on error stop
+
+    print ""
+    print "-- the title bar's event (to pop a table out)"
+    ui.blocks(nb, "ed", [{ id: "t", line: 3, kind: "table", title: "Rates", content: rates },
+                         { id: "bare", line: 5, kind: "text", content: "prose", header: false }])
+    g.events = []
+    ui.block_press(nb, "ed", "t", "title")
+    check("a press on the title bar is a title event", g.events, ["t:title"])
+    g.events = []
+    ui.block_press(nb, "ed", "t", "collapse")
+    check("a press on the collapse control is that, not the title", g.events, ["t:collapse"])
+    g.events = []
+    ui.block_press(nb, "ed", "t", "click")
+    check("a press on the body is a click, not the title", g.events, ["t:click"])
+    on error goto next
+    ui.block_press(nb, "ed", "bare", "title")
+    check("a block with no header has no title bar to press", contains(error.message, "`header: false`, so it has no title bar"), true)
+    error.clear()
+    ui.block_press(nb, "ed", "t", "titel")
+    check("an action that is not one names them all", contains(error.message, "the actions are click, collapse, link, title and resize"), true)
+    error.clear()
+    on error stop
+
+    print ""
+    print "-- a block the user drags taller"
+    big = { columns: ["n"], rows: [] }
+    for i = 1 to 60
+        append(big.rows, [i])
+    next
+    ui.write(nb, "ed", lines_of(12))
+    ui.blocks(nb, "ed", [{ id: "r", line: 2, kind: "table", content: big, max_height: 100, resizable: true },
+                         { id: "fixed", line: 6, kind: "text", content: "x" }])
+    r0 = one_block("r")
+    check("its max_height is read back", r0.max_height, 100)
+    g.events = []
+    ui.block_press(nb, "ed", "r", "resize", "120")
+    r1 = one_block("r")
+    check("dragged down 120 pixels, its max_height is 120 more", r1.max_height, 220)
+    check("and it is drawn taller by as much", r1.height - r0.height, 120)
+    check("the release says resize", g.events, ["r:resize"])
+    ui.block_press(nb, "ed", "r", "resize", "-5000")
+    check("dragged past the least, it stops at 20", one_block("r").max_height, 20)
+    on error goto next
+    ui.block_press(nb, "ed", "fixed", "resize", "40")
+    check("a block that is not resizable has no grip", contains(error.message, "block `fixed` is not `resizable`"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "text", content: "a", resizable: "yes" }])
+    check("resizable is true or false", contains(error.message, "`resizable` must be true or false"), true)
     error.clear()
     on error stop
 

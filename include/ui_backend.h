@@ -111,6 +111,7 @@ typedef struct {
     int no_header;             /* `header: false`: no title bar, so no collapse control */
     const char *tone;          /* "plain" (today's look) | "output" | "error" | "note" */
     const char *const *aligns; /* a table's, one a column: "left" | "right" | "center" */
+    int resizable;             /* a grip on its bottom edge: the user drags it taller */
 } GbUiBlockItem;
 
 /* A block's tones (Studio's ask, 2026-11-30): how it is set apart from the
@@ -125,6 +126,7 @@ typedef struct {
     int line, height, visible, collapsed, covers;
     char *tone;                /* as set; NULL for a backend that keeps none */
     char *align;               /* a table's columns as drawn, "left,right,..."; NULL otherwise */
+    int max_height;            /* as it is now: a resizable block's is the user's */
 } GbUiBlockInfo;
 
 /* The modifier bits `scroll` takes, so a caller does not depend on Qt's

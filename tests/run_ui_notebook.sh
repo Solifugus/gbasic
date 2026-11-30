@@ -34,7 +34,10 @@
 #     block's `tone` (plain, output, error, note) read back from Qt, none given
 #     reading as plain, a tone changed on a kept id, refusals by name (a tone,
 #     a theme's `error`); a table block's columns `{ name, align }`, read back
-#     as Qt draws them, and their refusals. Floor 19 checks. Pixels, on pictures with no theme
+#     as Qt draws them, and their refusals; the title bar's `title` event
+#     apart from the collapse control and the body; `resizable` (a real drag
+#     of the grip: max_height and the drawn height move by the pixels
+#     dragged, clamped at 20, `resize` on release). Floor 31 checks. Pixels, on pictures with no theme
 #     and in a dark and a light theme record: a bar down each toned block's
 #     edge as tall as Qt says, none on the plain block, the output bar the
 #     theme's accent and the error bar its `error` (else #c94f4f), each body
@@ -220,7 +223,7 @@ fi
 printf 'TIER [C] tones\n'
 mkdir -p "$work/tone"
 tone_ran=0
-run_fixture tone_test 19 "$work/tone" && tone_ran=1
+run_fixture tone_test 31 "$work/tone" && tone_ran=1
 
 # How a tone is drawn is Qt's (a bar down the block's left edge in the tone's
 # colour, the body tinted toward it), measured on the three pictures the

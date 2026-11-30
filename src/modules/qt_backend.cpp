@@ -868,6 +868,9 @@ struct GbQtBlock {
     QFrame *frame = nullptr;
     QWidget *body = nullptr;
     QToolButton *toggle = nullptr;
+    QWidget *head = nullptr; /* the title bar: the collapse control and the title */
+    QWidget *grip = nullptr; /* a resizable block's bottom edge, dragged */
+    QLabel *titleLabel = nullptr;
     int height = 0;          /* as laid out, header included */
 };
 
@@ -5231,11 +5234,14 @@ QRectF GbQtBlockLayout::blockBoundingRect(const QTextBlock &b) const {
 }
 
 /* A press on a block's body is a `click`; on a markdown block's link it is the
- * link's (`anchorClicked` reports it), so a press on an anchor is left to it. */
+ * link's (`anchorClicked` reports it), so a press on an anchor is left to it.
+ * On its title bar, outside the collapse control (a button, which takes its
+ * own press), it is a `title` (Studio's ask, 2026-11-26: to pop a table out). */
 class GbQtBlockClicker : public QObject {
 public:
     GbQtSourceEdit *edit = nullptr;
     QString id;
+    const char *action = "click";
     bool eventFilter(QObject *obj, QEvent *event) override {
         if (event->type() == QEvent::MouseButtonPress && edit) {
             QMouseEvent *me = static_cast<QMouseEvent *>(event);
@@ -5244,10 +5250,48 @@ public:
                 if (tb && !tb->anchorAt(me->position().toPoint()).isEmpty()) {
                     return QObject::eventFilter(obj, event);
                 }
-                edit->fireBlock(id, "click", QString());
+                edit->fireBlock(id, action, QString());
             }
         }
         return QObject::eventFilter(obj, event);
+    }
+};
+
+/* A RESIZABLE BLOCK'S BOTTOM EDGE (Studio's ask, 2026-11-26): dragged, it sets
+ * the block's max_height (20 to 2000, as `max_height:` is), and on release the
+ * block event says `resize`; ui.blocks then reports the height chosen, for the
+ * program to keep and send again. */
+class GbQtBlockGrip : public QWidget {
+public:
+    GbQtSourceEdit *edit = nullptr;
+    GbQtBlock *block = nullptr;
+    int startY = 0, startMax = 0;
+    bool dragging = false;
+    explicit GbQtBlockGrip(QWidget *parent) : QWidget(parent) {
+        setFixedHeight(5);
+        setCursor(Qt::SizeVerCursor);
+    }
+protected:
+    void mousePressEvent(QMouseEvent *ev) override {
+        if (ev->button() == Qt::LeftButton) {
+            dragging = true;
+            startY = (int)ev->globalPosition().y();
+            startMax = block->maxHeight;
+        }
+    }
+    void mouseMoveEvent(QMouseEvent *ev) override {
+        if (!dragging) {
+            return;
+        }
+        block->maxHeight = qBound(20, startMax + (int)ev->globalPosition().y() - startY, 2000);
+        edit->measureBlock(block);
+        edit->relayoutBlocks();
+    }
+    void mouseReleaseEvent(QMouseEvent *ev) override {
+        if (dragging && ev->button() == Qt::LeftButton) {
+            dragging = false;
+            edit->fireBlock(block->id, "resize", QString());
+        }
     }
 };
 
@@ -5386,7 +5430,8 @@ void GbQtSourceEdit::paintBlockFrame(GbQtBlock *k) {
 void GbQtSourceEdit::measureBlock(GbQtBlock *k) {
     int width = qMax(80, viewport()->width());
     int header = k->toggle && k->headed ? k->toggle->sizeHint().height() + 2 : 0;
-    int room = qMax(header + 10, k->maxHeight) - header;
+    int grip = k->grip && !k->collapsed ? k->grip->height() : 0;
+    int room = qMax(header + grip + 10, k->maxHeight) - header - grip;
     int natural = 0;
     if (k->kind == "text") {
         QPlainTextEdit *t = static_cast<QPlainTextEdit *>(k->body);
@@ -5421,7 +5466,10 @@ void GbQtSourceEdit::measureBlock(GbQtBlock *k) {
     if (!k->collapsed) {
         k->body->setFixedHeight(body);
     }
-    k->height = header + (k->collapsed ? 0 : body);
+    if (k->grip) {
+        k->grip->setVisible(!k->collapsed);
+    }
+    k->height = header + (k->collapsed ? 0 : body + grip);
     k->frame->setFixedSize(width, k->height);
     if (k->kind == "image") {
         QLabel *l = static_cast<QLabel *>(k->body);
@@ -5584,6 +5632,7 @@ static QByteArray block_key(const GbUiBlockItem *it, QByteArray *image_bytes) {
     key += QByteArray::number(it->max_height); key += '\x1f';
     key += it->no_header ? "h0" : "h1"; key += '\x1f';
     key += it->tone ? it->tone : "plain"; key += '\x1f';
+    key += it->resizable ? "r1" : "r0"; key += '\x1f';
     if (it->aligns) {
         for (int c = 0; c < it->columns; c++) {
             key += it->aligns[c]; key += ',';
@@ -5675,6 +5724,14 @@ static bool block_build(GbQtSourceEdit *e, GbQtBlock *k, const GbUiBlockItem *it
     lay->addWidget(head);
     k->headed = !it->no_header;
     head->setVisible(k->headed);
+    k->head = head;
+    k->titleLabel = title;
+    GbQtBlockClicker *hc = new GbQtBlockClicker();
+    hc->edit = e;
+    hc->id = k->id;
+    hc->action = "title";
+    hc->setParent(head);
+    head->installEventFilter(hc);
     QWidget *body = nullptr;
     QFont mono = e->font();
     if (strcmp(it->kind, "text") == 0) {
@@ -5749,6 +5806,13 @@ static bool block_build(GbQtSourceEdit *e, GbQtBlock *k, const GbUiBlockItem *it
         body = l;
     }
     lay->addWidget(body);
+    if (it->resizable) {
+        GbQtBlockGrip *grip = new GbQtBlockGrip(frame);
+        grip->edit = e;
+        grip->block = k;
+        lay->addWidget(grip);
+        k->grip = grip;
+    }
     k->frame = frame;
     k->body = body;
     k->toggle = toggle;
@@ -5897,6 +5961,7 @@ extern "C" int gb_qt_blocks_get(void *window, const char *name,
             out[n].align = dup_qbytes(al);
         }
         out[n].covers = k->covers ? 1 : 0;
+        out[n].max_height = k->maxHeight;
         n++;
     }
     return e->m_blocks.size();
@@ -6027,7 +6092,48 @@ extern "C" int gb_qt_block_press(void *window, const char *name, const char *id,
     QAbstractScrollArea *sa = qobject_cast<QAbstractScrollArea *>(k->body);
     QWidget *on = sa ? sa->viewport() : k->body;
     QPoint at(4, 4);
-    if (strcmp(action, "link") == 0) {
+    if (strcmp(action, "resize") == 0) {
+        /* a real drag on the grip, by `target` pixels (negative is shorter) */
+        if (!k->grip) {
+            say(err, err_size, QByteArray("block `") + id + "` is not `resizable`");
+            return 0;
+        }
+        bool okn = false;
+        int dy = QByteArray(target ? target : "").toInt(&okn);
+        if (!okn) {
+            say(err, err_size, QByteArray("a resize is pressed with the pixels to drag, as text: \"120\" or \"-40\""));
+            return 0;
+        }
+        /* EACH EVENT MADE JUST BEFORE IT IS SENT: Qt 6 keeps a pointer's
+           point per device, so a move made before the press was sent moved
+           the press too, and the drag measured nothing (measured) */
+        QWidget *g = k->grip;
+        QPointF a(2, 2), b(2, 2 + dy);
+        {
+            QMouseEvent press(QEvent::MouseButtonPress, a, g->mapToGlobal(a), Qt::LeftButton,
+                              Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(g, &press);
+        }
+        {
+            QMouseEvent move(QEvent::MouseMove, b, g->mapToGlobal(b), Qt::NoButton, Qt::LeftButton,
+                             Qt::NoModifier);
+            QApplication::sendEvent(g, &move);
+        }
+        {
+            QMouseEvent release(QEvent::MouseButtonRelease, b, g->mapToGlobal(b), Qt::LeftButton,
+                                Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(g, &release);
+        }
+        return 1;
+    }
+    if (strcmp(action, "title") == 0) {
+        if (!k->headed) {
+            say(err, err_size, QByteArray("block `") + id + "` has `header: false`, so it has no title bar");
+            return 0;
+        }
+        /* on the title's own text: a label takes no press, so it reaches the bar */
+        on = k->titleLabel;
+    } else if (strcmp(action, "link") == 0) {
         QTextBrowser *tb = qobject_cast<QTextBrowser *>(k->body);
         if (!tb) {
             say(err, err_size, QByteArray("block `") + id + "` is not markdown, so it has no links");
@@ -6041,7 +6147,7 @@ extern "C" int gb_qt_block_press(void *window, const char *name, const char *id,
         return 1;
     } else if (strcmp(action, "click") != 0) {
         say(err, err_size, QByteArray("`") + action + "` is not a block action; "
-                           "the actions are click, collapse and link");
+                           "the actions are click, collapse, link, title and resize");
         return 0;
     }
     QMouseEvent press(QEvent::MouseButtonPress, QPointF(at), on->mapToGlobal(QPointF(at)),

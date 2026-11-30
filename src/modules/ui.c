@@ -7564,6 +7564,9 @@ static Value qt_eval_call(AstExpr *expr) {
                 record_set(&r, "visible", value_bool(info[i].visible));
                 record_set(&r, "collapsed", value_bool(info[i].collapsed));
                 record_set(&r, "covers", value_bool(info[i].covers));
+                if (info[i].max_height > 0) {
+                    record_set(&r, "max_height", value_number((double)info[i].max_height));
+                }
                 record_set(&r, "tone", value_string(info[i].tone ? info[i].tone : "plain"));
                 if (info[i].align) {
                     /* how each column is drawn, asked of Qt, as ui.alignment is */
@@ -7592,7 +7595,7 @@ static Value qt_eval_call(AstExpr *expr) {
         QtNameSet owned = { NULL, 0, 0 };     /* every string made here, freed at the end */
         int ok = 1;
         static const char *const fields[] = { "id", "line", "kind", "content",
-            "title", "max_height", "collapsed", "covers", "header", "tone", NULL };
+            "title", "max_height", "collapsed", "covers", "header", "tone", "resizable", NULL };
         static const char *const kinds[] = { "text", "table", "image", "markdown", NULL };
         static const char *const tones[] = GB_UI_BLOCK_TONES;
         for (size_t i = 0; ok && i < count; i++) {
@@ -7618,7 +7621,7 @@ static Value qt_eval_call(AstExpr *expr) {
                     snprintf(message, sizeof(message),
                              "ui.blocks: %s has a field `%s`%s%s%s; a block has "
                              "id, line, kind, content, title, max_height, collapsed, "
-                             "covers, header and tone", where, fname, near ? " -- did you mean `" : "",
+                             "covers, header, tone and resizable", where, fname, near ? " -- did you mean `" : "",
                              near ? near : "", near ? "`?" : "");
                     ok = 0;
                 }
@@ -7707,8 +7710,8 @@ static Value qt_eval_call(AstExpr *expr) {
                 }
                 it->max_height = (int)m;
             }
-            const char *flags[3] = { "collapsed", "covers", "header" };
-            for (int k = 0; ok && k < 3; k++) {
+            const char *flags[4] = { "collapsed", "covers", "header", "resizable" };
+            for (int k = 0; ok && k < 4; k++) {
                 RecordField *fb = record_find(v, flags[k]);
                 if (fb && fb->value) {
                     if (fb->value->kind != VALUE_BOOL) {
@@ -7719,7 +7722,8 @@ static Value qt_eval_call(AstExpr *expr) {
                     }
                     if (k == 0) { it->collapsed = fb->value->as.boolean; }
                     else if (k == 1) { it->covers = fb->value->as.boolean; }
-                    else { it->no_header = !fb->value->as.boolean; }
+                    else if (k == 2) { it->no_header = !fb->value->as.boolean; }
+                    else { it->resizable = fb->value->as.boolean; }
                 }
             }
             if (!ok) { break; }
@@ -8066,7 +8070,7 @@ static Value qt_eval_call(AstExpr *expr) {
     if (CALL_IS(expr, block_press)) {
         if (argc != 4 && argc != 5) {
             qt_raise("ui.block_press expects a window, a `source`'s name, a "
-                     "block's id, an action (click, collapse or link) and, for "
+                     "block's id, an action (click, collapse, link, title or resize) and, for "
                      "a link, its target");
             return value_null();
         }

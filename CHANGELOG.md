@@ -30,6 +30,9 @@ reader sees.
   the theme's accent or new optional `error` colour, and tints its
   background slightly. Read back by `ui.blocks(win, part)`. And a table
   block's column may be `{ name, align }`, `align` read back as Qt draws it.
+  A block's title bar raises the `block` event as `title`, and
+  `resizable: true` gives a block a grip the user drags taller, `resize`
+  said on release and the chosen `max_height` read back.
 - **`spawn` in a kernel's chunk, and `vars`** (2026-11-29, increment 3): an
   actor re-reads a file the kernel keeps of the session's declarations and
   loads. Before this, a chunk whose path was a real document spawned from
