@@ -1052,7 +1052,8 @@ static int qt_cell_text(const char *fn, int row, int column, char **text) {
     }
     args[0] = value_number(row);
     args[1] = value_number(column);
-    Value result = invoke_function(def->stmt, args, 2, NULL);
+    /* a column below 0 asks a row's name, of a function taking the row */
+    Value result = invoke_function(def->stmt, args, column < 0 ? 1 : 2, NULL);
 
     int ok = 1;
     if (runtime_stopped || error_generation != before_gen) {
@@ -7587,10 +7588,21 @@ static Value qt_eval_call(AstExpr *expr) {
                     }
                     record_set(&r, "align", al);
                 }
+                if (info[i].row_names) {
+                    /* the row header as Qt draws it, its first rows */
+                    Value rn = value_array(NULL, 0);
+                    char *p = info[i].row_names;
+                    for (char *end; (end = strchr(p, '\x1f')) != NULL; p = end + 1) {
+                        *end = '\0';
+                        rn = append_to_array_value(rn, value_string(p), 0);
+                    }
+                    record_set(&r, "row_names", rn);
+                }
                 free(info[i].id);
                 free(info[i].kind);
                 free(info[i].tone);
                 free(info[i].align);
+                free(info[i].row_names);
                 out = append_to_array_value(out, r, 0);
             }
             return out;
@@ -7811,19 +7823,62 @@ static Value qt_eval_call(AstExpr *expr) {
                     ok = 0;
                     break;
                 }
+                /* THE ROW HEADER (Studio's ask, 2026-11-30): numbers 1..n,
+                   or the names a built table's `row_names` gives one a row,
+                   or an asking table's `ask_row_name` answers (row, from 0)
+                   -- Studio's tall view puts the field names there */
+                RecordField *frn = c->kind == VALUE_RECORD ? record_find(c, "row_names") : NULL;
+                RecordField *far = c->kind == VALUE_RECORD ? record_find(c, "ask_row_name") : NULL;
+                if (frn && fa) {
+                    snprintf(message, sizeof(message), "ui.blocks: %s asks for its cells, so it asks "
+                             "for its rows' names too: `ask_row_name`, not `row_names`", where);
+                    ok = 0;
+                    break;
+                }
+                if (far && !fa) {
+                    snprintf(message, sizeof(message), "ui.blocks: %s holds its rows, so it holds "
+                             "their names too: `row_names`, not `ask_row_name`", where);
+                    ok = 0;
+                    break;
+                }
                 if (fa) {
-                    Value *f = fa->value;
-                    if (!f || f->kind != VALUE_FUNCTION) {
-                        snprintf(message, sizeof(message), "ui.blocks: %s's `ask` is the function "
-                                 "asked for each cell (row, column, from 0)", where);
-                        ok = 0;
-                        break;
+                    const char *names[2] = { "ask", "ask_row_name" };
+                    Value *fns[2] = { fa->value, far ? far->value : NULL };
+                    const char *kept[2] = { NULL, NULL };
+                    for (int w = 0; ok && w < 2; w++) {
+                        Value *f = fns[w];
+                        if (w == 1 && !far) {
+                            break;
+                        }
+                        if (!f || f->kind != VALUE_FUNCTION) {
+                            snprintf(message, sizeof(message), "ui.blocks: %s's `%s` is the function "
+                                     "asked for %s", where, names[w],
+                                     w ? "each row's name (row, from 0)" : "each cell (row, column, from 0)");
+                            ok = 0;
+                            break;
+                        }
+                        if (f->as.function.context) {
+                            snprintf(message, sizeof(message), "ui.blocks: %s's `%s` cannot be a bound "
+                                     "function: it is kept by NAME, so the context would be dropped -- pass "
+                                     "the plain function", where, names[w]);
+                            ok = 0;
+                            break;
+                        }
+                        char *name = NULL;
+                        if (f->as.function.library && f->as.function.library[0]) {
+                            size_t len = strlen(f->as.function.library) + strlen(f->as.function.name) + 2;
+                            name = malloc(len);
+                            if (!name) {
+                                abort();
+                            }
+                            snprintf(name, len, "%s.%s", f->as.function.library, f->as.function.name);
+                        } else {
+                            name = copy_string(f->as.function.name);
+                        }
+                        qt_names_add(&owned, name);
+                        kept[w] = name;
                     }
-                    if (f->as.function.context) {
-                        snprintf(message, sizeof(message), "ui.blocks: %s's `ask` cannot be a bound "
-                                 "function: it is kept by NAME, so the context would be dropped -- pass "
-                                 "the plain function", where);
-                        ok = 0;
+                    if (!ok) {
                         break;
                     }
                     double cnt = fn && fn->value && fn->value->kind == VALUE_NUMBER ? fn->value->as.num.value : -1;
@@ -7833,19 +7888,8 @@ static Value qt_eval_call(AstExpr *expr) {
                         ok = 0;
                         break;
                     }
-                    char *name = NULL;
-                    if (f->as.function.library && f->as.function.library[0]) {
-                        size_t len = strlen(f->as.function.library) + strlen(f->as.function.name) + 2;
-                        name = malloc(len);
-                        if (!name) {
-                            abort();
-                        }
-                        snprintf(name, len, "%s.%s", f->as.function.library, f->as.function.name);
-                    } else {
-                        name = copy_string(f->as.function.name);
-                    }
-                    qt_names_add(&owned, name);
-                    it->ask = name;
+                    it->ask = kept[0];
+                    it->ask_row_name = kept[1];
                     it->rows = (int)cnt;
                 } else if (fn) {
                     snprintf(message, sizeof(message), "ui.blocks: %s has a `count` and no `ask`; a "
@@ -7942,6 +7986,35 @@ static Value qt_eval_call(AstExpr *expr) {
                         qt_names_add(&owned, text);
                         cells[r * ncols + k] = text;
                     }
+                }
+                if (!ok) {
+                    break;
+                }
+                if (frn) {
+                    Value *rn = frn->value;
+                    size_t have = rn && rn->kind == VALUE_ARRAY && rn->as.array.store
+                                      ? rn->as.array.store->count : 0;
+                    if (!rn || rn->kind != VALUE_ARRAY || have != nrows) {
+                        if (!rn || rn->kind != VALUE_ARRAY) {
+                            snprintf(message, sizeof(message), "ui.blocks: %s's `row_names` is an "
+                                     "array with one name a row", where);
+                        } else {
+                            snprintf(message, sizeof(message), "ui.blocks: %s's `row_names` has %zu "
+                                     "names for %zu rows; it takes one a row", where, have, nrows);
+                        }
+                        ok = 0;
+                        break;
+                    }
+                    const char **rnames = calloc(shown + 1, sizeof(char *));
+                    qt_names_add(&owned, (const char *)rnames);
+                    for (size_t r = 0; r < shown; r++) {
+                        Value t = builtin_string_value(value_copy(rn->as.array.store->items[r]));
+                        char *text = copy_string(t.kind == VALUE_STRING ? t.as.string : "");
+                        value_free(t);
+                        qt_names_add(&owned, text);
+                        rnames[r] = text;
+                    }
+                    it->row_names = rnames;
                 }
                 it->columns = (int)ncols;
                 if (!fa) {

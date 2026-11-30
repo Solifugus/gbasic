@@ -71,6 +71,8 @@ typedef void (*GbUiInvokeFn)(const char *handler);
  * position a model has to take because `data()` is called during a PAINT and
  * there is nothing sensible to unwind into. */
 typedef int (*GbUiCellFn)(const char *fn, int row, int column, char **text);
+/* A `column` below 0 asks for ROW `row`'s name instead, of a function taking
+ * the row alone (a table block's `ask_row_name`). */
 
 /* A WINDOW HAS CLOSED, and gBASIC's own registry has to learn about it. The
  * backend cannot do that bookkeeping itself: which declaration a window came
@@ -115,6 +117,9 @@ typedef struct {
     const char *ask;           /* an asking table's cell function ("name" or "lib.name"),
                                   `rows` its count and `cells` its column names only;
                                   NULL for a table that holds its rows */
+    const char *const *row_names; /* a table's row header, one a row shown; NULL: 1..n */
+    const char *ask_row_name;  /* an asking table's row-name function, as `ask` is
+                                  kept; NULL: 1..n */
 } GbUiBlockItem;
 
 /* A block's tones (Studio's ask, 2026-11-30): how it is set apart from the
@@ -130,6 +135,8 @@ typedef struct {
     char *tone;                /* as set; NULL for a backend that keeps none */
     char *align;               /* a table's columns as drawn, "left,right,..."; NULL otherwise */
     int max_height;            /* as it is now: a resizable block's is the user's */
+    char *row_names;           /* a table's row header as drawn, its first 20 rows,
+                                  each ended by \x1f; NULL otherwise */
 } GbUiBlockInfo;
 
 /* The modifier bits `scroll` takes, so a caller does not depend on Qt's

@@ -41,6 +41,12 @@ function cell_of(row, column)
     return "r" + string(row) + "c" + string(column)
 end function
 
+' an asking table block's row names, each ask counted
+function name_of(row)
+    g.named = g.named + 1
+    return "field " + string(row)
+end function
+
 function one_block(id)
     for each b in ui.blocks(nb, "ed")
         if b.id = id then
@@ -76,7 +82,7 @@ function all_tones()
 end function
 
 program main(args)
-    g = { checks: 0, bad: 0, events: [], asked: 0 }
+    g = { checks: 0, bad: 0, events: [], asked: 0, named: 0 }
     if not ui.can_display() then
         print "NODISPLAY"
         return
@@ -180,7 +186,7 @@ program main(args)
     check("a block with no header has no title bar to press", contains(error.message, "`header: false`, so it has no title bar"), true)
     error.clear()
     ui.block_press(nb, "ed", "t", "titel")
-    check("an action that is not one names them all", contains(error.message, "the actions are click, collapse, link, title and resize"), true)
+    check("an action that is not one names them all", contains(error.message, "the actions are click, collapse, link, title, resize and corner"), true)
     error.clear()
     on error stop
 
@@ -253,6 +259,67 @@ program main(args)
     error.clear()
     ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], rows: [[1]], count: 1 } }])
     check("a count with no ask", contains(error.message, "has a `count` and no `ask`"), true)
+    error.clear()
+    on error stop
+
+    print ""
+    print "-- the row header and the corner (Studio's tall view)"
+    ui.blocks(nb, "ed", [{ id: "t", line: 3, kind: "table", content: rates },
+                         { id: "p", line: 5, kind: "text", content: "prose" }])
+    check("a table's rows are numbered from 1, as Qt draws them", one_block("t").row_names, ["1", "2"])
+    check("a text block has no row header", has(one_block("p"), "row_names"), false)
+    g.events = []
+    ui.block_press(nb, "ed", "t", "corner")
+    check("a press on the corner is a corner event", g.events, ["t:corner"])
+    named = { columns: rates.columns, rows: rates.rows, row_names: ["first", {date}"2027-01-03"] }
+    ui.blocks(nb, "ed", [{ id: "t", line: 3, kind: "table", content: named }])
+    check("row_names name the rows, each through string()", one_block("t").row_names, ["first", "2027-01-03"])
+    g.events = []
+    ui.block_press(nb, "ed", "t", "corner")
+    check("a named table has its corner too", g.events, ["t:corner"])
+    ui.blocks(nb, "ed", [{ id: "t", line: 3, kind: "table", content: { columns: rates.columns, rows: rates.rows, row_names: ["a", "b"] } }])
+    check("names changed on a kept id are drawn anew", one_block("t").row_names, ["a", "b"])
+    ui.blocks(nb, "ed", [{ id: "t", line: 3, kind: "table", content: rates }])
+    check("and taken away, the rows are numbered again", one_block("t").row_names, ["1", "2"])
+    big = []
+    for i = 1 to 1001
+        append(big, [i])
+    next
+    ui.blocks(nb, "ed", [{ id: "big", line: 3, kind: "table", content: { columns: ["n"], rows: big } }])
+    check("past 1000 rows, the rows shown are numbered", one_block("big").row_names[19], "20")
+    g.named = 0
+    g.asked = 0
+    ui.blocks(nb, "ed", [{ id: "q", line: 2, kind: "table", max_height: 200,
+                           content: { columns: ["v"], count: 1000000, ask: cell_of, ask_row_name: name_of } }])
+    shot = ui.capture(nb, join_path(dir, "asknames.png"), { part: "ed" })
+    check("an asking table's rows are named by its ask_row_name", slice(one_block("q").row_names, 0, 3), ["field 0", "field 1", "field 2"])
+    g.named = 0
+    shot = ui.capture(nb, join_path(dir, "asknames2.png"), { part: "ed" })
+    check("a million rows, and only the names shown are asked for", g.named > 0 and g.named < 500, true)
+    ui.blocks(nb, "ed", [{ id: "q", line: 2, kind: "table", content: { columns: ["v"], count: 3, ask: cell_of } }])
+    check("an asking table without one numbers its rows", one_block("q").row_names, ["1", "2", "3"])
+    g.events = []
+    ui.block_press(nb, "ed", "q", "corner")
+    check("an asking table has its corner too", g.events, ["q:corner"])
+    ui.blocks(nb, "ed", [{ id: "p", line: 5, kind: "text", content: "prose" }])
+    on error goto next
+    ui.block_press(nb, "ed", "p", "corner")
+    check("a text block has no corner", contains(error.message, "block `p` is not a table, so it has no corner"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], rows: [[1], [2]], row_names: ["one"] } }])
+    check("row_names short of the rows", contains(error.message, "`row_names` has 1 names for 2 rows; it takes one a row"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], rows: [[1]], row_names: "one" } }])
+    check("row_names not an array", contains(error.message, "`row_names` is an array with one name a row"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], count: 1, ask: cell_of, row_names: ["one"] } }])
+    check("an asking table given row_names", contains(error.message, "so it asks for its rows' names too: `ask_row_name`"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], rows: [[1]], ask_row_name: name_of } }])
+    check("a held table given ask_row_name", contains(error.message, "so it holds their names too: `row_names`"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], count: 1, ask: cell_of, ask_row_name: "name_of" } }])
+    check("ask_row_name as text, not the function", contains(error.message, "`ask_row_name` is the function asked for each row's name"), true)
     error.clear()
     on error stop
 

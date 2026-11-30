@@ -40,7 +40,11 @@
 #     dragged, clamped at 20, `resize` on release); a table block that asks
 #     for its cells (a million rows, under 500 asked, counted by the asking
 #     function; a resend re-asks at the new count; a library's function, seen
-#     answering on stdout by the runner; refusals). Floor 42 checks. Pixels, on pictures with no theme
+#     answering on stdout by the runner; refusals); the row header (rows
+#     numbered from 1, `row_names`, an asking table's `ask_row_name` asked
+#     only for the names shown, read back as Qt draws them) and the corner's
+#     `corner` event, a real press on Qt's corner button. Floor 60 checks.
+#     Pixels, on pictures with no theme
 #     and in a dark and a light theme record: a bar down each toned block's
 #     edge as tall as Qt says, none on the plain block, the output bar the
 #     theme's accent and the error bar its `error` (else #c94f4f), each body
@@ -226,7 +230,7 @@ fi
 printf 'TIER [C] tones\n'
 mkdir -p "$work/tone"
 tone_ran=0
-run_fixture tone_test 42 "$work/tone" && tone_ran=1
+run_fixture tone_test 60 "$work/tone" && tone_ran=1
 # an asking block's `ask` from a library is found by its library: its own
 # function says so on stdout, since an unfound one only draws empty cells
 if [ "$tone_ran" = 1 ]; then

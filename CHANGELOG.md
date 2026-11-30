@@ -34,7 +34,10 @@ reader sees.
   `resizable: true` gives a block a grip the user drags taller, `resize`
   said on release and the chosen `max_height` read back. A table block may
   ask for its cells, `{ columns, count, ask }`, as a `table x to ask` part
-  does: only what is shown is asked for.
+  does: only what is shown is asked for. A table block numbers its rows
+  down the left, or names them (`row_names`, or an asking table's
+  `ask_row_name`), and its corner raises the `block` event as `corner`, for
+  Studio's wide and tall views.
 - **`spawn` in a kernel's chunk, and `vars`** (2026-11-29, increment 3): an
   actor re-reads a file the kernel keeps of the session's declarations and
   loads. Before this, a chunk whose path was a real document spawned from

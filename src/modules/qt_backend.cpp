@@ -573,6 +573,9 @@ protected:
 class GbQtAskModel : public QAbstractTableModel {
 public:
     QByteArray cell_fn;
+    /* A ROW'S NAME, asked as a cell is (a block's `ask_row_name`); empty,
+       the row header numbers the rows from 1 as Qt's own does */
+    QByteArray row_fn;
     QStringList headers;
     int rows = 0;
     /* A COLUMN'S DECLARED ALIGNMENT (`align:`), answered for
@@ -588,6 +591,15 @@ public:
     }
     QVariant headerData(int section, Qt::Orientation o,
                         int role) const override {
+        if (role == Qt::DisplayRole && o == Qt::Vertical && !row_fn.isEmpty() && g_cell) {
+            char *text = nullptr;
+            if (!g_cell(row_fn.constData(), section, -1, &text)) {
+                return QVariant();
+            }
+            QString out = QString::fromUtf8(text ? text : "");
+            free(text);
+            return out;
+        }
         if (role != Qt::DisplayRole || o != Qt::Horizontal) {
             return QAbstractTableModel::headerData(section, o, role);
         }
@@ -5650,6 +5662,7 @@ static QByteArray block_key(const GbUiBlockItem *it, QByteArray *image_bytes) {
         /* the function and the columns, not the count: a new count keeps the
            widget (and where it is scrolled) and asks again */
         key += "ask:"; key += it->ask; key += '\x1f';
+        key += "rowask:"; key += it->ask_row_name ? it->ask_row_name : ""; key += '\x1f';
         for (int c = 0; c < it->columns; c++) {
             key += it->cells[c]; key += '\x1e';
         }
@@ -5660,6 +5673,10 @@ static QByteArray block_key(const GbUiBlockItem *it, QByteArray *image_bytes) {
         int n = it->columns * (it->rows + 1);
         for (int i = 0; i < n; i++) {
             key += it->cells[i]; key += '\x1e';
+        }
+        key += '\x1f';
+        for (int r = 0; it->row_names && r < it->rows; r++) {
+            key += it->row_names[r]; key += '\x1e';
         }
     } else if (strcmp(it->kind, "image") == 0 && !it->image_bytes) {
         QFile f(QString::fromUtf8(it->text));
@@ -5713,6 +5730,26 @@ static QImage block_image(const QByteArray &bytes, const char *format,
     QImage img;
     img.loadFromData(bytes);
     return img;
+}
+
+/* A TABLE BLOCK'S ROW HEADER AND CORNER (Studio's ask, 2026-11-30, Matthew's
+ * choice (a)): the rows numbered, or named, down the left, and the button
+ * where the two headers meet raising the block event as "corner" -- Studio
+ * turns a table between wide and tall with it, transposing it itself. Qt's
+ * corner selects everything; that is taken off, since a press now means the
+ * other thing. The button is the view's one QAbstractButton (Qt's private
+ * QTableCornerButton): found by that rather than by its class name. */
+static void block_table_corner(GbQtSourceEdit *e, GbQtBlock *k, QTableView *t) {
+    t->verticalHeader()->setVisible(true);
+    t->setCornerButtonEnabled(true);
+    QAbstractButton *corner = t->findChild<QAbstractButton *>(QString(), Qt::FindDirectChildrenOnly);
+    if (!corner) {
+        return;
+    }
+    QObject::disconnect(corner, nullptr, t, nullptr);
+    QObject::connect(corner, &QAbstractButton::clicked, e,
+                     [e, id = k->id]() { e->fireBlock(id, "corner", QString()); });
+    corner->setObjectName("gb_block_corner");
 }
 
 /* One block's widget: a header (the collapse control and the title) over a
@@ -5781,18 +5818,21 @@ static bool block_build(GbQtSourceEdit *e, GbQtBlock *k, const GbUiBlockItem *it
             }
         }
         m->rows = it->rows;
+        if (it->ask_row_name) {
+            m->row_fn = QByteArray(it->ask_row_name);
+        }
         t->setModel(m);
         t->setEditTriggers(QAbstractItemView::NoEditTriggers);
         t->setSortingEnabled(false);
         t->setFrameShape(QFrame::NoFrame);
-        t->verticalHeader()->setVisible(false);
+        block_table_corner(e, k, t);
         body = t;
     } else if (strcmp(it->kind, "table") == 0) {
         QTableWidget *t = new QTableWidget(it->rows + (it->more_rows > 0 ? 1 : 0),
                                            it->columns, frame);
         t->setEditTriggers(QAbstractItemView::NoEditTriggers);
         t->setFrameShape(QFrame::NoFrame);
-        t->verticalHeader()->setVisible(false);
+        block_table_corner(e, k, t);
         QStringList heads;
         for (int c = 0; c < it->columns; c++) {
             heads << QString::fromUtf8(it->cells[c]);
@@ -5804,8 +5844,19 @@ static bool block_build(GbQtSourceEdit *e, GbQtBlock *k, const GbUiBlockItem *it
                                      QString::fromUtf8(it->cells[(r + 1) * it->columns + c])));
             }
         }
+        if (it->row_names) {
+            QStringList names;
+            for (int r = 0; r < it->rows; r++) {
+                names << QString::fromUtf8(it->row_names[r]);
+            }
+            t->setVerticalHeaderLabels(names);
+        }
         if (it->more_rows > 0) {
-            t->setSpan(it->rows, 0, 1, qMax(1, it->columns));
+            /* the note is not a row, so it has no number or name */
+            t->setVerticalHeaderItem(it->rows, new QTableWidgetItem(QString()));
+            if (it->columns > 1) {   /* Qt warns on a span of one cell */
+                t->setSpan(it->rows, 0, 1, it->columns);
+            }
             t->setItem(it->rows, 0, new QTableWidgetItem(
                 QString("%1 more row%2 not shown").arg(it->more_rows).arg(it->more_rows == 1 ? "" : "s")));
         }
@@ -6010,6 +6061,13 @@ extern "C" int gb_qt_blocks_get(void *window, const char *name,
                 al += alignment_text(v.isValid() ? v.toInt() : 0);
             }
             out[n].align = dup_qbytes(al);
+            /* the row header as Qt draws it: what its model answers */
+            QByteArray rn;
+            for (int r = 0; m && r < m->rowCount() && r < 20; r++) {
+                rn += m->headerData(r, Qt::Vertical, Qt::DisplayRole).toString().toUtf8();
+                rn += '\x1f';
+            }
+            out[n].row_names = dup_qbytes(rn);
         }
         out[n].covers = k->covers ? 1 : 0;
         out[n].max_height = k->maxHeight;
@@ -6177,7 +6235,15 @@ extern "C" int gb_qt_block_press(void *window, const char *name, const char *id,
         }
         return 1;
     }
-    if (strcmp(action, "title") == 0) {
+    if (strcmp(action, "corner") == 0) {
+        QAbstractButton *corner = k->body ? k->body->findChild<QAbstractButton *>("gb_block_corner") : nullptr;
+        if (!corner) {
+            say(err, err_size, QByteArray("block `") + id + "` is not a table, so it has no corner");
+            return 0;
+        }
+        on = corner;
+        at = corner->rect().center();
+    } else if (strcmp(action, "title") == 0) {
         if (!k->headed) {
             say(err, err_size, QByteArray("block `") + id + "` has `header: false`, so it has no title bar");
             return 0;
@@ -6198,7 +6264,7 @@ extern "C" int gb_qt_block_press(void *window, const char *name, const char *id,
         return 1;
     } else if (strcmp(action, "click") != 0) {
         say(err, err_size, QByteArray("`") + action + "` is not a block action; "
-                           "the actions are click, collapse, link, title and resize");
+                           "the actions are click, collapse, link, title, resize and corner");
         return 0;
     }
     QMouseEvent press(QEvent::MouseButtonPress, QPointF(at), on->mapToGlobal(QPointF(at)),
