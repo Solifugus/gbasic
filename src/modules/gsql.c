@@ -2373,10 +2373,128 @@ static Value gsql_eval_wait_for_owner(AstExpr *expr) {
  * with; "any" where an expression could be several). The columns of a table
  * are `db.columns("select * from t")`. A statement that returns no rows has
  * no columns and is refused (STATE). */
+/* --- the catalog: what the database holds, as ODBC answers it -------------
+ *
+ * `db.tables()`, `db.columns({ table })`, `db.primary_keys({ table })`,
+ * `db.foreign_keys({ table, referenced_table })`, `db.indexes({ table })`
+ * (2026-11-29, Studio's schema browser): ODBC's catalog calls, with its
+ * result columns under its names (src/gsql/sql_path.c catalog_sql), so one
+ * program reads a G-SQL and an ODBC database alike. The options are ODBC's;
+ * `catalog` and `schema` are taken only absent (a G-SQL database has
+ * neither), and no option is every table. */
+static Value gsql_catalog_call(AstExpr *expr, GsqlConnectionValue *c, const char *verb, const char *mode,
+                               Value options) {
+    char msg[400];
+    Value path = value_record(NULL, 0);
+    record_set(&path, "mode", value_string(mode));
+    if (options.kind == VALUE_RECORD) {
+        for (size_t i = 0; i < options.as.record.count; i++) {
+            const char *name = options.as.record.fields[i].name;
+            Value *v = options.as.record.fields[i].value;
+            int absent = v->kind == VALUE_NULL || v->kind == VALUE_UNKNOWN;
+            int is_ref = strcmp(name, "referenced_table") == 0;
+            if (strcmp(name, "table") == 0 || (is_ref && strcmp(mode, "foreign_keys") == 0)) {
+                if (absent) {
+                    continue;
+                }
+                if (v->kind != VALUE_STRING || memchr(v->as.string, 0, string_length(v->as.string))) {
+                    snprintf(msg, sizeof msg, "gsql.%s: `%s` is a table's name, as text", verb, name);
+                    value_free(path);
+                    value_free(options);
+                    gsql_module_refuse(msg);
+                    return value_null();
+                }
+                record_set(&path, name, value_string(v->as.string));
+            } else if (strcmp(name, "catalog") == 0 || strcmp(name, "schema") == 0 ||
+                       strcmp(name, "referenced_catalog") == 0 || strcmp(name, "referenced_schema") == 0) {
+                if (!absent) {
+                    snprintf(msg, sizeof msg, "gsql.%s: a G-SQL database has no %s; leave `%s` out", verb,
+                             strstr(name, "catalog") ? "catalog" : "schema", name);
+                    value_free(path);
+                    value_free(options);
+                    gsql_module_refuse(msg);
+                    return value_null();
+                }
+            } else {
+                snprintf(msg, sizeof msg, "gsql.%s: unknown option '%s' (the options are: table%s, and "
+                         "catalog and schema left out)", verb, name,
+                         strcmp(mode, "foreign_keys") == 0 ? ", referenced_table" : "");
+                value_free(path);
+                value_free(options);
+                gsql_module_refuse(msg);
+                return value_null();
+            }
+        }
+    } else if (options.kind != VALUE_NULL && options.kind != VALUE_UNKNOWN) {
+        snprintf(msg, sizeof msg, "gsql.%s takes its options as a record, such as { table: \"invoice\" }, not %s",
+                 verb, value_kind_name(options.kind));
+        value_free(path);
+        value_free(options);
+        gsql_module_refuse(msg);
+        return value_null();
+    }
+    value_free(options);
+    (void)expr;
+    Value body = value_record(NULL, 0);
+    record_set(&body, "path", path);
+    record_set(&body, "batch", value_number_exact(GSQL_MODULE_BATCH));
+    struct GsqlRows *r = gsql_rows_begin_ex(c, verb, copy_string(""), body, "a catalog call", NULL);
+    if (!r) {
+        return value_null();
+    }
+    Value rows = value_array(NULL, 0), row;
+    while (gsql_rows_next(r, &row)) {
+        /* a NULL here is "there is none" (no catalog, no default), which is
+           `nothing`, as ODBC's catalog answers it; G-SQL reads a NULL as
+           unknown everywhere else */
+        for (size_t i = 0; row.kind == VALUE_RECORD && i < row.as.record.count; i++) {
+            if (row.as.record.fields[i].value->kind == VALUE_UNKNOWN) {
+                char *name = copy_string(row.as.record.fields[i].name);
+                record_set(&row, name, value_null());
+                free(name);
+            }
+        }
+        Value grown = append_to_array_ref(&rows, row, 0);
+        value_free(grown);
+    }
+    gsql_rows_end(r);
+    if (error_action_pending()) {
+        value_free(rows);
+        return value_null();
+    }
+    return rows;
+}
+
+/* tables, primary_keys, foreign_keys, indexes: a connection and optionally
+ * the options record */
+static Value gsql_eval_catalog(AstExpr *expr, const char *verb, const char *mode) {
+    size_t argc = expr->as.call.args.count;
+    if (argc < 1 || argc > 2) {
+        char msg[200];
+        snprintf(msg, sizeof msg, "gsql.%s expects a connection and optionally { table: ... }", verb);
+        gsql_module_refuse(msg);
+        return value_null();
+    }
+    GsqlConnectionValue *c = gsql_connection_arg(expr, verb);
+    if (!c) {
+        return value_null();
+    }
+    Value options = value_null();
+    if (argc == 2) {
+        options = eval_expr(expr->as.call.args.items[1]);
+        if (error_action_pending()) {
+            value_free(options);
+            return value_null();
+        }
+    }
+    return gsql_catalog_call(expr, c, verb, mode, options);
+}
+
 static Value gsql_eval_columns(AstExpr *expr) {
     size_t argc = expr->as.call.args.count;
     if (argc < 2 || argc > 3) {
-        gsql_module_refuse("gsql.columns expects a connection, a query, and optionally its parameters");
+        gsql_module_refuse("gsql.columns expects a connection, a query, and optionally its parameters; or a "
+                           "connection and { table: ... }, for the catalog's columns");
         return value_null();
     }
     GsqlConnectionValue *c = gsql_connection_arg(expr, "columns");
@@ -2387,6 +2505,10 @@ static Value gsql_eval_columns(AstExpr *expr) {
     if (error_action_pending()) {
         value_free(text);
         return value_null();
+    }
+    /* a record is the catalog's question (ODBC's columns), text a query's */
+    if (text.kind == VALUE_RECORD && argc == 2) {
+        return gsql_catalog_call(expr, c, "columns", "columns", text);
     }
     char *sql;
     Value body;
@@ -4568,6 +4690,10 @@ static Value gsql_eval_call(AstExpr *expr) {
     if (CALL_IS(expr, exec)) return gsql_eval_exec(expr);
     if (CALL_IS(expr, insert)) return gsql_eval_insert(expr);
     if (CALL_IS(expr, columns)) return gsql_eval_columns(expr);
+    if (CALL_IS(expr, tables)) return gsql_eval_catalog(expr, "tables", "tables");
+    if (CALL_IS(expr, primary_keys)) return gsql_eval_catalog(expr, "primary_keys", "pkeys");
+    if (CALL_IS(expr, foreign_keys)) return gsql_eval_catalog(expr, "foreign_keys", "foreign_keys");
+    if (CALL_IS(expr, indexes)) return gsql_eval_catalog(expr, "indexes", "indexes");
     if (CALL_IS(expr, wait_for_owner)) return gsql_eval_wait_for_owner(expr);
     if (CALL_IS(expr, on)) return gsql_eval_on(expr);
     if (CALL_IS(expr, begin)) return gsql_eval_simple(expr, "begin", GSQL_M_BEGIN);

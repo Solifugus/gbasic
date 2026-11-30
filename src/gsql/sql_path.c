@@ -312,6 +312,7 @@ typedef struct {
     char *refcols[PATH_MAX_COLS];   /* the parent's, in the same order; none: its primary key */
     size_t nref;
     int bound;
+    int cascade;       /* ON DELETE CASCADE */
 } PathFk;
 
 typedef struct {
@@ -365,6 +366,9 @@ static int fk_each(void *ctx, const char *name) {
         if (bd) {
             v3_read_bool(bd->v, bd->vlen, &k->bound);
         }
+        char *od = field_text(f, n, "on_delete");
+        k->cascade = od && strcmp(od, "cascade") == 0;
+        free(od);
         table = ref = NULL;
     }
     free(table);
@@ -473,6 +477,300 @@ static void fkeys_sql(const FkList *l, GsqlBuf *b) {
             put(b, " AS \"bound\"");
         }
     }
+}
+
+/* ---- the catalog (2026-11-29, Studio's schema browser) --------------
+ *
+ * What the database holds, as ODBC's catalog calls answer it: the same result
+ * columns under the same names (TABLE_NAME, COLUMN_NAME, KEY_SEQ, ...), so a
+ * program -- or Studio's browser -- reads a G-SQL database and an ODBC one with
+ * one code. Built as a statement of literal rows, as `fkeys` is, so the rows
+ * come back by the ordinary path. A NULL is unknown; TABLE_CAT and TABLE_SCHEM
+ * are always NULL (a G-SQL database has neither). */
+
+typedef struct {
+    GsqlBuf *b;
+    const char *const *names;
+    size_t rows, cell;
+} Cat;
+
+static void cat_text_lit(GsqlBuf *b, const char *s) {
+    put(b, "'");
+    for (const char *c = s; *c; c++) {
+        v3_put(b, c, 1);
+        if (*c == '\'') {
+            v3_put(b, "'", 1);
+        }
+    }
+    put(b, "'");
+}
+
+static void cat_row(Cat *c) {
+    put(c->b, c->rows ? " UNION ALL SELECT " : "SELECT ");
+    c->rows++;
+    c->cell = 0;
+}
+
+static void cat_named(Cat *c) {
+    if (c->rows == 1) {
+        put(c->b, " AS ");
+        put_name(c->b, c->names[c->cell]);
+    }
+    c->cell++;
+}
+
+static void cat_sep(Cat *c) {
+    if (c->cell) {
+        put(c->b, ", ");
+    }
+}
+
+static void cat_text(Cat *c, const char *s) {
+    cat_sep(c);
+    if (s) {
+        cat_text_lit(c->b, s);
+    } else {
+        put(c->b, "NULL");
+    }
+    cat_named(c);
+}
+
+static void cat_int(Cat *c, long v) {
+    char n[32];
+    snprintf(n, sizeof n, "%ld", v);
+    cat_sep(c);
+    put(c->b, n);
+    cat_named(c);
+}
+
+/* no rows: the columns still named, so a program reads the same fields */
+static void cat_end(Cat *c) {
+    if (c->rows) {
+        return;
+    }
+    put(c->b, "SELECT ");
+    for (size_t i = 0; c->names[i]; i++) {
+        put(c->b, i ? ", NULL AS " : "NULL AS ");
+        put_name(c->b, c->names[i]);
+    }
+    put(c->b, " WHERE 1 = 0");
+}
+
+typedef struct {
+    char **v;
+    size_t n;
+} CatNames;
+
+static int cat_collect(void *ctx, const char *name) {
+    CatNames *l = ctx;
+    l->v = realloc(l->v, (l->n + 1) * sizeof *l->v);
+    if (!l->v) {
+        abort();
+    }
+    l->v[l->n] = malloc(strlen(name) + 1);
+    if (!l->v[l->n]) {
+        abort();
+    }
+    strcpy(l->v[l->n++], name);
+    return 0;
+}
+
+static void cat_names_free(CatNames *l) {
+    for (size_t i = 0; i < l->n; i++) {
+        free(l->v[i]);
+    }
+    free(l->v);
+}
+
+/* a catalog name against the `table` option: as an unquoted SQL name is,
+ * folded to lower case; no option is every table */
+static int cat_matches(const char *want, const char *name) {
+    if (!want) {
+        return 1;
+    }
+    for (; *want && *name; want++, name++) {
+        if (tolower((unsigned char)*want) != tolower((unsigned char)*name)) {
+            return 0;
+        }
+    }
+    return *want == *name;
+}
+
+/* a column's type as its DDL spells it (the dump's spelling) */
+static void cat_type_name(const GsqlColumn *col, char *out, size_t size) {
+    static const char *const names[] = {
+        "?", "NUMBER", "INTEGER", "TEXT", "BOOLEAN", "MONEY", "DATE", "TIME", "DATETIME", "RECORD", "DURATION", "VECTOR"
+    };
+    if (col->kind == GSQL_COL_MONEY && col->currency[0]) {
+        snprintf(out, size, "MONEY(%s)", col->currency);
+    } else if (col->kind == GSQL_COL_VECTOR && col->dimension) {
+        snprintf(out, size, "VECTOR(%u)", col->dimension);
+    } else {
+        snprintf(out, size, "%s", names[col->kind >= 1 && col->kind <= GSQL_COL_LAST ? col->kind : 0]);
+    }
+}
+
+static int catalog_sql(const GsEngine *e, GsTxn *t, const char *mode, const char *table, const char *refd,
+                       GsqlBuf *b, GsqlError *err) {
+    CatNames tables = { NULL, 0 };
+    if (gsql_table_list(e, t, cat_collect, &tables, err) != GSQL_OK) {
+        cat_names_free(&tables);
+        return err->code;
+    }
+    int rc = GSQL_OK;
+    if (strcmp(mode, "tables") == 0) {
+        static const char *const names[] = { "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "TABLE_TYPE", "REMARKS", NULL };
+        Cat c = { b, names, 0, 0 };
+        CatNames views = { NULL, 0 };
+        GsqlError quiet;
+        gsql_view_list(e, t, cat_collect, &views, &quiet);
+        for (int pass = 0; pass < 2; pass++) {
+            CatNames *l = pass ? &views : &tables;
+            for (size_t i = 0; i < l->n; i++) {
+                if (!cat_matches(table, l->v[i])) {
+                    continue;
+                }
+                cat_row(&c);
+                cat_text(&c, NULL);
+                cat_text(&c, NULL);
+                cat_text(&c, l->v[i]);
+                cat_text(&c, pass ? "VIEW" : "TABLE");
+                cat_text(&c, NULL);
+            }
+        }
+        cat_end(&c);
+        cat_names_free(&views);
+    } else if (strcmp(mode, "columns") == 0 || strcmp(mode, "pkeys") == 0 || strcmp(mode, "indexes") == 0) {
+        static const char *const colnames[] = { "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "TYPE_NAME",
+                                                "NULLABLE", "IS_NULLABLE", "COLUMN_DEF", "ORDINAL_POSITION",
+                                                "GENERATED", NULL };
+        static const char *const pknames[] = { "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "KEY_SEQ",
+                                               "PK_NAME", NULL };
+        static const char *const ixnames[] = { "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "NON_UNIQUE",
+                                               "INDEX_QUALIFIER", "INDEX_NAME", "TYPE", "ORDINAL_POSITION",
+                                               "COLUMN_NAME", "ASC_OR_DESC", "METHOD", NULL };
+        int columns = mode[0] == 'c', pkeys = mode[0] == 'p';
+        Cat c = { b, columns ? colnames : pkeys ? pknames : ixnames, 0, 0 };
+        for (size_t i = 0; i < tables.n && rc == GSQL_OK; i++) {
+            if (!cat_matches(table, tables.v[i])) {
+                continue;
+            }
+            GsqlTable *tb = NULL;
+            rc = gsql_table_open(e, t, tables.v[i], &tb, err);
+            if (rc != GSQL_OK) {
+                break;
+            }
+            size_t nc = gsql_table_ncols(tb);
+            if (columns) {
+                for (size_t k = 0; k < nc; k++) {
+                    const GsqlColumn *col = gsql_table_col(tb, k);
+                    char type[64];
+                    cat_type_name(col, type, sizeof type);
+                    int not_null = col->not_null || col->gen;
+                    cat_row(&c);
+                    cat_text(&c, NULL);
+                    cat_text(&c, NULL);
+                    cat_text(&c, tables.v[i]);
+                    cat_text(&c, col->name);
+                    cat_text(&c, type);
+                    cat_int(&c, not_null ? 0 : 1);
+                    cat_text(&c, not_null ? "NO" : "YES");
+                    if (col->def) {
+                        GsqlBuf d = {0};
+                        if (sql_print_value(&d, col->def, col->def_len)) {
+                            v3_put(&d, "", 1);
+                            cat_text(&c, (const char *)d.bytes);
+                        } else {
+                            cat_text(&c, NULL);
+                        }
+                        gsql_buf_free(&d);
+                    } else {
+                        cat_text(&c, NULL);
+                    }
+                    cat_int(&c, (long)k + 1);
+                    cat_text(&c, col->gen == GSQL_GEN_SERIAL ? "SERIAL" : col->gen == GSQL_GEN_RANDOM ? "RANDOM" : NULL);
+                }
+            } else if (pkeys) {
+                const unsigned *key = gsql_table_key_cols(tb);
+                for (size_t k = 0; k < gsql_table_nkey(tb); k++) {
+                    cat_row(&c);
+                    cat_text(&c, NULL);
+                    cat_text(&c, NULL);
+                    cat_text(&c, tables.v[i]);
+                    cat_text(&c, gsql_table_col(tb, key[k])->name);
+                    cat_int(&c, (long)k + 1);
+                    cat_text(&c, NULL);
+                }
+            } else {
+                for (size_t x = 0; x < gsql_table_nindexes(tb); x++) {
+                    const GsqlIndex *ix = gsql_table_index(tb, x);
+                    for (size_t k = 0; k < ix->ncols; k++) {
+                        cat_row(&c);
+                        cat_text(&c, NULL);
+                        cat_text(&c, NULL);
+                        cat_text(&c, tables.v[i]);
+                        cat_int(&c, ix->unique ? 0 : 1);
+                        cat_text(&c, NULL);
+                        cat_text(&c, ix->name);
+                        cat_int(&c, 3);   /* SQL_INDEX_OTHER: ODBC names no b-tree or graph */
+                        cat_int(&c, (long)k + 1);
+                        cat_text(&c, gsql_table_col(tb, ix->cols[k])->name);
+                        cat_text(&c, ix->desc && ix->desc[k] ? "D" : "A");
+                        cat_text(&c, ix->method == GSQL_INDEX_HNSW ? "hnsw" : "btree");
+                    }
+                }
+            }
+            gsql_table_close(tb);
+        }
+        cat_end(&c);
+    } else {
+        /* foreign_keys: one row a column pair, the parent's primary key where
+           the key names no parent columns (SQLForeignKeys' rows) */
+        static const char *const names[] = { "PKTABLE_CAT", "PKTABLE_SCHEM", "PKTABLE_NAME", "PKCOLUMN_NAME",
+                                              "FKTABLE_CAT", "FKTABLE_SCHEM", "FKTABLE_NAME", "FKCOLUMN_NAME",
+                                              "KEY_SEQ", "UPDATE_RULE", "DELETE_RULE", "FK_NAME", "PK_NAME",
+                                              "DEFERRABILITY", NULL };
+        Cat c = { b, names, 0, 0 };
+        FkList fks;
+        fk_load(e, t, &fks);
+        for (size_t i = 0; i < fks.n && rc == GSQL_OK; i++) {
+            const PathFk *k = &fks.k[i];
+            if (!cat_matches(table, k->child) || !cat_matches(refd, k->parent)) {
+                continue;
+            }
+            GsqlTable *ptb = NULL;
+            GsqlError quiet;
+            if (!k->nref && gsql_table_open(e, t, k->parent, &ptb, &quiet) != GSQL_OK) {
+                ptb = NULL;
+            }
+            for (size_t j = 0; j < k->ncols; j++) {
+                const char *pcol = j < k->nref ? k->refcols[j]
+                    : ptb && j < gsql_table_nkey(ptb) ? gsql_table_col(ptb, gsql_table_key_cols(ptb)[j])->name : NULL;
+                cat_row(&c);
+                cat_text(&c, NULL);
+                cat_text(&c, NULL);
+                cat_text(&c, k->parent);
+                cat_text(&c, pcol);
+                cat_text(&c, NULL);
+                cat_text(&c, NULL);
+                cat_text(&c, k->child);
+                cat_text(&c, k->cols[j]);
+                cat_int(&c, (long)j + 1);
+                cat_int(&c, 3);                     /* SQL_NO_ACTION */
+                cat_int(&c, k->cascade ? 0 : 3);    /* SQL_CASCADE, else SQL_NO_ACTION */
+                cat_text(&c, k->name);
+                cat_text(&c, NULL);
+                cat_int(&c, 7);                     /* SQL_NOT_DEFERRABLE */
+            }
+            if (ptb) {
+                gsql_table_close(ptb);
+            }
+        }
+        fk_free(&fks);
+        cat_end(&c);
+    }
+    cat_names_free(&tables);
+    return rc;
 }
 
 /* ---- the statement -------------------------------------------------- */
@@ -969,6 +1267,25 @@ int gsql_path_compile(const GsEngine *e, GsTxn *t, const unsigned char *p, size_
         fkeys = strcmp(mode, "fkeys") == 0, update = strcmp(mode, "update") == 0,
         upsert = strcmp(mode, "keyinsert") == 0, insert = strcmp(mode, "insert") == 0,
         del = strcmp(mode, "delete") == 0;
+    if (strcmp(mode, "tables") == 0 || strcmp(mode, "columns") == 0 || strcmp(mode, "pkeys") == 0 ||
+        strcmp(mode, "foreign_keys") == 0 || strcmp(mode, "indexes") == 0) {
+        char *table = field_text(f, nf, "table");
+        char *refd = field_text(f, nf, "referenced_table");
+        GsqlBuf cb = {0};
+        int crc = catalog_sql(e, t, mode, table, refd, &cb, err);
+        free(table);
+        free(refd);
+        free(mode);
+        *uses_parameters = 0;
+        if (crc != GSQL_OK) {
+            gsql_buf_free(&cb);
+            return crc;
+        }
+        v3_put(&cb, "", 1);
+        cb.length--;   /* NUL-terminated, not counted, as `done:` leaves it */
+        *sql = cb;
+        return GSQL_OK;
+    }
     free(mode);
     if (!rows && !count && !text && !fkeys && !update && !upsert && !insert && !del) {
         return pfail(err, GSQL_PROTOCOL, "a path's mode is rows, count, sql, fkeys, update, keyinsert, insert or "

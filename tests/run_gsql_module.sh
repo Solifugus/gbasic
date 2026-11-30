@@ -13,6 +13,14 @@
 # TIERS:
 #   semantics   the fixture's main phase: values in both directions, exec's
 #               answer shape, batches, transactions, refusals with their codes
+#   catalog     db.tables(), db.columns({ table }), db.primary_keys,
+#               db.foreign_keys, db.indexes (2026-11-29, Studio's schema
+#               browser), ODBC's catalog calls under ODBC's column names: by
+#               hand (tests/gsql/catalog_test.bas), then 400 random schemas run
+#               in G-SQL and in SQLite, every table, column, default, key,
+#               foreign key and index held to SQLite's own PRAGMAs
+#               (tests/gsql/catalog_oracle.py; skips without python3), then
+#               the fixture under valgrind
 #   backup      gsql.backup: a first copy and a refresh that keeps files, the
 #               copy read by a program of its own, and each refusal (a copy in
 #               use, the live database, a directory of other files)
@@ -332,6 +340,45 @@ verdict dump "$work/dump.out" $? 70
 if [ -s "$work/dump.err" ]; then
     sed 's/^/       /' "$work/dump.err" | head -5
     fail "dump: the fixture wrote to stderr"
+fi
+
+printf 'TIER catalog: what the database holds, as ODBC'"'"'s catalog calls answer\n'
+mkdir -p "$work/catalog"
+GSQL_DIR="$work/catalog" timeout -k 5 120 ./gbasic tests/gsql/catalog_test.bas >"$work/catalog.out" 2>"$work/catalog.err"
+verdict catalog "$work/catalog.out" $? 48
+if [ -s "$work/catalog.err" ]; then
+    sed 's/^/       /' "$work/catalog.err" | head -5
+    fail "catalog: the fixture wrote to stderr"
+fi
+if ! command -v python3 >/dev/null 2>&1 || ! python3 -I -c 'import sqlite3' 2>/dev/null; then
+    pass "SKIP catalog oracle (no python3 sqlite3: the catalog was NOT held to SQLite's)"
+else
+    for seed in 7 11; do
+        mkdir -p "$work/catalog_$seed"
+        python3 -I tests/gsql/catalog_oracle.py gen "$seed" 200 "$work/catalog_$seed" &&
+        timeout -k 5 300 ./gbasic tests/gsql/catalog_dump.bas "$work/catalog_$seed" >/dev/null 2>"$work/catalog_$seed.err"
+        if python3 -I tests/gsql/catalog_oracle.py check "$work/catalog_$seed" >"$work/catalog_$seed.out" 2>&1; then
+            pass "catalog oracle, seed $seed: $(grep '^census' "$work/catalog_$seed.out"), 0 mismatches against SQLite"
+        else
+            head -20 "$work/catalog_$seed.out"
+            head -5 "$work/catalog_$seed.err"
+            fail "catalog oracle, seed $seed"
+        fi
+    done
+fi
+if vg_available; then
+    mkdir -p "$work/vgcat"
+    GSQL_DIR="$work/vgcat" vg_run ./gbasic tests/gsql/catalog_test.bas >"$work/vgcat.out" 2>"$work/vgcat.err"
+    vgst=$?
+    if [ "$vgst" = 0 ] && tail -1 "$work/vgcat.out" | grep -q ' 0 mismatches$'; then
+        pass "catalog under valgrind: clean"
+    elif [ "$vgst" = "$VG_EXIT" ]; then
+        grep -m8 'Invalid\|definitely lost\|uninitialised' "$work/vgcat.err"
+        fail "valgrind objected to the catalog"
+    else
+        tail -3 "$work/vgcat.out"
+        fail "catalog under valgrind: exit $vgst"
+    fi
 fi
 
 printf 'TIER warnings: a G-SQL warning is a gBASIC warning, at the program'"'"'s line\n'
