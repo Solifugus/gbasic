@@ -9,10 +9,13 @@ not, and a chunk's replies are collected up to its `done`.
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 
 GB, WORK = sys.argv[1], sys.argv[2]
 checks = 0
@@ -167,7 +170,7 @@ else:
     print("ok   SKIP the G-SQL cases (no G-SQL in this build)")
 
 # ---- refusals ------------------------------------------------------------
-check("an unknown op", done(k.ask({"op": "nope"})).get("error"), 'unknown op "nope" (the ops are: run, shutdown)')
+check("an unknown op", done(k.ask({"op": "nope"})).get("error"), 'unknown op "nope" (the ops are: run, interrupt, shutdown)')
 check("run without code", done(k.ask({"op": "run"})).get("error"), "run needs its code, as text")
 k.raw("not json\n")
 m = k._next(lambda m: m.get("done") and m.get("id") is None)
@@ -217,6 +220,103 @@ while True:
 check("SIGINT stops a busy chunk", got[-1].get("ok"), False)
 check("and keeps the session", out(k.run("print kept")), "7\n")
 
+# ---- increment 2: the interrupt request ------------------------------------
+r = k.ask({"op": "interrupt"})
+check("an interrupt with nothing running says so", (done(r)["ok"], done(r).get("interrupted")), (True, False))
+
+
+def interrupted_run(code, marker):
+    """run `code`, send `interrupt` once it prints `marker`; the chunk's replies,
+    the interrupt's reply, the order their dones came in, and the seconds the
+    interrupt took"""
+    k.n += 1
+    rid = k.n
+    k.send({"id": rid, "op": "run", "code": code})
+    said = k._next(lambda m: m.get("id") == rid and m.get("text") == marker, 30)
+    k.n += 1
+    iid = k.n
+    t0 = time.time()
+    k.send({"id": iid, "op": "interrupt"})
+    order, chunk, intr = [], [{"marker": (said or {}).get("text")}], None
+    while len(order) < 2:
+        m = k._next(lambda m: m.get("id") in (rid, iid), 30)
+        if m is None or m.get("eof"):
+            order.append("lost")
+            break
+        if m.get("id") == rid:
+            chunk.append(m)
+            if m.get("done"):
+                order.append("chunk")
+        elif m.get("done"):
+            intr = m
+            order.append("interrupt")
+    return chunk, intr, order, time.time() - t0
+
+
+k.run("kept2 = 8")
+chunk, intr, order, took = interrupted_run('print "busy"\nwhile true\n    n = 1\nend while', "busy\n")
+check("the interrupt request stops a busy chunk", done(chunk).get("ok"), False)
+check("which says it was interrupted", [d["message"] for d in diags(chunk)], ["interrupted"])
+check("its own reply says it stopped, after the chunk's done", ((intr or {}).get("interrupted"), order),
+      (True, ["chunk", "interrupt"]))
+check("and the scope is kept", out(k.run("print kept2")), "8\n")
+chunk, intr, order, took = interrupted_run('print "napping"\nsleep(30)\nprint "never"', "napping\n")
+check("an interrupt ends a sleep", ((intr or {}).get("interrupted"), out(chunk), took < 10),
+      (True, "", True))
+chunk, intr, order, took = interrupted_run(
+    'print "waiting"\nr = process.run({ command: "sleep", args: ["4"] })\nprint "back"', "waiting\n")
+check("a call that never looks for one is reported, not waited on forever",
+      ((intr or {}).get("ok"), (intr or {}).get("interrupted"), "did not stop within" in (intr or {}).get("error", "")),
+      (False, False, True))
+check("before the chunk's done, which comes when the call returns", order, ["interrupt", "chunk"])
+check("and the session goes on", out(k.run("print kept2")), "8\n")
+
+# ---- increment 2: serving between chunks ------------------------------------
+
+
+def get(port, path="/"):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=10) as resp:
+            return resp.read().decode()
+    except (OSError, urllib.error.URLError) as e:
+        return f"refused: {type(e).__name__}"
+
+
+k.run('server edge( port: 0 )\n    get "/"( req )\n        print "served one"\n        return { body: "one" }\n'
+      '    end get\nend server')
+t0 = time.time()
+r = k.run("h = web.serve(edge)\nprint h.port")
+port = out(r).strip()
+check("a chunk that starts a server ends, rather than serving until stopped", (done(r)["ok"], time.time() - t0 < 10),
+      (True, True))
+check("and the server answers between chunks", get(port), "one")
+m = k._next(lambda m: m.get("id") is None and m.get("text") == "served one\n", 10)
+check("a handler's output between chunks belongs to no request", (m or {}).get("text"), "served one\n")
+check("a chunk runs while it serves", out(k.run("print 6 * 7")), "42\n")
+check("and it still answers after", get(port), "one")
+r = k.run('server edge( port: 0 )\n    get "/"( req )\n        return { body: "two" }\n    end get\nend server',
+          line=20, path="nb.bas")
+notes = [(d["subcode"], d["start"]["line"], "same listener" in d["message"]) for d in diags(r)]
+check("declared again, the reply says it now serves the new declaration", notes, [(2128, 20, True)])
+check("on the same port, with the new routes", get(port), "two")
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+free = s.getsockname()[1]
+s.close()
+r = k.run(f'server edge( port: {free} )\n    get "/"( req )\n        return {{ body: "three" }}\n    end get\nend server')
+notes = [(d["subcode"], "was closed" in d["message"]) for d in diags(r)]
+check("with other options, the reply says the listener was closed and another bound", notes, [(2128, True)])
+check("the new port answers", get(free), "three")
+check("the old one is gone", get(port).startswith("refused"), True)
+
+k.run('G = { n: 0, t: nothing }\nG.t = timer.every(0.05)\nwatch(timer.ticks)\n'
+      '    while count(timer.ticks) > 0\n        ev = take_first(timer.ticks)\n        G.n = G.n + 1\n'
+      '        if G.n = 5 then\n            c = timer.cancel(G.t)\n            print "five ticks"\n        end if\n'
+      '    end while\nend watch')
+m = k._next(lambda m: m.get("id") is None and m.get("text") == "five ticks\n", 20)
+check("a timer ticks between chunks", (m or {}).get("text"), "five ticks\n")
+check("and a later chunk sees what its watch did", out(k.run("print G.n")), "5\n")
+
 # ---- leaving -------------------------------------------------------------
 r = k.run("exit(3)")
 check("exit(n) is said in done, as no failure", (done(r)["ok"], done(r)["exit"]), (True, 3))
@@ -229,6 +329,14 @@ check("leaves with 0", k.close(), 0)
 k = Kernel()
 k.run("print 1")
 check("end of input leaves with 0", k.close(), 0)
+k = Kernel()
+k.run('server quit( port: 0 )\n    get "/"( req )\n        exit(4)\n    end get\nend server')
+port = out(k.run("h = web.serve(quit)\nprint h.port")).strip()
+get(port)
+m = k._next(lambda m: m.get("done") and m.get("id") is None, 20)
+check("exit(n) in a handler between chunks is said with id null", ((m or {}).get("ok"), (m or {}).get("exit")),
+      (True, 4))
+check("and the kernel leaves with n", k.close(), 4)
 
 print(f"checks: {checks}")
 print(f"mismatches: {bad}")

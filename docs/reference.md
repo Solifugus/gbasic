@@ -8106,7 +8106,9 @@ answers `nothing`. `seconds` must be a non-negative number; fractional values
 are honored to sub-second resolution (e.g. `sleep(0.25)` pauses a quarter
 second). `sleep(0)` returns immediately. The pause resumes across signal
 interruptions, so the full requested interval always elapses — the property
-polling loops such as a filing monitor rely on.
+polling loops such as a filing monitor rely on. The one exception is an
+interrupt a session asks for (Ctrl-C at the prompt, a kernel's `interrupt`):
+it ends the sleep and raises `interrupted`, as a loop's next pass would.
 
 <!--needs-context-->
 ```basic
@@ -13708,7 +13710,18 @@ printf '%s\n' '{"id":1,"op":"run","code":"x = 41","line":10,"path":"nb.bas"}' \
 
 The program's own output is framed by request (`"stream": "out"` or `"err"`,
 `"bytes"` for what is not UTF-8) and can never be mistaken for a reply; its
-stdin is `/dev/null`. SIGINT ends the running chunk and keeps the scope.
+stdin is `/dev/null`.
+
+`{"op":"interrupt"}` (or SIGINT) ends the running chunk and keeps the scope.
+Its reply comes after the chunk's `done`, with `"interrupted":true`. If the
+chunk is inside a call that does not look for an interrupt (a child waited
+for), the reply says so within 2 seconds, rather than the kernel hanging.
+
+A server or timer a chunk starts goes on between chunks: the chunk ends, and
+the kernel serves while it waits for the next request. What a handler prints
+then carries `"id":null`. A `server` declared again while it serves takes the
+new declaration, on the same port when its options are unchanged, and the
+reply says so (note 2128).
 
 A SQL prompt on a G-SQL database *(after 0.12.0)*:
 

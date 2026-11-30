@@ -4,7 +4,10 @@
  * end instead of a person: newline-delimited JSON requests on stdin, replies on
  * stdout, so a notebook (gBASIC Studio's live mode, first) can run one section
  * against the state the sections before it left. Increment 1: run, output
- * framing, the document's line numbers, SIGINT.
+ * framing, the document's line numbers, SIGINT. Increment 2: requests read by
+ * a thread of their own, so `interrupt` reaches a running chunk, and the event
+ * loop served between chunks, so a server or timer a chunk starts goes on
+ * while the kernel waits for the next request.
  *
  * THE PROGRAM'S OWN OUTPUT NEVER TOUCHES THE PROTOCOL. Before anything runs,
  * the protocol takes copies of fd 0 and fd 1 for itself; fd 1 and fd 2 become
@@ -132,6 +135,12 @@ static void kb_base64(KBuf *b, const unsigned char *s, size_t n) {
 static int proto_fd = -1;
 static pthread_mutex_t proto_lock = PTHREAD_MUTEX_INITIALIZER;
 static char current_id[256] = "null";   /* the running request's id, as JSON */
+
+static void set_current_id(const char *id) {
+    pthread_mutex_lock(&proto_lock);
+    snprintf(current_id, sizeof current_id, "%s", id && *id ? id : "null");
+    pthread_mutex_unlock(&proto_lock);
+}
 
 /* one reply line; the caller holds proto_lock */
 static void proto_send_locked(KBuf *line) {
@@ -554,11 +563,17 @@ static int request_parse(const char *text, Request *r) {
 
 /* ---- replies ------------------------------------------------------------- */
 
-static void send_done(int ok, const char *error, int exit_code) {
+/* `id` NULL for the running request's; `extra` a JSON member to add, or NULL */
+static void send_reply(const char *id, int ok, const char *error, int exit_code, const char *extra) {
     KBuf line = {0};
+    pthread_mutex_lock(&proto_lock);
     kb_str(&line, "{\"id\":");
-    kb_str(&line, current_id);
+    kb_str(&line, id ? id : current_id);
     kb_str(&line, ok ? ",\"done\":true,\"ok\":true" : ",\"done\":true,\"ok\":false");
+    if (extra) {
+        kb_str(&line, ",");
+        kb_str(&line, extra);
+    }
     if (error) {
         kb_str(&line, ",\"error\":");
         kb_json(&line, error, strlen(error));
@@ -569,8 +584,13 @@ static void send_done(int ok, const char *error, int exit_code) {
         kb_str(&line, n);
     }
     kb_str(&line, "}");
-    proto_send(&line);
+    proto_send_locked(&line);
+    pthread_mutex_unlock(&proto_lock);
     free(line.p);
+}
+
+static void send_done(int ok, const char *error, int exit_code) {
+    send_reply(NULL, ok, error, exit_code, NULL);
 }
 
 /* each diagnostic as --json-diagnostics writes it, inside a reply */
@@ -588,12 +608,14 @@ static void send_diagnostics(const gb_diagnostics *diags) {
             json[--len] = '\0';
         }
         KBuf line = {0};
+        pthread_mutex_lock(&proto_lock);
         kb_str(&line, "{\"id\":");
         kb_str(&line, current_id);
         kb_str(&line, ",\"diagnostic\":");
         kb_put(&line, json, len);
         kb_str(&line, "}");
-        proto_send(&line);
+        proto_send_locked(&line);
+        pthread_mutex_unlock(&proto_lock);
         free(line.p);
         free(json);
     }
@@ -681,24 +703,244 @@ static int run_chunk(const Request *r, int *exit_code) {
     return !failed;
 }
 
-static char *read_request_line(FILE *in) {
+/* One request line from the protocol's descriptor, NULL at its end. Read
+ * through no FILE: the reader blocks here for as long as nothing is sent, and
+ * a FILE's lock held that long would stop the exit's flush of every stream. */
+static char *read_request_line(int fd) {
+    static char buf[4096];
+    static size_t have = 0, at = 0;
+    static int ended = 0;
     KBuf b = {0};
-    int c;
-    while ((c = getc(in)) != EOF) {
-        if (c == '\n') {
-            break;
+    for (;;) {
+        if (at == have) {
+            if (ended) {
+                break;
+            }
+            ssize_t got = read(fd, buf, sizeof buf);
+            if (got < 0 && errno == EINTR) {
+                continue;
+            }
+            if (got <= 0) {
+                ended = 1;
+                break;
+            }
+            have = (size_t)got;
+            at = 0;
         }
-        char ch = (char)c;
-        kb_put(&b, &ch, 1);
+        char *nl = memchr(buf + at, '\n', have - at);
+        size_t take = nl ? (size_t)(nl - (buf + at)) : have - at;
+        kb_put(&b, buf + at, take);
+        at += take;
+        if (nl) {
+            at++;
+            if (!b.p) {
+                kb_put(&b, "", 0);
+            }
+            return b.p;
+        }
     }
-    if (c == EOF && b.n == 0) {
+    if (b.n == 0) {
         free(b.p);
         return NULL;
     }
-    if (!b.p) {
-        kb_put(&b, "", 0);
-    }
     return b.p;
+}
+
+
+/* ---- the requests, read by a thread of their own ------------------------- */
+
+/* `interrupt` is answered by the reader itself, which is the point of having
+ * one: the main thread is busy with the chunk it would stop. Every other
+ * request is queued for the main thread in order, and a byte on the wake pipe
+ * ends its wait, in the event loop or out of it. */
+typedef struct KRequest {
+    char *text;                 /* NULL: the end of input */
+    struct KRequest *next;
+} KRequest;
+
+static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
+static KRequest *queue_head, *queue_tail;
+static int wake_pipe[2] = { -1, -1 };
+
+/* whether a chunk runs, and how many have finished, for an interrupt to wait on */
+static pthread_mutex_t run_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t run_cond = PTHREAD_COND_INITIALIZER;
+static int chunk_running = 0;
+static unsigned long chunks_done = 0;
+static pthread_t main_thread;
+
+/* How long an interrupt waits for the chunk to stop before saying it did not.
+ * An interrupt is seen at a loop's next pass or a block's start, and by
+ * `sleep`; a call into C that does not return (a child waited for, a read that
+ * blocks) does not see it. */
+#define KERNEL_INTERRUPT_GRACE_MS 2000
+
+static void queue_push(char *text) {
+    KRequest *r = calloc(1, sizeof *r);
+    if (!r) {
+        abort();
+    }
+    r->text = text;
+    pthread_mutex_lock(&queue_lock);
+    if (queue_tail) {
+        queue_tail->next = r;
+    } else {
+        queue_head = r;
+    }
+    queue_tail = r;
+    pthread_mutex_unlock(&queue_lock);
+    char b = 1;
+    while (write(wake_pipe[1], &b, 1) < 0 && errno == EINTR) {
+    }
+}
+
+/* 1 with *text set (NULL at the end of input), 0 when nothing is queued */
+static int queue_pop(char **text) {
+    pthread_mutex_lock(&queue_lock);
+    KRequest *r = queue_head;
+    if (r) {
+        queue_head = r->next;
+        if (!queue_head) {
+            queue_tail = NULL;
+        }
+    }
+    pthread_mutex_unlock(&queue_lock);
+    if (!r) {
+        return 0;
+    }
+    *text = r->text;
+    free(r);
+    return 1;
+}
+
+static void wake_drain(void) {
+    char buf[64];
+    while (read(wake_pipe[0], buf, sizeof buf) > 0) {
+    }
+}
+
+static void ts_add_ms(struct timespec *t, long ms) {
+    t->tv_sec += ms / 1000;
+    t->tv_nsec += (ms % 1000) * 1000000L;
+    if (t->tv_nsec >= 1000000000L) {
+        t->tv_sec++;
+        t->tv_nsec -= 1000000000L;
+    }
+}
+
+static int ts_before(const struct timespec *a, const struct timespec *b) {
+    return a->tv_sec < b->tv_sec || (a->tv_sec == b->tv_sec && a->tv_nsec < b->tv_nsec);
+}
+
+static void answer_interrupt(const char *id) {
+    pthread_mutex_lock(&run_lock);
+    if (!chunk_running) {
+        pthread_mutex_unlock(&run_lock);
+        send_reply(id, 1, NULL, -1, "\"interrupted\":false");
+        return;
+    }
+    unsigned long seq = chunks_done;
+    struct timespec end;
+    clock_gettime(CLOCK_REALTIME, &end);
+    ts_add_ms(&end, KERNEL_INTERRUPT_GRACE_MS);
+    /* Sent again every 100 ms while the grace lasts: one that lands while the
+       chunk is still being parsed, before it can be seen, is not lost. */
+    int stopped = 0;
+    for (;;) {
+        pthread_kill(main_thread, SIGINT);
+        struct timespec step;
+        clock_gettime(CLOCK_REALTIME, &step);
+        ts_add_ms(&step, 100);
+        if (ts_before(&end, &step)) {
+            step = end;
+        }
+        int rc = 0;
+        while (chunks_done == seq && rc != ETIMEDOUT) {
+            rc = pthread_cond_timedwait(&run_cond, &run_lock, &step);
+        }
+        if (chunks_done != seq) {
+            stopped = 1;
+            break;
+        }
+        struct timespec now;
+        clock_gettime(CLOCK_REALTIME, &now);
+        if (!ts_before(&now, &end)) {
+            break;
+        }
+    }
+    pthread_mutex_unlock(&run_lock);
+    if (stopped) {
+        send_reply(id, 1, NULL, -1, "\"interrupted\":true");
+    } else {
+        char msg[400];
+        snprintf(msg, sizeof msg,
+                 "the chunk did not stop within %d ms: it is inside a call that does not look for an "
+                 "interrupt (a child waited for, a read that blocks). The interrupt stays asked for, so "
+                 "once that call returns the chunk stops at its next loop pass or block, or runs to its "
+                 "end if none is left; if the call never returns the session is lost, and restarting "
+                 "the kernel is the way out",
+                 KERNEL_INTERRUPT_GRACE_MS);
+        send_reply(id, 0, msg, -1, "\"interrupted\":false");
+    }
+}
+
+static char *read_request_line(int fd);
+
+static void *request_loop(void *arg) {
+    int fd = *(int *)arg;
+    char *text;
+    while ((text = read_request_line(fd)) != NULL) {
+        Request r;
+        if (request_parse(text, &r) && r.op && strcmp(r.op, "interrupt") == 0) {
+            char id[256];
+            snprintf(id, sizeof id, "%s", r.id && *r.id ? r.id : "null");
+            request_free(&r);
+            free(text);
+            answer_interrupt(id);
+            continue;
+        }
+        request_free(&r);
+        queue_push(text);
+    }
+    queue_push(NULL);
+    return NULL;
+}
+
+/* Between chunks: serve the event loop until a request arrives, or wait for
+ * one when there is nothing to serve. What a handler or watcher reports here
+ * belongs to no request, so it goes out with id null. 1 when a handler asked
+ * the kernel to leave, with *exit_code set. */
+static int wait_for_request(int *exit_code) {
+    for (;;) {
+        pthread_mutex_lock(&queue_lock);
+        int queued = queue_head != NULL;
+        pthread_mutex_unlock(&queue_lock);
+        if (queued) {
+            return 0;
+        }
+        if (gb_session_loop_has_work()) {
+            gb_diagnostics diags;
+            gb_diagnostics_init(&diags);
+            gb_set_active_sink(&diags);
+            gb_session_serve_until(wake_pipe[0]);
+            gb_set_active_sink(NULL);
+            if (gb_diagnostics_count(&diags)) {
+                output_drain();
+                send_diagnostics(&diags);
+            }
+            gb_diagnostics_free(&diags);
+            if (gb_session_exit_code() >= 0) {
+                *exit_code = gb_session_exit_code();
+                return 1;
+            }
+        } else {
+            struct pollfd p = { wake_pipe[0], POLLIN, 0 };
+            if (poll(&p, 1, -1) < 0 && errno != EINTR) {
+                return 0;
+            }
+        }
+        wake_drain();
+    }
 }
 
 static void set_cloexec(int fd) {
@@ -760,10 +1002,36 @@ int kernel_main(void) {
         free(ready.p);
     }
 
-    FILE *in = fdopen(in_fd, "r");
+    if (pipe(wake_pipe) != 0) {
+        fprintf(stderr, "gbasic --kernel: could not set up its streams: %s\n", strerror(errno));
+        return 2;
+    }
+    set_cloexec(wake_pipe[0]);
+    set_cloexec(wake_pipe[1]);
+    fcntl(wake_pipe[0], F_SETFL, fcntl(wake_pipe[0], F_GETFL) | O_NONBLOCK);
+    main_thread = pthread_self();
+    gb_session_defer_loop(1);
+    pthread_t request_thread;
+    pthread_sigmask(SIG_BLOCK, &all, &old);
+    pthread_create(&request_thread, NULL, request_loop, &in_fd);
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
+
     int status = 0;
     char *text;
-    while (in && (text = read_request_line(in)) != NULL) {
+    for (;;) {
+        int exit_code = -1;
+        if (wait_for_request(&exit_code)) {
+            set_current_id("null");
+            send_done(1, NULL, exit_code);
+            status = exit_code;
+            break;
+        }
+        if (!queue_pop(&text)) {
+            continue;
+        }
+        if (!text) {
+            break;
+        }
         if (!*skip_ws(text)) {
             free(text);
             continue;
@@ -771,19 +1039,26 @@ int kernel_main(void) {
         Request r;
         int ok = request_parse(text, &r);
         free(text);
-        snprintf(current_id, sizeof current_id, "%s", r.id && *r.id ? r.id : "null");
+        set_current_id(r.id);
         if (!ok) {
             send_done(0, r.error, -1);
         } else if (!r.op) {
-            send_done(0, "a request names its op (run or shutdown)", -1);
+            send_done(0, "a request names its op (run, interrupt or shutdown)", -1);
         } else if (strcmp(r.op, "run") == 0) {
             if (!r.code) {
                 send_done(0, "run needs its code, as text", -1);
             } else {
-                int exit_code = -1;
+                pthread_mutex_lock(&run_lock);
+                chunk_running = 1;
+                pthread_mutex_unlock(&run_lock);
                 int ran = run_chunk(&r, &exit_code);
                 /* `exit(n)` ended it on purpose, which is no failure */
                 send_done(ran || exit_code >= 0, NULL, exit_code);
+                pthread_mutex_lock(&run_lock);
+                chunk_running = 0;
+                chunks_done++;
+                pthread_cond_broadcast(&run_cond);
+                pthread_mutex_unlock(&run_lock);
                 if (exit_code >= 0) {
                     status = exit_code;
                     request_free(&r);
@@ -796,17 +1071,16 @@ int kernel_main(void) {
             break;
         } else {
             char msg[160];
-            snprintf(msg, sizeof msg, "unknown op \"%.40s\" (the ops are: run, shutdown)", r.op);
+            snprintf(msg, sizeof msg, "unknown op \"%.40s\" (the ops are: run, interrupt, shutdown)", r.op);
             send_done(0, msg, -1);
         }
         request_free(&r);
-        snprintf(current_id, sizeof current_id, "null");
+        set_current_id("null");
     }
     gb_session_close();
     output_drain();
-    if (in) {
-        fclose(in);
-    }
+    /* The request thread may still be blocked reading the protocol's
+       descriptor; the process's exit ends it. */
     return status;
 }
 

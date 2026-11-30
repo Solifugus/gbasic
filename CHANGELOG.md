@@ -19,7 +19,13 @@ reader sees.
 - **`gbasic --kernel`, a live session for a notebook** (2026-11-29,
   docs/kernel_design.md, increment 1): the prompt's session as a protocol,
   newline-delimited JSON on stdin and stdout; output framed by request,
-  diagnostics at the document's lines, SIGINT keeping the scope.
+  diagnostics at the document's lines, SIGINT keeping the scope. Increment 2
+  (the same day): an `interrupt` request, answered even when the chunk is
+  stuck in a call; a server or timer a chunk starts goes on between chunks;
+  a server declared again while it serves takes the new declaration, on the
+  same port when its options are unchanged (note 2128, at the prompt too).
+- **An interrupt ends a `sleep`** (2026-11-29): Ctrl-C at the prompt, or a
+  kernel's `interrupt`, stops it where it used to sleep on to the end.
 - **G-SQL's catalog** (2026-11-29, Studio's ask): `db.tables()`,
   `db.columns({ table })`, `db.primary_keys`, `db.foreign_keys` and
   `db.indexes`, answering as ODBC's catalog calls do, under ODBC's column

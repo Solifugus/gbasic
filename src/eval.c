@@ -1033,6 +1033,8 @@ static volatile sig_atomic_t interrupt_requested = 0;
  * than passed down because function_register is reached from four paths and a
  * parameter on all of them would say nothing at three of them. */
 static int session_redefines_allowed = 0;
+/* the kernel serves between chunks itself (gb_session_defer_loop) */
+static int session_loop_deferred = 0;
 
 typedef struct {
     char *name;
@@ -27256,6 +27258,10 @@ static void webserver_check_timeouts(WebServer *server) {
 }
 
 static int webserver_event_loop_running = 0;
+/* the kernel's request channel while it waits in the loop, and whether a
+ * request has arrived on it (gb_session_serve_until) */
+static int loop_extra_fd = -1;
+static int loop_extra_ready = 0;
 
 /* ONE ITERATION OF THE EVENT LOOP, EXTRACTED SO SOMEBODY ELSE CAN DRIVE IT.
  *
@@ -27338,7 +27344,7 @@ static int webserver_loop_iterate(int *idle) {
     }
     size_t inbox_fd_count = inbox_wants_loop ? mailbox_poll_count(&root_mailbox) : 0;
     size_t net_max = net_wants_loop ? net_poll_count() : 0;
-    struct pollfd *pollfds = calloc(descriptor_count + http_fd_count + inbox_fd_count + net_max + 3,
+    struct pollfd *pollfds = calloc(descriptor_count + http_fd_count + inbox_fd_count + net_max + 4,
                                     sizeof(struct pollfd));
     NetSocket **net_who = net_max ? calloc(net_max, sizeof(NetSocket *)) : NULL;
     if (!pollfds) {
@@ -27392,6 +27398,14 @@ static int webserver_loop_iterate(int *idle) {
         pollfds[term_slot].events = POLLIN;
         polled++;
     }
+    /* A kernel's request channel (gb_session_serve_until): a request ends
+     * the wait, so it is never a reason to keep looping by itself. */
+    size_t extra_slot = polled;
+    if (loop_extra_fd >= 0) {
+        pollfds[extra_slot].fd = loop_extra_fd;
+        pollfds[extra_slot].events = POLLIN;
+        polled++;
+    }
     long tick_ms = http_wants_loop ? http_poll_timeout_ms(50) : 50;
     if (timer_wants_loop) {
         tick_ms = timer_poll_timeout_ms(tick_ms);
@@ -27415,6 +27429,10 @@ static int webserver_loop_iterate(int *idle) {
         free(net_who);
         webserver_raise("webserver poll failed");
         return 1;
+    }
+    if (loop_extra_fd >= 0 && ready > 0 &&
+        (pollfds[extra_slot].revents & (POLLIN | POLLHUP | POLLERR))) {
+        loop_extra_ready = 1;
     }
     if (http_wants_loop && !http_loop_service()) {
         free(pollfds);
@@ -39388,19 +39406,31 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
          * state, and nothing else: a sleep BEFORE `serve` has no live server,
          * and a sleep inside a handler is already in the loop. */
         if (webserver_serving_here() && !webserver_event_loop_running) {
-            runtime_warn("sleeping while a server is bound but not yet serving: "
-                         "a server serves after main returns, so a `while "
-                         "h.running` loop here never answers a request -- "
-                         "let main return instead",
+            runtime_warn(session_loop_deferred
+                         ? "sleeping while a server is bound: in a kernel a server "
+                           "serves between chunks, so no request is answered until "
+                           "this chunk ends"
+                         : "sleeping while a server is bound but not yet serving: "
+                           "a server serves after main returns, so a `while "
+                           "h.running` loop here never answers a request -- "
+                           "let main return instead",
                          1003, "webserver", value_null());
         }
 
         struct timespec rem;
         PROFILE_WAIT(1);
-        while (nanosleep(&req, &rem) == -1 && errno == EINTR) {
+        /* Except for an interrupt a session asked for (Ctrl-C at the prompt, a
+         * kernel's `interrupt`), which is no signal a program sent itself:
+         * the sleep ends there and raises it, as a loop's next pass would. */
+        while (nanosleep(&req, &rem) == -1 && errno == EINTR && !interrupt_requested) {
             req = rem;
         }
         PROFILE_WAIT(0);
+        if (interrupt_requested) {
+            interrupt_requested = 0;
+            runtime_error_raise("interrupted", 1003, "interrupted");
+            return value_null();
+        }
         /* NOTHING, NOT THE ARGUMENT BACK. `sleep` used to answer `seconds`,
          * which is not an answer -- the caller already has it -- and it cost
          * two things. At a prompt it printed a number nobody asked for, and
@@ -52418,6 +52448,116 @@ static void sql_register(AstStmt *stmt) {
     env_set(stmt->as.sql.name, value_gsql_statement(st));
 }
 
+/* A SERVER DECLARED AGAIN WHILE IT SERVES, in a session (docs/kernel_design.md
+ * §3; Matthew, 2026-11-29: re-declaring a running server restarts it, and the
+ * reply says so). Between a notebook's chunks a server keeps serving, so the
+ * second declaration would otherwise change the name and leave the old routes
+ * answering. A listener web.serve attached carries the declaration's name in
+ * its context; when the head's options are the same value the new routes and
+ * hooks are put in place on the same listener (the port a browser holds stays
+ * good, `port: 0` included), and otherwise it is closed and the new
+ * declaration served as web.serve serves it. Note 2128 says which. */
+static void session_server_redeclared(AstStmt *stmt) {
+    const char *name = stmt->as.server.name;
+    for (size_t i = 0; i < webserver_count; i++) {
+        WebServer *server = &webservers[i];
+        if (!server->running || server->shutdown_requested || server->draining || !server->handler_set ||
+            !server->handler_fn || strcmp(server->handler_fn, "_serve_request") != 0 ||
+            server->handler_ctx.kind != VALUE_RECORD) {
+            continue;
+        }
+        RecordField *nf = record_find(&server->handler_ctx, "name");
+        if (!nf || nf->value->kind != VALUE_STRING || strcmp(nf->value->as.string, name) != 0) {
+            continue;
+        }
+        char *lib = server->handler_lib ? copy_string(server->handler_lib) : NULL;
+        Symbol *sym = env_find_in_frame(&global_env, name);
+        if (!sym) {
+            free(lib);
+            return;
+        }
+        RecordField *old_options = record_find(&server->handler_ctx, "options");
+        RecordField *new_options = record_find(&sym->value, "options");
+        /* values_equal takes both values as its own */
+        int same = old_options && new_options &&
+                   values_equal(value_copy(*old_options->value), value_copy(*new_options->value));
+        if (same) {
+            FunctionDef *prepare = function_resolve(lib, "_prepare_server");
+            if (!prepare) {
+                free(lib);
+                return;
+            }
+            Value *args = malloc(sizeof(Value));
+            if (!args) {
+                abort();
+            }
+            args[0] = value_copy(sym->value);
+            Value ctx = invoke_function(prepare->stmt, args, 1, NULL);
+            if (error_action_pending()) {
+                value_free(ctx);
+                free(lib);
+                return;
+            }
+            server = &webservers[i];
+            value_free(server->handler_ctx);
+            server->handler_ctx = ctx;
+            free(server->drain_fn);
+            free(server->drain_lib);
+            server->drain_fn = server->drain_lib = NULL;
+            if (server->drain_set) {
+                value_free(server->drain_ctx);
+                server->drain_set = 0;
+            }
+            RecordField *hooks = record_find(&ctx, "hooks");
+            RecordField *drain = hooks && hooks->value->kind == VALUE_RECORD ? record_find(hooks->value, "drain")
+                                                                            : NULL;
+            if (drain && drain->value->kind == VALUE_FUNCTION) {
+                server->drain_fn = copy_string(drain->value->as.function.name);
+                server->drain_lib = drain->value->as.function.library
+                                        ? copy_string(drain->value->as.function.library) : NULL;
+                server->drain_ctx = value_copy(ctx);
+                server->drain_set = 1;
+                server->drain_fired = 0;
+            }
+            note_fmt_at(2128, "server", stmt->line, stmt->column,
+                        "server `%s` was serving, so it now serves this declaration, on the same listener "
+                        "(port %d)", name, server->port);
+        } else {
+            int old_port = server->port;
+            webserver_close_native(server);
+            webserver_set_running(server, 0);
+            FunctionDef *serve = function_resolve(lib, "serve");
+            if (!serve) {
+                free(lib);
+                return;
+            }
+            Value *args = malloc(sizeof(Value));
+            if (!args) {
+                abort();
+            }
+            args[0] = value_copy(sym->value);
+            Value live = invoke_function(serve->stmt, args, 1, NULL);
+            int port = -1;
+            if (!error_action_pending() && live.kind == VALUE_RECORD) {
+                RecordField *pf = record_find(&live, "port");
+                if (pf && pf->value->kind == VALUE_NUMBER) {
+                    port = (int)pf->value->as.num.value;
+                }
+            }
+            value_free(live);
+            if (error_action_pending()) {
+                free(lib);
+                return;
+            }
+            note_fmt_at(2128, "server", stmt->line, stmt->column,
+                        "server `%s` was serving and its options changed, so its listener (port %d) was "
+                        "closed and this declaration is served on port %d", name, old_port, port);
+        }
+        free(lib);
+        return;
+    }
+}
+
 static void server_register(AstStmt *stmt) {
     server_register_scope(stmt->as.server.name, &stmt->as.server.items);
     library_import("web", NULL, NULL);
@@ -52425,6 +52565,9 @@ static void server_register(AstStmt *stmt) {
         return;
     }
     env_set(stmt->as.server.name, server_build_value(stmt));
+    if (session_redefines_allowed) {
+        session_server_redeclared(stmt);
+    }
 }
 
 /* BEGIN PRE-REGISTRATION SET -- tripwired by tests/run_pre_registration.sh.
@@ -55300,7 +55443,7 @@ int gb_session_run(AstStmtList chunk) {
     /* A `server` block or a live timer entered at the prompt runs the same
      * event loop a script runs, for the same reason: the program said to serve.
      * It returns when the loop runs out of work, and the prompt comes back. */
-    if (!failed && (webserver_any_active() || aux_loop_sources_active())) {
+    if (!failed && !session_loop_deferred && (webserver_any_active() || aux_loop_sources_active())) {
         if (webserver_run_event_loop()) {
             failed = 1;
         }
@@ -55318,6 +55461,57 @@ int gb_session_run(AstStmtList chunk) {
  * the flag is cleared by the next statement list, which is the prompt's own. */
 void gb_session_interrupt(void) {
     interrupt_requested = 1;
+}
+
+/* THE KERNEL'S WAIT BETWEEN CHUNKS (docs/kernel_design.md, increment 2). With
+ * the loop deferred, a chunk that starts a server or a timer returns at its
+ * end instead of serving until the work runs out, and the kernel serves here
+ * instead, until a request arrives on `fd`. A prompt reads its line with no
+ * loop running, so it does not defer. */
+void gb_session_defer_loop(int on) {
+    session_loop_deferred = on;
+}
+
+int gb_session_loop_has_work(void) {
+    return repl_session.open && (webserver_any_active() || aux_loop_sources_active());
+}
+
+/* 0 when `fd` is readable or the loop has no work left, 1 when a watcher or
+ * handler raised or stopped: reported through the sink as a chunk's failure is,
+ * and the session goes on. */
+int gb_session_serve_until(int fd) {
+    if (!repl_session.open) {
+        return 0;
+    }
+    int was_running = webserver_event_loop_running;
+    webserver_event_loop_running = 1;
+    loop_extra_fd = fd;
+    loop_extra_ready = 0;
+    interrupt_requested = 0;
+    int failed = 0;
+    while (!loop_extra_ready && !runtime_stopped && (webserver_any_active() || aux_loop_sources_active())) {
+        int idle = 0;
+        if (webserver_loop_iterate(&idle)) {
+            failed = 1;
+            break;
+        }
+        if (idle) {
+            break;
+        }
+    }
+    loop_extra_fd = -1;
+    webserver_event_loop_running = was_running;
+    if (raise_in_flight || base_error_frame.pending) {
+        raise_report_fatal();
+        failed = 1;
+    }
+    if (runtime_stopped) {
+        failed = 1;
+    }
+    if (failed) {
+        session_reset_after_chunk();
+    }
+    return failed;
 }
 
 int gb_session_acted(void) {
@@ -55347,6 +55541,7 @@ void gb_session_close(void) {
     free(repl_session.root);
     memset(&repl_session, 0, sizeof(repl_session));
     session_redefines_allowed = 0;
+    session_loop_deferred = 0;
     gb_parse_database_known = NULL;
     interrupt_requested = 0;
     exit_code_requested = -1;

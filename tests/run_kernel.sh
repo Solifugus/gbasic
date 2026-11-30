@@ -56,9 +56,12 @@ verdict protocol "$work/p.out" 40
 printf 'TIER valgrind: the kernel under valgrind\n'
 if vg_available; then
     mkdir -p "$work/v"
+    # --fair-sched: valgrind runs one thread at a time, and by default a busy
+    # chunk can keep the request thread from ever running, so an `interrupt`
+    # is never read (2 runs in 3 lost it before this)
     cat >"$work/vg_gbasic" <<WRAP
 #!/bin/sh
-exec valgrind -q --error-exitcode=$VG_EXIT --leak-check=full --errors-for-leak-kinds=definite --log-file="$work/vg.%p.log" "$PWD/gbasic" "\$@"
+exec valgrind -q --fair-sched=yes --error-exitcode=$VG_EXIT --leak-check=full --errors-for-leak-kinds=definite --log-file="$work/vg.%p.log" "$PWD/gbasic" "\$@"
 WRAP
     chmod +x "$work/vg_gbasic"
     timeout -k 5 900 python3 -I tests/kernel/drive.py "$work/vg_gbasic" "$work/v" >"$work/v.out" 2>&1

@@ -90,6 +90,14 @@ int  gb_session_run(AstStmtList chunk);
  * call from a signal handler: it sets one flag, and the evaluator unwinds
  * through the ordinary raise path so locks are released and frames unwound. */
 void gb_session_interrupt(void);
+/* The kernel's wait between chunks (docs/kernel_design.md, increment 2). Once
+ * deferred, a chunk that starts a server or timer returns at its end rather
+ * than serving until the work runs out; gb_session_serve_until(fd) serves
+ * until `fd` is readable or nothing is left (0), or a handler raised or
+ * stopped (1, reported through the sink, the session going on). */
+void gb_session_defer_loop(int on);
+int  gb_session_loop_has_work(void);
+int  gb_session_serve_until(int fd);
 int  gb_session_echoed(void);
 /* Whether the chunk just run ACTED: did something the session can still see
  * afterwards. A chunk that both acted and answered is part of the program --
