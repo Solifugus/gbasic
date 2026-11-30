@@ -7584,11 +7584,7 @@ static Value qt_eval_call(AstExpr *expr) {
         static const char *const fields[] = { "id", "line", "kind", "content",
             "title", "max_height", "collapsed", "covers", "header", "tone", NULL };
         static const char *const kinds[] = { "text", "table", "image", "markdown", NULL };
-        /* How a block is set apart from the code around it (Studio's ask,
-         * 2026-11-30): each backend draws a tone its own way, from the
-         * window's theme. "plain" is the look a block had before tones, and
-         * is what one reads back for a block given none. */
-        static const char *const tones[] = { "plain", "output", "error", "note", NULL };
+        static const char *const tones[] = GB_UI_BLOCK_TONES;
         for (size_t i = 0; ok && i < count; i++) {
             Value *v = &list.as.array.store->items[i];
             GbUiBlockItem *it = &items[i];

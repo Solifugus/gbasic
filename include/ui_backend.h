@@ -112,6 +112,12 @@ typedef struct {
     const char *tone;          /* "plain" (today's look) | "output" | "error" | "note" */
 } GbUiBlockItem;
 
+/* A block's tones (Studio's ask, 2026-11-30): how it is set apart from the
+ * code around it, each backend drawing them its own way. "plain" is the look
+ * a block had before tones, and what one given none reads back as. Here, with
+ * the backends that draw them, so the module spells no copy. */
+#define GB_UI_BLOCK_TONES { "plain", "output", "error", "note", NULL }
+
 typedef struct {
     char *id;
     char *kind;
