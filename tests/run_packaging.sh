@@ -144,7 +144,11 @@ else
     printf '%s\n' "$contents" | head -2
 fi
 for want in "/lib/systemd/system/notesd.service" "/app/notesd.bas" "/stdlib/stats.bas"; do
-    if printf '%s' "$contents" | command grep -q -- "$want"; then
+    # A here-string, not `printf | grep -q`: under pipefail, grep -q leaving at
+    # its first match kills printf with SIGPIPE when the listing is past a
+    # pipe's buffer, and a FOUND entry fails -- the earliest one, now and then
+    # (a routine gate, 2026-11-30).
+    if command grep -q -- "$want" <<<"$contents"; then
         pass "package contains $want"
     else
         fail "package contains $want"
