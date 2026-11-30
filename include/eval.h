@@ -116,6 +116,7 @@ const char *gb_exe_relative_stdlib(void);
 /* Which gBASIC this is, for `runtime()` (book gap G36): set once by main(),
  * from the same version and revision `--version` prints. */
 void gb_runtime_identity_set(const char *version, const char *revision);
+const char *gb_runtime_version(void);
 /* Where this process's stack starts, so a deep recursion can ask how much of
  * it is used rather than assume a size per frame: set once by main() from a
  * local of its own and the argument and environment strings above it (which

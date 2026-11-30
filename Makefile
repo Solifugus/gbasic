@@ -483,7 +483,7 @@ endif
 KSYNTAX_OBJS := src/ksyntax.o
 
 LIB_OBJS := src/lexer.o src/parser.tab.o src/ast.o src/eval.o src/builtins.o src/actor.o src/diagnostics.o src/frontend.o src/window_check.o src/csv_reader.o $(PLATFORM_OBJ) $(YESCRYPT_OBJS) src/jit.o $(QT_OBJS) $(GSQL_OBJS) $(TERM_OBJS) $(KSYNTAX_OBJS)
-OBJS := src/main.o src/repl.o src/lineedit.o src/docindex.o $(LIB_OBJS)
+OBJS := src/main.o src/repl.o src/kernel.o src/lineedit.o src/docindex.o $(LIB_OBJS)
 
 # gbasic-lsp: the Language Server, first external consumer of libgbasic. Kept out
 # of the default `all` target so a plain `make` stays lean; build it with
@@ -529,8 +529,8 @@ dev: all gbasic-lsp
 libgbasic.a: $(LIB_OBJS)
 	$(AR) rcs $@ $(LIB_OBJS)
 
-gbasic: src/main.o src/repl.o src/lineedit.o src/docindex.o libgbasic.a $(WIN_RES)
-	$(CC) $(CFLAGS) -o $@ src/main.o src/repl.o src/lineedit.o src/docindex.o $(WIN_RES) libgbasic.a $(LDLIBS)
+gbasic: src/main.o src/repl.o src/kernel.o src/lineedit.o src/docindex.o libgbasic.a $(WIN_RES)
+	$(CC) $(CFLAGS) -o $@ src/main.o src/repl.o src/kernel.o src/lineedit.o src/docindex.o $(WIN_RES) libgbasic.a $(LDLIBS)
 
 # `gbasic --doc` and `--explain` answer from tables made from the docs this
 # binary was built with (src/docindex_gen.c, run here on the build machine),
@@ -547,9 +547,9 @@ src/doc_index.h: src/docindex_gen $(DOC_INPUTS) src/builtins.c
 # profiling is off against it (docs/profiler_design.md §4). Never ./gbasic.
 NOPROF_DIR ?= .
 .PHONY: gbasic-noprof
-gbasic-noprof: src/main.o src/repl.o src/lineedit.o src/docindex.o libgbasic.a $(WIN_RES)
+gbasic-noprof: src/main.o src/repl.o src/kernel.o src/lineedit.o src/docindex.o libgbasic.a $(WIN_RES)
 	$(CC) $(CFLAGS) -DGB_NO_PROFILER -c src/eval.c -o $(NOPROF_DIR)/eval-noprof.o
-	$(CC) $(CFLAGS) -o $(NOPROF_DIR)/gbasic-noprof src/main.o src/repl.o src/lineedit.o src/docindex.o $(WIN_RES) $(NOPROF_DIR)/eval-noprof.o libgbasic.a $(LDLIBS)
+	$(CC) $(CFLAGS) -o $(NOPROF_DIR)/gbasic-noprof src/main.o src/repl.o src/kernel.o src/lineedit.o src/docindex.o $(WIN_RES) $(NOPROF_DIR)/eval-noprof.o libgbasic.a $(LDLIBS)
 
 src/gbasic_win32.res.o: src/gbasic_win32.rc src/gbasic.manifest
 	windres -i src/gbasic_win32.rc -o $@
@@ -640,10 +640,11 @@ GBASIC_REVISION := $(shell \
 	@printf '%s' '$(GBASIC_REVISION)' | cmp -s - $@ 2>/dev/null || printf '%s' '$(GBASIC_REVISION)' > $@
 
 src/main.o: CPPFLAGS += -DGBASIC_REVISION='"$(GBASIC_REVISION)"'
-src/main.o: src/main.c include/ast.h include/eval.h include/lexer.h include/lineedit.h include/builtins.h include/gbasic.h include/diagnostics.h include/repl.h include/platform.h include/docindex.h .stdlibdir-stamp .buildswitch-stamp .revision-stamp
+src/main.o: src/main.c include/ast.h include/eval.h include/lexer.h include/lineedit.h include/builtins.h include/gbasic.h include/diagnostics.h include/repl.h include/kernel.h include/platform.h include/docindex.h .stdlibdir-stamp .buildswitch-stamp .revision-stamp
 src/docindex.o: src/docindex.c include/docindex.h include/builtins.h include/eval.h include/platform.h src/doc_index.h .stdlibdir-stamp .buildswitch-stamp
 
 src/repl.o: src/repl.c include/ast.h include/eval.h include/gbasic.h include/diagnostics.h include/repl.h include/lineedit.h include/platform.h .buildswitch-stamp
+src/kernel.o: src/kernel.c include/kernel.h include/ast.h include/eval.h include/gbasic.h include/diagnostics.h include/platform.h .buildswitch-stamp
 
 src/lineedit.o: src/lineedit.c include/lineedit.h include/platform.h .buildswitch-stamp
 	$(CC) $(CFLAGS) -c $< -o $@

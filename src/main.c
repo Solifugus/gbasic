@@ -7,6 +7,7 @@
 #include "eval.h"
 #include "gbasic.h"
 #include "repl.h"
+#include "kernel.h"
 #include "docindex.h"
 #include "lexer.h"
 #include "lineedit.h"
@@ -38,6 +39,7 @@ static void print_help(const char *argv0) {
     printf("flags:\n");
     printf("  --help          show this help\n");
     printf("  --repl          the interactive prompt; also what no arguments does\n");
+    printf("  --kernel        a live session for a notebook: JSON requests on stdin, replies on stdout\n");
     printf("  --version       show version\n");
     printf("  --tokens FILE   print lexer tokens\n");
     printf("  --ast FILE      parse and print AST\n");
@@ -1147,6 +1149,16 @@ int main(int argc, char **argv) {
      * language whose bare name prints a usage message has nothing to try. It is
      * dispatched here, above the mode table, because a prompt takes no FILE and
      * every shape below is built around having one. */
+    /* `--kernel`: the prompt's session as a protocol, for a notebook
+     * (src/kernel.c); it takes no FILE either */
+    if (extract_flag(&argc, argv, "--kernel")) {
+        if (argc > 1 || profile_on) {
+            fprintf(stderr, "usage: %s --kernel (requests on stdin, one JSON object a line; docs/kernel_design.md)\n",
+                    argv[0]);
+            return 2;
+        }
+        return kernel_main();
+    }
     int repl_mode = extract_flag(&argc, argv, "--repl");
     if (repl_mode || argc == 1) {
         if (profile_on) {

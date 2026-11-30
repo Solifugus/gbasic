@@ -11202,6 +11202,11 @@ void gb_runtime_identity_set(const char *version, const char *revision) {
     snprintf(runtime_revision_text, sizeof runtime_revision_text, "%s", revision ? revision : "");
 }
 
+/* the version main.c set, for a front end that reports it (gbasic --kernel) */
+const char *gb_runtime_version(void) {
+    return runtime_version_text;
+}
+
 const char *gb_exe_relative_stdlib(void) {
     static char resolved[PATH_MAX];
     static int computed = 0;

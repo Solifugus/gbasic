@@ -139,6 +139,7 @@ static int start_owner(GsqlClient *c, GsqlError *err) {
         int q[2];
         if (setsid() < 0 || pipe(q) != 0) {
             dprintf(p[1], "error the owner could not be detached: %s\n", strerror(errno));
+            free(argv);
             _exit(0);
         }
         /* holding the program's streams would hold a $(...) capture open for
@@ -187,6 +188,7 @@ static int start_owner(GsqlClient *c, GsqlError *err) {
             dprintf(p[1], "error the owner could not be started: fork: %s\n", strerror(errno));
         } else if (memchr(rl, '\n', m)) {
             if (write(p[1], rl, m) < 0) {
+                free(argv);
                 _exit(1);
             }
         } else {
@@ -200,6 +202,10 @@ static int start_owner(GsqlClient *c, GsqlError *err) {
                         WIFSIGNALED(status) ? WTERMSIG(status) : 0);
             }
         }
+        /* this process is the program forked, and leaves by _exit: under
+           valgrind it is reported like any other, so it frees what it took
+           (found by run_kernel's valgrind tier, 2026-11-29) */
+        free(argv);
         _exit(0);
     }
     free(argv);

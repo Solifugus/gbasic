@@ -13692,6 +13692,24 @@ nothing: no output, no file written, no process started. Each diagnostic is a
 lines means clean. It exits 1 if any is an error, 0 otherwise. What only a run
 can find, it cannot: a misspelt variable is still found when the line runs.
 
+A live session for a notebook *(after 0.12.0)*: `gbasic --kernel` is the
+prompt's session as a protocol, one JSON request a line on stdin and replies
+on stdout (`docs/kernel_design.md`). A chunk runs against the scope earlier
+chunks left, and its diagnostics come back at the document's lines:
+
+```sh
+printf '%s\n' '{"id":1,"op":"run","code":"x = 41","line":10,"path":"nb.bas"}' \
+               '{"id":2,"op":"run","code":"x + 1"}' | gbasic --kernel
+# {"kernel":"gbasic","version":"0.12.0","protocol":1}
+# {"id":1,"done":true,"ok":true}
+# {"id":2,"stream":"out","text":"42\n"}
+# {"id":2,"done":true,"ok":true}
+```
+
+The program's own output is framed by request (`"stream": "out"` or `"err"`,
+`"bytes"` for what is not UTF-8) and can never be mistaken for a reply; its
+stdin is `/dev/null`. SIGINT ends the running chunk and keeps the scope.
+
 A SQL prompt on a G-SQL database *(after 0.12.0)*:
 
 ```sh

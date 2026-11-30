@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`gbasic --kernel`, a live session for a notebook** (2026-11-29,
+  docs/kernel_design.md, increment 1): the prompt's session as a protocol,
+  newline-delimited JSON on stdin and stdout; output framed by request,
+  diagnostics at the document's lines, SIGINT keeping the scope.
 - **G-SQL's catalog** (2026-11-29, Studio's ask): `db.tables()`,
   `db.columns({ table })`, `db.primary_keys`, `db.foreign_keys` and
   `db.indexes`, answering as ODBC's catalog calls do, under ODBC's column
