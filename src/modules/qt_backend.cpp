@@ -6061,13 +6061,16 @@ extern "C" int gb_qt_blocks_get(void *window, const char *name,
                 al += alignment_text(v.isValid() ? v.toInt() : 0);
             }
             out[n].align = dup_qbytes(al);
-            /* the row header as Qt draws it: what its model answers */
-            QByteArray rn;
-            for (int r = 0; m && r < m->rowCount() && r < 20; r++) {
-                rn += m->headerData(r, Qt::Vertical, Qt::DisplayRole).toString().toUtf8();
-                rn += '\x1f';
+            /* the row header as Qt draws it: what its model answers, and
+               nothing where the header is hidden */
+            if (!tv->verticalHeader()->isHidden()) {
+                QByteArray rn;
+                for (int r = 0; m && r < m->rowCount() && r < 20; r++) {
+                    rn += m->headerData(r, Qt::Vertical, Qt::DisplayRole).toString().toUtf8();
+                    rn += '\x1f';
+                }
+                out[n].row_names = dup_qbytes(rn);
             }
-            out[n].row_names = dup_qbytes(rn);
         }
         out[n].covers = k->covers ? 1 : 0;
         out[n].max_height = k->maxHeight;
