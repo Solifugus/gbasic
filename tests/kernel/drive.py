@@ -283,6 +283,28 @@ check("a call that never looks for one is reported, not waited on forever",
       (False, False, True))
 check("before the chunk's done, which comes when the call returns", order, ["interrupt", "chunk"])
 check("and the session goes on", out(k.run("print kept2")), "8\n")
+# The race the gate found: an interrupt read just as a chunk ends must not take
+# that end for its own. 300 tiny chunks, each followed at once by an interrupt;
+# every reply must agree with how its chunk really ended.
+pairs = []
+for _ in range(300):
+    k.n += 2
+    pairs.append((k.n - 1, k.n))
+    k.send({"id": k.n - 1, "op": "run", "code": "q = 1"})
+    k.send({"id": k.n, "op": "interrupt"})
+lies, said_true = 0, 0
+for rid, iid in pairs:
+    got = {}
+    while len(got) < 2:
+        m = k._next(lambda m: m.get("done") and m.get("id") in (rid, iid), 30)
+        if m is None or m.get("eof"):
+            break
+        got[m["id"]] = m
+    chunk_interrupted = not got.get(rid, {}).get("ok", True)
+    said = got.get(iid, {}).get("interrupted")
+    said_true += said is True
+    lies += len(got) < 2 or said != chunk_interrupted
+check("an interrupt says it stopped a chunk exactly when the chunk ended interrupted (300 races)", lies, 0)
 
 # ---- increment 2: serving between chunks ------------------------------------
 

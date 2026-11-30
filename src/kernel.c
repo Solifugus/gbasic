@@ -646,6 +646,9 @@ static char *chunk_text(const char *code, const char *before, const char *after)
 }
 
 /* 1 when the chunk ran to its end; *exit_code set when it asked to leave */
+/* whether the chunk just run ended by an interrupt, read by answer_interrupt */
+static int chunk_was_interrupted = 0;
+
 static int run_chunk(const Request *r, int *exit_code) {
     const char *path = r->path && *r->path ? r->path : KERNEL_DEFAULT_PATH;
     int first = r->has_line ? (int)r->line : 1;
@@ -698,6 +701,12 @@ static int run_chunk(const Request *r, int *exit_code) {
     gb_set_active_sink(NULL);
     output_drain();
     send_diagnostics(&run_diags);
+    for (size_t i = 0; i < gb_diagnostics_count(&run_diags); i++) {
+        const char *m = gb_diagnostics_at(&run_diags, i)->message;
+        if (m && strcmp(m, "interrupted") == 0) {
+            chunk_was_interrupted = 1;
+        }
+    }
     gb_diagnostics_free(&run_diags);
     *exit_code = gb_session_exit_code();
     return !failed;
@@ -845,7 +854,7 @@ static void answer_interrupt(const char *id) {
     ts_add_ms(&end, KERNEL_INTERRUPT_GRACE_MS);
     /* Sent again every 100 ms while the grace lasts: one that lands while the
        chunk is still being parsed, before it can be seen, is not lost. */
-    int stopped = 0;
+    int stopped = 0, ended = 0;
     for (;;) {
         pthread_kill(main_thread, SIGINT);
         struct timespec step;
@@ -859,7 +868,8 @@ static void answer_interrupt(const char *id) {
             rc = pthread_cond_timedwait(&run_cond, &run_lock, &step);
         }
         if (chunks_done != seq) {
-            stopped = 1;
+            ended = 1;
+            stopped = chunk_was_interrupted;
             break;
         }
         struct timespec now;
@@ -871,6 +881,9 @@ static void answer_interrupt(const char *id) {
     pthread_mutex_unlock(&run_lock);
     if (stopped) {
         send_reply(id, 1, NULL, -1, "\"interrupted\":true");
+    } else if (ended) {
+        /* it finished on its own before the interrupt was seen */
+        send_reply(id, 1, NULL, -1, "\"interrupted\":false");
     } else {
         char msg[400];
         snprintf(msg, sizeof msg,
@@ -1050,12 +1063,17 @@ int kernel_main(void) {
             } else {
                 pthread_mutex_lock(&run_lock);
                 chunk_running = 1;
+                chunk_was_interrupted = 0;
                 pthread_mutex_unlock(&run_lock);
                 int ran = run_chunk(&r, &exit_code);
+                /* No longer running BEFORE its done is sent: an interrupt read
+                   after that line must not take this chunk's end for its own. */
+                pthread_mutex_lock(&run_lock);
+                chunk_running = 0;
+                pthread_mutex_unlock(&run_lock);
                 /* `exit(n)` ended it on purpose, which is no failure */
                 send_done(ran || exit_code >= 0, NULL, exit_code);
                 pthread_mutex_lock(&run_lock);
-                chunk_running = 0;
                 chunks_done++;
                 pthread_cond_broadcast(&run_cond);
                 pthread_mutex_unlock(&run_lock);
