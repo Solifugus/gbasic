@@ -1,7 +1,7 @@
 # `gbasic --kernel`: a live session as a protocol
 
-Status: **increments 1 and 2 built 2026-11-29** (`src/kernel.c`,
-`tests/run_kernel.sh`). Increment 3 is planned below. Asked for by gBASIC Studio
+Status: **increments 1-3 built 2026-11-29** (`src/kernel.c`,
+`tests/run_kernel.sh`). Restart needs no request of its own (§4.3). Asked for by gBASIC Studio
 (`~/development/gbasic-studio/docs/gbasic_asks_live_session.md`) for its
 **live** mode beside replay. Matthew agreed to the design and the order the same
 day.
@@ -69,8 +69,6 @@ sections above it left, and not replay them.
 
 ### 2.2 For now
 
-- **`spawn` is refused** in a chunk, as at a prompt with no session cache: an
-  actor re-executes the program's file, and a kernel has none yet.
 - **`workers: N`** above 1 is a supervisor that never returns, in a kernel as
   in a script, so a chunk serving one stays busy.
 - **Not on Windows yet** (`--kernel` says so).
@@ -81,14 +79,24 @@ Built 2026-11-29.
 
 - **`{"op": "interrupt"}`** is read by a thread of its own, so it arrives
   while a chunk runs, and is answered by that thread rather than queued.
-  - It sends SIGINT to the main thread, as Ctrl-C does, and again every
-    100 ms for up to 2 seconds. A signal that lands while the chunk is still
-    being parsed is not lost.
+  - It sets the flag Ctrl-C sets, and wakes the main thread with SIGUSR2,
+    whose handler does nothing, so a `sleep` or a poll returns and sees the
+    flag. It asks again every 100 ms for up to 2 seconds, so one that lands
+    while the chunk is still being parsed is not lost.
+  - The flag is set only while the chunk it is for still runs (under the
+    lock that marks a chunk ended), and the next chunk clears any left over.
+    The first version sent SIGINT, whose handler set the flag. Under load a
+    SIGINT delivered late stopped the NEXT chunk, which nobody had asked to
+    stop: six runs at once failed 5 times in 18 that way.
   - An interrupt is seen at a loop's next pass, at a block's start, and by
     `sleep` (since increment 2: Ctrl-C at the prompt ends a sleep too).
   - When the chunk stops, its own `done` (`ok: false`, diagnostic
     `interrupted`) is sent first, then the interrupt's
-    `{"done": true, "ok": true, "interrupted": true}`.
+    `{"done": true, "ok": true, "interrupted": true, "stopped": <its id>}`.
+  - The interrupt stops the chunk running when it is **read**. Requests
+    queue, so a notebook that sends `run` and then `interrupt` without
+    waiting can stop an earlier chunk that is still running. `stopped` says
+    which one.
   - When it does not stop within the grace, it is inside a call that does
     not look for an interrupt: a child waited for, or a read that blocks. The
     reply is `ok: false, "interrupted": false` with an `error` saying so,
@@ -115,12 +123,16 @@ Built 2026-11-29.
     served as `web.serve` serves it, and the note names both ports.
   - This holds at the prompt too, where a server is reached again after a
     Ctrl-C.
-- **Measured** by `tests/kernel/drive.py`, 65 checks:
+- **Measured** by `tests/kernel/drive.py` (65 checks at increment 2):
   - each interrupt case, with the order of the two `done`s;
-  - 300 interrupts sent on chunks' heels, each reply held to how its chunk
-    really ended. The first routine gate found a reply claiming to have
-    stopped a chunk that had ended by itself; the code before the fix gave
-    74 to 91 such replies in 300;
+  - 300 interrupts sent on chunks' heels, none waited for: the chunks each
+    reply names as `stopped` must be exactly the chunks that ended
+    interrupted. The first routine gate found a reply claiming to have
+    stopped a chunk that had ended by itself; the code before that fix gave
+    74 to 91 such replies in 300. Later, six runs at once found the check
+    itself wrong 1 time in 6: it assumed an interrupt stops the chunk sent
+    just before it, when under load it can stop an earlier one. That is
+    what `stopped` was added for;
   - a server answering between chunks, and while other chunks run;
   - both kinds of re-declaration, the old port refusing afterwards;
   - five timer ticks delivered between chunks;
@@ -129,9 +141,63 @@ Built 2026-11-29.
   one thread at a time, and by default a busy chunk kept the request thread
   from ever reading the `interrupt`: 2 runs in 3 lost it before the flag.
 
-## 4. Increment 3 (planned): vars and restart
+## 4. Increment 3: spawn, vars and restart
 
-- `{"op": "vars"}`: the session's globals as JSON.
-- Restart is a **fresh process**, not an in-place reset. Only a new process
-  can promise that nothing survives, which is what "back to reproducible"
-  means.
+### 4.1 `spawn` from a cell (built 2026-11-29)
+
+Matthew folded this into increment 3 the same day.
+
+- **What was wrong.** A spawned actor is a fresh interpreter that re-reads
+  the program's source file, registers its declarations and calls the
+  function. It runs none of the file's statements. Increment 1 left actors
+  on the chunk's `path`. When that path was the notebook's real document, an
+  actor re-read the document **as last saved**, not what the session ran,
+  and nothing said so. The control run of the new checks against that code
+  got `STALE: the document as saved`.
+- **The kernel keeps the file instead**, and points actors at it from the
+  start:
+  - The latest text of every top-level declaration (function, shape,
+    modifier, window, server, database, sql block, library), by kind and
+    name. A cell run again replaces what it declared, so a child never
+    meets a function twice. A cell that failed still declared what it
+    held, since declarations are registered before its first statement.
+  - The libraries the session loaded, from the session's own table
+    (`gb_session_loads_source`), each as `load NAME from "PATH"` by its
+    resolved path, since the file is not beside the document. The native
+    modules a `load` switches on (`gsql`, `pg`, `net`...) are included. A
+    `load` that failed is not in the table, so it is not in the file.
+  - The file is 0600, in a 0700 directory of its own under `TMPDIR`, written
+    after every chunk through a temporary and a rename, and removed when
+    the kernel ends. If no directory can be made, actors are pointed at a
+    path no child can open, so `spawn` refuses rather than reading the
+    document.
+- **One limit:** an error inside an actor names the kernel's file and its
+  line, not the notebook's.
+- **A relative database file** resolves against the working directory, which
+  an actor inherits, so it opens the same database.
+
+### 4.2 `vars` (built 2026-11-29)
+
+`{"op": "vars"}` is answered with a `done` carrying `"vars"`: each global as
+`{"name", "kind", "text"}`.
+- `kind` is what `type()` answers (`number`, `string`, `money`, `record`...).
+- `text` is what `print` shows, cut at 200 bytes at a whole character, with
+  `"cut": true, "length": N` when cut, so a million-row frame is not a
+  megabyte of reply.
+- Text that is not UTF-8 is sent as `"bytes"` (base64) instead.
+- Functions are not variables and are not listed.
+
+### 4.3 Restart: `shutdown`, then a fresh launch
+
+Restart is a **fresh process**, not an in-place reset. Only a new process
+can promise that nothing survives, which is what "back to reproducible"
+means. Re-executing in place would keep the pid and the pipes, but it would
+also keep the working directory (a program can change it), the children the
+session started, and any descriptor opened without close-on-exec. So the
+notebook starts the new kernel.
+
+That makes restart `shutdown` (or ending the process) followed by a fresh
+launch, with new pipes. Studio launches the kernel itself with
+`process.start` and said so (2026-11-29), so it needs no `restart` request.
+None was added: a request that only did what `shutdown` does would be one
+more thing to remember.

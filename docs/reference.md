@@ -13713,7 +13713,9 @@ The program's own output is framed by request (`"stream": "out"` or `"err"`,
 stdin is `/dev/null`.
 
 `{"op":"interrupt"}` (or SIGINT) ends the running chunk and keeps the scope.
-Its reply comes after the chunk's `done`, with `"interrupted":true`. If the
+Its reply comes after the chunk's `done`, with `"interrupted":true` and
+`"stopped"`, the id of the chunk it stopped (requests queue, so it can be an
+earlier one than the last sent). If the
 chunk is inside a call that does not look for an interrupt (a child waited
 for), the reply says so within 2 seconds, rather than the kernel hanging.
 
@@ -13722,6 +13724,12 @@ the kernel serves while it waits for the next request. What a handler prints
 then carries `"id":null`. A `server` declared again while it serves takes the
 new declaration, on the same port when its options are unchanged, and the
 reply says so (note 2128).
+
+`spawn` works in a chunk: the actor re-reads a file the kernel keeps, holding
+the latest text of each declaration the session ran and the libraries it
+loaded, never the document on disk. `{"op":"vars"}` lists the session's
+globals, each with its kind as `type()` names it and the text `print` shows
+(cut at 200 bytes, saying so).
 
 A SQL prompt on a G-SQL database *(after 0.12.0)*:
 

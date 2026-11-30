@@ -273,8 +273,8 @@ k.run("kept2 = 8")
 chunk, intr, order, took = interrupted_run('print "busy"\nwhile true\n    n = 1\nend while', "busy\n")
 check("the interrupt request stops a busy chunk", done(chunk).get("ok"), False)
 check("which says it was interrupted", [d["message"] for d in diags(chunk)], ["interrupted"])
-check("its own reply says it stopped, after the chunk's done", ((intr or {}).get("interrupted"), order),
-      (True, ["chunk", "interrupt"]))
+check("its own reply says it stopped that chunk, after the chunk's done",
+      ((intr or {}).get("interrupted"), (intr or {}).get("stopped") == k.n - 1, order), (True, True, ["chunk", "interrupt"]))
 check("and the scope is kept", out(k.run("print kept2")), "8\n")
 chunk, intr, order, took = interrupted_run('print "napping"\nsleep(30)\nprint "never"', "napping\n")
 check("an interrupt ends a sleep", ((intr or {}).get("interrupted"), out(chunk), took < 10),
@@ -287,27 +287,31 @@ check("a call that never looks for one is reported, not waited on forever",
 check("before the chunk's done, which comes when the call returns", order, ["interrupt", "chunk"])
 check("and the session goes on", out(k.run("print kept2")), "8\n")
 # The race the gate found: an interrupt read just as a chunk ends must not take
-# that end for its own. 300 tiny chunks, each followed at once by an interrupt;
-# every reply must agree with how its chunk really ended.
+# that end for its own. 300 tiny chunks, each followed at once by an interrupt
+# and none waited for, so an interrupt may stop an EARLIER chunk still running
+# (requests queue): each reply that says it stopped one names it, and the
+# names must be exactly the chunks that ended interrupted.
 pairs = []
 for _ in range(300):
     k.n += 2
     pairs.append((k.n - 1, k.n))
     k.send({"id": k.n - 1, "op": "run", "code": "q = 1"})
     k.send({"id": k.n, "op": "interrupt"})
-lies, said_true = 0, 0
+ended_interrupted, named, lost = set(), set(), 0
 for rid, iid in pairs:
     got = {}
     while len(got) < 2:
         m = k._next(lambda m: m.get("done") and m.get("id") in (rid, iid), 30)
         if m is None or m.get("eof"):
+            lost += 1
             break
         got[m["id"]] = m
-    chunk_interrupted = not got.get(rid, {}).get("ok", True)
-    said = got.get(iid, {}).get("interrupted")
-    said_true += said is True
-    lies += len(got) < 2 or said != chunk_interrupted
-check("an interrupt says it stopped a chunk exactly when the chunk ended interrupted (300 races)", lies, 0)
+    if got.get(rid, {}).get("ok") is False:
+        ended_interrupted.add(rid)
+    if got.get(iid, {}).get("interrupted") is True:
+        named.add(got[iid].get("stopped"))
+check("each interrupt that says it stopped a chunk names one that ended interrupted, and every one that did is "
+      "named (300 races)", (lost, sorted(named - ended_interrupted), sorted(ended_interrupted - named)), (0, [], []))
 
 # ---- increment 2: serving between chunks ------------------------------------
 

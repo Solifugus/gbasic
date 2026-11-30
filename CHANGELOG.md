@@ -24,6 +24,12 @@ reader sees.
   stuck in a call; a server or timer a chunk starts goes on between chunks;
   a server declared again while it serves takes the new declaration, on the
   same port when its options are unchanged (note 2128, at the prompt too).
+- **`spawn` in a kernel's chunk, and `vars`** (2026-11-29, increment 3): an
+  actor re-reads a file the kernel keeps of the session's declarations and
+  loads. Before this, a chunk whose path was a real document spawned from
+  the document as last saved, not from what the session ran. `vars` lists
+  the globals with their kinds and text. A restart is `shutdown` and a fresh
+  launch, so it needs no request of its own.
 - **An interrupt ends a `sleep`** (2026-11-29): Ctrl-C at the prompt, or a
   kernel's `interrupt`, stops it where it used to sleep on to the end.
 - **G-SQL's catalog** (2026-11-29, Studio's ask): `db.tables()`,

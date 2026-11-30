@@ -810,6 +810,12 @@ static void actor_file_close(void) {
 
 static volatile sig_atomic_t kernel_running = 0;
 
+/* SIGUSR2 wakes the main thread from a call that sleeps, so it sees the flag
+ * an interrupt request set; it asks for nothing itself */
+static void kernel_on_wake(int sig) {
+    (void)sig;
+}
+
 static void kernel_on_interrupt(int sig) {
     (void)sig;
     if (kernel_running) {
@@ -1012,6 +1018,14 @@ static int wake_pipe[2] = { -1, -1 };
 static pthread_mutex_t run_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t run_cond = PTHREAD_COND_INITIALIZER;
 static int chunk_running = 0;
+/* Whether each finished chunk ended by an interrupt, by its ordinal (the
+ * value chunks_done took when it finished, less one) modulo the ring. Kept
+ * apart from the running chunk's flag because the next chunk may start, and
+ * clear that flag, before an interrupt waiting on this one gets the lock back
+ * (six runs at once: a stopped chunk reported as not stopped, 5 in 18). */
+#define KERNEL_OUTCOMES 256
+static unsigned char chunk_outcome[KERNEL_OUTCOMES];
+static char running_id[256] = "null";   /* the running chunk's id, as JSON */
 static unsigned long chunks_done = 0;
 static pthread_t main_thread;
 
@@ -1086,14 +1100,32 @@ static void answer_interrupt(const char *id) {
         return;
     }
     unsigned long seq = chunks_done;
+    /* The chunk running when the interrupt was READ, which need not be the
+       one sent just before it: requests queue, so a notebook that sends
+       `run` then `interrupt` without waiting can stop an earlier chunk. The
+       reply names the one it stopped. */
+    char target[256];
+    snprintf(target, sizeof target, "%s", running_id);
     struct timespec end;
     clock_gettime(CLOCK_REALTIME, &end);
     ts_add_ms(&end, KERNEL_INTERRUPT_GRACE_MS);
-    /* Sent again every 100 ms while the grace lasts: one that lands while the
-       chunk is still being parsed, before it can be seen, is not lost. */
+    /* Asked again every 100 ms while the grace lasts: one asked while the
+       chunk is still being parsed, before it can be seen, is not lost.
+
+       THE ASKING AND THE WAKING ARE APART. The flag is set here, under
+       run_lock, and only while the chunk it is for still runs: main marks a
+       chunk ended under the same lock, and a flag left from it is cleared
+       when the next one starts. The signal only wakes a call that sleeps
+       (`sleep`, a poll) and asks for nothing. It used to be SIGINT, whose
+       handler set the flag, and under load a SIGINT delivered late set it
+       for the NEXT chunk, which nobody had asked to stop (six runs at once:
+       5 in 18 failed a cell that way). */
     int stopped = 0, ended = 0;
     for (;;) {
-        pthread_kill(main_thread, SIGINT);
+        if (chunk_running && chunks_done == seq) {
+            gb_session_interrupt();
+            pthread_kill(main_thread, SIGUSR2);
+        }
         struct timespec step;
         clock_gettime(CLOCK_REALTIME, &step);
         ts_add_ms(&step, 100);
@@ -1106,7 +1138,9 @@ static void answer_interrupt(const char *id) {
         }
         if (chunks_done != seq) {
             ended = 1;
-            stopped = chunk_was_interrupted;
+            /* the chunk that was running is the one that finished as number
+               seq; more than the ring finishing since cannot be told apart */
+            stopped = chunks_done - seq <= KERNEL_OUTCOMES && chunk_outcome[seq % KERNEL_OUTCOMES];
             break;
         }
         struct timespec now;
@@ -1117,7 +1151,9 @@ static void answer_interrupt(const char *id) {
     }
     pthread_mutex_unlock(&run_lock);
     if (stopped) {
-        send_reply(id, 1, NULL, -1, "\"interrupted\":true");
+        char member[300];
+        snprintf(member, sizeof member, "\"interrupted\":true,\"stopped\":%s", target);
+        send_reply(id, 1, NULL, -1, member);
     } else if (ended) {
         /* it finished on its own before the interrupt was seen */
         send_reply(id, 1, NULL, -1, "\"interrupted\":false");
@@ -1237,6 +1273,14 @@ int kernel_main(void) {
     }
     pthread_sigmask(SIG_SETMASK, &old, NULL);
     gb_on_signal(SIGINT, kernel_on_interrupt, 1);
+    {
+        /* no SA_RESTART: a call it lands in returns, as Ctrl-C's would */
+        struct sigaction wake;
+        memset(&wake, 0, sizeof wake);
+        wake.sa_handler = kernel_on_wake;
+        sigemptyset(&wake.sa_mask);
+        sigaction(SIGUSR2, &wake, NULL);
+    }
 
     gb_session_open();
     actor_file_open();
@@ -1302,6 +1346,7 @@ int kernel_main(void) {
                 pthread_mutex_lock(&run_lock);
                 chunk_running = 1;
                 chunk_was_interrupted = 0;
+                snprintf(running_id, sizeof running_id, "%s", r.id && *r.id ? r.id : "null");
                 pthread_mutex_unlock(&run_lock);
                 int ran = run_chunk(&r, &exit_code);
                 /* No longer running BEFORE its done is sent: an interrupt read
@@ -1312,6 +1357,7 @@ int kernel_main(void) {
                 /* `exit(n)` ended it on purpose, which is no failure */
                 send_done(ran || exit_code >= 0, NULL, exit_code);
                 pthread_mutex_lock(&run_lock);
+                chunk_outcome[chunks_done % KERNEL_OUTCOMES] = (unsigned char)chunk_was_interrupted;
                 chunks_done++;
                 pthread_cond_broadcast(&run_cond);
                 pthread_mutex_unlock(&run_lock);
