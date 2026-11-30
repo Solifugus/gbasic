@@ -16,6 +16,13 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **G-SQL's catalog** (2026-11-29, Studio's ask): `db.tables()`,
+  `db.columns({ table })`, `db.primary_keys`, `db.foreign_keys` and
+  `db.indexes`, answering as ODBC's catalog calls do, under ODBC's column
+  names.
+- **At a prompt, a shape typed again replaces it, and an `sql` block may be
+  on a database an earlier line declared** (2026-11-29): both were refused,
+  and both are what a live session needs.
 - **A library loaded nowhere is named as such** (2026-11-29): `chart.spec(...)`
   without `load chart` says no library called `chart` is loaded, rather than
   that chart does not define `spec`.

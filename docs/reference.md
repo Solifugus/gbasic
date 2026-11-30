@@ -3113,6 +3113,36 @@ The module provides:
   `money(USD)`, `date`, ...), `any` for an expression the planner cannot type.
   A table's columns are `db.columns("select * from t")`. A statement that
   returns no rows is refused as `STATE`.
+- **The catalog** *(after 0.12.0)*: what the database holds, as ODBC's
+  catalog calls answer it, with ODBC's result columns under ODBC's names, so
+  one program (Studio's schema browser is the first) reads a G-SQL database
+  and an ODBC one alike. Each answers an array of records; a field there is
+  none of (`TABLE_CAT`, `TABLE_SCHEM`, a column with no default) is
+  `nothing`. The options are ODBC's, and no option means every table:
+  `catalog` and `schema` are taken only when absent, since a G-SQL database
+  has neither, and a table's name is matched as an unquoted SQL name is.
+  - `connection.tables([{ table }])` (`gsql.tables`): `TABLE_NAME`,
+    `TABLE_TYPE` (`"TABLE"` or `"VIEW"`), tables first.
+  - `connection.columns({ table })` (`gsql.columns` given a record): `TABLE_NAME`,
+    `COLUMN_NAME`, `TYPE_NAME` as the DDL spells it (`MONEY(USD)`,
+    `VECTOR(3)`), `NULLABLE` (0 or 1; a key column and a generated one are
+    0), `IS_NULLABLE`, `COLUMN_DEF` (the default's SQL, `'Rome'`),
+    `ORDINAL_POSITION` from 1, and `GENERATED` (`"SERIAL"`, `"RANDOM"`).
+    A view's columns are `db.columns("select * from v")`.
+  - `connection.primary_keys([{ table }])` (`gsql.primary_keys`): `TABLE_NAME`,
+    `COLUMN_NAME`, `KEY_SEQ` from 1.
+  - `connection.foreign_keys([{ table, referenced_table }])` (`gsql.foreign_keys`):
+    one row a column pair, `PKTABLE_NAME`, `PKCOLUMN_NAME`, `FKTABLE_NAME`,
+    `FKCOLUMN_NAME`, `KEY_SEQ`, `FK_NAME`, `DELETE_RULE` (0 for `ON DELETE
+    CASCADE`, else 3, SQL_NO_ACTION), `UPDATE_RULE` 3, `DEFERRABILITY` 7.
+    `table` is the child, `referenced_table` the parent.
+  - `connection.indexes([{ table }])` (`gsql.indexes`): one row an index
+    column, `INDEX_NAME`, `NON_UNIQUE`, `ORDINAL_POSITION`, `COLUMN_NAME`,
+    `ASC_OR_DESC` (`"A"`/`"D"`), and `METHOD` (`"btree"`, `"hnsw"`), as
+    SQLStatistics answers.
+
+  Held to SQLite's own catalog over 400 random schemas (run_gsql_module's
+  catalog tier).
 - `connection.expect(table, shape)` (`gsql.expect`) *(after 0.12.0)* — the
   table checked against a shape (docs/shapes_design.md §6.3), described from
   its plan with nothing run: each field must have a column of its name whose
