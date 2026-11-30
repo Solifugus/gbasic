@@ -111,6 +111,10 @@ void gb_session_close(void);
  * `vars`. Rendered in display mode, so it cannot raise. */
 void gb_session_list_vars(FILE *out);
 
+/* The libraries the session's program loaded, as `load NAME from "PATH"`
+ * lines usable from a file anywhere (a kernel's actor file). Malloc'd. */
+char *gb_session_loads_source(void);
+
 /* The stdlib directory that shipped with THIS binary, derived from
  * /proc/self/exe against the install layout (<prefix>/bin/gbasic beside
  * <prefix>/share/gbasic/stdlib), or NULL when there is none.

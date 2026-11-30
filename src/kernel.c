@@ -49,6 +49,7 @@ int kernel_main(void) {
 #include <pthread.h>
 #include <signal.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -621,6 +622,190 @@ static void send_diagnostics(const gb_diagnostics *diags) {
     }
 }
 
+/* ---- the file a spawned actor re-reads ----------------------------------- */
+
+/* A SPAWNED ACTOR IS A FRESH INTERPRETER THAT RE-READS THE PROGRAM'S SOURCE
+ * FILE, registers its declarations and calls the function; it runs none of the
+ * file's statements. A kernel's program is its chunks, so the kernel keeps
+ * that file itself, and actors are pointed at it from the start: left to
+ * fall back on the chunk's `path`, a spawn re-read the DOCUMENT as last
+ * saved, which need not be what the session ran (increment 1's defect).
+ *
+ * It holds the session's declarations, the latest text of each by kind and
+ * name (a cell run again replaces what it declared, so the child never meets
+ * a function twice), and the libraries the session loaded, by their resolved
+ * paths (gb_session_loads_source), since the file is not beside the document.
+ * Written after every chunk, through a temporary and a rename; 0600, in a 0700
+ * directory of its own, removed when the kernel ends. */
+typedef struct {
+    int   kind;
+    char *name;
+    char *text;
+} KDecl;
+
+static KDecl *decls;
+static size_t ndecls;
+static char actor_dir[4096];
+static char actor_file[4200];
+
+static void decl_put(int kind, const char *name, const char *text) {
+    for (size_t i = 0; i < ndecls; i++) {
+        if (decls[i].kind == kind && strcmp(decls[i].name, name) == 0) {
+            free(decls[i].text);
+            decls[i].text = strdup(text);
+            if (!decls[i].text) {
+                abort();
+            }
+            return;
+        }
+    }
+    KDecl *grown = realloc(decls, sizeof *decls * (ndecls + 1));
+    if (!grown) {
+        abort();
+    }
+    decls = grown;
+    decls[ndecls].kind = kind;
+    decls[ndecls].name = strdup(name);
+    decls[ndecls].text = strdup(text);
+    if (!decls[ndecls].name || !decls[ndecls].text) {
+        abort();
+    }
+    ndecls++;
+}
+
+/* the name a top-level statement declares, for the kinds an actor registers */
+static const char *decl_name(const AstStmt *st) {
+    switch (st->kind) {
+    case AST_STMT_FUNCTION:
+        return st->as.function.object ? NULL : st->as.function.name;
+    case AST_STMT_SHAPE:
+        return st->as.shape.name;
+    case AST_STMT_MODIFIER:
+        return st->as.modifier.name;
+    case AST_STMT_WINDOW:
+        return st->as.window.name;
+    case AST_STMT_SERVER:
+        return st->as.server.name;
+    case AST_STMT_DATABASE:
+        return st->as.database.name;
+    case AST_STMT_SQL:
+        return st->as.sql.name;
+    case AST_STMT_LIBRARY:
+        return st->as.library.name;
+    default:
+        return NULL;
+    }
+}
+
+/* lines `from`..`to` (1-based) of `code`, each ending in a newline */
+static char *code_lines(const char *code, int from, int to) {
+    KBuf b = {0};
+    int line = 1;
+    const char *p = code;
+    while (*p && line <= to) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        if (line >= from) {
+            kb_put(&b, p, len);
+            kb_put(&b, "\n", 1);
+        }
+        if (!nl) {
+            break;
+        }
+        p = nl + 1;
+        line++;
+    }
+    if (!b.p) {
+        kb_put(&b, "", 0);
+    }
+    return b.p;
+}
+
+/* every declaration a chunk holds, its text taken from the chunk's own lines */
+static void decls_record(AstStmtList program, const char *code, int first) {
+    for (size_t i = 0; i < program.count; i++) {
+        const AstStmt *st = program.items[i];
+        const char *name = decl_name(st);
+        if (!name || st->end_line <= 0) {
+            continue;
+        }
+        int from = st->line - first + 1;
+        int to = st->end_line - first + 1;
+        if (st->end_column <= 1 && st->end_line > st->line) {
+            to--;   /* the end is exclusive: a span ending at a line's start */
+        }
+        if (from < 1 || to < from) {
+            continue;
+        }
+        char *text = code_lines(code, from, to);
+        decl_put((int)st->kind, name, text);
+        free(text);
+    }
+}
+
+static void actor_file_write(void) {
+    if (!*actor_file) {
+        return;
+    }
+    char tmp[4300];
+    snprintf(tmp, sizeof tmp, "%s.tmp", actor_file);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) {
+        return;
+    }
+    FILE *f = fdopen(fd, "w");
+    if (!f) {
+        close(fd);
+        unlink(tmp);
+        return;
+    }
+    fputs("' What a spawned actor of this gbasic --kernel session re-reads: the\n"
+          "' session's declarations and the libraries it loaded. Its statements are\n"
+          "' not here; an actor runs none.\n", f);
+    char *loads = gb_session_loads_source();
+    fputs(loads, f);
+    free(loads);
+    for (size_t i = 0; i < ndecls; i++) {
+        fputs(decls[i].text, f);
+    }
+    if (fclose(f) != 0 || rename(tmp, actor_file) != 0) {
+        unlink(tmp);
+    }
+}
+
+static void actor_file_open(void) {
+    const char *base = getenv("TMPDIR");
+    snprintf(actor_dir, sizeof actor_dir, "%s/gbasic-kernel-XXXXXX", base && *base ? base : "/tmp");
+    if (!mkdtemp(actor_dir)) {
+        actor_dir[0] = '\0';
+        /* Never the document: a path no child can open, so spawn refuses and
+           names it rather than running whatever is on disk. */
+        gb_set_reexec_path("<the kernel could not write a file for actors>");
+        return;
+    }
+    snprintf(actor_file, sizeof actor_file, "%s/session.bas", actor_dir);
+    actor_file_write();
+    gb_set_reexec_path(actor_file);
+}
+
+static void actor_file_close(void) {
+    if (*actor_file) {
+        unlink(actor_file);
+        actor_file[0] = '\0';
+    }
+    if (*actor_dir) {
+        rmdir(actor_dir);
+        actor_dir[0] = '\0';
+    }
+    for (size_t i = 0; i < ndecls; i++) {
+        free(decls[i].name);
+        free(decls[i].text);
+    }
+    free(decls);
+    decls = NULL;
+    ndecls = 0;
+}
+
 /* ---- running a chunk ----------------------------------------------------- */
 
 static volatile sig_atomic_t kernel_running = 0;
@@ -697,6 +882,11 @@ static int run_chunk(const Request *r, int *exit_code) {
     gb_set_active_sink(&run_diags);
     kernel_running = 1;
     int failed = gb_session_run(program) != 0;
+    /* The session owns `program` now and keeps it, so it is still whole here.
+       A chunk that failed still registered its declarations, which were
+       hoisted before its first statement, so they are recorded either way. */
+    decls_record(program, r->code, first);
+    actor_file_write();
     kernel_running = 0;
     gb_set_active_sink(NULL);
     output_drain();
@@ -1002,6 +1192,7 @@ int kernel_main(void) {
     gb_on_signal(SIGINT, kernel_on_interrupt, 1);
 
     gb_session_open();
+    actor_file_open();
     eval_set_source_path(KERNEL_DEFAULT_PATH);
     eval_set_json_diagnostics(1);
 
@@ -1096,6 +1287,7 @@ int kernel_main(void) {
         set_current_id("null");
     }
     gb_session_close();
+    actor_file_close();
     output_drain();
     /* The request thread may still be blocked reading the protocol's
        descriptor; the process's exit ends it. */

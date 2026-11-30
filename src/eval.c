@@ -55547,6 +55547,66 @@ void gb_session_close(void) {
     exit_code_requested = -1;
 }
 
+/* THE LIBRARIES THE SESSION'S PROGRAM LOADED, as `load` lines that work from a
+ * file anywhere (docs/kernel_design.md §4): each by the path it was resolved
+ * to, under the name the program wrote. A kernel's spawned actor re-reads a
+ * file of its own, kept outside the document's directory, and a `load` copied
+ * as typed would look for its library beside THAT file. Taken from the table
+ * of loads that took effect, so a `load` that failed is not in it. Malloc'd. */
+char *gb_session_loads_source(void) {
+    size_t cap = 256, n = 0;
+    char *out = malloc(cap);
+    if (!out) {
+        abort();
+    }
+    out[0] = '\0';
+    /* the native modules a `load` switches on, each by its flag */
+    const struct { const char *name; int on; } natives[] = {
+        { "pg", pg_library_loaded }, { "sqlite", sqlite_library_loaded }, { "gsql", gsql_library_loaded },
+        { "odbc", odbc_library_loaded }, { "webclient", webclient_library_loaded },
+        { "http", http_library_loaded }, { "term", term_library_loaded }, { "net", net_library_loaded },
+        { "smtp", smtp_library_loaded }, { "ldap", ldap_library_loaded },
+        { "webserver", webserver_library_loaded }, { "xml", xml_library_loaded },
+    };
+    for (size_t i = 0; i < sizeof natives / sizeof natives[0]; i++) {
+        if (natives[i].on) {
+            size_t len = strlen(natives[i].name) + 6;
+            while (n + len + 1 > cap) {
+                cap *= 2;
+                out = realloc(out, cap);
+                if (!out) {
+                    abort();
+                }
+            }
+            n += (size_t)sprintf(out + n, "load %s\n", natives[i].name);
+        }
+    }
+    for (size_t i = 0; i < library_name_count; i++) {
+        LibraryName *l = &library_names[i];
+        if (l->scope || !l->path || strchr(l->path, '"') || strchr(l->path, '\n')) {
+            continue;
+        }
+        char line[5200];
+        int len = strcmp(l->written, l->declared) == 0
+                      ? snprintf(line, sizeof line, "load %s from \"%s\"\n", l->declared, l->path)
+                      : snprintf(line, sizeof line, "load %s from \"%s\" as %s\n", l->declared, l->path,
+                                 l->written);
+        if (len < 0 || (size_t)len >= sizeof line) {
+            continue;
+        }
+        while (n + (size_t)len + 1 > cap) {
+            cap *= 2;
+            out = realloc(out, cap);
+            if (!out) {
+                abort();
+            }
+        }
+        memcpy(out + n, line, (size_t)len + 1);
+        n += (size_t)len;
+    }
+    return out;
+}
+
 /* Every name the session's global frame holds, one per line, with a short
  * rendering of its value. The REPL's `vars`. Display mode, so this cannot
  * raise: listing what you have must never end the session. */

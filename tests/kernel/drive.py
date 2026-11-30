@@ -19,6 +19,8 @@ import urllib.error
 import urllib.request
 
 GB, WORK = sys.argv[1], sys.argv[2]
+KTMP = os.path.join(WORK, "ktmp")
+os.makedirs(KTMP, exist_ok=True)
 checks = 0
 bad = 0
 
@@ -46,8 +48,9 @@ def _no_orphans():
 
 class Kernel:
     def __init__(self):
+        # a TMPDIR of its own, so the actor file's removal can be seen
         self.p = subprocess.Popen([GB, "--kernel"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, cwd=WORK)
+                                  stderr=subprocess.PIPE, cwd=WORK, env=dict(os.environ, TMPDIR=KTMP))
         _kernels.append(self.p)
         self.lines = []
         self.cv = threading.Condition()
@@ -352,10 +355,42 @@ m = k._next(lambda m: m.get("id") is None and m.get("text") == "five ticks\n", 2
 check("a timer ticks between chunks", (m or {}).get("text"), "five ticks\n")
 check("and a later chunk sees what its watch did", out(k.run("print G.n")), "5\n")
 
+# ---- increment 3: spawn from a cell ----------------------------------------
+# A library beside the document, and the document on disk holding a STALE
+# worker: increment 1 pointed an actor at the chunk's path, so it ran this.
+with open(os.path.join(WORK, "helper.bas"), "w") as f:
+    f.write("library helper\n    function twice(n)\n        return n * 2\n    end function\nend library\n")
+doc = os.path.join(WORK, "notebook.bas")
+with open(doc, "w") as f:
+    f.write('function worker(parent)\n    send(parent, "STALE: the document as saved")\nend function\n'
+            'function stale_only(parent)\n    send(parent, "only on disk")\nend function\n')
+
+
+def spawned(entry):
+    return out(k.run(f"me = self()\na = spawn {entry}(me)\nprint receive()", path=doc))
+
+
+k.run('load helper\nfunction worker(parent)\n    send(parent, helper.twice(21))\nend function\n'
+      'function other()\n    return 1\nend function', path=doc)
+check("an actor runs a function an earlier cell declared, not the document on disk", spawned("worker"), "42\n")
+k.run('function worker(parent)\n    send(parent, "new " + string(helper.twice(5)))\nend function\n'
+      'function other()\n    return 2\nend function', path=doc)
+check("a cell of two functions run again: the actor gets the new ones, each once", spawned("worker"), "new 10\n")
+r = k.run("me = self()\na = spawn stale_only(me)\nprint receive()", path=doc)
+check("a function only the saved document has is not the session's", (done(r)["ok"], out(r)), (False, ""))
+k.run('function from_failed(parent)\n    send(parent, "declared")\nend function\nx = no_such_thing', path=doc)
+check("a function declared in a cell that then failed can be spawned", spawned("from_failed"), "declared\n")
+if done(k.run("load gsql"))["ok"]:
+    k.run('function reader(parent)\n    send(parent, names.query()[0].name)\nend function', path=doc)
+    check("an actor reaches a database and sql block earlier cells declared", spawned("reader"), "bolt\n")
+check("the actor file is the kernel's own, outside the document's directory",
+      [os.path.basename(d) for d in os.listdir(KTMP)][:1] and os.listdir(KTMP)[0].startswith("gbasic-kernel-"), True)
+
 # ---- leaving -------------------------------------------------------------
 r = k.run("exit(3)")
 check("exit(n) is said in done, as no failure", (done(r)["ok"], done(r)["exit"]), (True, 3))
 check("and the kernel leaves with n", k.close(), 3)
+check("and the actor file is removed", os.listdir(KTMP), [])
 check("no reply line was ever not JSON", k.broken, [])
 
 k = Kernel()
