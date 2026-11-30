@@ -59,8 +59,13 @@ if vg_available; then
     # --fair-sched: valgrind runs one thread at a time, and by default a busy
     # chunk can keep the request thread from ever running, so an `interrupt`
     # is never read (2 runs in 3 lost it before this)
+    # interpreted under valgrind unless asked, as vg_run runs every other
+    # suite: lane 2's GBASIC_COMPILE=all put LLVM under valgrind, too slow
+    # for the driver's waits (the full gate, 2026-11-30)
     cat >"$work/vg_gbasic" <<WRAP
 #!/bin/sh
+GBASIC_COMPILE='$(vg_compile)'
+export GBASIC_COMPILE
 exec valgrind -q --fair-sched=yes --error-exitcode=$VG_EXIT --leak-check=full --errors-for-leak-kinds=definite --log-file="$work/vg.%p.log" "$PWD/gbasic" "\$@"
 WRAP
     chmod +x "$work/vg_gbasic"
