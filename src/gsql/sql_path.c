@@ -724,8 +724,9 @@ static int catalog_sql(const GsEngine *e, GsTxn *t, const char *mode, const char
         }
         cat_end(&c);
     } else {
-        /* foreign_keys: one row a column pair, the parent's primary key where
-           the key names no parent columns (SQLForeignKeys' rows) */
+        /* foreign_keys: one row a column pair (SQLForeignKeys' rows); a key
+           written `REFERENCES t` alone holds t's key columns, resolved when it
+           was made (sql_exec.c), so the parent's columns are always stored */
         static const char *const names[] = { "PKTABLE_CAT", "PKTABLE_SCHEM", "PKTABLE_NAME", "PKCOLUMN_NAME",
                                               "FKTABLE_CAT", "FKTABLE_SCHEM", "FKTABLE_NAME", "FKCOLUMN_NAME",
                                               "KEY_SEQ", "UPDATE_RULE", "DELETE_RULE", "FK_NAME", "PK_NAME",
@@ -738,14 +739,8 @@ static int catalog_sql(const GsEngine *e, GsTxn *t, const char *mode, const char
             if (!cat_matches(table, k->child) || !cat_matches(refd, k->parent)) {
                 continue;
             }
-            GsqlTable *ptb = NULL;
-            GsqlError quiet;
-            if (!k->nref && gsql_table_open(e, t, k->parent, &ptb, &quiet) != GSQL_OK) {
-                ptb = NULL;
-            }
             for (size_t j = 0; j < k->ncols; j++) {
-                const char *pcol = j < k->nref ? k->refcols[j]
-                    : ptb && j < gsql_table_nkey(ptb) ? gsql_table_col(ptb, gsql_table_key_cols(ptb)[j])->name : NULL;
+                const char *pcol = j < k->nref ? k->refcols[j] : NULL;
                 cat_row(&c);
                 cat_text(&c, NULL);
                 cat_text(&c, NULL);
@@ -761,9 +756,6 @@ static int catalog_sql(const GsEngine *e, GsTxn *t, const char *mode, const char
                 cat_text(&c, k->name);
                 cat_text(&c, NULL);
                 cat_int(&c, 7);                     /* SQL_NOT_DEFERRABLE */
-            }
-            if (ptb) {
-                gsql_table_close(ptb);
             }
         }
         fk_free(&fks);

@@ -151,7 +151,13 @@ def main():
     while os.path.exists(os.path.join(d, f"schema_{n}.sql")):
         stmts = [s for s in open(os.path.join(d, f"schema_{n}.sql")).read().split("\n") if s]
         want = sqlite_catalog(stmts)
-        got = gsql_catalog(json.load(open(os.path.join(d, f"gsql_{n}.json"))))
+        answer = os.path.join(d, f"gsql_{n}.json")
+        if not os.path.exists(answer):
+            print(f"MISMATCH schema_{n}: gbasic wrote no answer (its catalog_dump stopped)")
+            bad += 1
+            n += 1
+            continue
+        got = gsql_catalog(json.load(open(answer)))
         for part in want:
             # every table's rows, in the catalog's own order: sort both by their fields
             w, g = sorted(map(json.dumps, want[part])), sorted(map(json.dumps, got[part]))
