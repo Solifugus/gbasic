@@ -1117,9 +1117,9 @@ static void answer_interrupt(const char *id) {
        chunk ended under the same lock, and a flag left from it is cleared
        when the next one starts. The signal only wakes a call that sleeps
        (`sleep`, a poll) and asks for nothing. It used to be SIGINT, whose
-       handler set the flag, and under load a SIGINT delivered late set it
-       for the NEXT chunk, which nobody had asked to stop (six runs at once:
-       5 in 18 failed a cell that way). */
+       handler set the flag, so a SIGINT delivered late could have set it for
+       the NEXT chunk. That was suspected, never seen: the failures under
+       load were the outcome race chunk_outcome closes. */
     int stopped = 0, ended = 0;
     for (;;) {
         if (chunk_running && chunks_done == seq) {

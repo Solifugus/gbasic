@@ -85,9 +85,14 @@ Built 2026-11-29.
     while the chunk is still being parsed is not lost.
   - The flag is set only while the chunk it is for still runs (under the
     lock that marks a chunk ended), and the next chunk clears any left over.
-    The first version sent SIGINT, whose handler set the flag. Under load a
-    SIGINT delivered late stopped the NEXT chunk, which nobody had asked to
-    stop: six runs at once failed 5 times in 18 that way.
+    The first version sent SIGINT, whose handler set the flag, so a SIGINT
+    delivered late could have stopped the next chunk. That was suspected,
+    not seen. Changing it alone left the failures below (6 in 18).
+  - What a reply reports is its chunk's own outcome, kept by the chunk's
+    ordinal. Read from the running chunk's flag instead, the next chunk
+    could clear it before the reply was made, and a stopped chunk was
+    reported as not stopped: six runs at once failed 6 times in 18, and
+    none in 18 after.
   - An interrupt is seen at a loop's next pass, at a block's start, and by
     `sleep` (since increment 2: Ctrl-C at the prompt ends a sleep too).
   - When the chunk stops, its own `done` (`ok: false`, diagnostic
@@ -129,10 +134,10 @@ Built 2026-11-29.
     reply names as `stopped` must be exactly the chunks that ended
     interrupted. The first routine gate found a reply claiming to have
     stopped a chunk that had ended by itself; the code before that fix gave
-    74 to 91 such replies in 300. Later, six runs at once found the check
-    itself wrong 1 time in 6: it assumed an interrupt stops the chunk sent
-    just before it, when under load it can stop an earlier one. That is
-    what `stopped` was added for;
+    74 to 91 such replies in 300. Later, six runs at once failed it: the
+    check assumed an interrupt stops the chunk sent just before it, when it
+    can stop an earlier one (`stopped` was added for that), and the outcome
+    race above;
   - a server answering between chunks, and while other chunks run;
   - both kinds of re-declaration, the old port refusing afterwards;
   - five timer ticks delivered between chunks;
