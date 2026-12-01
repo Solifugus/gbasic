@@ -51,7 +51,10 @@
 #             Timestamp changed or another certificate; answers the service
 #             signed with xmlsec read (SHA-256, SHA-1), and refused: changed,
 #             a signature over the Timestamp alone, two wrappings, expired,
-#             unsigned, another certificate, encrypted; the option's refusals.
+#             unsigned, another certificate, encrypted, and two whose digests
+#             are right and whose signature is not (another key carrying the
+#             pinned certificate; a byte of the value flipped); the option's
+#             refusals.
 #             Keys made per run by openssl; skips without it or xmlsec
 #   valgrind  the fixtures, no invalid access, no definite leak
 # A gBASIC side of a tier that writes to stderr fails it.
@@ -227,7 +230,7 @@ else
     port3=$(head -1 "$work/port3")
     timeout -k 5 120 ./gbasic tests/soap/wsse_test.bas "$port3" "$work/rec3" "$work/client.key" "$work/client.pem" \
         "$work/service.pem" "$work/other.key" >"$work/wout3" 2>"$work/werr3"
-    verdict "wsse by hand (tokens, a timestamp, signed answers read and refused, the option's refusals)" "$work/wout3" 28
+    verdict "wsse by hand (tokens, a timestamp, signed answers read and refused, the option's refusals)" "$work/wout3" 30
     if [ -s "$work/werr3" ]; then
         head -5 "$work/werr3"
         fail "wsse: the fixture wrote to stderr"

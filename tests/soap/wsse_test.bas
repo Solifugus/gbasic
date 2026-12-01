@@ -79,7 +79,9 @@ program main(args)
                 ["expired", "expired at "],
                 ["unsigned", "is not signed (its wsse:Security has no ds:Signature), and security's verify asks that it be"],
                 ["othercert", "is signed with another certificate than the one security's verify pins"],
-                ["encrypted", "is encrypted (xenc:EncryptedData), which is not read"]]
+                ["encrypted", "is encrypted (xenc:EncryptedData), which is not read"],
+                ["forged", "has a signature that does not verify with the certificate security's verify pins"],
+                ["flipped", "has a signature that does not verify with the certificate security's verify pins"]]
     for each rf in refusals
         s = soap.service(wsdl, { endpoint: base + "/signed?case=" + rf[0], security: { verify: scert } })
         r = s.call("add", { a: 2, b: 40 })

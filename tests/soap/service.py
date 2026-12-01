@@ -150,6 +150,10 @@ def signed_answer(case):
         return etree.tostring(root).decode()
     prefix = "OTHER_" if case == "othercert" else ""
     key_file, cert_file = os.environ[prefix + "SOAP_SIGN_KEY"], os.environ[prefix + "SOAP_SIGN_CERT"]
+    if case == "forged":
+        # another key's signature carrying the pinned certificate: only the
+        # signature value can tell
+        key_file = os.environ["OTHER_SOAP_SIGN_KEY"]
     sha1 = case == "sha1"
     sec = root.find(f"{{{S11}}}Header/{{{WSSE}}}Security")
     der = open(cert_file).read().split("-----")[2].replace("\n", "")
@@ -170,6 +174,11 @@ def signed_answer(case):
     ctx.key = xmlsec.Key.from_file(key_file, xmlsec.KeyFormat.PEM)
     ctx.sign(sig)
     body = root.find(f"{{{S11}}}Body")
+    if case == "flipped":
+        sv = sig.find("{http://www.w3.org/2000/09/xmldsig#}SignatureValue")
+        raw = bytearray(base64.b64decode(sv.text))
+        raw[10] ^= 1
+        sv.text = base64.b64encode(bytes(raw)).decode()
     if case == "tampered":
         body.find(f".//{{{TNS}}}addResult").text = "43"
     elif case in ("wrapped", "wrapped_dup"):
