@@ -27,6 +27,23 @@ shape invoice
     memo = nothing
 end shape
 
+' every kind a field can be, for the oracle: a body echoed as its answer
+shape every_in
+    n:number
+    yes:boolean
+    words:text
+    day:date
+    at:datetime
+    clock:time
+    span:duration
+    cost:money(USD)
+    yen:money(JPY)
+    vec:vector(3)
+    inner:line_in
+    anything = nothing
+    later:date = "2026-01-01"
+end shape
+
 server billing( port: 0, openapi: { title: "Billing API", version: "1.4.0",
                             description: "Invoices, as the tests know them." } )
 
@@ -60,6 +77,11 @@ server billing( port: 0, openapi: { title: "Billing API", version: "1.4.0",
                  issued: "2026-11-30 14:02:11", term: "1 week 2 days", cutoff: "09:30",
                  status: s }
     end get
+
+    ' Every kind, echoed.
+    put "/every"( req, body:every_in ):every_in
+        return body
+    end put
 
     get "/count/{n}"( req, n:number ):number
         return n * 2

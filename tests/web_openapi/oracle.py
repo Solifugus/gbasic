@@ -87,6 +87,9 @@ def good(s):
             if name in s.get("required", []) or rnd.random() < 0.5:
                 out[name] = good(sub)
         return out
+    if k == "array":
+        n = s.get("maxItems", rnd.randint(1, 4))
+        return [rnd.choice([rnd.randint(-9, 9), round(rnd.uniform(-1, 1), 4)]) for _ in range(n)]
     if k == "number":
         return rnd.choice([rnd.randint(-10**6, 10**6), round(rnd.uniform(-1e4, 1e4), 3), 0])
     if k == "boolean":
@@ -119,12 +122,13 @@ NEAR = {
     "date": ["2026-02-30", "2026-1-05", "2026-13-01", "2026-12-01T00:00:00Z", "26-12-01", "2026/12/01"],
     "date-time": ["2026-12-01t10:00:00Z", "2026-12-01T10:00:00.5Z", "2026-12-01T10:00:00",
                   "2026-12-01 10:00:00Z", "2026-02-30T10:00:00Z", "2026-12-01T24:00:00Z"],
-    "time": ["24:00", "9:30", "12:60", "12:00:00Z", "noon"],
-    "duration": ["2 hours 1 day", "PT1H", "1 hour 1 hour", "1hour", "one day", "1 days 2"],
-    "money": ["1.1234567", "1e3", "12.", ".5", "1,000.00", "$12.00", "12.00 USD"],
+    "time": ["24:00", "9:30", "12:60", "12:00:00Z", "noon", "09"],
+    "duration": ["2 hours 1 day", "PT1H", "1 hour 1 hour", "1hour", "one day", "1 days 2", "1  hour", "+1 hour"],
+    "money": ["1.1234567", "1e3", "12.", ".5", "+12", " 12", "1,000.00", "$12.00", "12.00 USD", "12.5"],
     "number": ["12", "1e3", True, None],
     "boolean": ["true", 1, 0],
     "string": [12, True, ["a"], {"a": 1}],
+    "array": [[1, 2], [1, 2, 3, 4], [], ["1", 2, 3], "1,2,3", [1, None, 3]],
 }
 
 
@@ -187,31 +191,28 @@ def near_miss(v, s):
     return v
 
 
-def find_route():
-    for path, ops in doc["paths"].items():
-        for verb, op in ops.items():
-            if verb == "post" and "requestBody" in op:
-                return path, op
-    sys.exit("FAIL no POST route with a body in the document")
-
-
-path, op = find_route()
-body_ref = op["requestBody"]["content"]["application/json"]["schema"]["$ref"]
-answer_schema = op["responses"]["200"]["content"]["application/json"]["schema"]
-body_v = validator(body_ref)
-answer_v = Draft202012Validator({**answer_schema, "components": doc["components"]},
-                                format_checker=Draft202012Validator.FORMAT_CHECKER)
+routes = []
+for path, ops in doc["paths"].items():
+    for verb, op in ops.items():
+        if "requestBody" in op:
+            body_ref = op["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+            answer_schema = op["responses"]["200"]["content"]["application/json"]["schema"]
+            routes.append((verb.upper(), path, {"$ref": body_ref}, validator(body_ref),
+                           Draft202012Validator({**answer_schema, "components": doc["components"]},
+                                                format_checker=Draft202012Validator.FORMAT_CHECKER)))
+if not routes:
+    sys.exit("FAIL no route with a body in the document")
 problem_v = validator("#/components/schemas/Problem")
-body_schema = {"$ref": body_ref}
 
 admitted = refused = 0
 bad = []
 for i in range(COUNT):
+    verb, path, body_schema, body_v, answer_v = routes[(i // 2) % len(routes)]
     v = good(body_schema)
     if i % 2:
         v = near_miss(v, body_schema)
     ok = body_v.is_valid(v)
-    st, ct, text = fetch("POST", path, json.dumps(v))
+    st, ct, text = fetch(verb, path, json.dumps(v))
     answer = json.loads(text) if text else None
     if ok:
         admitted += 1
