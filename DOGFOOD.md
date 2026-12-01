@@ -14555,6 +14555,14 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
 - **Suggestion:** at a `:` inside an index's brackets, say "gBASIC has no
   `[a:b]`; write `slice(xs, a, count)`" (and a `fix` for --check where the
   bounds are literals: count = b - a). Not built; for Matthew's order.
+- **Status:** FIXED 2026-12-01 (Matthew: a sentence and a fix, no slicing
+  syntax). A `:` in an index's brackets says "`[start:end]` is not gBASIC: a
+  part of a list is slice(list, start, count) and of text mid(text, start,
+  count), both counting from 0", and where the list is a name or a chain of
+  fields and each bound a name, a number or left out, names the rewrite and
+  `--check` carries it as `fix` (`xs[a:b]` slice(xs, a, b - a), `xs[:b]`
+  slice(xs, 0, b), `xs[a:]` slice(xs, a, count(xs) - a)). This entry's own
+  call chain gets the sentence alone. run_json_diagnostics runs each fix.
 
 ## 2026-11-30 — CC — while: SOAP increment 2's types (stdlib/soap.bas)
 - **Type:** surprise (a message naming the wrong cause)

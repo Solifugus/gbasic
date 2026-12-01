@@ -8063,6 +8063,95 @@ static void operator_word_fix(gb_parse_ctx *ctx) {
     fix_offer(ctx, left, right_end, text);
 }
 
+/* A PYTHON SLICE, `xs[a:b]` (Matthew, 2026-12-01: a sentence and a fix, no
+ * new syntax). The colon inside an index's brackets is the token bison
+ * refuses. A part of a list is slice(xs, start, count) and of text
+ * mid(text, start, count), both from 0, so the sentence names both. The fix
+ * is offered only where it is certain to be the same reading: the list a
+ * plain name (or a chain of fields), each bound a plain name or a number or
+ * left out -- `xs[a:b]` slice(xs, a, b - a), `xs[:b]` slice(xs, 0, b),
+ * `xs[a:]` slice(xs, a, count(xs) - a). A negative bound cannot be written
+ * as one, which is where Python's reading would part from it. */
+static const char *syntax_error_slice(gb_parse_ctx *ctx, const char *message) {
+    static _Thread_local char advice[480];
+    /* bison's raw sentence, before spell_bison_tokens: "expecting ']'" or a
+       token name with RBRACKET in it, so the bracket alone is matched */
+    const char *expecting = message ? strstr(message, "expecting") : NULL;
+    int after_open = ctx->tok_prev_type == TOKEN_LBRACKET;   /* `xs[:b]` */
+    if (ctx->tok_type != TOKEN_COLON ||
+        !(after_open || (expecting && (strchr(expecting, ']') || strstr(expecting, "RBRACKET")))) ||
+        !ctx->active_lexer || !ctx->active_lexer->source || !ctx->tok_start) {
+        return NULL;
+    }
+    const char *base = ctx->active_lexer->source;
+    const char *colon = ctx->tok_start;
+    /* the `[` this colon is inside, on the same line */
+    const char *open = colon;
+    int depth = 0;
+    while (open > base && open[-1] != '\n') {
+        open--;
+        if (*open == ']' || *open == ')') depth++;
+        else if (*open == '(') depth--;
+        else if (*open == '[') {
+            if (depth == 0) break;
+            depth--;
+        }
+    }
+    if (*open != '[') {
+        return NULL;
+    }
+    snprintf(advice, sizeof advice,
+             "`[start:end]` is not gBASIC: a part of a list is slice(list, start, count) "
+             "and of text mid(text, start, count), both counting from 0");
+    /* the list: a name, or names joined by dots */
+    const char *list_end = open;
+    const char *list = list_end;
+    while (list > base && (isalnum((unsigned char)list[-1]) || list[-1] == '_' || list[-1] == '.')) {
+        list--;
+    }
+    if (list == list_end || !(isalpha((unsigned char)*list) || *list == '_') ||
+        (list > base && !strchr(" \t=(,[+", list[-1]))) {
+        return advice;
+    }
+    for (const char *w = list; w < list_end;) {
+        const char *e = w;
+        while (e < list_end && *e != '.') e++;
+        if (e == w || fix_word_reserved(w, e)) return advice;
+        w = e < list_end ? e + 1 : e;
+    }
+    /* the bounds: a plain name or number each, or nothing */
+    const char *a = open + 1;
+    while (a < colon && (*a == ' ' || *a == '\t')) a++;
+    int an = a < colon ? fix_atom_end(a) : 0;
+    const char *a_end = a + an;
+    while (a_end < colon && (*a_end == ' ' || *a_end == '\t')) a_end++;
+    if (a_end != colon) return advice;
+    const char *b = colon + 1;
+    while (*b == ' ' || *b == '\t') b++;
+    int bn = *b == ']' ? 0 : fix_atom_end(b);
+    const char *close = b + bn;
+    while (*close == ' ' || *close == '\t') close++;
+    if (*close != ']' || (an == 0 && bn == 0)) return advice;
+    int ln = (int)(list_end - list);
+    char text[240];
+    int n;
+    if (an == 0) {
+        n = snprintf(text, sizeof text, "slice(%.*s, 0, %.*s)", ln, list, bn, b);
+    } else if (bn == 0) {
+        n = snprintf(text, sizeof text, "slice(%.*s, %.*s, count(%.*s) - %.*s)",
+                     ln, list, an, a, ln, list, an, a);
+    } else {
+        n = snprintf(text, sizeof text, "slice(%.*s, %.*s, %.*s - %.*s)",
+                     ln, list, an, a, bn, b, an, a);
+    }
+    if (n < 0 || (size_t)n >= sizeof text) return advice;
+    fix_offer(ctx, list, close + 1, text);
+    snprintf(advice, sizeof advice,
+             "`[start:end]` is not gBASIC: a part of a list is slice(list, start, count) "
+             "and of text mid(text, start, count), both counting from 0; here, %s", text);
+    return advice;
+}
+
 /* AN OPERATOR WORD AFTER A NAME (2026-11-25). `7 mod 3` is read as a
  * duration, so duration_unit_error names the remedy; `i mod 7` is a name
  * followed by a name, and said only `unexpected name, expecting `)``. The
@@ -8521,6 +8610,15 @@ static void report_syntax_error(gb_parse_ctx *ctx, int line, int column,
         memcpy(fix_text, ctx->fix.text, sizeof fix_text);
     }
     ctx->fix.set = 0;
+    const char *slice_advice = operator_word || basic_word ? NULL : syntax_error_slice(ctx, message);
+    if (slice_advice) {
+        message = slice_advice;
+        fix_set = ctx->fix.set;
+        fix_span = ctx->fix.span;
+        memcpy(fix_text, ctx->fix.text, sizeof fix_text);
+        operator_word = slice_advice;   /* the shape-line rewording below is not for it */
+    }
+    ctx->fix.set = 0;
     /* a line of a shape's own body that is neither a field nor a method */
     /* bison's own sentence only: an action's refusal (`n:int`) says more */
     /* ...and the line opened with a word a field can be named (a keyword is
@@ -8543,7 +8641,7 @@ static void report_syntax_error(gb_parse_ctx *ctx, int line, int column,
                   "methods (`function ... end function`), and this line is neither";
         fix_set = 0;
     }
-    char reworded[512];
+    char reworded[768];
     const char *reserved = shape_line ? NULL : syntax_error_reserved_word(ctx, message);
     if (reserved) {
         snprintf(reworded, sizeof(reworded),
@@ -8551,7 +8649,7 @@ static void report_syntax_error(gb_parse_ctx *ctx, int line, int column,
                  message, reserved);
         message = reworded;
     }
-    char spelled[640];
+    char spelled[896];
     if (spell_bison_tokens(message, spelled, sizeof(spelled))) {
         message = spelled;
     }

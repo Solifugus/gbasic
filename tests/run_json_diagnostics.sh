@@ -194,6 +194,19 @@ fixcase "xor" 'a = 2\nb = 9\nx = a xor b\n' none ''
 fixcase "^" 'print 2 ^ 3\n' none ''
 fixcase "x:float(2)" 'x:float(2) = 5\n' none ''
 fixcase "reserved name" 'each = 5\n' none ''
+# a Python slice (2026-12-01): slice(list, start, count), from 0, where the
+# list is a name or a chain of fields and each bound a name, a number or left
+# out; the fixed program must print what Python's xs[a:b] would
+fixcase "xs[1:3]" 'xs = [10, 20, 30, 40]\nprint xs[1:3]\n' "\"fix\":$(pos 2 7 2 14 'slice(xs, 1, 3 - 1)')" '[20,30]'
+fixcase "xs[a:b]" 'xs = [10, 20, 30, 40]\na = 0\nb = 2\nprint xs[a:b]\n' "\"fix\":$(pos 4 7 4 14 'slice(xs, a, b - a)')" '[10,20]'
+fixcase "xs[:2]" 'xs = [10, 20, 30, 40]\nprint xs[:2]\n' "\"fix\":$(pos 2 7 2 13 'slice(xs, 0, 2)')" '[10,20]'
+fixcase "xs[2:]" 'xs = [10, 20, 30, 40]\nprint xs[2:]\n' "\"fix\":$(pos 2 7 2 13 'slice(xs, 2, count(xs) - 2)')" '[30,40]'
+fixcase "r.rows[1:]" 'r = { rows: [1, 2, 3] }\nprint r.rows[1:]\n' "\"fix\":$(pos 2 7 2 17 'slice(r.rows, 1, count(r.rows) - 1)')" '[2,3]'
+# the sentence only: a bound or a list that is an expression, or negative
+fixcase "xs[i+1:j]" 'xs = [1, 2, 3]\ni = 0\nj = 2\nprint xs[i+1:j]\n' none ''
+fixcase "xs[-2:]" 'xs = [1, 2, 3]\nprint xs[-2:]\n' none ''
+fixcase "f(x)[1:2]" 'print abs(1)[1:2]\n' none ''
+fixcase "xs[:]" 'xs = [1, 2, 3]\nprint xs[:]\n' none ''
 
 echo "=== run_json_diagnostics status=$status ==="
 exit $status
