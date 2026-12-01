@@ -3,7 +3,8 @@
 ' text/html), the status kept. Four servers: `plain` (the built-in page, no
 ' branding), `shop` (a designer's pages with escaped slots), `branded` (the
 ' built-in page in its branding, each value escaped),
-' `coded` (its own error_page, which raises for a 404 so the built-in page
+' `coded` (its own error_page, which raises for a 404 so the built-in page --
+' never its error_pages, which an error_page takes the place of --
 ' answers instead). `offline` runs the cases through web.dispatch (errors.out,
 ' by hand); `serve NAME` listens for the live tiers.
 shape item
@@ -60,7 +61,8 @@ function render_error(req, p)
     return "<p>coded " + string(p.status) + " " + p.code + "</p>"
 end function
 
-server coded( port: 0, timeout: 1, error_page: render_error )
+server coded( port: 0, timeout: 1, error_page: render_error,
+              error_pages: { default: "tests/web_errors/default.html" } )
     get "/item/{id}"( req, id:number ):item
         return { id: id, name: "thing" }
     end get

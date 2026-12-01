@@ -91,7 +91,7 @@ else
         fail "$1 (no port announced: $(cat "$scratch/$1.err"))"
     }
     stop() { kill "$srv" 2>/dev/null || true; wait "$srv" 2>/dev/null || true; srv=""; }
-    get() { curl -s -m 5 -D "$scratch/h" -o "$scratch/b" "$@"; }
+    get() { : >"$scratch/h"; : >"$scratch/b"; curl -s -m 5 -D "$scratch/h" -o "$scratch/b" "$@" || true; }
     status_is() { head -1 "$scratch/h" | grep -q "^HTTP/1.1 $1 " || fail "$2 (status: $(head -1 "$scratch/h"))"; }
     type_is() { grep -qi "^content-type: $1" "$scratch/h" || fail "$2 (type: $(grep -i content-type "$scratch/h"))"; }
 
