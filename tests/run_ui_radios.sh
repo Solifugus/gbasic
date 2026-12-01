@@ -16,7 +16,8 @@
 #                 cannot take
 #   [T] screen    the terminal's drawing against screen.txt
 #   [Q] picture   Qt's capture: a radio's ring drawn for every item, and the
-#                 checked one filled (PIL; skips without it)
+#                 checked one filled (PIL; skips without it); a real press
+#                 (ui.click at the part's centre) picking the middle radio
 #   [C] valgrind  the fixture
 . "$(dirname "$0")/portable.sh"
 . "$(dirname "$0")/premise.sh"
@@ -86,6 +87,10 @@ program main( args )
     ui.write(w, "mode", "Bbb")
     z = ui.capture(w, args[0])
     print ui.read(w, "mode", "checked")
+    ' a press at the part's centre, on the middle of three equal radios
+    ui.write(w, "mode", "Aaa")
+    z = ui.click(w, "mode")
+    print ui.read(w, "mode", "text") + " " + ui.read(w, "mode", "checked")
 end program
 GB
         run "$work/pic.bas" "$work/pic.png" >"$work/pic.out" 2>/dev/null
@@ -105,8 +110,9 @@ print(dark)
 mid = dark[1]
 print("ok" if mid > dark[0] * 1.2 and mid > dark[2] * 1.2 and min(dark) > 0 else "bad")
 PY
-        if [ "$(tail -1 "$work/pic.verdict")" = ok ] && [ "$(cat "$work/pic.out")" = Bbb ]; then
-            pass "three rings, the middle one filled ($(head -1 "$work/pic.verdict") dark pixels a third)"
+        if [ "$(tail -1 "$work/pic.verdict")" = ok ] && [ "$(head -1 "$work/pic.out")" = Bbb ] \
+           && [ "$(sed -n 2p "$work/pic.out")" = "Bbb Bbb" ]; then
+            pass "three rings, the middle one filled ($(head -1 "$work/pic.verdict") dark pixels a third); a press on the middle one picks it"
         else
             fail "the picture: $(cat "$work/pic.verdict") $(cat "$work/pic.out")"
         fi

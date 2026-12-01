@@ -4543,6 +4543,13 @@ extern "C" int gb_qt_click(void *window, const char *name, int row, char *err,
     if (!click_aim(window, name, row, &target, &at, err, err_size)) {
         return 0;
     }
+    /* TO WHAT IS DRAWN THERE, as a person's press reaches it: a part made of
+       children (a choice drawn as radios) is pressed on the child at the
+       point, not on itself, which would press nothing */
+    if (QWidget *hit = target->childAt(at)) {
+        at = hit->mapFrom(target, at);
+        target = hit;
+    }
     QPoint global = target->mapToGlobal(at);
     QMouseEvent press(QEvent::MouseButtonPress, at, global, Qt::LeftButton,
                       Qt::LeftButton, Qt::NoModifier);
