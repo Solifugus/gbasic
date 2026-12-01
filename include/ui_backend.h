@@ -71,8 +71,9 @@ typedef void (*GbUiInvokeFn)(const char *handler);
  * position a model has to take because `data()` is called during a PAINT and
  * there is nothing sensible to unwind into. */
 typedef int (*GbUiCellFn)(const char *fn, int row, int column, char **text);
-/* A `column` below 0 asks for ROW `row`'s name instead, of a function taking
- * the row alone (a table block's `ask_row_name`). */
+/* A `column` below 0 asks a function taking one argument, `row`: a table
+ * block's `ask_row_name`, `ask_row_align`, or `ask_column_name` (given the
+ * column as `row`). */
 
 /* A WINDOW HAS CLOSED, and gBASIC's own registry has to learn about it. The
  * backend cannot do that bookkeeping itself: which declaration a window came
@@ -120,6 +121,12 @@ typedef struct {
     const char *const *row_names; /* a table's row header, one a row shown; NULL: 1..n */
     const char *ask_row_name;  /* an asking table's row-name function, as `ask` is
                                   kept; NULL: 1..n */
+    const char *ask_column_name; /* an asking table's column-name function, with
+                                  `columns` its count and `cells` NULL (a
+                                  `column_count`); NULL: names in `cells`, or
+                                  1..n when `cells` is NULL */
+    const char *ask_row_align; /* an asking table's row-alignment function */
+    const char *const *row_aligns; /* a held table's, one a row shown */
 } GbUiBlockItem;
 
 /* A block's tones (Studio's ask, 2026-11-30): how it is set apart from the
@@ -137,6 +144,9 @@ typedef struct {
     int max_height;            /* as it is now: a resizable block's is the user's */
     char *row_names;           /* a table's row header as drawn, its first 20 rows,
                                   each ended by \x1f; NULL otherwise */
+    char *column_names;        /* its column headings as drawn, the first 20, so */
+    char *row_align;           /* its first 20 rows' alignment as drawn, so */
+    int column_count;          /* a table's columns, as its model says */
 } GbUiBlockInfo;
 
 /* The modifier bits `scroll` takes, so a caller does not depend on Qt's

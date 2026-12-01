@@ -47,6 +47,17 @@ function name_of(row)
     return "field " + string(row)
 end function
 
+' an asked table's column headings and rows' alignment, each ask counted
+function col_of(column)
+    g.cols = g.cols + 1
+    return "record " + string(column + 1)
+end function
+
+function align_row(row)
+    g.aligned = g.aligned + 1
+    return "right" if mod(row, 2) = 0 else "center"
+end function
+
 function one_block(id)
     for each b in ui.blocks(nb, "ed")
         if b.id = id then
@@ -82,7 +93,7 @@ function all_tones()
 end function
 
 program main(args)
-    g = { checks: 0, bad: 0, events: [], asked: 0, named: 0 }
+    g = { checks: 0, bad: 0, events: [], asked: 0, named: 0, cols: 0, aligned: 0 }
     if not ui.can_display() then
         print "NODISPLAY"
         return
@@ -297,10 +308,11 @@ program main(args)
     ui.blocks(nb, "ed", [{ id: "q", line: 2, kind: "table", max_height: 200,
                            content: { columns: ["v"], count: 1000000, ask: cell_of, ask_row_name: name_of } }])
     shot = ui.capture(nb, join_path(dir, "asknames.png"), { part: "ed" })
+    check("a million rows, and only the names Qt measures and shows are asked for", g.named > 0 and g.named < 500, true)
     check("an asking table's rows are named by its ask_row_name", slice(one_block("q").row_names, 0, 3), ["field 0", "field 1", "field 2"])
     g.named = 0
     shot = ui.capture(nb, join_path(dir, "asknames2.png"), { part: "ed" })
-    check("a million rows, and only the names shown are asked for", g.named > 0 and g.named < 500, true)
+    check("drawn again, no name is asked again (kept until the block is sent again)", g.named, 0)
     ui.blocks(nb, "ed", [{ id: "q", line: 2, kind: "table", content: { columns: ["v"], count: 3, ask: cell_of } }])
     check("an asking table without one numbers its rows", one_block("q").row_names, ["1", "2", "3"])
     g.events = []
@@ -325,6 +337,70 @@ program main(args)
     error.clear()
     ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], count: 1, ask: cell_of, ask_row_name: "name_of" } }])
     check("ask_row_name as text, not the function", contains(error.message, "`ask_row_name` is the function asked for each row's name"), true)
+    error.clear()
+    on error stop
+
+    print ""
+    print "-- asked columns and rows aligned (Studio's tall view of a large table)"
+    tall = { column_count: 1000000, ask_column_name: col_of, count: 1000000, ask: cell_of,
+             ask_row_name: name_of, ask_row_align: align_row }
+    g.cols = 0
+    g.aligned = 0
+    g.asked = 0
+    ui.blocks(nb, "ed", [{ id: "tall", line: 2, kind: "table", max_height: 200, content: tall }])
+    shot = ui.capture(nb, join_path(dir, "tall.png"), { part: "ed" })
+    b = one_block("tall")
+    check("a million columns, as its model says", b.column_count, 1000000)
+    check("their headings asked of ask_column_name", slice(b.column_names, 0, 3), ["record 1", "record 2", "record 3"])
+    check("each row aligned as ask_row_align says", slice(b.row_align, 0, 3), ["right", "center", "right"])
+    check("a million by a million, and only the headings Qt measures and shows are asked for", g.cols > 0 and g.cols <= 250, true)
+    check("and the cells shown", g.asked > 0 and g.asked < 500, true)
+    check("and the rows' alignments shown", g.aligned > 0 and g.aligned < 500, true)
+    g.cols = 0
+    ui.blocks(nb, "ed", [{ id: "tall", line: 2, kind: "table", max_height: 200, content: tall }])
+    shot = ui.capture(nb, join_path(dir, "tall2.png"), { part: "ed" })
+    check("sent again (the data changed), the headings are asked again", g.cols > 0, true)
+    ui.blocks(nb, "ed", [{ id: "tall", line: 2, kind: "table", content: { column_count: 3, count: 2, ask: cell_of } }])
+    b = one_block("tall")
+    check("a column_count alone numbers its headings", [b.column_count, b.column_names], [3, ["1", "2", "3"]])
+    ui.blocks(nb, "ed", [{ id: "t", line: 3, kind: "table", content: { columns: ["field", "1", "2"],
+                           rows: [["price", 1.5, 2], ["name", "a", "b"]], row_align: ["right", "left"] } }])
+    b = one_block("t")
+    check("a held table's rows aligned by row_align", b.row_align, ["right", "left"])
+    check("and its column headings read back", b.column_names, ["field", "1", "2"])
+    ui.blocks(nb, "ed", [{ id: "t", line: 3, kind: "table", content: { columns: ["field", "1", "2"],
+                           rows: [["price", 1.5, 2], ["name", "a", "b"]], row_align: ["left", "center"] } }])
+    check("a new row_align on a kept id is drawn anew", one_block("t").row_align, ["left", "center"])
+    on error goto next
+    x = ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], rows: [[1]], column_count: 1 } }])
+    check("a held table given column_count", contains(error.message, "holds its rows, so it names its columns: `columns`, not `column_count`"), true)
+    error.clear()
+    x = ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], column_count: 1, count: 1, ask: cell_of } }])
+    check("columns and column_count both", contains(error.message, "has both `columns` and `column_count`"), true)
+    error.clear()
+    x = ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { ask_column_name: col_of, count: 1, ask: cell_of } }])
+    check("ask_column_name without column_count", contains(error.message, "so it says how many columns there are: a `column_count`"), true)
+    error.clear()
+    x = ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { column_count: 0, count: 1, ask: cell_of } }])
+    check("a column_count of 0", contains(error.message, "`column_count` is a whole number from 1"), true)
+    error.clear()
+    x = ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { column_count: 2, ask_column_name: "col_of", count: 1, ask: cell_of } }])
+    check("ask_column_name as text, not the function", contains(error.message, "`ask_column_name` is the function asked for each column's name"), true)
+    error.clear()
+    x = ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { column_count: 2, count: 1, ask: cell_of, row_align: ["left"] } }])
+    check("an asking table given row_align", contains(error.message, "so it asks how each row is aligned too: `ask_row_align`"), true)
+    error.clear()
+    x = ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], rows: [[1]], ask_row_align: align_row } }])
+    check("a held table given ask_row_align", contains(error.message, "so it holds their alignment too: `row_align`"), true)
+    error.clear()
+    x = ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: [{ name: "a", align: "right" }], rows: [[1]], row_align: ["left"] } }])
+    check("aligned by column and by row", contains(error.message, "aligns its columns and its rows; a table is aligned by one or the other"), true)
+    error.clear()
+    x = ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], rows: [[1], [2]], row_align: ["left"] } }])
+    check("row_align short of the rows", contains(error.message, "`row_align` is an array with one alignment a row (2 rows)"), true)
+    error.clear()
+    x = ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], rows: [[1]], row_align: ["middle"] } }])
+    check("an alignment that is not one", contains(error.message, "`row_align` 1 is \"left\", \"right\" or \"center\""), true)
     error.clear()
     on error stop
 

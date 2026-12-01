@@ -7588,21 +7588,32 @@ static Value qt_eval_call(AstExpr *expr) {
                     }
                     record_set(&r, "align", al);
                 }
-                if (info[i].row_names) {
-                    /* the row header as Qt draws it, its first rows */
+                /* a table's headers and its rows' alignment as Qt draws
+                   them, the first 20 of each */
+                const char *lists[3] = { "row_names", "column_names", "row_align" };
+                char *texts[3] = { info[i].row_names, info[i].column_names, info[i].row_align };
+                for (int w = 0; w < 3; w++) {
+                    if (!texts[w]) {
+                        continue;
+                    }
                     Value rn = value_array(NULL, 0);
-                    char *p = info[i].row_names;
+                    char *p = texts[w];
                     for (char *end; (end = strchr(p, '\x1f')) != NULL; p = end + 1) {
                         *end = '\0';
                         rn = append_to_array_value(rn, value_string(p), 0);
                     }
-                    record_set(&r, "row_names", rn);
+                    record_set(&r, lists[w], rn);
+                }
+                if (info[i].column_names) {
+                    record_set(&r, "column_count", value_number((double)info[i].column_count));
                 }
                 free(info[i].id);
                 free(info[i].kind);
                 free(info[i].tone);
                 free(info[i].align);
                 free(info[i].row_names);
+                free(info[i].column_names);
+                free(info[i].row_align);
                 out = append_to_array_value(out, r, 0);
             }
             return out;
@@ -7841,19 +7852,65 @@ static Value qt_eval_call(AstExpr *expr) {
                     ok = 0;
                     break;
                 }
+                /* ASKED COLUMNS AND ROW ALIGNMENT (Studio's ask, 2026-11-30,
+                   for its tall view of a large table, where the rows become
+                   columns): an asking table's `column_count` in place of
+                   `columns`, its headings numbered 1..n or asked of
+                   `ask_column_name` (column, from 0); and alignment by ROW,
+                   since in the tall view a row is one field -- a held
+                   table's `row_align` list, an asking table's
+                   `ask_row_align` (row, from 0) */
+                RecordField *fcc = c->kind == VALUE_RECORD ? record_find(c, "column_count") : NULL;
+                RecordField *facn = c->kind == VALUE_RECORD ? record_find(c, "ask_column_name") : NULL;
+                RecordField *fra = c->kind == VALUE_RECORD ? record_find(c, "row_align") : NULL;
+                RecordField *fara = c->kind == VALUE_RECORD ? record_find(c, "ask_row_align") : NULL;
+                if ((fcc || facn) && !fa) {
+                    snprintf(message, sizeof(message), "ui.blocks: %s holds its rows, so it names its "
+                             "columns: `columns`, not `%s`", where, fcc ? "column_count" : "ask_column_name");
+                    ok = 0;
+                    break;
+                }
+                if (fcc && fc) {
+                    snprintf(message, sizeof(message), "ui.blocks: %s has both `columns` and "
+                             "`column_count`; it names its columns or asks for them, not both", where);
+                    ok = 0;
+                    break;
+                }
+                if (facn && !fcc) {
+                    snprintf(message, sizeof(message), "ui.blocks: %s asks for its columns' names, so "
+                             "it says how many columns there are: a `column_count`", where);
+                    ok = 0;
+                    break;
+                }
+                if (fra && fa) {
+                    snprintf(message, sizeof(message), "ui.blocks: %s asks for its cells, so it asks "
+                             "how each row is aligned too: `ask_row_align`, not `row_align`", where);
+                    ok = 0;
+                    break;
+                }
+                if (fara && !fa) {
+                    snprintf(message, sizeof(message), "ui.blocks: %s holds its rows, so it holds "
+                             "their alignment too: `row_align`, not `ask_row_align`", where);
+                    ok = 0;
+                    break;
+                }
                 if (fa) {
-                    const char *names[2] = { "ask", "ask_row_name" };
-                    Value *fns[2] = { fa->value, far ? far->value : NULL };
-                    const char *kept[2] = { NULL, NULL };
-                    for (int w = 0; ok && w < 2; w++) {
+                    const char *names[4] = { "ask", "ask_row_name", "ask_column_name", "ask_row_align" };
+                    const char *what[4] = { "each cell (row, column, from 0)", "each row's name (row, from 0)",
+                                            "each column's name (column, from 0)",
+                                            "each row's alignment (row, from 0): \"left\", \"right\" or \"center\"" };
+                    Value *fns[4] = { fa->value, far ? far->value : NULL, facn ? facn->value : NULL,
+                                      fara ? fara->value : NULL };
+                    int given[4] = { 1, far != NULL, facn != NULL, fara != NULL };
+                    const char *kept[4] = { NULL, NULL, NULL, NULL };
+                    for (int w = 0; ok && w < 4; w++) {
                         Value *f = fns[w];
-                        if (w == 1 && !far) {
-                            break;
+                        if (!given[w]) {
+                            continue;
                         }
                         if (!f || f->kind != VALUE_FUNCTION) {
                             snprintf(message, sizeof(message), "ui.blocks: %s's `%s` is the function "
-                                     "asked for %s", where, names[w],
-                                     w ? "each row's name (row, from 0)" : "each cell (row, column, from 0)");
+                                     "asked for %s", where, names[w], what[w]);
                             ok = 0;
                             break;
                         }
@@ -7890,7 +7947,21 @@ static Value qt_eval_call(AstExpr *expr) {
                     }
                     it->ask = kept[0];
                     it->ask_row_name = kept[1];
+                    it->ask_column_name = kept[2];
+                    it->ask_row_align = kept[3];
                     it->rows = (int)cnt;
+                    if (fcc) {
+                        double nc = fcc->value && fcc->value->kind == VALUE_NUMBER ? fcc->value->as.num.value : -1;
+                        if (nc < 1 || nc != floor(nc) || nc > 2000000000.0) {
+                            snprintf(message, sizeof(message), "ui.blocks: %s's `column_count` is a whole "
+                                     "number from 1", where);
+                            ok = 0;
+                            break;
+                        }
+                        /* nothing more to read: no names, no column alignment */
+                        it->columns = (int)nc;
+                        continue;
+                    }
                 } else if (fn) {
                     snprintf(message, sizeof(message), "ui.blocks: %s has a `count` and no `ask`; a "
                              "table that holds its rows counts them itself", where);
@@ -7966,6 +8037,39 @@ static Value qt_eval_call(AstExpr *expr) {
                     }
                 }
                 it->aligns = aligns;
+                if (aligns && (fra || fara)) {
+                    snprintf(message, sizeof(message), "ui.blocks: %s aligns its columns and its rows; "
+                             "a table is aligned by one or the other", where);
+                    ok = 0;
+                    break;
+                }
+                if (fra) {
+                    Value *ra = fra->value;
+                    size_t have = ra && ra->kind == VALUE_ARRAY && ra->as.array.store ? ra->as.array.store->count : 0;
+                    if (!ra || ra->kind != VALUE_ARRAY || have != nrows) {
+                        snprintf(message, sizeof(message), "ui.blocks: %s's `row_align` is an array with "
+                                 "one alignment a row (%zu rows)", where, nrows);
+                        ok = 0;
+                        break;
+                    }
+                    const char **raligns = calloc(shown + 1, sizeof(char *));
+                    qt_names_add(&owned, (const char *)raligns);
+                    for (size_t r = 0; ok && r < shown; r++) {
+                        Value *a = &ra->as.array.store->items[r];
+                        const char *t = a->kind == VALUE_STRING ? a->as.string : NULL;
+                        if (!t || (strcmp(t, "left") != 0 && strcmp(t, "right") != 0 && strcmp(t, "center") != 0)) {
+                            snprintf(message, sizeof(message), "ui.blocks: %s's `row_align` %zu is "
+                                     "\"left\", \"right\" or \"center\"", where, r + 1);
+                            ok = 0;
+                            break;
+                        }
+                        raligns[r] = t;
+                    }
+                    if (!ok) {
+                        break;
+                    }
+                    it->row_aligns = raligns;
+                }
                 for (size_t r = 0; ok && r <= shown; r++) {
                     Value *row = r == 0 ? fc->value : &fr->value->as.array.store->items[r - 1];
                     if (row->kind != VALUE_ARRAY ||

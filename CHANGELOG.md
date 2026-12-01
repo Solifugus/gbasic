@@ -44,7 +44,10 @@ reader sees.
   does: only what is shown is asked for. A table block numbers its rows
   down the left, or names them (`row_names`, or an asking table's
   `ask_row_name`), and its corner raises the `block` event as `corner`, for
-  Studio's wide and tall views.
+  Studio's wide and tall views. An asking table may ask for its column
+  headings too (`column_count`, `ask_column_name`), and a table may be
+  aligned by row (`row_align`, `ask_row_align`): a million columns by a
+  million rows draws as fast as three by three.
 - **`spawn` in a kernel's chunk, and `vars`** (2026-11-29, increment 3): an
   actor re-reads a file the kernel keeps of the session's declarations and
   loads. Before this, a chunk whose path was a real document spawned from

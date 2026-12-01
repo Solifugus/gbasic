@@ -44,7 +44,11 @@
 #     numbered from 1, `row_names`, an asking table's `ask_row_name` asked
 #     only for the names shown, read back as Qt draws them) and the corner's
 #     `corner` event, a real press on Qt's corner button that selects nothing
-#     (pictures before and after are the same bytes). Floor 61 checks.
+#     (pictures before and after are the same bytes); asked columns
+#     (`column_count`, `ask_column_name`: a million by a million, its asks
+#     counted, kept until sent again) and rows aligned (`row_align`,
+#     `ask_row_align`) for Studio's tall view, and their refusals. Floor 83
+#     checks.
 #     Pixels, on pictures with no theme
 #     and in a dark and a light theme record: a bar down each toned block's
 #     edge as tall as Qt says, none on the plain block, the output bar the
@@ -231,7 +235,7 @@ fi
 printf 'TIER [C] tones\n'
 mkdir -p "$work/tone"
 tone_ran=0
-run_fixture tone_test 61 "$work/tone" && tone_ran=1
+run_fixture tone_test 83 "$work/tone" && tone_ran=1
 # an asking block's `ask` from a library is found by its library: its own
 # function says so on stdout, since an unfound one only draws empty cells
 if [ "$tone_ran" = 1 ]; then

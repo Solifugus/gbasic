@@ -570,12 +570,24 @@ protected:
  * Qt's own frames between us and anything that could unwind, so there is
  * nowhere to raise to. The gBASIC side reports the raise through its own
  * channel instead. */
+static int alignment_from_text(const char *align);
+
 class GbQtAskModel : public QAbstractTableModel {
 public:
     QByteArray cell_fn;
     /* A ROW'S NAME, asked as a cell is (a block's `ask_row_name`); empty,
        the row header numbers the rows from 1 as Qt's own does */
     QByteArray row_fn;
+    /* ASKED COLUMNS (a block's `column_count` and `ask_column_name`): the
+       count instead of `headers`, each heading asked as a row's name is;
+       and a row's alignment asked (`ask_row_align`). Each answer is kept
+       until the model is reset, since Qt asks a header and an alignment at
+       every paint and a cell's alignment once a cell */
+    QByteArray col_fn;
+    QByteArray row_align_fn;
+    int cols = -1;
+    mutable QHash<int, QString> row_names, col_names;
+    mutable QHash<int, int> row_aligns;
     QStringList headers;
     int rows = 0;
     /* A COLUMN'S DECLARED ALIGNMENT (`align:`), answered for
@@ -587,20 +599,36 @@ public:
         return parent.isValid() ? 0 : rows;
     }
     int columnCount(const QModelIndex &parent) const override {
-        return parent.isValid() ? 0 : (int)headers.size();
+        return parent.isValid() ? 0 : (cols >= 0 ? cols : (int)headers.size());
+    }
+    /* one answer of a one-argument function (a name or an alignment),
+       empty when the function is gone or raised */
+    static QString ask_one(const QByteArray &fn, int n) {
+        char *text = nullptr;
+        if (!g_cell || !g_cell(fn.constData(), n, -1, &text)) {
+            return QString();
+        }
+        QString out = QString::fromUtf8(text ? text : "");
+        free(text);
+        return out;
     }
     QVariant headerData(int section, Qt::Orientation o,
                         int role) const override {
-        if (role == Qt::DisplayRole && o == Qt::Vertical && !row_fn.isEmpty() && g_cell) {
-            char *text = nullptr;
-            if (!g_cell(row_fn.constData(), section, -1, &text)) {
-                return QVariant();
+        if (role == Qt::DisplayRole && o == Qt::Vertical && !row_fn.isEmpty()) {
+            auto it = row_names.constFind(section);
+            if (it == row_names.constEnd()) {
+                it = row_names.insert(section, ask_one(row_fn, section));
             }
-            QString out = QString::fromUtf8(text ? text : "");
-            free(text);
-            return out;
+            return it.value();
         }
-        if (role != Qt::DisplayRole || o != Qt::Horizontal) {
+        if (role == Qt::DisplayRole && o == Qt::Horizontal && !col_fn.isEmpty()) {
+            auto it = col_names.constFind(section);
+            if (it == col_names.constEnd()) {
+                it = col_names.insert(section, ask_one(col_fn, section));
+            }
+            return it.value();
+        }
+        if (role != Qt::DisplayRole || o != Qt::Horizontal || cols >= 0) {
             return QAbstractTableModel::headerData(section, o, role);
         }
         if (section < 0 || section >= headers.size()) {
@@ -609,6 +637,14 @@ public:
         return headers.at(section);
     }
     QVariant data(const QModelIndex &ix, int role) const override {
+        if (role == Qt::TextAlignmentRole && ix.isValid() && !row_align_fn.isEmpty()) {
+            auto it = row_aligns.constFind(ix.row());
+            if (it == row_aligns.constEnd()) {
+                QByteArray a = ask_one(row_align_fn, ix.row()).toUtf8();
+                it = row_aligns.insert(ix.row(), alignment_from_text(a.constData()));
+            }
+            return QVariant(it.value());
+        }
         if (role == Qt::TextAlignmentRole && ix.isValid()) {
             auto it = aligns.constFind(ix.column());
             return it == aligns.constEnd() ? QVariant() : QVariant(it.value());
@@ -628,6 +664,9 @@ public:
     void set_rows(int n) {
         beginResetModel();
         rows = n < 0 ? 0 : n;
+        row_names.clear();
+        col_names.clear();
+        row_aligns.clear();
         endResetModel();
     }
 };
@@ -5663,8 +5702,15 @@ static QByteArray block_key(const GbUiBlockItem *it, QByteArray *image_bytes) {
            widget (and where it is scrolled) and asks again */
         key += "ask:"; key += it->ask; key += '\x1f';
         key += "rowask:"; key += it->ask_row_name ? it->ask_row_name : ""; key += '\x1f';
-        for (int c = 0; c < it->columns; c++) {
-            key += it->cells[c]; key += '\x1e';
+        key += "colask:"; key += it->ask_column_name ? it->ask_column_name : ""; key += '\x1f';
+        key += "alignask:"; key += it->ask_row_align ? it->ask_row_align : ""; key += '\x1f';
+        if (it->cells) {
+            for (int c = 0; c < it->columns; c++) {
+                key += it->cells[c]; key += '\x1e';
+            }
+        } else {
+            /* asked columns: a new count is a new widget, as columns are */
+            key += "cols:"; key += QByteArray::number(it->columns);
         }
     } else if (strcmp(it->kind, "table") == 0) {
         key += QByteArray::number(it->columns); key += '\x1f';
@@ -5677,6 +5723,10 @@ static QByteArray block_key(const GbUiBlockItem *it, QByteArray *image_bytes) {
         key += '\x1f';
         for (int r = 0; it->row_names && r < it->rows; r++) {
             key += it->row_names[r]; key += '\x1e';
+        }
+        key += '\x1f';
+        for (int r = 0; it->row_aligns && r < it->rows; r++) {
+            key += it->row_aligns[r]; key += ',';
         }
     } else if (strcmp(it->kind, "image") == 0 && !it->image_bytes) {
         QFile f(QString::fromUtf8(it->text));
@@ -5811,15 +5861,25 @@ static bool block_build(GbQtSourceEdit *e, GbQtBlock *k, const GbUiBlockItem *it
         GbQtAskModel *m = new GbQtAskModel();
         m->setParent(t);
         m->cell_fn = QByteArray(it->ask);
-        for (int c = 0; c < it->columns; c++) {
-            m->headers << QString::fromUtf8(it->cells[c]);
-            if (it->aligns) {
-                m->aligns.insert(c, alignment_from_text(it->aligns[c]));
+        if (it->cells) {
+            for (int c = 0; c < it->columns; c++) {
+                m->headers << QString::fromUtf8(it->cells[c]);
+                if (it->aligns) {
+                    m->aligns.insert(c, alignment_from_text(it->aligns[c]));
+                }
+            }
+        } else {
+            m->cols = it->columns;
+            if (it->ask_column_name) {
+                m->col_fn = QByteArray(it->ask_column_name);
             }
         }
         m->rows = it->rows;
         if (it->ask_row_name) {
             m->row_fn = QByteArray(it->ask_row_name);
+        }
+        if (it->ask_row_align) {
+            m->row_align_fn = QByteArray(it->ask_row_align);
         }
         t->setModel(m);
         t->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -5867,6 +5927,15 @@ static bool block_build(GbQtSourceEdit *e, GbQtBlock *k, const GbUiBlockItem *it
                     h->setTextAlignment(flags);
                 }
                 for (int r = 0; r < it->rows; r++) {
+                    t->item(r, c)->setTextAlignment(flags);
+                }
+            }
+        }
+        if (it->row_aligns) {
+            /* by row: the tall view, where a row is one field */
+            for (int r = 0; r < it->rows; r++) {
+                Qt::Alignment flags = Qt::Alignment(alignment_from_text(it->row_aligns[r]));
+                for (int c = 0; c < it->columns; c++) {
                     t->item(r, c)->setTextAlignment(flags);
                 }
             }
@@ -6047,7 +6116,9 @@ extern "C" int gb_qt_blocks_get(void *window, const char *name,
             QTableView *tv = static_cast<QTableView *>(k->body);
             QAbstractItemModel *m = tv->model();
             QByteArray al;
-            for (int c = 0; m && c < m->columnCount(); c++) {
+            /* at most 200, a held table's most: an asking table's columns
+               may be a million (measured: the whole list was 106 MB) */
+            for (int c = 0; m && c < m->columnCount() && c < 200; c++) {
                 /* the model's own answer for the first row's cell, which is
                    what Qt draws, whichever model it is */
                 QVariant v = m->rowCount() ? m->data(m->index(0, c), Qt::TextAlignmentRole) : QVariant();
@@ -6061,6 +6132,20 @@ extern "C" int gb_qt_blocks_get(void *window, const char *name,
                 al += alignment_text(v.isValid() ? v.toInt() : 0);
             }
             out[n].align = dup_qbytes(al);
+            /* the column headings and the rows' alignment as Qt draws them */
+            QByteArray cn, ra;
+            for (int c = 0; m && c < m->columnCount() && c < 20; c++) {
+                cn += m->headerData(c, Qt::Horizontal, Qt::DisplayRole).toString().toUtf8();
+                cn += '\x1f';
+            }
+            for (int r = 0; m && r < m->rowCount() && r < 20 && m->columnCount() > 0; r++) {
+                QVariant v = m->data(m->index(r, 0), Qt::TextAlignmentRole);
+                ra += alignment_text(v.isValid() ? v.toInt() : 0);
+                ra += '\x1f';
+            }
+            out[n].column_names = dup_qbytes(cn);
+            out[n].row_align = dup_qbytes(ra);
+            out[n].column_count = m ? m->columnCount() : 0;
             /* the row header as Qt draws it: what its model answers, and
                nothing where the header is hidden */
             if (!tv->verticalHeader()->isHidden()) {
