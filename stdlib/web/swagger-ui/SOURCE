@@ -1,0 +1,19 @@
+Swagger UI, as `load web` serves it for `openapi: { ui: "/docs" }`
+(docs/web_openapi_console_design.md §3.2).
+
+From:      the npm package swagger-ui-dist 5.35.0 (2026-11-13), Apache-2.0
+Tarball:   swagger-ui-dist-5.35.0.tgz
+           sha256 1b8e891893404ea4c3558b6a87e2a3e494e7eedba41168c2ece5800a391a6ea6
+Taken:     swagger-ui-bundle.js, swagger-ui.css, LICENSE, NOTICE and
+           swagger-ui-bundle.js.LICENSE.txt (the notices of what the bundle
+           holds: React and others under MIT, ieee754 under BSD-3-Clause,
+           DOMPurify under Apache-2.0 or MPL-2.0), unchanged; SHA256SUMS
+           holds each file's sum, checked by tests/run_web_swagger.sh.
+Ours:      VERSION, SOURCE. The page, its start-up script and its style are
+           written by stdlib/web.bas.
+
+To move to another release: take the same five files from its tarball,
+write its version in VERSION and the sums in SHA256SUMS
+(`sha256sum LICENSE NOTICE swagger-ui-bundle.js
+swagger-ui-bundle.js.LICENSE.txt swagger-ui.css`), and record the tarball's
+sum here.

@@ -45,7 +45,8 @@ shape every_in
 end shape
 
 server billing( port: 0, openapi: { title: "Billing API", version: "1.4.0",
-                            description: "Invoices, as the tests know them." } )
+                            description: "Invoices, as the tests know them.",
+                            ui: "/docs" } )
 
     ' Create an invoice.
     post "/invoices"( req, body:invoice_in ):invoice

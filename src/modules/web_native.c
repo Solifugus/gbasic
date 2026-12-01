@@ -891,6 +891,23 @@ static Value web_native_eval_call(AstExpr *expr) {
         value_free(b);
         return value_bool(known);
     }
+    if (CALL_IS(expr, home)) {
+        /* the directory of the file declaring a function: web.bas finds the
+           Swagger UI it ships beside itself (web/swagger-ui/), from the tree
+           or installed */
+        FunctionDef *fn = a.kind == VALUE_FUNCTION
+                        ? function_resolve(a.as.function.library, a.as.function.name) : NULL;
+        const char *path = fn && fn->stmt->as.function.source_path
+                         ? fn->stmt->as.function.source_path : root_source_path;
+        value_free(a);
+        value_free(b);
+        if (!path || !path[0]) {
+            return value_string(".");
+        }
+        const char *slash = strrchr(path, '/');
+        return slash ? value_string_n(path, (size_t)(slash - path) + (slash == path))
+                     : value_string(".");
+    }
     if (CALL_IS(expr, raised)) {
         return web_native_raised(a, b);
     }

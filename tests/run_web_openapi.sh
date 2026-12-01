@@ -93,7 +93,7 @@ if ./gbasic $dir/refuse_openapi.bas >/dev/null 2>"$scratch/ro.err"; then
     fail "document (refuse_openapi ran)"
 fi
 for want in \
-    "server 'a': openapi has no option 'colour' (title, version, description, path)" \
+    "server 'a': openapi has no option 'colour' (title, version, description, path, ui)" \
     "server 'b': openapi's version must be a string literal" \
     "server 'c': openapi's path is where the document is served, such as \"/openapi.json\", not \"docs.json\"" \
     "server 'd': option 'openapi' must be a record of text literals"; do

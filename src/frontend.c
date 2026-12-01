@@ -552,8 +552,9 @@ static void srv_check_server(SrvCheck *chk, const AstStmt *stmt) {
             opt->value->kind != AST_EXPR_RECORD) {
             continue;
         }
-        static const char *const words[] = { "title", "version", "description", "path", NULL };
+        static const char *const words[] = { "title", "version", "description", "path", "ui", NULL };
         const char *path = NULL;
+        const char *ui = NULL;
         for (size_t k = 0; k < opt->value->as.record.count; k++) {
             const AstRecordField *f = &opt->value->as.record.items[k];
             int known = 0;
@@ -562,14 +563,24 @@ static void srv_check_server(SrvCheck *chk, const AstStmt *stmt) {
             }
             if (!known) {
                 srv_error(chk, stmt->line, stmt->column,
-                          "%s: openapi has no option '%s' (title, version, description, path)",
+                          "%s: openapi has no option '%s' (title, version, description, path, ui)",
                           where, f->name);
             } else if (!f->value || f->value->kind != AST_EXPR_STRING) {
                 srv_error(chk, stmt->line, stmt->column,
                           "%s: openapi's %s must be a string literal", where, f->name);
             } else if (strcmp(f->name, "path") == 0) {
                 path = f->value->as.string;
+            } else if (strcmp(f->name, "ui") == 0) {
+                ui = f->value->as.string;
             }
+        }
+        /* `ui:` is where Swagger UI is served (§3.2): a path of its own, its
+           files below it, so not "/" and not ending in one */
+        if (ui && (ui[0] != '/' || !ui[1] || ui[strlen(ui) - 1] == '/' || strchr(ui, '{') ||
+                   strcmp(ui, path ? path : "/openapi.json") == 0)) {
+            srv_error(chk, stmt->line, stmt->column,
+                      "%s: openapi's ui is where Swagger UI is served, a path of its own such as "
+                      "\"/docs\", not \"%s\"", where, ui);
         }
         if (path && (path[0] != '/' || strchr(path, '{'))) {
             srv_error(chk, stmt->line, stmt->column,

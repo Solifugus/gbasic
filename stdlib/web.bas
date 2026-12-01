@@ -1118,8 +1118,120 @@ library web
             end if
             ctx.openapi_text = json_encode(openapi(sv))
         end if
+        ctx.ui_path = ""
+        if declares then
+            wants_ui = has(sv.options.openapi, "ui")
+            if wants_ui then
+                ctx.ui_path = sv.options.openapi.ui
+                ctx.ui = _swagger(sv, ctx.openapi_path, ctx.ui_path)
+            end if
+        end if
         ctx.errors = _error_settings(sv)
         return ctx
+    end function
+
+    ' ---- Swagger UI (docs/web_openapi_console_design.md §3.2) -----------
+    '
+    ' `openapi: { ui: "/docs" }` serves the Swagger UI this library ships
+    ' (web/swagger-ui/ beside web.bas: one pinned release, its sums in
+    ' SHA256SUMS), pointed at the document, from memory. Nothing is loaded from
+    ' elsewhere: the page, its start-up script and its style are ours, its
+    ' layout Swagger's own, and the online validator it would call is off.
+    ' The bundle's path carries its version, so a browser may keep it for good.
+    function _swagger(sv, doc_path, ui)
+        dir = join_path(_web.home(openapi, 0), "web/swagger-ui")
+        files = {}
+        for each name in ["VERSION", "swagger-ui-bundle.js", "swagger-ui.css"]
+            path = join_path(dir, name)
+            on error goto next
+            text = read(path)
+            e = error
+            on error stop
+            if e then
+                error "web.serve: server '" + sv.name + "': openapi's ui needs Swagger UI's " + name + " in " + dir + ", which cannot be read: " + e.message
+            end if
+            files[name] = text
+        end for
+        version = trim(files["VERSION"])
+        brand = {}
+        has_brand = has(sv.options, "branding")
+        if has_brand then
+            brand = sv.options.branding
+        end if
+        title = _option_text(sv.options.openapi, "title", sv.name)
+        header = ""
+        style = ".gb-brand{display:none}\n"
+        if has_brand then
+            shown = title
+            has_title = has(brand, "title")
+            if has_title then
+                shown = brand.title
+            end if
+            logo = ""
+            has_logo = has(brand, "logo")
+            if has_logo then
+                logo = "<img src=\"" + _html(brand.logo) + "\" alt=\"\">"
+            end if
+            accent = "#2563eb"
+            has_accent = has(brand, "accent")
+            if has_accent then
+                accent = brand.accent
+            end if
+            header = "<header class=\"gb-brand\">" + logo + "<strong>" + _html(shown) + "</strong></header>\n"
+            style = ".gb-brand{display:flex;gap:12px;align-items:center;padding:12px 20px;" +
+                    "border-top:4px solid " + accent + ";font:600 18px/1.4 system-ui,-apple-system,\"Segoe UI\",sans-serif;color:#3b4151}\n" +
+                    ".gb-brand img{height:32px}\n" +
+                    ".swagger-ui .info .title{color:" + accent + "}\n"
+        end if
+        assets = ui + "/" + version
+        page = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">" +
+               "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+               "<title>" + _html(title) + "</title>" +
+               "<link rel=\"stylesheet\" href=\"" + _html(assets) + "/swagger-ui.css\">" +
+               "<link rel=\"stylesheet\" href=\"" + _html(ui) + "/branding.css\">" +
+               "</head><body>\n" + header + "<div id=\"swagger-ui\"></div>\n" +
+               "<script src=\"" + _html(assets) + "/swagger-ui-bundle.js\"></script>\n" +
+               "<script src=\"" + _html(ui) + "/init.js\"></script>\n</body></html>\n"
+        init = "window.onload = function () {\n" +
+               "  window.ui = SwaggerUIBundle({\n" +
+               "    url: " + json_encode(doc_path) + ",\n" +
+               "    dom_id: \"#swagger-ui\",\n" +
+               "    deepLinking: true,\n" +
+               "    validatorUrl: null,\n" +
+               "    presets: [SwaggerUIBundle.presets.apis],\n" +
+               "    layout: \"BaseLayout\"\n" +
+               "  });\n};\n"
+        served = {}
+        served[ui] = { type: "text/html; charset=utf-8", cache: "no-cache", body: page }
+        served[ui + "/"] = served[ui]
+        served[ui + "/init.js"] = { type: "text/javascript; charset=utf-8", cache: "no-cache", body: init }
+        served[ui + "/branding.css"] = { type: "text/css; charset=utf-8", cache: "no-cache", body: style }
+        forever = "public, max-age=31536000, immutable"
+        served[assets + "/swagger-ui-bundle.js"] = { type: "text/javascript; charset=utf-8", cache: forever,
+                                                     body: files["swagger-ui-bundle.js"] }
+        served[assets + "/swagger-ui.css"] = { type: "text/css; charset=utf-8", cache: forever,
+                                               body: files["swagger-ui.css"] }
+        return served
+    end function
+
+    ' A Swagger UI file for this request, or nothing.
+    function _swagger_answer(ctx, r)
+        if ctx.ui_path = "" then
+            return nothing
+        end if
+        if r.method != "GET" and r.method != "HEAD" then
+            return nothing
+        end if
+        known = has(ctx.ui, r.path)
+        if not known then
+            return nothing
+        end if
+        f = ctx.ui[r.path]
+        h = {}
+        h["content-type"] = f.type
+        h["cache-control"] = f.cache
+        h["x-content-type-options"] = "nosniff"
+        return { id: r.id, status: 200, headers: h, body: f.body }
     end function
 
     ' What the error pages need, read once when the server starts: a
@@ -1239,6 +1351,10 @@ library web
                              headers: { "content-type": "application/json" },
                              body: ctx.openapi_text }
                 end if
+            end if
+            ui = _swagger_answer(ctx, r)
+            if ui != nothing then
+                return ui
             end if
         end if
         site = _site_for(ctx, r)
