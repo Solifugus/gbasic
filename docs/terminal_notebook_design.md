@@ -1,6 +1,7 @@
 # A terminal notebook: `gbasic --notebook`
 
-Status: **Proposal, 2026-12-01.** Nothing here is built. It records what
+Status: **Proposal, 2026-12-01; §5 ruled the same day (Esc stops, not F9).**
+`source_sections` (§3.2) built. It records what
 Matthew asked for, what exists to build it from, the proposal, and the
 questions that are his to rule.
 
@@ -91,10 +92,17 @@ The same rule, so a file shows the same sections in both:
 - A `function`, `shape` or `server` declaration is a section of its own; F5
   on it declares it again (the kernel replaces it, as the prompt does).
 
-The rule lives in Studio's gBASIC today. To keep the two from drifting,
-§5 Q2 asks whether it moves into the platform as one builtin both call
-(`source_sections(text)`, beside `source_outline`), or stays twice, held to
-the same fixtures.
+**Built 2026-12-01 as `source_sections(text)`** (Q2, ruled: the platform,
+agreed with Studio's session), beside `source_outline`. Studio keeps section
+identity, reattachment and persistence; the builtin is the derivation only.
+`tests/run_source_sections.sh` holds it to 13 fixtures Studio generates from
+its own derive (copied by hand), the tree's files, and 600 generated
+documents whose sections Python works out from the rule. Twelve defects
+planted: ten caught, once the generator wrote a trailing `''` and documents
+that do not parse (prose past an error was green on the fixtures alone), and
+two equivalent (a prose run cannot start on a statement's own line, and a
+line beginning with code is never prose by the line test, so skipping
+trailing comments is defence in depth).
 
 ### 3.3 Keys
 
@@ -108,28 +116,30 @@ The bottom row always shows these:
 | F2 | save (`atomic_replace`); Ctrl+S too |
 | F3 | find; Shift+F3 the previous match |
 | F8 | step break above this statement, or take it out |
-| F9 | interrupt the running section (the kernel's `interrupt`) |
 | F10 | menus: File, Edit, Run, View, Help |
 | F1 | help: the keys, and `--doc` for the word under the caret |
-| Esc | close a menu, dialog or the output's focus |
+| **Esc** | close an open menu, dialog or find bar first; else, while a section runs, stop it (a second Esc forces it); else the editor's own (Escape then Tab leaves it) |
 
 **Ctrl+Enter and Ctrl+Shift+Enter run too**, as in Studio, on a terminal
 that reports them. Most do not by default: xterm and its kind send Ctrl+Enter
 as plain Enter unless `modifyOtherKeys` is on, so the notebook asks for it,
 and F5 works everywhere. **Enter is a line break, always.**
 
-**Ctrl+C interrupts the running section, as F9 does, and never ends the
-notebook.** Today a terminal program dies by Ctrl-C (docs/tui_design.md
-§2.4: ISIG is left on), which here would lose unsaved edits; and the kernel
-child shares the terminal's process group, so it gets the signal too. The
-notebook needs Ctrl-C delivered to it as an event instead (Q6), and the
-kernel started in a process group of its own, interrupted only by request.
+**Ctrl+C only ever copies; Esc stops** (Matthew, 2026-12-01: Ctrl-C meaning
+both cancel and copy "causes so many mistakes"). Studio made the same
+choice the same day (its commit 238e690: Esc is the Run menu's Stop, a
+second Esc forcing it; Ctrl+C copy). The worse mistake decides it: copy
+taken as stop kills a run or, today, the notebook with unsaved edits, while
+stop taken as copy does nothing and the key row says **Esc Stop**. Today a
+terminal program dies by Ctrl-C (docs/tui_design.md §2.4: ISIG is left on),
+so the notebook needs Ctrl-C delivered as a key instead (Q6), and the kernel
+started in a process group of its own, interrupted only by request.
 
 ### 3.4 Running: the kernel, in a process of its own
 
 The notebook starts `gbasic --kernel` as a child (`process.start`) and sends
 it sections, as Studio does. So a program that crashes, exits or hangs never
-takes the notebook with it; F9 interrupts it; a server a section declares
+takes the notebook with it; Esc interrupts it; a server a section declares
 keeps serving between runs; and the protocol is one already tested, against
 the same document lines (a diagnostic lands on the line of the file it is
 about). Restart is a new kernel (Studio's answer too).
@@ -185,7 +195,7 @@ and every request is written to the audit log before it runs. Nothing in
    Every `run_ui_notebook` tier that is not Qt's own runs on it too
    (tests/ui_backend.sh's pass), plus screen goldens through a pty.
 2. **`gbasic --notebook`**: open, edit, save, sections, F5/F6/Shift+F5, the
-   kernel child, output under sections, stale marks, F9, the key row.
+   kernel child, output under sections, stale marks, Esc, the key row.
 3. **SQL**: tables, `--gsql DB`, F7.
 4. **Prose as Markdown in place**, step breaks on F8, folding.
 5. The web console's read-only half, on the OpenAPI design's increment 3.
@@ -216,3 +226,16 @@ and caught.
    it (a window option, `interrupt: "event"`) gets Ctrl-C as an event it
    handles, rather than dying by it; every other program is unchanged.
    (proposed: yes, in increment 2; the notebook cannot be safe without it)
+
+## 6. Rulings (Matthew, 2026-12-01)
+
+1. **`gbasic --notebook FILE`**, the flag only.
+2. **One rule, in the platform**, coordinated with Studio's session: built
+   the same day as `source_sections` (§3.2), Studio switching to it once its
+   own tier agrees.
+3. **Ask for `modifyOtherKeys`**, restored on exit; F5 runs everywhere.
+4. **Output not saved in v1**; a format agreed with Studio first.
+5. **F2 only**: autosave would save broken half-states.
+6. **Ctrl-C only copies, Esc stops** (§3.3), and Studio does the same. The
+   platform piece stands: a terminal program may take Ctrl-C as a key
+   rather than die by it.
