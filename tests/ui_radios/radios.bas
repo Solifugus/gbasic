@@ -45,4 +45,5 @@ program main( args )
     on error stop
     print "subject: " + json_encode(ui.subject(find, "settings"))
     print "plain choice is no radio group: " + ui.read(find, "plain", "text")
+    print "caption: " + ui.label(find, "mode")
 end program

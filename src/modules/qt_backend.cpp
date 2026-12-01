@@ -54,6 +54,8 @@
 #include <QScrollArea>
 #include <QDialog>
 #include <QComboBox>
+#include <QDateTimeEdit>
+#include <QTimeZone>
 #include <QButtonGroup>
 #include <QRadioButton>
 #include <QHeaderView>
@@ -734,6 +736,111 @@ static bool g_wheel_claimed_last = false;
  * QApplication, would see every wheel event in the program -- and a filter
  * that claims is a filter that costs a `source` or `table` its ordinary
  * scrolling, so its reach is the declaration's and nothing wider. */
+/* DATE, TIME AND DATETIME ENTRY (docs/ui_widgets_1_0.md §3 #2): a `field`
+ * whose `type:` is `{date}`, `{time}` or `{datetime}` is a QDateTimeEdit with
+ * its calendar, reading and writing gBASIC's own text for the kind
+ * (`2026-12-01`, `09:30:00`, `2026-12-01 09:30:00`), so a form's binding
+ * converts it as it converts a typed field's text. A QDateTimeEdit has no
+ * empty value, so its lowest date stands for one and is shown blank: `""`
+ * reads back as `""` and writes as it. */
+static const QDate gb_date_none(1752, 9, 14);
+/* EVERY INSTANT IS UTC (Matthew, 2026-11-10), so a datetime edit holds UTC
+   and never the machine's zone: in Asia/Kolkata 2026-12-01 read back as
+   2026-11-30 through local midnight. Qt 6.7 has setTimeZone; before it,
+   setTimeSpec (Ubuntu 22.04's Qt is 6.2). */
+static void date_edit_utc(QDateTimeEdit *e) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+    e->setTimeZone(QTimeZone(QTimeZone::UTC));
+#else
+    e->setTimeSpec(Qt::UTC);
+#endif
+}
+static QDateTime date_utc(QDate d, QTime t) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    return QDateTime(d, t, QTimeZone(QTimeZone::UTC));
+#else
+    return QDateTime(d, t, Qt::UTC);
+#endif
+}
+static const char *date_format_of(QDateTimeEdit *e) {
+    QDateTimeEdit::Sections s = e->displayedSections();
+    bool has_date = s & QDateTimeEdit::DateSections_Mask;
+    bool has_time = s & QDateTimeEdit::TimeSections_Mask;
+    return has_date && has_time ? "yyyy-MM-dd HH:mm:ss" : has_date ? "yyyy-MM-dd" : "HH:mm:ss";
+}
+static QString date_text_of(QDateTimeEdit *e) {
+    if (e->date() == gb_date_none && (e->displayedSections() & QDateTimeEdit::DateSections_Mask)) {
+        return QString();
+    }
+    if (!(e->displayedSections() & QDateTimeEdit::DateSections_Mask) &&
+        e->time() == e->minimumTime() && e->property("gb_none").toBool()) {
+        return QString();
+    }
+    return e->dateTime().toString(QString::fromLatin1(date_format_of(e)));
+}
+static int date_text_set(QDateTimeEdit *e, const char *name, const char *text, char *err,
+                         size_t err_size) {
+    QString t = QString::fromUtf8(text).trimmed();
+    bool has_date = e->displayedSections() & QDateTimeEdit::DateSections_Mask;
+    if (t.isEmpty()) {
+        if (has_date) {
+            e->setDate(gb_date_none);
+        } else {
+            e->setProperty("gb_none", true);
+            e->setTime(e->minimumTime());
+        }
+        return 1;
+    }
+    e->setProperty("gb_none", false);
+    /* A TIME ALONE IS SET AS A TIME: through a QDateTime it took the local
+       zone's offset and 09:30:00 read back 14:30:00 */
+    if (!has_date) {
+        QTime tm = QTime::fromString(t, "HH:mm:ss");
+        if (!tm.isValid()) tm = QTime::fromString(t, "HH:mm");
+        if (!tm.isValid()) {
+            say(err, err_size, QByteArray("`") + name + "` takes a time, written 09:30:00, not `" +
+                text + "`");
+            return 0;
+        }
+        e->setTime(tm);
+        return 1;
+    }
+    bool has_time = e->displayedSections() & QDateTimeEdit::TimeSections_Mask;
+    /* A DATE ALONE IS SET AS A DATE, with no zone to move it */
+    QDate d = QDate::fromString(t.left(10), "yyyy-MM-dd");
+    if (!has_time) {
+        if (d.isValid() && t.size() == 10) {
+            e->setDate(d);
+            return 1;
+        }
+        /* a date field holds a date: a time of day is not dropped quietly */
+        say(err, err_size, QByteArray("`") + name + "` takes a date, written 2026-12-01, not `" +
+            text + "`");
+        return 0;
+    }
+    /* a datetime as gBASIC prints it, or with ISO's T, the seconds optional */
+    QDateTime dt;
+    if (d.isValid() && t.size() > 11 && (t[10] == ' ' || t[10] == 'T')) {
+        QTime tm = QTime::fromString(t.mid(11), "HH:mm:ss");
+        if (!tm.isValid()) tm = QTime::fromString(t.mid(11), "HH:mm");
+        if (tm.isValid()) {
+            dt = date_utc(d, tm);
+        }
+    } else if (d.isValid() && t.size() == 10) {
+        dt = date_utc(d, QTime(0, 0));
+    }
+    if (!dt.isValid()) {
+        say(err, err_size, QByteArray("`") + name + "` takes " +
+            (has_date && (e->displayedSections() & QDateTimeEdit::TimeSections_Mask)
+                 ? "a datetime, written 2026-12-01 09:30:00"
+                 : has_date ? "a date, written 2026-12-01" : "a time, written 09:30:00") +
+            ", not `" + text + "`");
+        return 0;
+    }
+    e->setDateTime(dt);
+    return 1;
+}
+
 /* RADIO BUTTONS (docs/ui_widgets_1_0.md §3 #1; Studio's Find window): a
  * `choice` drawn as one radio per item, every item shown. A QComboBox
  * underneath, so every path a choice already takes -- `text` and `index`,
@@ -2236,7 +2343,11 @@ extern "C" void *gb_qt_container(void *parent, const char *word,
  * `field` alone while the refusal named both, and a `choice` in a form showed
  * no label at all. */
 static bool label_placed_by_parent(const char *word, bool in_form) {
-    if (strcmp(word, "field") == 0 || strcmp(word, "choice") == 0) {
+    /* a typed date/time field and a choice drawn as radios are a field and
+       a choice, which ui.c asks for by their own words */
+    if (strcmp(word, "field") == 0 || strcmp(word, "choice") == 0 ||
+        strcmp(word, "date") == 0 || strcmp(word, "time") == 0 ||
+        strcmp(word, "datetime") == 0 || strcmp(word, "radios") == 0) {
         return true;
     }
     /* IN A FORM, A `memo` OR A `source` IS A ROW TOO, and its label is the
@@ -2463,6 +2574,28 @@ extern "C" void *gb_qt_part(void *parent, const char *word, const char *name,
          * than guessed here; a declared `options:` literal is handled above in
          * ui.c, for the fixed case where typing them out is the honest thing. */
         w = new QComboBox(host_of(p));
+    } else if (strcmp(word, "date") == 0 || strcmp(word, "time") == 0 ||
+               strcmp(word, "datetime") == 0) {
+        /* a `field` typed {date}, {time} or {datetime} (ui.c asks for this
+           word): the toolkit's own entry, with a calendar for a date */
+        QDateTimeEdit *e = strcmp(word, "date") == 0 ? new QDateEdit(host_of(p))
+                         : strcmp(word, "time") == 0 ? new QTimeEdit(host_of(p))
+                                                     : new QDateTimeEdit(host_of(p));
+        e->setDisplayFormat(QString::fromLatin1(strcmp(word, "date") == 0 ? "yyyy-MM-dd"
+                                                : strcmp(word, "time") == 0 ? "HH:mm:ss"
+                                                : "yyyy-MM-dd HH:mm:ss"));
+        date_edit_utc(e);
+        if (strcmp(word, "time") != 0) {
+            e->setCalendarPopup(true);
+            e->setMinimumDate(gb_date_none);
+            e->setSpecialValueText(QStringLiteral(" "));
+            e->setDate(gb_date_none);
+        } else {
+            e->setSpecialValueText(QStringLiteral(" "));
+            e->setProperty("gb_none", true);
+            e->setTime(e->minimumTime());
+        }
+        w = e;
     } else if (strcmp(word, "radios") == 0) {
         /* a `choice` declaring `radios:` (ui.c asks for this word, then
            sets its direction with set_text "radios") */
@@ -2712,6 +2845,7 @@ static const char *word_of(const QObject *o) {
     if (o->inherits("QTextBrowser"))   { return "markdown"; }
     if (o->inherits("QPlainTextEdit")) { return "memo"; }
     if (o->inherits("QLineEdit"))      { return "field"; }
+    if (o->inherits("QDateTimeEdit"))  { return "field"; }   /* a typed date, time or datetime */
     if (o->inherits("QCheckBox"))      { return "check"; }
     if (o->inherits("QPushButton"))    { return "button"; }
     if (o->inherits("QComboBox"))      { return "choice"; }
@@ -2913,6 +3047,7 @@ static const UiName ui_event_names[] = {
     {"changed", "QLineEdit", "textChanged"},
     {"changed", "QPlainTextEdit", "textChanged"},
     {"changed", "QComboBox", "currentIndexChanged"},
+    {"changed", "QDateTimeEdit", "dateTimeChanged"},
     {"changed", "QTabWidget", "currentChanged"},
     {"changed", "*", "toggled"},
     {"chosen", "*", "itemSelectionChanged"},
@@ -3644,7 +3779,9 @@ extern "C" char *gb_qt_read(void *window, const char *name) {
         return nullptr;
     }
     QVariant v;
-    if (qobject_cast<QLineEdit *>(w)) {
+    if (QDateTimeEdit *de = qobject_cast<QDateTimeEdit *>(w)) {
+        v = date_text_of(de);
+    } else if (qobject_cast<QLineEdit *>(w)) {
         v = w->property("text");
     } else if (qobject_cast<QCheckBox *>(w)) {
         v = w->property("checked");
@@ -3687,6 +3824,9 @@ extern "C" int gb_qt_write(void *window, const char *name, const char *text,
         say(err, err_size,
             QByteArray("this window has no `") + name + "`");
         return 0;
+    }
+    if (QDateTimeEdit *de = qobject_cast<QDateTimeEdit *>(w)) {
+        return date_text_set(de, name, text, err, err_size);
     }
     if (qobject_cast<QCheckBox *>(w)) {
         QString s = QString::fromUtf8(text);

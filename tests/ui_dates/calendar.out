@@ -1,0 +1,6 @@
+  changed: due 2026-12-01
+before Enter: [2026-12-01]
+  changed: due 2027-01-10
+picked: [2027-01-10]
+after Escape: [2027-01-10]
+a datetime keeps its time of day: [2026-11-24 14:02:11]

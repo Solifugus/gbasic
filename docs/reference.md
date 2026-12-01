@@ -6574,6 +6574,19 @@ position. `ui.write` chooses an item by its text and **refuses one that is not
 in the list**, where a toolkit commonly does nothing on an uneditable box, so a
 program setting an absent value would read back the old one with nothing said.
 
+**A field typed `{date}`, `{time}` or `{datetime}` is a date entry**
+*(2026-12-01)*: Qt's own (a calendar drops from a date's), and on the
+terminal a field that takes only that kind, whose calendar F4 opens (the
+arrows move a day and a week, PgUp/PgDn a month, Enter picks, Escape
+leaves it). It reads and writes gBASIC's text for the kind -- `2026-12-01`,
+`09:30:00`, `2026-12-01 09:30:00` -- so a form binds it as it binds any typed
+field, and `ui.write` refuses what is not one (`2027-02-30`, `15/01/2027`, a
+time of day in a date) in the same words on every backend. Every instant is
+UTC, so no machine's zone moves the date shown. **A form shows `nothing` as
+an empty field, never as the word**, and an empty field read back is the
+`nothing` it started as (a form shown the word and saved untouched wrote the
+text "nothing" into the record, until 2026-12-01).
+
 **Radio buttons are a `choice` drawn differently** *(2026-12-01)*:
 `radios: true` (or `"across"`) shows one radio per item in a row, `radios:
 "down"` stacks them. Everything else is a choice's own: the list (declared or

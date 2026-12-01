@@ -1844,10 +1844,24 @@ static int qt_build_item(void *parent, Value *item, void *root) {
             }
         }
     }
+    /* A DATE, TIME OR DATETIME FIELD (docs/ui_widgets_1_0.md §3 #2): a `field`
+     * whose `type:` is one of those is asked of the backend as that word,
+     * the toolkit's own entry with a calendar; it reads and writes gBASIC's
+     * text for the kind, so its binding is a typed field's. */
+    const char *typed_word = NULL;
+    if (word && strcmp(word, "field") == 0 && opts && opts->value &&
+        opts->value->kind == VALUE_RECORD) {
+        const char *declared = qt_record_text(opts->value, "type");
+        if (declared && (strcmp(declared, "date") == 0 || strcmp(declared, "time") == 0 ||
+                         strcmp(declared, "datetime") == 0)) {
+            typed_word = declared;
+        }
+    }
     /* MARKDOWN WHERE THERE IS NO NOTEBOOK (2129, said by ui_group_walk): its
        text, as written, in a read-only memo */
     int markdown_stand_in = word && strcmp(word, "markdown") == 0 && !ui_has("notebook");
-    void *node = ui->part(parent, radios ? "radios" : (markdown_stand_in ? "memo" : (word ? word : "")),
+    void *node = ui->part(parent, radios ? "radios" : typed_word ? typed_word
+                                  : (markdown_stand_in ? "memo" : (word ? word : "")),
                           name, markdown_stand_in ? NULL : label, err, sizeof(err));
     if (node && markdown_stand_in) {
         if (!ui->set_bool(node, "read_only", 1, err, sizeof(err)) ||
@@ -2206,7 +2220,13 @@ static int qt_populate_form(void *root, Value *form, Value *slot,
          * duration reach the widget in the words the language itself uses.
          * `builtin_string_value` CONSUMES its argument, so the copy handed to
          * it is not freed here. */
-        Value text = builtin_string_value(value_copy(*field->value));
+        /* NOTHING SHOWS AS AN EMPTY FIELD, never as the word: a form shown
+           the word `nothing` and saved untouched wrote that text into the
+           record (found 2026-12-01 binding a datetime field to nothing, which
+           refused the word outright). Read back, an empty field is the value
+           it started from (qt_fold_back). */
+        int absent = field->value->kind == VALUE_NULL || field->value->kind == VALUE_UNKNOWN;
+        Value text = absent ? value_string("") : builtin_string_value(value_copy(*field->value));
         if (text.kind != VALUE_STRING) {
             value_free(text);
             continue;
@@ -2857,6 +2877,12 @@ static int qt_fold_form(void *root, Value *form, Value *out,
         }
         RecordField *was = record_find(out, name);
         Value folded;
+        if (text[0] == '\0' && was && was->value &&
+            (was->value->kind == VALUE_NULL || was->value->kind == VALUE_UNKNOWN)) {
+            /* shown empty for nothing, left empty: still nothing */
+            free(text);
+            continue;
+        }
         if (strcmp(word, "check") == 0) {
             folded = value_bool(strcmp(text, "true") == 0);
         } else if (declared) {

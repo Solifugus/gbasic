@@ -1101,6 +1101,11 @@ static int tuip_key(TuiNode *f, const TermEvent *ev) {
         return tuie_key(f, ev);
     }
     const char *k = ev->key;
+    if (tui_is(f, "field") && (f->datekind == 1 || f->datekind == 3) && strcmp(k, "f4") == 0 &&
+        f->enabled && !f->read_only) {
+        tuip_cal_open(f);
+        return 1;
+    }
     if (tuip_is_grid(f)) {
         long rows = tuip_rows(f);
         int page = f->h - (f->headings ? 1 : 0);
@@ -1296,6 +1301,180 @@ static int tuip_mouse(TuiNode *hit, const TermEvent *ev) {
         }
     }
     return 0;
+}
+
+
+/* ---- a date's calendar (docs/ui_widgets_1_0.md §3 #2) -------------------------------
+ *
+ * A `field` typed {date} or {datetime} opens a month by F4 or a press on its
+ * ▾: the arrows move by a day and a week, PgUp/PgDn by a month, Enter picks
+ * (a datetime keeps its time of day), Escape leaves it as it was, a press on
+ * a day picks it. One at a time, over everything else. */
+
+static struct {
+    TuiNode *owner;
+    int year, month, day;
+    int x, y;
+} tuip_cal;
+
+static int tuip_cal_is_open(void) {
+    return tuip_cal.owner != NULL;
+}
+
+/* text for a typed field: what gBASIC prints for the kind, from what it
+   reads (its own parser), or 0 when it is not one; "" stays "" */
+static int tuip_date_normal(const TuiNode *n, const char *text, char *out, size_t cap) {
+    while (*text == ' ') text++;
+    if (!*text) {
+        out[0] = '\0';
+        return 1;
+    }
+    DateTime d;
+    if (n->datekind == 2) {
+        if (!parse_time_value(text, &d) || d.precision < PREC_MINUTE) return 0;
+        snprintf(out, cap, "%02d:%02d:%02d", d.hour, d.minute, d.precision >= PREC_SECOND ? d.second : 0);
+        return 1;
+    }
+    if (!parse_date_value(text, &d) || d.time_only) return 0;
+    if (n->datekind == 1) {
+        if (d.precision != PREC_DAY) return 0;
+        snprintf(out, cap, "%04d-%02d-%02d", d.year, d.month, d.day);
+        return 1;
+    }
+    if (d.precision < PREC_DAY) return 0;
+    snprintf(out, cap, "%04d-%02d-%02d %02d:%02d:%02d", d.year, d.month, d.day,
+             d.precision >= PREC_HOUR ? d.hour : 0, d.precision >= PREC_MINUTE ? d.minute : 0,
+             d.precision >= PREC_SECOND ? d.second : 0);
+    return 1;
+}
+
+static void tuip_cal_open(TuiNode *f) {
+    DateTime d;
+    time_t now = time(NULL);
+    struct tm t;
+    gmtime_r(&now, &t);
+    tuip_cal.year = t.tm_year + 1900;
+    tuip_cal.month = t.tm_mon + 1;
+    tuip_cal.day = t.tm_mday;
+    if (f->text && *f->text && parse_date_value(f->text, &d) && !d.time_only) {
+        tuip_cal.year = d.year;
+        tuip_cal.month = d.month;
+        tuip_cal.day = d.day;
+    }
+    tuip_cal.owner = f;
+    tuip_cal.x = f->x + f->w - 22;
+    if (tuip_cal.x < 0) tuip_cal.x = 0;
+    tuip_cal.y = f->y + 1;
+    if (tuip_cal.y + 9 > tui_screen.rows) tuip_cal.y = f->y - 9 < 0 ? 0 : f->y - 9;
+    tui_dirty = 1;
+}
+
+static void tuip_cal_move(int days) {
+    tuip_cal.day += days;
+    while (tuip_cal.day < 1) {
+        if (--tuip_cal.month < 1) { tuip_cal.month = 12; tuip_cal.year--; }
+        tuip_cal.day += days_in_month(tuip_cal.year, tuip_cal.month);
+    }
+    while (tuip_cal.day > days_in_month(tuip_cal.year, tuip_cal.month)) {
+        tuip_cal.day -= days_in_month(tuip_cal.year, tuip_cal.month);
+        if (++tuip_cal.month > 12) { tuip_cal.month = 1; tuip_cal.year++; }
+    }
+    tui_dirty = 1;
+}
+
+static void tuip_cal_month(int dir) {
+    tuip_cal.month += dir;
+    if (tuip_cal.month < 1) { tuip_cal.month = 12; tuip_cal.year--; }
+    if (tuip_cal.month > 12) { tuip_cal.month = 1; tuip_cal.year++; }
+    int last = days_in_month(tuip_cal.year, tuip_cal.month);
+    if (tuip_cal.day > last) tuip_cal.day = last;
+    tui_dirty = 1;
+}
+
+static void tuip_cal_pick(void) {
+    TuiNode *f = tuip_cal.owner;
+    char text[64];
+    if (f->datekind == 3 && f->text && strlen(f->text) >= 19) {
+        snprintf(text, sizeof text, "%04d-%02d-%02d%s", tuip_cal.year, tuip_cal.month, tuip_cal.day,
+                 f->text + 10);
+    } else if (f->datekind == 3) {
+        snprintf(text, sizeof text, "%04d-%02d-%02d 00:00:00", tuip_cal.year, tuip_cal.month, tuip_cal.day);
+    } else {
+        snprintf(text, sizeof text, "%04d-%02d-%02d", tuip_cal.year, tuip_cal.month, tuip_cal.day);
+    }
+    tuip_cal.owner = NULL;
+    tui_dirty = 1;
+    if (!f->text || strcmp(f->text, text) != 0) {
+        tui_set(&f->text, text);
+        f->caret = strlen(text);
+        f->scroll = 0;
+        tui_field_changed(f);
+    }
+}
+
+static int tuip_cal_key(const TermEvent *ev) {
+    const char *k = ev->key;
+    if (strcmp(k, "left") == 0) tuip_cal_move(-1);
+    else if (strcmp(k, "right") == 0) tuip_cal_move(1);
+    else if (strcmp(k, "up") == 0) tuip_cal_move(-7);
+    else if (strcmp(k, "down") == 0) tuip_cal_move(7);
+    else if (strcmp(k, "page_up") == 0) tuip_cal_month(-1);
+    else if (strcmp(k, "page_down") == 0) tuip_cal_month(1);
+    else if (strcmp(k, "enter") == 0 || strcmp(k, "space") == 0) tuip_cal_pick();
+    else if (strcmp(k, "escape") == 0) { tuip_cal.owner = NULL; tui_dirty = 1; }
+    return 1;
+}
+
+/* the column and row a day is drawn at, Monday first */
+static void tuip_cal_cell(int day, int *cx, int *cy) {
+    int first = datetime_weekday_iso(tuip_cal.year, tuip_cal.month, 1) - 1;
+    int at = first + day - 1;
+    *cx = tuip_cal.x + 1 + (at % 7) * 3;
+    *cy = tuip_cal.y + 2 + at / 7;
+}
+
+static void tuip_cal_mouse(const TermEvent *ev) {
+    if (ev->button != 1) {
+        return;
+    }
+    int x = ev->column - 1, y = ev->row - 1;
+    if (x < tuip_cal.x || x >= tuip_cal.x + 22 || y < tuip_cal.y || y >= tuip_cal.y + 9) {
+        tuip_cal.owner = NULL;   /* a press elsewhere closes it, as a list's does */
+        tui_dirty = 1;
+        return;
+    }
+    for (int d = 1; d <= days_in_month(tuip_cal.year, tuip_cal.month); d++) {
+        int cx, cy;
+        tuip_cal_cell(d, &cx, &cy);
+        if (y == cy && x >= cx && x < cx + 2) {
+            tuip_cal.day = d;
+            tuip_cal_pick();
+            return;
+        }
+    }
+}
+
+static void tuip_cal_draw(void) {
+    if (!tuip_cal.owner) {
+        return;
+    }
+    static const char *const months[] = { "January", "February", "March", "April", "May", "June", "July",
+                                          "August", "September", "October", "November", "December" };
+    TermStyle box = tui_style(tui_fg, tui_ctl, tui_ctl == TERM_DEFAULT ? TERM_REVERSE : 0);
+    TermStyle sel = tui_style(tui_on_sel, tui_sel, tui_sel == TERM_DEFAULT ? TERM_BOLD : 0);
+    tui_fill(tuip_cal.x, tuip_cal.y, 22, 9, box);
+    char head[32];
+    snprintf(head, sizeof head, "%s %d", months[tuip_cal.month - 1], tuip_cal.year);
+    int hw = tui_text_cells(head);
+    tui_put_clipped(tuip_cal.x + (22 - hw) / 2, tuip_cal.y, hw, head, box);
+    tui_put_clipped(tuip_cal.x + 1, tuip_cal.y + 1, 20, "Mo Tu We Th Fr Sa Su", box);
+    for (int d = 1; d <= days_in_month(tuip_cal.year, tuip_cal.month); d++) {
+        int cx, cy;
+        char num[12];
+        tuip_cal_cell(d, &cx, &cy);
+        snprintf(num, sizeof num, "%2d", d);
+        tui_put_clipped(cx, cy, 2, num, d == tuip_cal.day ? sel : box);
+    }
 }
 
 /* ---- building ------------------------------------------------------------------------ */

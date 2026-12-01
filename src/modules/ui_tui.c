@@ -45,6 +45,7 @@ struct TuiNode {
     int secret, read_only, enabled, visible, checked, max_length, is_default;
     int display_only, bold, wrap, font_size;
     int radios;             /* a choice drawn as radios: 0 no, 1 across, 2 down */
+    int datekind;           /* a field typed {date} 1, {time} 2, {datetime} 3, else 0 */
     long grow;
     int grow_set;
     int margin, spacing;    /* cells; -1 unset */
@@ -126,6 +127,12 @@ static int tuip_set_bool(TuiNode *n, const char *prop, int value, char *err, siz
 static int tuip_set_number(TuiNode *n, const char *prop, double value, char *err, size_t err_size);
 static int tuip_get(TuiNode *n, const char *prop, char *kind, double *num, char **text);
 static void tuip_place_in_grid(TuiNode *row, TuiNode *n);
+static int tuip_cal_is_open(void);
+static void tuip_cal_open(TuiNode *f);
+static int tuip_cal_key(const TermEvent *ev);
+static void tuip_cal_mouse(const TermEvent *ev);
+static void tuip_cal_draw(void);
+static int tuip_date_normal(const TuiNode *n, const char *text, char *out, size_t cap);
 static char **tuip_event_slot(TuiNode *n, const char *signal);
 static int tuip_click_row(TuiNode *n, int row, int right, char *err, size_t err_size);
 static void tuip_item_press(TuiNode *item);
@@ -1170,6 +1177,7 @@ static void tui_render(void) {
         tuip_furniture_draw(m);
     }
     tuip_overlay_draw();
+    tuip_cal_draw();
     tui_dialogs_draw();
     tui_dump();
     if (tui_entered) {
@@ -1362,6 +1370,9 @@ static int tui_key_event(const TermEvent *ev) {
     }
     if (tui_focus && !tui_within(tui_focus, top)) {
         tui_focus = NULL;
+    }
+    if (tuip_cal_is_open()) {
+        return tuip_cal_key(ev);
     }
     if (tuip_overlay_open()) {
         return tuip_overlay_key(ev);
@@ -1589,6 +1600,10 @@ static void tui_mouse_event(const TermEvent *ev) {
     }
     TuiNode *top = tui_top();
     if (!top) {
+        return;
+    }
+    if (tuip_cal_is_open()) {
+        tuip_cal_mouse(ev);
         return;
     }
     if (tuip_overlay_open()) {
@@ -1839,6 +1854,13 @@ static void *tui_part(void *parent, const char *word, const char *name, const ch
     if (radios) {
         word = "choice";
     }
+    /* a `field` typed {date}, {time} or {datetime} (docs/ui_widgets_1_0.md
+       §3 #2): a field that takes only that kind, a date's with a calendar */
+    int datekind = strcmp(word, "date") == 0 ? 1 : strcmp(word, "time") == 0 ? 2
+                 : strcmp(word, "datetime") == 0 ? 3 : 0;
+    if (datekind) {
+        word = "field";
+    }
     if (!(strcmp(word, "field") == 0 || strcmp(word, "button") == 0 || strcmp(word, "check") == 0 ||
           strcmp(word, "text") == 0 || strcmp(word, "stretch") == 0 || strcmp(word, "separator") == 0 ||
           strcmp(word, "choice") == 0 || strcmp(word, "memo") == 0 || strcmp(word, "source") == 0)) {
@@ -1868,6 +1890,7 @@ static void *tui_part(void *parent, const char *word, const char *name, const ch
         return NULL;
     }
     n->radios = radios;
+    n->datekind = datekind;
     return n;
 }
 
@@ -2102,6 +2125,18 @@ static int tui_write(void *window, const char *name, const char *text, char *err
     if (tuie_is(n)) {
         tuie_set_text(n, text);
         return 1;
+    }
+    /* a typed date, time or datetime takes only that kind, written as
+       gBASIC writes it, and refuses the rest in Qt's own words */
+    char normal[64];
+    if (tui_is(n, "field") && n->datekind) {
+        if (!tuip_date_normal(n, text, normal, sizeof normal)) {
+            return TUI_ERR("`%s` takes %s, not `%s`", n->name ? n->name : "field",
+                           n->datekind == 1 ? "a date, written 2026-12-01"
+                           : n->datekind == 2 ? "a time, written 09:30:00"
+                                              : "a datetime, written 2026-12-01 09:30:00", text);
+        }
+        text = normal;
     }
     int differs = strcmp(n->text ? n->text : "", text) != 0;
     tui_set(&n->text, text);

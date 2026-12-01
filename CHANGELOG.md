@@ -16,6 +16,11 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Date, time and datetime entry**: a `field` typed `{date}`, `{time}` or
+  `{datetime}` is the toolkit's own entry (a calendar on Qt; F4's month on the
+  terminal), reading and writing gBASIC's text, held to UTC. **A form shows
+  `nothing` as an empty field**, not the word "nothing" (which an untouched
+  form then saved as text); a radio choice in a Qt form shows its caption.
 - **A GUI feature a backend cannot have never stops the program** (Matthew,
   2026-12-01): a capability group the backend lacks is said (warning 2129)
   and gone on without -- its verbs answer `unknown`, a window is shown

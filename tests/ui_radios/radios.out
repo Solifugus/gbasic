@@ -15,3 +15,4 @@ Down, Down, Up: mode [Regular expression] index 2 checked [Regular expression] a
 refused: ui.write: `mode` has no choice `Fuzzy` -- fill its list with ui.options first
 subject: {"mode":"Regular expression","op":"All","plain":"b"}
 plain choice is no radio group: b
+caption: Search mode
