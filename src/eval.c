@@ -935,6 +935,10 @@ typedef struct ErrorFrame {
      * error, which was handled, instead of this one, which was not. Put back
      * by error_frame_restore. Owned; NULL when nothing is pending. */
     struct RuntimeErrorHeld *held;
+    /* This frame caught a raise (goto-next, goto-label or `try`), so the
+     * stored error is ITS: what `error error` re-raises. Never cleared while
+     * the frame lives, since the error stays readable after a check. */
+    int caught;
     struct ErrorFrame *parent;
 } ErrorFrame;
 
@@ -6026,12 +6030,14 @@ static int error_frame_absorb(char **jump_label) {
     }
     if (frame->mode == EFRAME_GOTO_NEXT) {
         frame->pending = 1;
+        frame->caught = 1;
         error_frame_hold(frame);
         raise_in_flight = 0;
         error_generation = frame->entry_generation;
         return 1;
     }
     if (frame->mode == EFRAME_GOTO_LABEL) {
+        frame->caught = 1;
         raise_in_flight = 0;
         error_generation = frame->entry_generation;
         frame->mode = EFRAME_DEFAULT;
@@ -6065,6 +6071,7 @@ static Value eval_try(AstExpr *operand) {
         raise_in_flight = 0;
         error_generation = generation;
         frame->tried = 1;
+        frame->caught = 1;
         return value_null();
     }
     frame->tried = 0;
@@ -54788,6 +54795,33 @@ static void error_raise_record(Value value) {
 static GB_NOINLINE EvalResult eval_stmt_case_error(AstStmt *stmt, int previous_line, int previous_column) {
 
         int before_error = error_generation;
+        /* `error error` RE-RAISES WHAT WAS CAUGHT (Matthew, 2026-12-01). Bare
+         * `error` read as a value claims the error once, so inside `if error
+         * then` it is already false, and this raised "explicit error", the
+         * cause lost (DOGFOOD). Here the bare word names the error itself:
+         * the stored one, claimed or not, as `e = error` then `error e`
+         * would raise it -- its code, details, trace and place kept. */
+        AstExpr *raised = stmt->as.error_message;
+        if (raised && raised->kind == AST_EXPR_IDENT && raised->as.ident &&
+            name_interned(raised->as.ident) == key_error) {
+            if (!current_error.active || !current_error_frame->caught) {
+                runtime_error_raise("`error error` re-raises the error this frame caught, "
+                                    "and nothing was caught", 1003, "invalid argument");
+                current_line = previous_line;
+                current_column = previous_column;
+                return eval_error_result();
+            }
+            if (current_error_frame->pending || current_error_frame->tried) {
+                error_frame_restore(current_error_frame);
+                error_frame_release(current_error_frame);
+                current_error_frame->pending = 0;
+                current_error_frame->tried = 0;
+            }
+            error_raise_record(value_error_object());
+            current_line = previous_line;
+            current_column = previous_column;
+            return eval_error_result();
+        }
         Value value = eval_expr(stmt->as.error_message);
         if (error_generation != before_error) {
             value_free(value);

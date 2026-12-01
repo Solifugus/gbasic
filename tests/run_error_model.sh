@@ -32,6 +32,7 @@ positive=(
     handler_disarmed
     rearm
     snapshot_reraise
+    bare_reraise
     trace
     tracelib
     resume_ident

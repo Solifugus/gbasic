@@ -1,0 +1,6 @@
+snapshot: 4242 the real cause details.field=x line 6 first frame inner
+claimed: 4242 the real cause details.field=x line 6 first frame inner
+unclaimed: 4242 the real cause details.field=x line 6 first frame inner
+by_label: 4242 the real cause details.field=x line 6 first frame inner
+by_try: 4242 the real cause details.field=x line 6 first frame inner
+caught_nothing: 1003 `error error` re-raises the error this frame caught, and nothing was caught

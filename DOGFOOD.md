@@ -14590,6 +14590,11 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
 - **Workaround:** `e = error` / `if e then` / `error e`.
 - **Suggestion:** `error error` re-raises what was caught, as `error e`
   would; or it is refused at parse time naming `e = error` then `error e`.
+- **Status:** FIXED 2026-12-01 (Matthew: re-raise it). The bare word is the
+  error itself in an `error` statement: what this frame caught (goto next,
+  a label's handler, `try`), claimed or not, with its code, details, trace
+  and place; in a frame that caught nothing it is refused by name
+  (tests/error_model/bare_reraise.bas).
 
 ## 2026-12-01 — CC — while: OpenAPI increment 1, §7 (web.bas printing a raise's trace)
 - **Type:** surprise (a location that does not exist)

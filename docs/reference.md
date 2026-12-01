@@ -2856,6 +2856,10 @@ field lands in `error.details`, so a library can ship error *data* instead of a
 string for callers to match on. Because a snapshot carries `message`,
 **re-raising is just `error e`**, and it preserves the original trace and
 location — the interesting site is where it first went wrong, not the relay.
+**`error error`** re-raises the same way without a variable: in an `error`
+statement the bare word is the error this frame caught (by `on error goto`
+or `try`), even inside `if error then`, where reading `error` has already
+claimed it. In a frame that caught nothing it is refused.
 
 **`error.trace`** is an array of `{name, path, library, line, column}` records,
 innermost first (the field is `name` because a keyword cannot follow a dot).
