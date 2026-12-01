@@ -1,0 +1,9 @@
+basic_one: {"basic":{"type":"http","scheme":"basic"}} [{"basic":[]}]
+  /x without a login: 401 [Basic realm="basic_one", charset="UTF-8"]
+cookie_one: {"cookie":{"type":"apiKey","in":"cookie","name":"session"}} [{"cookie":[]}]
+  /x without a login: 401
+cert_one: {"client_cert":{"type":"mutualTLS"}} [{"client_cert":[]}]
+  /x without a login: 401
+private document without a login: 401
+private Swagger UI without a login: 401
+private document with one: 200

@@ -3,7 +3,7 @@
 Status: **Proposal, 2026-11-29; questions 1-8 ruled the same day (§6), and
 error messages, branding and error pages agreed (§7). Increment 1 BUILT
 2026-12-01: handlers and the document (§8), statuses and error pages (§9).
-Increment 2 BUILT the same day: Swagger UI (§10).** It records what Matthew asked for, the proposal, his
+Increment 2 BUILT the same day: Swagger UI (§10), and `auth:` (§11).** It records what Matthew asked for, the proposal, his
 rulings, and what was built. The G-SQL shell (`gbasic --gsql`, built the
 same day) and the SOAP client (a separate increment) are not covered here.
 
@@ -412,3 +412,42 @@ nosniff dropped, a `ui` ending in `/` admitted, missing files read as empty,
 the logo dropped, the install rule dropped, the installed tier served from
 the tree): all caught. The two layout faults are seen only by the render
 tier: every byte served is right, and Swagger draws nothing.
+
+## 11. Built: `auth: { scheme, check }` (2026-12-01)
+
+§6.4 as ruled, with these settled while building (Matthew ruled the first
+two the same day):
+
+1. **A public route says so after its header**: `get "/health"( req )
+   public`, a contextual word, on the route itself; `public` stays an
+   ordinary name everywhere else. Two productions beside the header's two,
+   zero conflicts. On a server with no `auth:` it is refused.
+2. **The document and Swagger UI are public** unless
+   `openapi: { public: false }`.
+3. **`check` answers a record** (the principal) or `nothing`/`unknown`/
+   `false` (a 401); anything else is a 500, since `with principal` takes a
+   record and a string would be an identity nobody can read fields of.
+4. **The route is found first, the login second, the body third**: 404 and
+   405 are answered for anyone (a route's existence is in the public
+   document anyway), and a stranger never sees a 400 describing a body.
+5. **A server's files are behind the login** (the safe reading of "every
+   route protected"); a site whose login page needs files outside it serves
+   them from a public route.
+6. **The scheme names, it does not read**: bearer and basic give the
+   document an `http` scheme and the 401 its `WWW-Authenticate`; cookie an
+   `apiKey` in the named cookie; client_cert `mutualTLS`. Reading a token is
+   the check's own business (`crypto`'s JWT, a session table), so the check
+   is the one place a login is decided.
+7. **A raising check is a 500** named on stderr as "auth's check raised",
+   then the worker dies as for a handler's raise.
+8. **A stream** opens only for a login; the webserver runs its handler under
+   the principal web.bas's login named (pushed around the call in C, as
+   `with principal` does).
+
+**Tests** (`tests/run_web_auth.sh`): offline answers by hand, nine
+refusals together and a missing check at start, the three other schemes
+and private documentation, the document held to OpenAPI 3.1, live over
+curl (the challenge, a token, a file and a stream behind the login, the
+stream's principal read from the server's log), valgrind; two programs in
+tests/refusals for the new rule.
+

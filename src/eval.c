@@ -27016,7 +27016,14 @@ static int webserver_call_handler(WebServer *server, Value request) {
                         abort();
                     }
                     hargs[0] = value_copy(*rf->value);
+                    /* under `auth:`, the principal web.bas's login named,
+                       as a handler's own `with principal(p)` gives it */
+                    RecordField *pf = record_find(&out, "principal");
+                    int pushed = pf ? principal_push_captured(*pf->value) : 0;
                     Value hres = invoke_function(handler->stmt, hargs, 1, NULL);
+                    if (pushed) {
+                        principal_pop_captured();
+                    }
                     value_free(hres);
                     if (error_action_pending()) {
                         value_free(out);
@@ -52705,6 +52712,7 @@ static Value server_scope_routes(AstServerItemList *items) {
            through _web.call, and a declared type's answer through _web.encode */
         record_set(&entry, "typed", value_bool(item->params.count > 1 || item->returns.name));
         record_set(&entry, "answers", value_string(item->returns.name ? item->returns.name : ""));
+        record_set(&entry, "public", value_bool(item->is_public));
         routes[at++] = entry;
     }
     return value_array(routes, n);
@@ -52842,8 +52850,11 @@ static Value server_build_value(AstStmt *stmt) {
                load time, srv_check_server) */
             Value r = value_record(NULL, 0);
             for (size_t k = 0; k < field->value->as.record.count; k++) {
+                AstExpr *v = field->value->as.record.items[k].value;
+                /* `auth: { check: who_is }`, the function it names */
                 record_set(&r, field->value->as.record.items[k].name,
-                           server_literal_value(field->value->as.record.items[k].value));
+                           v && v->kind == AST_EXPR_IDENT ? value_function(v->as.ident, NULL)
+                                                         : server_literal_value(v));
             }
             record_set(&options, field->name, r);
             continue;

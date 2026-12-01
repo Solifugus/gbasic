@@ -505,6 +505,19 @@ static void srv_check_scope(SrvCheck *chk, const char *server_name,
     free(ok);
 }
 
+static void srv_check_public(SrvCheck *chk, const AstServerItemList *items, const char *where) {
+    for (size_t i = 0; i < items->count; i++) {
+        const AstServerItem *item = items->items[i];
+        if (item->kind == AST_SERVER_SITE) {
+            srv_check_public(chk, &item->entries, where);
+        } else if (item->kind == AST_SERVER_HANDLER && item->is_public) {
+            srv_error(chk, item->line, item->column,
+                      "%s: %s \"%s\" is public, and the server asks for no login (it declares no "
+                      "auth:), so every route already is", where, item->word, item->path);
+        }
+    }
+}
+
 static void srv_check_server(SrvCheck *chk, const AstStmt *stmt) {
     static const SrvOption head_options[] = {
         {"port", AST_EXPR_NUMBER},   {"address", AST_EXPR_STRING},
@@ -514,7 +527,7 @@ static void srv_check_server(SrvCheck *chk, const AstStmt *stmt) {
         {"require_client_cert", AST_EXPR_BOOL},
         {"openapi", AST_EXPR_RECORD},
         {"branding", AST_EXPR_RECORD},  {"error_pages", AST_EXPR_RECORD},
-        {"error_page", AST_EXPR_IDENT},
+        {"error_page", AST_EXPR_IDENT}, {"auth", AST_EXPR_RECORD},
     };
     static const SrvOption site_options[] = {
         {"host", AST_EXPR_STRING}, {"cert", AST_EXPR_STRING}, {"key", AST_EXPR_STRING},
@@ -552,7 +565,8 @@ static void srv_check_server(SrvCheck *chk, const AstStmt *stmt) {
             opt->value->kind != AST_EXPR_RECORD) {
             continue;
         }
-        static const char *const words[] = { "title", "version", "description", "path", "ui", NULL };
+        static const char *const words[] = { "title", "version", "description", "path", "ui",
+                                             "public", NULL };
         const char *path = NULL;
         const char *ui = NULL;
         for (size_t k = 0; k < opt->value->as.record.count; k++) {
@@ -563,8 +577,13 @@ static void srv_check_server(SrvCheck *chk, const AstStmt *stmt) {
             }
             if (!known) {
                 srv_error(chk, stmt->line, stmt->column,
-                          "%s: openapi has no option '%s' (title, version, description, path, ui)",
-                          where, f->name);
+                          "%s: openapi has no option '%s' (title, version, description, path, ui, "
+                          "public)", where, f->name);
+            } else if (strcmp(f->name, "public") == 0) {
+                if (!f->value || f->value->kind != AST_EXPR_BOOL) {
+                    srv_error(chk, stmt->line, stmt->column,
+                              "%s: openapi's public is true or false", where);
+                }
             } else if (!f->value || f->value->kind != AST_EXPR_STRING) {
                 srv_error(chk, stmt->line, stmt->column,
                           "%s: openapi's %s must be a string literal", where, f->name);
@@ -641,6 +660,79 @@ static void srv_check_server(SrvCheck *chk, const AstStmt *stmt) {
                 }
             }
         }
+    }
+
+    /* `auth: { scheme, check }` (docs/web_openapi_console_design.md §6.4,
+     * §11): how a request is logged in. The scheme is one OpenAPI can name;
+     * `check` names the function answering a request's principal, a name and
+     * not a call, as `error_page` is; a cookie scheme names its cookie. */
+    int has_auth = 0;
+    for (size_t i = 0; i < stmt->as.server.options.count; i++) {
+        const AstRecordField *opt = &stmt->as.server.options.items[i];
+        if (strcmp(opt->name, "auth") != 0 || !opt->value || opt->value->kind != AST_EXPR_RECORD) {
+            continue;
+        }
+        has_auth = 1;
+        const char *scheme = NULL;
+        int has_check = 0, has_cookie = 0;
+        for (size_t k = 0; k < opt->value->as.record.count; k++) {
+            const AstRecordField *f = &opt->value->as.record.items[k];
+            if (strcmp(f->name, "scheme") == 0) {
+                if (!f->value || f->value->kind != AST_EXPR_STRING) {
+                    srv_error(chk, stmt->line, stmt->column, "%s: auth's scheme must be a string literal", where);
+                } else {
+                    scheme = f->value->as.string;
+                }
+            } else if (strcmp(f->name, "check") == 0) {
+                has_check = 1;
+                if (!f->value || f->value->kind != AST_EXPR_IDENT) {
+                    srv_error(chk, stmt->line, stmt->column,
+                              "%s: auth's check must be the name of a function, such as who_is, "
+                              "which answers the request's principal or unknown", where);
+                }
+            } else if (strcmp(f->name, "cookie") == 0) {
+                has_cookie = 1;
+                if (!f->value || f->value->kind != AST_EXPR_STRING || !f->value->as.string[0]) {
+                    srv_error(chk, stmt->line, stmt->column,
+                              "%s: auth's cookie is the cookie's name, a string literal", where);
+                }
+            } else {
+                srv_error(chk, stmt->line, stmt->column,
+                          "%s: auth has no option '%s' (scheme, check, cookie)", where, f->name);
+            }
+        }
+        static const char *const schemes[] = { "bearer", "basic", "cookie", "client_cert", NULL };
+        int known = 0;
+        for (int k = 0; scheme && schemes[k]; k++) {
+            known |= strcmp(scheme, schemes[k]) == 0;
+        }
+        if (!scheme) {
+            srv_error(chk, stmt->line, stmt->column,
+                      "%s: auth needs its scheme: \"bearer\", \"basic\", \"cookie\" or \"client_cert\"",
+                      where);
+        } else if (!known) {
+            srv_error(chk, stmt->line, stmt->column,
+                      "%s: auth's scheme is \"bearer\", \"basic\", \"cookie\" or \"client_cert\", "
+                      "not \"%s\"", where, scheme);
+        }
+        if (!has_check) {
+            srv_error(chk, stmt->line, stmt->column,
+                      "%s: auth needs check, the function answering who a request is", where);
+        }
+        if (scheme && strcmp(scheme, "cookie") == 0 && !has_cookie) {
+            srv_error(chk, stmt->line, stmt->column,
+                      "%s: a cookie scheme names its cookie: auth: { scheme: \"cookie\", "
+                      "cookie: \"session\", ... }", where);
+        } else if (scheme && strcmp(scheme, "cookie") != 0 && has_cookie) {
+            srv_error(chk, stmt->line, stmt->column,
+                      "%s: auth's cookie is for the cookie scheme, and this one is \"%s\"",
+                      where, scheme);
+        }
+    }
+    /* `public` says a route needs no login; on a server that asks for none
+       it would say nothing, so it is refused rather than left misleading */
+    if (!has_auth) {
+        srv_check_public(chk, &stmt->as.server.items, where);
     }
 
     /* Bare entries form the implicit default site; `web` blocks are the named

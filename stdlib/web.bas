@@ -507,7 +507,111 @@ library web
         end if
         call_req = req
         call_req.params = found.params
-        return _run(found.route, call_req)
+        guarded = _guarded(found.route)
+        if not guarded then
+            return _run(found.route, call_req)
+        end if
+        who = _login(found.route.guard, found.route, call_req)
+        if who.answer != nothing then
+            return who.answer
+        end if
+        with principal(who.principal)
+            out = _run(found.route, call_req)
+        end with
+        return out
+    end function
+
+    ' ---- auth: (docs/web_openapi_console_design.md §6.4, §11) ------------
+    '
+    ' A server declaring `auth: { scheme, check }` answers a route only for a
+    ' request its `check` function names a principal for, and runs the
+    ' handler `with principal(p)`; a route marked `public` after its header is
+    ' answered for anyone. The login is asked after the route is found (a
+    ' missing one is still a 404, the wrong verb a 405) and before a parameter
+    ' or body is read, so a stranger is told 401 and never how the API reads.
+
+    ' What `auth:` declares, read once when the server is prepared: {} when it
+    ' declares none. A check naming no function is refused here, at start.
+    function _auth_settings(sv)
+        declares = has(sv.options, "auth")
+        if not declares then
+            return {}
+        end if
+        a = sv.options.auth
+        known = _web.exists(a.check, 0)
+        if not known then
+            named = replace(replace(string(a.check), "<function ", ""), ">", "")
+            error "web.serve: server '" + sv.name + "': auth's check names " + named + ", and no function of that name is declared"
+        end if
+        out = { scheme: a.scheme, check: a.check, realm: sv.name, cookie: "" }
+        has_cookie = has(a, "cookie")
+        if has_cookie then
+            out.cookie = a.cookie
+        end if
+        return out
+    end function
+
+    function _guarded(route)
+        guarded = has(route, "guard")
+        if not guarded then
+            return false
+        end if
+        guarded = has(route.guard, "check")
+        if not guarded then
+            return false
+        end if
+        open_route = has(route, "public")
+        if open_route then
+            return not route.public
+        end if
+        return true
+    end function
+
+    ' The request's principal, by the server's check: { principal, answer },
+    ' the answer nothing when the request may go on, else its 401 (no
+    ' principal) or 500 (the check raised, its reference on stderr, as a
+    ' handler's raise is).
+    function _login(guard, route, req)
+        f = guard.check
+        on error goto next
+        p = f(req)
+        e = error
+        on error stop
+        if e then
+            return { principal: nothing,
+                     answer: _raised(req, { method: route.method, path: route.path,
+                                            raised_by: "auth's check" }, e) }
+        end if
+        refused = false
+        if is_unknown(p) then
+            refused = true
+        else if p = nothing then
+            refused = true
+        else if type(p) = "boolean" then
+            refused = not p
+        end if
+        if refused then
+            return { principal: nothing, answer: _unauthorized(req, guard) }
+        end if
+        if type(p) != "record" then
+            return { principal: nothing,
+                     answer: _internal(req, route, "auth's check answered a " + type(p) + "; a principal is a record, such as { user: \"ann\" }, and nothing or unknown refuses the request") }
+        end if
+        return { principal: p, answer: nothing }
+    end function
+
+    ' The 401, as a problem, with the challenge HTTP asks a 401 to carry where
+    ' the scheme has one (RFC 9110 §11.6.1; a cookie or a client certificate
+    ' has none to name).
+    function _unauthorized(req, guard)
+        out = _problem_response(req, { status: 401, title: "Unauthorized",
+                                       detail: "this needs a login", code: "UNAUTHORIZED" })
+        if guard.scheme = "bearer" then
+            out.headers["www-authenticate"] = "Bearer realm=\"" + guard.realm + "\""
+        else if guard.scheme = "basic" then
+            out.headers["www-authenticate"] = "Basic realm=\"" + guard.realm + "\", charset=\"UTF-8\""
+        end if
+        return out
     end function
 
     ' One route's handler, run: its arguments converted (_web.call) when it is
@@ -562,7 +666,12 @@ library web
 
     function _raised(req, route, e)
         ref = hex_encode(random_bytes(6))
-        print to error "web: " + route.method + " " + route.path + " [" + ref + "]: the handler raised: " + e.message
+        who = "the handler"
+        named = has(route, "raised_by")
+        if named then
+            who = route.raised_by
+        end if
+        print to error "web: " + route.method + " " + route.path + " [" + ref + "]: " + who + " raised: " + e.message
         for each f in e.trace
             print to error "    in " + f.name + "  " + f.path + ":" + string(f.line) + ":" + string(f.column)
         end for
@@ -897,6 +1006,7 @@ library web
         schemas = {}
         sources = {}
         needs_problem = false
+        guarded = has(sv.options, "auth")
         for each r in sv.sites[0].routes
             d = _web.describe(r.handler, 0)
             op = {}
@@ -959,6 +1069,20 @@ library web
             if converts then
                 append(statuses, 400)
             end if
+            ' under auth:, a protected route can answer 401, and a public one
+            ' says it needs nothing (security: [] overrides the document's)
+            open_route = false
+            marked = has(r, "public")
+            if marked then
+                open_route = r.public
+            end if
+            if guarded then
+                if open_route then
+                    op.security = []
+                else
+                    append(statuses, 401)
+                end if
+            end if
             for each st in d.raises
                 already = contains(statuses, st)
                 if not already then
@@ -994,6 +1118,27 @@ library web
         end if
         if count(keys(schemas)) > 0 then
             doc.components = { schemas: schemas }
+        end if
+        if guarded then
+            a = sv.options.auth
+            scheme = {}
+            if a.scheme = "bearer" or a.scheme = "basic" then
+                scheme = { type: "http", scheme: a.scheme }
+            else if a.scheme = "cookie" then
+                scheme = { type: "apiKey", in: "cookie", name: a.cookie }
+            else
+                scheme = { type: "mutualTLS" }
+            end if
+            has_components = has(doc, "components")
+            if not has_components then
+                doc.components = {}
+            end if
+            ss = {}
+            ss[a.scheme] = scheme
+            doc.components.securitySchemes = ss
+            needed = {}
+            needed[a.scheme] = []
+            doc.security = [needed]
         end if
         return doc
     end function
@@ -1087,6 +1232,7 @@ library web
     ' routes(), so the block's routes are validated by the SAME code the
     ' library path uses -- one validator, not two drifting ones.
     function _prepare_server(sv)
+        guard = _auth_settings(sv)
         sites = []
         for each site in sv.sites
             entries = []
@@ -1102,15 +1248,22 @@ library web
                 prepared[i].stream = site.routes[i].stream
                 prepared[i].typed = site.routes[i].typed
                 prepared[i].answers = site.routes[i].answers
+                prepared[i].public = site.routes[i].public
+                prepared[i].guard = guard
                 i = i + 1
             end while
             append(sites, { name: site.name, host: site.host, root: site.root,
                             cert: site.cert, key: site.key, routes: prepared })
         end for
         ctx = { name: sv.name, sites: sites, proxies: sv.trust_proxy,
-                options: sv.options, hooks: sv.hooks, openapi_path: "", openapi_text: "" }
+                options: sv.options, hooks: sv.hooks, openapi_path: "", openapi_text: "",
+                guard: guard, docs_public: true }
         declares = has(sv.options, "openapi")
         if declares then
+            said = has(sv.options.openapi, "public")
+            if said then
+                ctx.docs_public = sv.options.openapi.public
+            end if
             ctx.openapi_path = "/openapi.json"
             given = has(sv.options.openapi, "path")
             if given then
@@ -1344,6 +1497,15 @@ library web
         if count(ctx.proxies) > 0 then
             r = trust_proxy(r, ctx.proxies)
         end if
+        if ctx.openapi_path != "" and not ctx.docs_public and has(ctx.guard, "check") then
+            is_docs = r.path = ctx.openapi_path or _swagger_answer(ctx, r) != nothing
+            if is_docs then
+                who = _login(ctx.guard, { method: r.method, path: r.path }, r)
+                if who.answer != nothing then
+                    return _render(ctx, r, who.answer)
+                end if
+            end if
+        end if
         if ctx.openapi_path != "" then
             if r.path = ctx.openapi_path then
                 if r.method = "GET" or r.method = "HEAD" then
@@ -1362,11 +1524,19 @@ library web
         if found.ok then
             if found.route.stream then
                 r.params = found.params
+                who = { principal: nothing, answer: nothing }
+                guarded = _guarded(found.route)
+                if guarded then
+                    who = _login(found.route.guard, found.route, r)
+                    if who.answer != nothing then
+                        return _render(ctx, r, who.answer)
+                    end if
+                end if
                 h = {}
                 h["content-type"] = "text/event-stream"
                 h["cache-control"] = "no-cache"
                 return { stream_open: { id: r.id, stream: true, headers: h },
-                         handler: found.route.handler, req: r }
+                         handler: found.route.handler, req: r, principal: who.principal }
             end if
         end if
         out = _dispatch(site.routes, r)
@@ -1378,6 +1548,13 @@ library web
         if missing then
             if site.root != "" then
                 serves_files = r.method = "GET" or r.method = "HEAD"
+                ' a server's files are behind its login, as its routes are
+                if serves_files and has(ctx.guard, "check") then
+                    who = _login(ctx.guard, { method: r.method, path: r.path }, r)
+                    if who.answer != nothing then
+                        return _render(ctx, r, who.answer)
+                    end if
+                end if
                 if serves_files then
                     rel = ""
                     if len(r.path) > 1 then
@@ -1574,6 +1751,7 @@ library web
             { name: "require_client_cert", type: "boolean" },
             { name: "openapi", type: "record" },
             { name: "branding", type: "record" },
+            { name: "auth", type: "record" },
             { name: "error_pages", type: "record" },
             { name: "error_page", type: "function" }
         ]

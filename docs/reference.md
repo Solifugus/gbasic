@@ -5514,7 +5514,7 @@ the *shape* of the server — routes, hosts — still belongs to
 
 Options: `port` (required unless sockets are inherited), `address`,
 `timeout`, `workers`, `cert`/`key` (the default TLS pair), `inherit`,
-`openapi`, `branding`, `error_pages`, `error_page` (below).
+`openapi`, `branding`, `error_pages`, `error_page`, `auth` (below).
 Multi-host sites nest as `web name( host: "...", cert: "..." )` blocks —
 the SNI table is derived from where the certs were written. Bare entries
 form the implicit default site. `root` serves files only when no route
@@ -5682,6 +5682,62 @@ where a request converts, and the comment run directly above a handler as its
 to the OpenAPI specification and the server to the document: 2000 bodies made
 from the published schema, half near misses, judged by `jsonschema` and sent
 to a live server, what the schema admits answered and what it refuses a 400.
+
+**Logging in: `auth: { scheme, check }`** *(2026-12-01)*. A server
+declaring it answers a route only for a request its `check` function names a
+principal for, and runs the handler `with principal(p)`, so `principal()`
+there is who asked:
+
+```basic
+function who_is(req)
+    given = has(req.headers, "authorization")
+    if given then
+        return tokens.user_for(req.headers.authorization)   ' a record, or nothing
+    end if
+    return nothing
+end function
+
+server books( port: 8443, auth: { scheme: "bearer", check: who_is } )
+
+    ' Is the service up?
+    get "/health"( req ) public
+        return { body: "ok" }
+    end get
+
+    get "/me"( req )
+        return { body: "you are " + principal().user }
+    end get
+
+end server
+```
+
+- **`check(req)`** answers a **record**, the principal, or `nothing`,
+  `unknown` or `false` for no login, which is a 401 problem (`UNAUTHORIZED`)
+  carrying the challenge HTTP asks for where the scheme has one
+  (`WWW-Authenticate: Bearer realm="books"`, or `Basic`). A check that
+  raises, or answers anything but a record, is a 500 with its reference on
+  stderr, as a handler's raise is.
+- **`scheme`** says how the document names the login: `"bearer"`,
+  `"basic"`, `"cookie"` (with `cookie: "session"`, the cookie's name) or
+  `"client_cert"`. The check reads the request itself: the scheme decides
+  what the OpenAPI document and the challenge say, not how a token is read.
+- **Every route is behind the login**, and so are the server's files under
+  `root`. **A route marked `public`** after its header (`get "/health"( req )
+  public`, also after a declared type) is answered for anyone; `public` on a
+  server with no `auth:` is refused, since it would say nothing there.
+- **The order is the route first**: a path nothing answers is still a 404 and
+  the wrong verb a 405, logged in or not; then the login, **before** a
+  parameter or body is read, so a stranger is told 401 and never how the
+  API reads its bodies. A `stream` opens only for a login and its handler
+  runs under the principal too.
+- **The document says it**: `components.securitySchemes`, a `security`
+  entry for the whole API, `security: []` on a public route and a 401 on a
+  protected one. The document and Swagger UI are **public** unless
+  `openapi: { public: false }` puts them behind the same login.
+- Refused when the program loads: an unknown scheme or word, no scheme or
+  check, a check that is not a function's name, a cookie scheme with no
+  cookie (or a cookie on another scheme); a check naming no declared
+  function, when the server starts. `tests/run_web_auth.sh` holds all of it.
 
 **Swagger UI** is served with `openapi: { ui: "/docs" }`: the Swagger UI
 `load web` ships (swagger-ui-dist, pinned in `stdlib/web/swagger-ui/` with its

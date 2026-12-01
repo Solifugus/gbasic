@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`auth: { scheme, check }` on a server block** (2026-12-01,
+  docs/web_openapi_console_design.md §11): every route behind a login the
+  program's `check` decides, the handler run `with principal(p)`; a route
+  marked `public` after its header answered for anyone; a 401 problem with
+  its challenge; the OpenAPI document's security parts. `public` is a
+  contextual word, an ordinary name everywhere else.
 - **Time written elsewhere, read in** (2026-12-01): `{datetime}` and `{time}`
   accept a fraction of a second, drop it and warn once (2123), as a
   database timestamp's already was; `{duration}` reads ISO 8601

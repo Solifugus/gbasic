@@ -751,6 +751,8 @@ typedef struct {
 %code {
 static int yylex(YYSTYPE *lvalp, YYLTYPE *llocp, gb_parse_ctx *ctx);
 static void yyerror(YYLTYPE *llocp, gb_parse_ctx *ctx, const char *message);
+static int handler_word_is_public(gb_parse_ctx *ctx, const char *word, int line, int column,
+                                  int end_line, int end_column);
 static void report_syntax_error(gb_parse_ctx *ctx, int line, int column,
                                 int end_line, int end_column, const char *message);
 
@@ -2051,6 +2053,33 @@ server_item
         $$ = ast_server_handler($1, $2, $4, $9, $11, @1.first_line, @1.first_column);
         $$->returns = $7;
       }
+    /* `get "/health"( req ) public`: a route answered with no login when the
+     * server declares `auth:` (Matthew, 2026-12-01: a word after the header,
+     * on the route itself). Contextual: `public` is an ordinary name
+     * everywhere else. */
+    | IDENT STRING LPAREN parameter_list_opt RPAREN IDENT NEWLINE statement_list END IDENT NEWLINE {
+        if (!handler_word_is_public(ctx, $6, @6.first_line, @6.first_column, @6.last_line,
+                                    @6.last_column)) {
+            GB_REFUSE;
+        }
+        free($6);
+        $$ = ast_server_handler($1, $2, $4, $8, $10, @1.first_line, @1.first_column);
+        $$->is_public = 1;
+      }
+    | IDENT STRING LPAREN parameter_list_opt RPAREN COLON type_lock IDENT NEWLINE statement_list END IDENT NEWLINE {
+        char who[400];
+        snprintf(who, sizeof who, "%s \"%s\"(...)", $1, $2);
+        if (!type_lock_check(ctx, who, $7.name, $7.arg, @7.first_line, @7.first_column,
+                             @7.last_line, @7.last_column) ||
+            !handler_word_is_public(ctx, $8, @8.first_line, @8.first_column, @8.last_line,
+                                    @8.last_column)) {
+            GB_REFUSE;
+        }
+        free($8);
+        $$ = ast_server_handler($1, $2, $4, $10, $12, @1.first_line, @1.first_column);
+        $$->returns = $7;
+        $$->is_public = 1;
+      }
     | IDENT IDENT LPAREN record_field_list RPAREN NEWLINE server_item_list END IDENT NEWLINE {
         $$ = ast_server_site($1, $2, $4, $7, $9, @1.first_line, @1.first_column);
       }
@@ -3145,6 +3174,20 @@ static void operator_word_fix(gb_parse_ctx *ctx) {
     int n = snprintf(text, sizeof text, "mod(%.*s, %.*s)", (int)(left_end - left), left, rn, r);
     if (n < 0 || (size_t)n >= sizeof text) return;
     fix_offer(ctx, left, right_end, text);
+}
+
+/* The one word a handler's header may end with. */
+static int handler_word_is_public(gb_parse_ctx *ctx, const char *word, int line, int column,
+                                  int end_line, int end_column) {
+    if (strcmp(word, "public") == 0) {
+        return 1;
+    }
+    char message[200];
+    snprintf(message, sizeof message,
+             "a handler's header may end with `public` (answered with no login under "
+             "auth:), and nothing else, not '%.60s'", word);
+    report_syntax_error(ctx, line, column, end_line, end_column, message);
+    return 0;
 }
 
 /* A PYTHON SLICE, `xs[a:b]` (Matthew, 2026-12-01: a sentence and a fix, no

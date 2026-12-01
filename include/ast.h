@@ -237,6 +237,7 @@ struct AstServerItem {
     AstRecordFieldList options; /* site: head options */
     AstNameList params;      /* handler: parameter names */
     AstTypeLock returns;     /* handler: `):invoice`, what it answers (name NULL: a response record) */
+    int is_public;           /* handler: `) public`, answered with no login under `auth:` */
     AstStmtList body;        /* handler/hook body */
     AstServerItemList entries;  /* site: nested items */
     char *fn_name;           /* handler/hook: minted internal function name (NULL until registration) */
