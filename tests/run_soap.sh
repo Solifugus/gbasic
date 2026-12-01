@@ -73,9 +73,12 @@ if ! make -s gbasic >/dev/null 2>&1; then
     exit 1
 fi
 export GBASIC_PATH=stdlib
-printf 'load soap\nprint "loaded"\n' > "/tmp/soap_probe.$$.bas"
-probe=$(./gbasic "/tmp/soap_probe.$$.bas" 2>&1)
-rm -f "/tmp/soap_probe.$$.bas"
+# the probe in an empty directory of its own: in /tmp itself it saw any
+# suite's stdlib copy below it (run_rules lifts one) and skipped on 2103
+probe_dir="$(mktemp -d)"
+printf 'load soap\nprint "loaded"\n' > "$probe_dir/probe.bas"
+probe=$(./gbasic "$probe_dir/probe.bas" 2>&1)
+rm -f "$probe_dir/probe.bas"; rmdir "$probe_dir"
 if [ "$probe" != loaded ]; then
     printf 'SKIP run_soap (soap does not load in this build: %s -- SOAP was NOT measured)\n' "$probe"
     exit 0

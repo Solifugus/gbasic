@@ -41,9 +41,12 @@ if ! make -s gbasic >/dev/null 2>&1; then
     printf 'run_gsql_shell: FAILED (./gbasic did not build)\n'
     exit 1
 fi
-printf 'load gsql\nprint "loaded"\n' > /tmp/gsql_shell_probe.$$.bas
-probe=$(./gbasic /tmp/gsql_shell_probe.$$.bas 2>&1)
-rm -f /tmp/gsql_shell_probe.$$.bas
+# the probe in an empty directory of its own: in /tmp itself it saw any
+# suite's stdlib copy below it (run_rules lifts one) and skipped on 2103
+probe_dir="$(mktemp -d)"
+printf 'load gsql\nprint "loaded"\n' > "$probe_dir/probe.bas"
+probe=$(./gbasic "$probe_dir/probe.bas" 2>&1)
+rm -f "$probe_dir/probe.bas"; rmdir "$probe_dir"
 if [ "$probe" != loaded ]; then
     printf 'SKIP run_gsql_shell (this build has no G-SQL: %s -- the shell was NOT measured)\n' "$probe"
     exit 0
