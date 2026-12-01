@@ -25,8 +25,8 @@
 #
 # TIER shape: an ended watch must LEAVE the registry, not stay as a tombstone,
 # or a function called N times leaves N entries every later change scans. A
-# ratio across a 4x step: linear is about 3x here, a registry that keeps them
-# is about 14x.
+# ratio across a 16x step (it was 4x until 2026-12-01, which load could read
+# as 8.9x): linear is about 16x here, a registry that keeps them about 200x.
 #
 # TIER valgrind: frames are on the C stack and their addresses are reused, so
 # an entry that outlived its frame reads a dead stack slot.
@@ -139,12 +139,21 @@ EOF
 # program in 70-80 ms, under the 100 ms this tier needs to form a ratio, so it
 # passed only while the gate's other suites slowed it down
 shape_prog 20000 > "$tmp/s1.bas"
-shape_prog 80000 > "$tmp/s4.bas"
+shape_prog 320000 > "$tmp/s4.bas"
 # A TIMEOUT IS A FAILURE, not a time: the first version timed out the large
 # run of a registry that kept its tombstones at 120 s, and the CAPPED time
 # made the ratio look linear (measured: P1 is 14x for 4x the calls).
-ms() { local a b rc; a=$(date +%s%N); timeout -k 5 120 ./gbasic "$1" >/dev/null 2>&1; rc=$?; b=$(date +%s%N)
-       [ "$rc" = 124 ] || [ "$rc" = 137 ] && { echo timeout; return; }; echo $(( (b - a) / 1000000 )); }
+# CPU TIME, NOT WALL TIME (2026-12-01): the defect is work (every change
+# scanning the kept entries), and a wall-clock ratio under the gate's parallel
+# load read 8.9x on a linear registry (six copies at once: 3.5x to 6.2x).
+# The child's user+system time is steadier, but twelve copies at once still
+# spread it to 8.5x (cores shared by hyperthreads), so the step is 16x: linear
+# is about 16x, a registry that keeps its tombstones about 200x (14x for 4x,
+# squared) or the 120 s timeout, and the bound sits at 48x between them.
+ms() { local rc t; local TIMEFORMAT='%3U %3S'
+       t=$( { time timeout -k 5 120 ./gbasic "$1" >/dev/null 2>&1; } 2>&1 ); rc=$?
+       [ "$rc" = 124 ] || [ "$rc" = 137 ] && { echo timeout; return; }
+       echo "$t" | awk '{ printf "%d\n", ($1 + $2) * 1000 }'; }
 t1=$(ms "$tmp/s1.bas"); t4=$(ms "$tmp/s4.bas")
 if [ "$t1" = timeout ] || [ "$t4" = timeout ]; then
     printf 'FAIL shape (a run did not finish in 120 s: %s, %s -- ended watches are being kept)\n' "$t1" "$t4"; status=1
@@ -152,10 +161,10 @@ elif [ "$t1" -lt 100 ]; then
     printf 'FAIL shape (the small run took only %sms -- too short to form a ratio, so nothing was measured)\n' "$t1"; status=1
 else
     r10=$(( t4 * 10 / t1 ))
-    if [ "$r10" -le 80 ]; then
-        printf 'PASS shape (20000 calls %sms, 80000 calls %sms: %s.%sx for 4x the calls)\n' "$t1" "$t4" $(( r10 / 10 )) $(( r10 % 10 ))
+    if [ "$r10" -le 480 ]; then
+        printf 'PASS shape (20000 calls %sms, 320000 calls %sms: %s.%sx for 16x the calls)\n' "$t1" "$t4" $(( r10 / 10 )) $(( r10 % 10 ))
     else
-        printf 'FAIL shape (20000 calls %sms, 80000 calls %sms: %s.%sx for 4x the calls -- ended watches are being kept)\n' "$t1" "$t4" $(( r10 / 10 )) $(( r10 % 10 ))
+        printf 'FAIL shape (20000 calls %sms, 320000 calls %sms: %s.%sx for 16x the calls -- ended watches are being kept)\n' "$t1" "$t4" $(( r10 / 10 )) $(( r10 % 10 ))
         status=1
     fi
 fi
