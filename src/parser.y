@@ -2037,6 +2037,20 @@ server_item
     | IDENT STRING LPAREN parameter_list_opt RPAREN NEWLINE statement_list END IDENT NEWLINE {
         $$ = ast_server_handler($1, $2, $4, $7, $9, @1.first_line, @1.first_column);
       }
+    /* `get "/invoices/{id}"( req, id:number ):invoice`: what a handler
+     * answers, as a function's return type is written
+     * (docs/web_openapi_console_design.md §3.1, ruled before 1.0). The value
+     * it returns converts into the type and is the answer's JSON body. */
+    | IDENT STRING LPAREN parameter_list_opt RPAREN COLON type_lock NEWLINE statement_list END IDENT NEWLINE {
+        char who[400];
+        snprintf(who, sizeof who, "%s \"%s\"(...)", $1, $2);
+        if (!type_lock_check(ctx, who, $7.name, $7.arg, @7.first_line, @7.first_column,
+                             @7.last_line, @7.last_column)) {
+            GB_REFUSE;
+        }
+        $$ = ast_server_handler($1, $2, $4, $9, $11, @1.first_line, @1.first_column);
+        $$->returns = $7;
+      }
     | IDENT IDENT LPAREN record_field_list RPAREN NEWLINE server_item_list END IDENT NEWLINE {
         $$ = ast_server_site($1, $2, $4, $7, $9, @1.first_line, @1.first_column);
       }

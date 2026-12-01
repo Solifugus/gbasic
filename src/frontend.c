@@ -118,6 +118,96 @@ static int srv_ident_span(const char *s, int len) {
     return 1;
 }
 
+/* Does the route path capture `name`, as {name} or {name...}? */
+static int srv_path_captures(const char *path, const char *name) {
+    size_t n = strlen(name);
+    for (const char *p = path ? strchr(path, '{') : NULL; p; p = strchr(p + 1, '{')) {
+        if (strncmp(p + 1, name, n) == 0 &&
+            (p[1 + n] == '}' || strncmp(p + 1 + n, "...}", 4) == 0)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* A lock naming a data type rather than a shape (the parser's own list; a
+ * three-letter capital name is a currency). */
+static int srv_lock_is_scalar(const AstTypeLock *lock) {
+    static const char *const types[] = {
+        "number", "string", "text", "boolean", "date", "time", "datetime",
+        "duration", "money", "file", "dir", "vector", NULL
+    };
+    for (int i = 0; types[i]; i++) {
+        if (strcmp(types[i], lock->name) == 0) {
+            return 1;
+        }
+    }
+    return strlen(lock->name) == 3 && isupper((unsigned char)lock->name[0]) &&
+           isupper((unsigned char)lock->name[1]) && isupper((unsigned char)lock->name[2]);
+}
+
+/* A HANDLER'S PARAMETERS (docs/web_openapi_console_design.md §3.1, §6
+ * rulings 1 and 2). The first is the request, as it has always been; each
+ * after it is filled by the server and converted by its lock as a function's
+ * argument is: a name the path captures from the path, `body` from the
+ * request's JSON body, any other from the query string, where a literal
+ * default makes it optional. What could never take effect is refused. */
+static void srv_check_params(SrvCheck *chk, const AstServerItem *item) {
+    const AstNameList *ps = &item->params;
+    if (ps->count < 1) {
+        srv_error(chk, item->line, item->column,
+                  "%s \"%s\": a handler takes the request first, as ( req )",
+                  item->word, item->path);
+        return;
+    }
+    if ((ps->locks && ps->locks[0].name) || (ps->defaults && ps->defaults[0])) {
+        srv_error(chk, item->line, item->column,
+                  "%s \"%s\": the first parameter, %s, is the request, so it takes no %s"
+                  " -- write ( req, ... ) and put what the request carries after it",
+                  item->word, item->path, ps->items[0],
+                  ps->locks && ps->locks[0].name ? "type" : "default");
+    }
+    int has_body = strcmp(item->word, "post") == 0 || strcmp(item->word, "put") == 0 ||
+                   strcmp(item->word, "patch") == 0 || strcmp(item->word, "delete") == 0;
+    for (size_t i = 1; i < ps->count; i++) {
+        const char *name = ps->items[i];
+        const AstTypeLock *lock = ps->locks && ps->locks[i].name ? &ps->locks[i] : NULL;
+        int has_default = ps->defaults && ps->defaults[i];
+        if (strcmp(name, ps->items[0]) == 0) {
+            continue;   /* a repeated parameter is the function rule's to refuse */
+        }
+        if (srv_path_captures(item->path, name)) {
+            if (has_default) {
+                srv_error(chk, item->line, item->column,
+                          "%s \"%s\": %s is captured from the path, which always has it,"
+                          " so it cannot have a default", item->word, item->path, name);
+            }
+            if (lock && !srv_lock_is_scalar(lock)) {
+                srv_error(chk, item->line, item->column,
+                          "%s \"%s\": %s is captured from the path as text, which cannot"
+                          " convert into %s, a shape", item->word, item->path, name, lock->name);
+            }
+        } else if (strcmp(name, "body") == 0) {
+            if (!has_body) {
+                srv_error(chk, item->line, item->column,
+                          "%s \"%s\": a %s request has no body to give body; a body"
+                          " comes with post, put, patch or delete", item->word, item->path,
+                          item->word);
+            }
+        } else if (lock && !srv_lock_is_scalar(lock)) {
+            srv_error(chk, item->line, item->column,
+                      "%s \"%s\": %s comes from the query string as text, which cannot"
+                      " convert into %s, a shape; a shape comes in the body, as body:%s",
+                      item->word, item->path, name, lock->name, lock->name);
+        }
+    }
+    if (strcmp(item->word, "stream") == 0 && (item->returns.name || ps->count > 1)) {
+        srv_error(chk, item->line, item->column,
+                  "stream \"%s\": a stream takes ( req ) and answers what it emits, so it"
+                  " declares no other parameters and no type", item->path);
+    }
+}
+
 /* Parse one handler path into its shape, reporting every malformation. Returns
  * 0 when the path is too broken to shape-check further. */
 static int srv_shape_path(SrvCheck *chk, const AstServerItem *item, SrvShape *shape) {
@@ -360,11 +450,7 @@ static void srv_check_scope(SrvCheck *chk, const char *server_name,
                           "%s \"%s\" is closed by 'end %s'", item->word,
                           item->path, item->close_word);
             }
-            if (item->params.count != 1) {
-                srv_error(chk, item->line, item->column,
-                          "%s \"%s\": a handler takes exactly (req)",
-                          item->word, item->path);
-            }
+            srv_check_params(chk, item);
             size_t idx = route_count++;
             routed[idx] = item;
             ok[idx] = srv_shape_path(chk, item, &shapes[idx]);

@@ -95,7 +95,7 @@ refuse refuse_ident.bas      "syntax error"
 refuse refuse_call.bas       "syntax error"
 refuse refuse_modifier.bas   "only function parameters can"
 refuse refuse_program.bas    "only function parameters can"
-refuse refuse_handler.bas    "only function parameters can"
+refuse refuse_handler.bas    "is the request, so it takes no default"
 
 # ------------------------------------------------------------------- actor
 printf 'TIER across a process boundary\n'

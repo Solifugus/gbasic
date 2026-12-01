@@ -14579,3 +14579,14 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
 - **Workaround:** soap.bas converts `PnYnMnDTnHnMnS` to the words and back.
 - **Suggestion:** `{duration}` also reads ISO 8601's form, which cannot be
   mistaken for the words (it starts with P or -P).
+
+## 2026-11-30 — CC — while: OpenAPI increment 1 (stdlib/web.bas, typed handlers)
+- **Type:** surprise (a silent loss of the error)
+- **Severity:** medium
+- **What:** inside `if error then ... end if`, `error error` (re-raise what
+  was caught) parses and runs, and raises "explicit error" at its own line:
+  the message, the source and the trace of what was caught are gone. The
+  reference's re-raise is `e = error` then `error e`, which keeps all three.
+- **Workaround:** `e = error` / `if e then` / `error e`.
+- **Suggestion:** `error error` re-raises what was caught, as `error e`
+  would; or it is refused at parse time naming `e = error` then `error e`.

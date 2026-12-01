@@ -488,16 +488,28 @@ library web
 
         call_req = req
         call_req.params = found.params
+        typed = has(found.route, "typed")
+        if typed then
+            typed = found.route.typed
+        end if
+        if typed then
+            return _call_typed(found.route, call_req)
+        end if
         handler = found.route.handler
         answer = handler(call_req)
+        return _complete(req, found.route, answer)
+    end function
 
+    ' What a handler answered, made a COMPLETE response record.
+    function _complete(req, route, answer)
+        plain = { "content-type": "text/plain; charset=utf-8" }
         if not is_record(answer) then
             ' Report it and keep serving. The design's error model is
             ' let-it-crash under a supervisor (§7b), but there is no worker
             ' pool yet, so a raise here would take the whole listener down
             ' over one bad handler. The 500 is not silent: it names the route
             ' on standard error.
-            print to error "web.dispatch: handler for " + found.route.method + " " + found.route.path + " returned a " + type(answer) + ", not a response record"
+            print to error "web.dispatch: handler for " + route.method + " " + route.path + " returned a " + type(answer) + ", not a response record"
             return _response(req, 500, "Internal Server Error", plain)
         end if
 
@@ -525,6 +537,135 @@ library web
         return out
     end function
 
+    ' ---- handlers written with locks (docs/web_openapi_console_design.md) --
+    '
+    ' `get "/invoices/{id}"( req, id:number ):invoice`: the server fills each
+    ' parameter after the request (from the path, the query string, or the
+    ' JSON body for `body`) and converts it by its lock, so a request that does
+    ' not convert is a 400 and the handler never runs (_web.call, in C, since
+    ' the locks are the interpreter's). A declared type's answer is the JSON
+    ' its schema describes (_web.encode); one that does not convert is the
+    ' program's fault, a 500 whose reason goes to standard error and never to
+    ' the client. Every error is an RFC 9457 problem (§7.1).
+
+    ' The problem record a handler raises for its own errors:
+    '   error web.problem(404, "no invoice 1042")
+    ' Raised, not returned, so a handler declared to answer `invoice` can still
+    ' answer a 404. `options` may name the `field` it is about and a `code`.
+    function problem(status, detail, options = nothing)
+        if type(status) != "number" then
+            error "web.problem expects a status number, such as 404, not " + type(status)
+        end if
+        if status < 400 or status > 599 then
+            error "web.problem: " + string(status) + " is not an error status (400 to 599)"
+        end if
+        ' `problem`, not `code`: a raised record's code is error.code
+        out = { message: string(detail), source: "web.problem", status: status,
+                problem: _problem_code(status), field: "" }
+        if is_record(options) then
+            for each k in keys(options)
+                if k = "field" then
+                    out.field = string(options.field)
+                else if k = "code" then
+                    known = contains(_problem_codes(), options.code)
+                    if not known then
+                        error "web.problem: code is one of " + join(_problem_codes(), ", ") + ", not " + string(options.code)
+                    end if
+                    out.problem = options.code
+                else
+                    error "web.problem: options are field and code, not " + k
+                end if
+            end for
+        end if
+        return out
+    end function
+
+    function _problem_codes()
+        return ["INVALID_FIELD", "MISSING_FIELD", "UNKNOWN_FIELD", "NOT_FOUND",
+                "UNAUTHORIZED", "FORBIDDEN", "CONFLICT", "INTERNAL"]
+    end function
+
+    function _problem_code(status)
+        if status = 400 then
+            return "INVALID_FIELD"
+        else if status = 401 then
+            return "UNAUTHORIZED"
+        else if status = 403 then
+            return "FORBIDDEN"
+        else if status = 404 then
+            return "NOT_FOUND"
+        else if status = 409 then
+            return "CONFLICT"
+        else if status >= 500 then
+            return "INTERNAL"
+        end if
+        return ""
+    end function
+
+    ' A problem record ({ status, title, detail, field?, code }) as the
+    ' response that carries it.
+    function _problem_response(req, p)
+        body = { type: "about:blank", title: p.title, status: p.status, detail: p.detail }
+        has_field = has(p, "field")
+        if has_field then
+            if p.field != "" then
+                body.field = p.field
+            end if
+        end if
+        if p.code != "" then
+            body.code = p.code
+        end if
+        h = { "content-type": "application/problem+json" }
+        out = { status: p.status, headers: h, body: json_encode(body) }
+        has_id = has(req, "id")
+        if has_id then
+            out.id = req.id
+        end if
+        return out
+    end function
+
+    ' A 500 says nothing of why to the client: a reference it can quote, the
+    ' reason on standard error under the same reference.
+    function _internal(req, route, reason)
+        ref = hex_encode(random_bytes(6))
+        print to error "web: " + route.method + " " + route.path + " [" + ref + "]: " + reason
+        return _problem_response(req, { status: 500, title: "Internal Server Error",
+                                        detail: "the server failed to answer; reference " + ref,
+                                        code: "INTERNAL" })
+    end function
+
+    function _call_typed(route, req)
+        on error goto next
+        got = _web.call(route.handler, req)
+        e = error
+        if e then
+            on error stop
+            if e.source = "web.problem" then
+                d = e.details
+                p = { status: d.status, title: _web.title(d.status, 0), detail: e.message,
+                      field: d.field, code: d.problem }
+                return _problem_response(req, p)
+            end if
+            ' any other raise is the handler's own failure, and stays
+            ' let-it-crash exactly as an untyped handler's does
+            error e
+        end if
+        on error stop
+        if not got.ok then
+            return _problem_response(req, got.problem)
+        end if
+        if route.answers = "" then
+            return _complete(req, route, got.value)
+        end if
+        enc = _web.encode(route.handler, got.value)
+        if not enc.ok then
+            return _internal(req, route, enc.reason)
+        end if
+        return _complete(req, route, { status: 200,
+                                       headers: { "content-type": "application/json" },
+                                       body: enc.text })
+    end function
+
     ' ---- PLAT-WEB-5: the server block's engine ---------------------------
     '
     ' A `server` declaration binds its name to a plain record (built by the
@@ -550,6 +691,8 @@ library web
             i = 0
             while i < count(prepared)
                 prepared[i].stream = site.routes[i].stream
+                prepared[i].typed = site.routes[i].typed
+                prepared[i].answers = site.routes[i].answers
                 i = i + 1
             end while
             append(sites, { name: site.name, host: site.host, root: site.root,

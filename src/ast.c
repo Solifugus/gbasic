@@ -1143,7 +1143,22 @@ static void dump_server_items(AstServerItemList items, int indent) {
             printf("\n");
             break;
         case AST_SERVER_HANDLER:
-            printf("Handler %s \"%s\"\n", item->word, item->path);
+            printf("Handler %s \"%s\"", item->word, item->path);
+            for (size_t j = 0; j < item->params.count; j++) {
+                const AstTypeLock *lock = item->params.locks ? &item->params.locks[j] : NULL;
+                if (lock && lock->name) {
+                    printf(lock->arg ? " %s:%s(%s)" : " %s:%s", item->params.items[j],
+                           lock->name, lock->arg);
+                } else {
+                    printf(" %s", item->params.items[j]);
+                }
+            }
+            printf("\n");
+            if (item->returns.name) {
+                dump_indent(indent + 1);
+                printf(item->returns.arg ? "Returns %s(%s)\n" : "Returns %s\n",
+                       item->returns.name, item->returns.arg);
+            }
             for (size_t j = 0; j < item->body.count; j++) {
                 dump_stmt(item->body.items[j], indent + 1);
             }
@@ -1939,6 +1954,7 @@ void ast_free_server_item_list(AstServerItemList list) {
         ast_free_name_list(item->strings);
         ast_free_record_field_list(item->options);
         ast_free_name_list(item->params);
+        ast_type_lock_free(item->returns);
         ast_free_program(item->body);
         ast_free_server_item_list(item->entries);
         free(item);

@@ -236,6 +236,7 @@ struct AstServerItem {
     AstNameList strings;     /* directive: string-literal arguments */
     AstRecordFieldList options; /* site: head options */
     AstNameList params;      /* handler: parameter names */
+    AstTypeLock returns;     /* handler: `):invoice`, what it answers (name NULL: a response record) */
     AstStmtList body;        /* handler/hook body */
     AstServerItemList entries;  /* site: nested items */
     char *fn_name;           /* handler/hook: minted internal function name (NULL until registration) */
@@ -591,6 +592,10 @@ struct AstStmt {
              * body reads afterwards (0 when none), two ints a parameter. */
             int *param_dead;
             signed char param_dead_checked;
+            /* a server handler's minted function: the declaration it was
+               minted from, whose parameters and return type the server reads
+               (src/modules/web_native.c); NULL for every other function */
+            const AstServerItem *server_item;
         } function;
         AstExpr *return_expr;
         char *label;

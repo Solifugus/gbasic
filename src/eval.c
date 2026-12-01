@@ -10196,7 +10196,10 @@ static void module_unknown_verb(char *buf, size_t size, const char *module,
 }
 
 static void function_register_def(AstStmt *stmt, int imported, const char *library) {
-    if (!params_defaults_are_trailing(stmt->as.function.params, "function",
+    /* a handler's arguments are all filled by the server, by name, never by
+       position, so its defaults may stand anywhere (web_native.c) */
+    if (!stmt->as.function.server_item &&
+        !params_defaults_are_trailing(stmt->as.function.params, "function",
                                       stmt->as.function.name,
                                       stmt->line, stmt->column)) {
         return;
@@ -11451,7 +11454,7 @@ static size_t library_name_count = 0;
  * directions are refused rather than silently not working. */
 static int library_is_native_qualifier(const char *name) {
     static const char *native[] = {
-        "_cli", "_frame", "csv", "gsql", "http", "ldap", "money", "net", "odbc", "pg", "process",
+        "_cli", "_frame", "_web", "csv", "gsql", "http", "ldap", "money", "net", "odbc", "pg", "process",
         "reflect", "smtp", "sqlite", "term", "this", "timer", "ui",
         "webclient", "webserver", "xlsx", "xml", "zip", NULL
     };
@@ -11511,6 +11514,9 @@ static const GbCapability gb_capability_table[] = {
     { "_cli",      "" },
     /* frame.bas's native internals (columnar §8.6): pure computation */
     { "_frame",    "" },
+    /* web.bas's native internals (a handler's arguments and its JSON answer):
+       pure computation, and a call of the handler the program declared */
+    { "_web",      "" },
     { "csv",       "fs:read fs:write" },
     { "gsql",      "db fs:write" },
     { "http",      "net" },
@@ -38149,6 +38155,7 @@ static int pack_fits(char letter, long long v) {
 #include "modules/vector.c"
 #include "modules/column.c"
 #include "modules/frame_native.c"
+static Value web_native_eval_call(AstExpr *expr);
 #include "modules/cli_native.c"
 
 static Value eval_pack_family(AstExpr *expr) {
@@ -38954,6 +38961,10 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
 
         if (CALL_LIB_IS(expr, _frame)) {
             return frame_native_eval_call(expr);
+        }
+
+        if (CALL_LIB_IS(expr, _web)) {
+            return web_native_eval_call(expr);
         }
 
         if (CALL_LIB_IS(expr, _cli)) {
@@ -49137,8 +49148,23 @@ static int type_lock_resolve(AstTypeLock a, TypeLock *out) {
 
 /* A refusal names the lock, so whoever reads it can find the declaration. The
  * cause, when a modifier gave one, follows it. */
+/* Set while the server converts what a request carries (web_native.c): a
+ * refusal is then its cause alone, since the client never saw the lock's
+ * declaration and a line of the program's source is not its business. */
+static int lock_refuse_cause_only = 0;
+
 static void lock_refuse(const TypeLock *lock, const char *var, const char *cause) {
     char message[512];
+    if (lock_refuse_cause_only) {
+        snprintf(message, sizeof message, "%s", cause);
+        if (current_error.active && raise_in_flight) {
+            free(current_error.message);
+            current_error.message = copy_string(message);
+            return;
+        }
+        runtime_error_raise(message, 1003, "lock");
+        return;
+    }
     if (lock->is_return) {
         snprintf(message, sizeof message,
                  "%s returns %s, declared by %s(...):%s at line %d, and this value does not convert: %s",
@@ -51915,6 +51941,9 @@ static void server_item_ensure_fn(const char *server_name, AstServerItem *item) 
     fn->as.function.name = copy_string(buffer);
     fn->as.function.params = item->params;   /* shared with the item; see ast.h */
     fn->as.function.body = item->body;
+    if (item->kind == AST_SERVER_HANDLER) {
+        fn->as.function.server_item = item;
+    }
     item->fn_stmt = fn;
 }
 
@@ -51922,16 +51951,17 @@ static void server_register_scope(const char *server_name, AstServerItemList *it
     for (size_t i = 0; i < items->count; i++) {
         AstServerItem *item = items->items[i];
         if (item->kind == AST_SERVER_HANDLER || item->kind == AST_SERVER_HOOK) {
-            /* A handler's parameters are URL CAPTURES and a hook's are
-             * supplied by the server, so a default could never take effect.
+            /* A hook's parameters are supplied by the server, so a default
+             * could never take effect. (A handler's, after the request, are
+             * filled from the path, the query string or the body and converted
+             * by their locks -- checked at load time, srv_check_params.)
              * Refused here rather than inside server_item_ensure_fn, which
              * has no failure path -- returning early from it leaves fn_stmt
              * NULL and the register call below dereferences it (segfault,
              * found the direct way). */
-            if (!params_reject_defaults(item->params,
-                                        item->kind == AST_SERVER_HOOK
-                                            ? "hook" : "handler",
-                                        item->word, item->line, item->column)) {
+            if (item->kind == AST_SERVER_HOOK &&
+                !params_reject_defaults(item->params, "hook", item->word, item->line,
+                                        item->column)) {
                 return;
             }
             server_item_ensure_fn(server_name, item);
@@ -51968,6 +51998,10 @@ static Value server_scope_routes(AstServerItemList *items) {
         record_set(&entry, "path", value_string(item->path));
         record_set(&entry, "stream", value_bool(is_stream));
         record_set(&entry, "handler", value_function(item->fn_name, NULL));
+        /* written with locks (§3.1 of the OpenAPI design): its arguments come
+           through _web.call, and a declared type's answer through _web.encode */
+        record_set(&entry, "typed", value_bool(item->params.count > 1 || item->returns.name));
+        record_set(&entry, "answers", value_string(item->returns.name ? item->returns.name : ""));
         routes[at++] = entry;
     }
     return value_array(routes, n);
@@ -55638,6 +55672,9 @@ void gb_session_list_vars(FILE *out) {
         value_free(text);
     }
 }
+
+/* web.bas's internals for typed handlers: after the shapes and locks it reads */
+#include "modules/web_native.c"
 
 /* G-SQL's host (docs/gsql_sql_design.md §2): last, because it is made of the
  * evaluator's own functions. */
