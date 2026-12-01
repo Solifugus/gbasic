@@ -95,7 +95,7 @@ else
     get -X POST -H 'content-type: application/json' \
         --data '{"customer": "88", "due": "2026-12-01", "note": "rush", "first": {"sku": "z%20", "qty": 1}}' "$base/invoices"
     grep -qi '^HTTP/1.1 200' "$scratch/h" || fail "live (POST status: $(head -1 "$scratch/h"))"
-    [ "$(cat "$scratch/b")" = '{"id":1042,"customer":88,"total":"12.50","due":"2026-12-01","issued":"2026-11-30T14:02:11Z","term":"30 days","cutoff":"17:00:00","status":"open","memo":{"lines":["z%20"],"note":"rush"}}' ] \
+    [ "$(cat "$scratch/b")" = '{"id":1042,"customer":88,"total":"12.125","due":"2026-12-01","issued":"2026-11-30T14:02:11Z","term":"30 days","cutoff":"17:00:00","status":"open","memo":{"lines":["z%20"],"note":"rush"}}' ] \
         || fail "live (POST body: $(cat "$scratch/b"))"
 
     get "$base/invoices/x%20y"

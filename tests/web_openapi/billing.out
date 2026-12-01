@@ -5,15 +5,15 @@
 400 application/problem+json {"type":"about:blank","title":"Bad Request","status":400,"detail":"paid: a boolean is true or false, or the text \"true\" or \"false\"","field":"paid","code":"INVALID_FIELD"}
 404 application/problem+json {"type":"about:blank","title":"Not Found","status":404,"detail":"no invoice 404","code":"NOT_FOUND"}
 409 application/problem+json {"type":"about:blank","title":"Conflict","status":409,"detail":"invoice 409 is locked","field":"id","code":"CONFLICT"}
-500 INTERNAL true
-500 INTERNAL
+500 application/problem+json {"type":"about:blank","title":"Internal Server Error","status":500,"detail":"the server failed to answer; reference REF","code":"INTERNAL"}
+500 application/problem+json {"type":"about:blank","title":"Internal Server Error","status":500,"detail":"the server failed to answer; reference REF","code":"INTERNAL"}
 200 application/json 42
 200 application/json "2026-12-04"
 200 unknown id 42 for ann
 400 application/problem+json {"type":"about:blank","title":"Bad Request","status":400,"detail":"who is required","field":"who","code":"MISSING_FIELD"}
 200 application/json "file a/b.txt"
 200 unknown old 5
-200 application/json {"id":1042,"customer":88,"total":"12.50","due":"2026-12-01","issued":"2026-11-30T14:02:11Z","term":"30 days","cutoff":"17:00:00","status":"open","memo":{"lines":["a-1"],"note":""}}
+200 application/json {"id":1042,"customer":88,"total":"12.125","due":"2026-12-01","issued":"2026-11-30T14:02:11Z","term":"30 days","cutoff":"17:00:00","status":"open","memo":{"lines":["a-1"],"note":""}}
 400 application/problem+json {"type":"about:blank","title":"Bad Request","status":400,"detail":"body.due: `2026-13-01` is not a real date -- a month is 1 to 12, not 13","field":"body.due","code":"INVALID_FIELD"}
 400 application/problem+json {"type":"about:blank","title":"Bad Request","status":400,"detail":"body.first.qty: number modifier expects a valid number string","field":"body.first.qty","code":"INVALID_FIELD"}
 400 application/problem+json {"type":"about:blank","title":"Bad Request","status":400,"detail":"body.extra is not a field of invoice_in","field":"body.extra","code":"UNKNOWN_FIELD"}

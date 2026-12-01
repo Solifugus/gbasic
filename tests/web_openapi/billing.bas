@@ -31,7 +31,7 @@ server billing( port: 0 )
 
     ' Create an invoice.
     post "/invoices"( req, body:invoice_in ):invoice
-        return { id: 1042, customer: body.customer, total: "12.50", due: body.due,
+        return { id: 1042, customer: body.customer, total: "12.125", due: body.due,
                  issued: "2026-11-30 14:02:11", term: "30 days", cutoff: "17:00",
                  memo: { lines: [body.first.sku], note: body.note } }
     end post
@@ -88,6 +88,13 @@ function show(r)
     print string(r.status) + " " + string(r.headers["content-type"]) + " " + r.body
 end function
 
+' a 500's whole body, its reference (random) read as REF
+function show_500(r)
+    p = decode(r.body)
+    ref = right(p.detail, 12)
+    print string(r.status) + " " + r.headers["content-type"] + " " + replace(r.body, ref, "REF")
+end function
+
 function ask(method, path, query, body)
     show(web.dispatch(billing, { id: 1, method: method, path: path, query: query,
                                  headers: {}, body: body }))
@@ -113,9 +120,9 @@ program main( args )
     ask("GET", "/invoices/404", {}, "")
     ask("GET", "/invoices/409", {}, "")
     r = web.dispatch(billing, { id: 1, method: "GET", path: "/invoices/500", query: {}, headers: {}, body: "" })
-    print string(r.status) + " " + decode(r.body).code + " " + string(starts_with(decode(r.body).detail, "the server failed to answer; reference "))
+    show_500(r)
     r = web.dispatch(billing, { id: 1, method: "GET", path: "/invoices/501", query: {}, headers: {}, body: "" })
-    print string(r.status) + " " + decode(r.body).code
+    show_500(r)
     ask("GET", "/count/21", {}, "")
     ask("GET", "/due/3", {}, "")
     ask("GET", "/plain/21", { who: "ann" }, "")
