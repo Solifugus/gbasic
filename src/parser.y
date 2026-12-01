@@ -1938,6 +1938,12 @@ window_item_list
 window_item
     /* LEAF, no options:         stretch()                          */
     : IDENT LPAREN RPAREN NEWLINE {
+        if (gb_window_word_is_container($1) && strlen($1) < sizeof ctx->empty_container) {
+            snprintf(ctx->empty_container, sizeof ctx->empty_container, "%s", $1);
+            ctx->empty_container_line = @1.first_line;
+            ctx->empty_container_parens = @2.first_column;
+            ctx->empty_container_parens_end = @3.last_column;
+        }
         $$ = ast_window_leaf($1, NULL, ast_record_field_list_empty(),
                              @1.first_line, @1.first_column);
       }
@@ -2984,6 +2990,10 @@ int parse_source_reentrant_at(const char *source, const char *path,
      * directions at once, which is the signature of an uninitialised read
      * rather than of inverted logic. */
     ctx.window_depth = 0;
+    ctx.empty_container[0] = '\0';
+    ctx.empty_container_line = 0;
+    ctx.empty_container_parens = 0;
+    ctx.empty_container_parens_end = 0;
     ctx.synth_parens = 0;
     ctx.shape_open = 0;
     ctx.shape_fn_depth = 0;
@@ -3737,6 +3747,30 @@ static void report_syntax_error(gb_parse_ctx *ctx, int line, int column,
         memcpy(fix_text, ctx->fix.text, sizeof fix_text);
     }
     ctx->fix.set = 0;
+    /* A CONTAINER WITH EMPTY PARENTHESES, `column()`, earlier in this window:
+       read as a part, its `end column` closed the window, and whatever this
+       error is, it is that one's consequence */
+    char container_advice[400];
+    if (ctx->empty_container[0] && !basic_word && !operator_word) {
+        snprintf(container_advice, sizeof container_advice,
+                 "`%s()` at line %d has empty parentheses, which is how a part is written "
+                 "(`stretch()`), so it was read as one and its `end %s` closed the window early: "
+                 "write a container as `%s` alone, or with options, as `%s( spacing: 6 )`",
+                 ctx->empty_container, ctx->empty_container_line, ctx->empty_container,
+                 ctx->empty_container, ctx->empty_container);
+        message = container_advice;
+        /* certain: the parentheses are the whole mistake */
+        fix_set = 1;
+        fix_span = (gb_span){ ctx->empty_container_line, ctx->empty_container_parens,
+                              ctx->empty_container_line, ctx->empty_container_parens_end };
+        fix_text[0] = '\0';
+        line = ctx->empty_container_line;
+        column = 0;
+        end_line = line;
+        end_column = 0;
+        operator_word = container_advice;   /* no shape-line rewording */
+        ctx->empty_container[0] = '\0';
+    }
     const char *slice_advice = operator_word || basic_word ? NULL : syntax_error_slice(ctx, message);
     if (slice_advice) {
         message = slice_advice;
@@ -4061,6 +4095,7 @@ static int yylex(YYSTYPE *lvalp, YYLTYPE *llocp, gb_parse_ctx *ctx) {
          * head, so raising the depth as it is produced has the same effect and
          * costs nothing. It is lowered at each block's reduction. */
         ctx->window_depth++;
+        ctx->empty_container[0] = '\0';   /* a new window: an earlier one's note is not about it */
         return WINDOW_OPEN;
     case TOKEN_DATABASE_OPEN: return DATABASE_OPEN;
     case TOKEN_SQL_OPEN: return SQL_OPEN;

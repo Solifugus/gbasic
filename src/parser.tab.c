@@ -1673,30 +1673,30 @@ static const yytype_int16 yyrline[] =
     1701,  1722,  1723,  1727,  1731,  1734,  1742,  1748,  1755,  1756,
     1760,  1761,  1781,  1780,  1788,  1787,  1811,  1825,  1826,  1827,
     1828,  1841,  1846,  1853,  1859,  1864,  1871,  1884,  1887,  1890,
-    1896,  1911,  1915,  1925,  1933,  1934,  1935,  1940,  1945,  1949,
-    1954,  1959,  1973,  1988,  1993,  2004,  2019,  2024,  2030,  2031,
-    2032,  2036,  2039,  2046,  2060,  2069,  2083,  2086,  2089,  2095,
-    2096,  2100,  2101,  2105,  2111,  2112,  2113,  2114,  2119,  2134,
-    2139,  2144,  2154,  2158,  2159,  2163,  2170,  2174,  2183,  2184,
-    2188,  2189,  2193,  2197,  2204,  2207,  2210,  2219,  2229,  2232,
-    2235,  2241,  2248,  2258,  2259,  2260,  2261,  2262,  2263,  2264,
-    2265,  2266,  2267,  2268,  2276,  2277,  2281,  2282,  2288,  2289,
-    2293,  2294,  2316,  2317,  2321,  2322,  2323,  2329,  2330,  2331,
-    2335,  2336,  2337,  2341,  2342,  2343,  2347,  2348,  2355,  2359,
-    2360,  2361,  2365,  2366,  2370,  2378,  2383,  2386,  2391,  2405,
-    2406,  2407,  2408,  2409,  2410,  2411,  2412,  2413,  2414,  2418,
-    2439,  2440,  2441,  2442,  2466,  2467,  2484,  2490,  2491,  2492,
-    2493,  2494,  2495,  2496,  2497,  2498,  2502,  2503,  2507,  2512,
-    2517,  2523,  2535,  2540,  2548,  2559,  2572,  2573,  2577,  2578,
-    2582,  2583,  2587,  2588,  2602,  2606,  2611,  2612,  2613,  2614,
-    2615,  2616,  2620,  2621,  2624,  2628,  2635,  2642,  2649,  2656,
-    2671,  2678,  2687,  2688,  2692,  2693,  2694,  2695,  2696,  2697,
-    2698,  2699,  2700,  2701,  2702,  2703,  2704,  2705,  2706,  2707,
-    2708,  2709,  2710,  2711,  2712,  2713,  2714,  2715,  2716,  2717,
-    2718,  2719,  2720,  2721,  2722,  2723,  2724,  2725,  2726,  2727,
-    2728,  2729,  2730,  2731,  2732,  2733,  2734,  2735,  2736,  2737,
-    2738,  2739,  2743,  2744,  2745,  2746,  2747,  2748,  2756,  2783,
-    2802,  2803
+    1896,  1911,  1915,  1925,  1933,  1934,  1935,  1940,  1951,  1955,
+    1960,  1965,  1979,  1994,  1999,  2010,  2025,  2030,  2036,  2037,
+    2038,  2042,  2045,  2052,  2066,  2075,  2089,  2092,  2095,  2101,
+    2102,  2106,  2107,  2111,  2117,  2118,  2119,  2120,  2125,  2140,
+    2145,  2150,  2160,  2164,  2165,  2169,  2176,  2180,  2189,  2190,
+    2194,  2195,  2199,  2203,  2210,  2213,  2216,  2225,  2235,  2238,
+    2241,  2247,  2254,  2264,  2265,  2266,  2267,  2268,  2269,  2270,
+    2271,  2272,  2273,  2274,  2282,  2283,  2287,  2288,  2294,  2295,
+    2299,  2300,  2322,  2323,  2327,  2328,  2329,  2335,  2336,  2337,
+    2341,  2342,  2343,  2347,  2348,  2349,  2353,  2354,  2361,  2365,
+    2366,  2367,  2371,  2372,  2376,  2384,  2389,  2392,  2397,  2411,
+    2412,  2413,  2414,  2415,  2416,  2417,  2418,  2419,  2420,  2424,
+    2445,  2446,  2447,  2448,  2472,  2473,  2490,  2496,  2497,  2498,
+    2499,  2500,  2501,  2502,  2503,  2504,  2508,  2509,  2513,  2518,
+    2523,  2529,  2541,  2546,  2554,  2565,  2578,  2579,  2583,  2584,
+    2588,  2589,  2593,  2594,  2608,  2612,  2617,  2618,  2619,  2620,
+    2621,  2622,  2626,  2627,  2630,  2634,  2641,  2648,  2655,  2662,
+    2677,  2684,  2693,  2694,  2698,  2699,  2700,  2701,  2702,  2703,
+    2704,  2705,  2706,  2707,  2708,  2709,  2710,  2711,  2712,  2713,
+    2714,  2715,  2716,  2717,  2718,  2719,  2720,  2721,  2722,  2723,
+    2724,  2725,  2726,  2727,  2728,  2729,  2730,  2731,  2732,  2733,
+    2734,  2735,  2736,  2737,  2738,  2739,  2740,  2741,  2742,  2743,
+    2744,  2745,  2749,  2750,  2751,  2752,  2753,  2754,  2762,  2789,
+    2808,  2809
 };
 #endif
 
@@ -5850,135 +5850,141 @@ yyreduce:
   case 177: /* window_item: IDENT LPAREN RPAREN NEWLINE  */
 #line 1940 "src/parser.y"
                                   {
+        if (gb_window_word_is_container((yyvsp[-3].text)) && strlen((yyvsp[-3].text)) < sizeof ctx->empty_container) {
+            snprintf(ctx->empty_container, sizeof ctx->empty_container, "%s", (yyvsp[-3].text));
+            ctx->empty_container_line = (yylsp[-3]).first_line;
+            ctx->empty_container_parens = (yylsp[-2]).first_column;
+            ctx->empty_container_parens_end = (yylsp[-1]).last_column;
+        }
         (yyval.window_item) = ast_window_leaf((yyvsp[-3].text), NULL, ast_record_field_list_empty(),
                              (yylsp[-3]).first_line, (yylsp[-3]).first_column);
       }
-#line 5857 "src/parser.tab.c"
+#line 5863 "src/parser.tab.c"
     break;
 
   case 178: /* window_item: IDENT IDENT LPAREN record_field_list RPAREN NEWLINE  */
-#line 1945 "src/parser.y"
+#line 1951 "src/parser.y"
                                                           {
         (yyval.window_item) = ast_window_leaf((yyvsp[-5].text), (yyvsp[-4].text), (yyvsp[-2].record_field_list), (yylsp[-5]).first_line, (yylsp[-5]).first_column);
       }
-#line 5865 "src/parser.tab.c"
+#line 5871 "src/parser.tab.c"
     break;
 
   case 179: /* window_item: IDENT IDENT LPAREN RPAREN NEWLINE  */
-#line 1949 "src/parser.y"
+#line 1955 "src/parser.y"
                                         {
         (yyval.window_item) = ast_window_leaf((yyvsp[-4].text), (yyvsp[-3].text), ast_record_field_list_empty(),
                              (yylsp[-4]).first_line, (yylsp[-4]).first_column);
       }
-#line 5874 "src/parser.tab.c"
+#line 5880 "src/parser.tab.c"
     break;
 
   case 180: /* window_item: IDENT NEWLINE window_item_list END IDENT NEWLINE  */
-#line 1954 "src/parser.y"
+#line 1960 "src/parser.y"
                                                        {
         (yyval.window_item) = ast_window_container((yyvsp[-5].text), NULL, ast_record_field_list_empty(), (yyvsp[-3].window_item_list), (yyvsp[-1].text),
                                   (yylsp[-5]).first_line, (yylsp[-5]).first_column);
       }
-#line 5883 "src/parser.tab.c"
+#line 5889 "src/parser.tab.c"
     break;
 
   case 181: /* window_item: IDENT LPAREN record_field_list RPAREN NEWLINE window_item_list END IDENT NEWLINE  */
-#line 1959 "src/parser.y"
+#line 1965 "src/parser.y"
                                                                                        {
         (yyval.window_item) = ast_window_container((yyvsp[-8].text), NULL, (yyvsp[-6].record_field_list), (yyvsp[-3].window_item_list), (yyvsp[-1].text), (yylsp[-8]).first_line, (yylsp[-8]).first_column);
       }
-#line 5891 "src/parser.tab.c"
+#line 5897 "src/parser.tab.c"
     break;
 
   case 182: /* window_item: IDENT IDENT NEWLINE window_item_list END IDENT NEWLINE  */
-#line 1973 "src/parser.y"
+#line 1979 "src/parser.y"
                                                              {
         (yyval.window_item) = ast_window_named_form((yyvsp[-6].text), (yyvsp[-5].text), NULL, NULL, NULL, (yyvsp[-3].window_item_list), (yyvsp[-1].text),
                                    (yylsp[-6]).first_line, (yylsp[-6]).first_column);
       }
-#line 5900 "src/parser.tab.c"
+#line 5906 "src/parser.tab.c"
     break;
 
   case 183: /* window_item: IDENT IDENT STRING NEWLINE window_item_list END IDENT NEWLINE  */
-#line 1988 "src/parser.y"
+#line 1994 "src/parser.y"
                                                                     {
         (yyval.window_item) = ast_window_named_container((yyvsp[-7].text), (yyvsp[-6].text), (yyvsp[-5].text), (yyvsp[-3].window_item_list), (yyvsp[-1].text),
                                         (yylsp[-7]).first_line, (yylsp[-7]).first_column);
       }
-#line 5909 "src/parser.tab.c"
+#line 5915 "src/parser.tab.c"
     break;
 
   case 184: /* window_item: IDENT STRING NEWLINE window_item_list END IDENT NEWLINE  */
-#line 1993 "src/parser.y"
+#line 1999 "src/parser.y"
                                                               {
         (yyval.window_item) = ast_window_container((yyvsp[-6].text), (yyvsp[-5].text), ast_record_field_list_empty(), (yyvsp[-3].window_item_list), (yyvsp[-1].text),
                                   (yylsp[-6]).first_line, (yylsp[-6]).first_column);
       }
-#line 5918 "src/parser.tab.c"
+#line 5924 "src/parser.tab.c"
     break;
 
   case 185: /* window_item: IDENT TO IDENT IDENT NEWLINE window_item_list END IDENT NEWLINE  */
-#line 2004 "src/parser.y"
+#line 2010 "src/parser.y"
                                                                       {
         (yyval.window_item) = ast_window_form((yyvsp[-8].text), copy_const("to"), (yyvsp[-6].text), (yyvsp[-5].text), (yyvsp[-3].window_item_list), (yyvsp[-1].text),
                              (yylsp[-8]).first_line, (yylsp[-8]).first_column);
       }
-#line 5927 "src/parser.tab.c"
+#line 5933 "src/parser.tab.c"
     break;
 
   case 186: /* window_item: IDENT IDENT TO IDENT IDENT NEWLINE window_item_list END IDENT NEWLINE  */
-#line 2019 "src/parser.y"
+#line 2025 "src/parser.y"
                                                                             {
         (yyval.window_item) = ast_window_named_form((yyvsp[-9].text), (yyvsp[-8].text), copy_const("to"), (yyvsp[-6].text), (yyvsp[-5].text), (yyvsp[-3].window_item_list), (yyvsp[-1].text),
                                    (yylsp[-9]).first_line, (yylsp[-9]).first_column);
       }
-#line 5936 "src/parser.tab.c"
+#line 5942 "src/parser.tab.c"
     break;
 
   case 187: /* window_item: ON IDENT DOT IDENT NEWLINE statement_list END ON NEWLINE  */
-#line 2024 "src/parser.y"
+#line 2030 "src/parser.y"
                                                                {
         (yyval.window_item) = ast_window_handler((yyvsp[-7].text), (yyvsp[-5].text), (yyvsp[-3].stmt_list), (yylsp[-8]).first_line, (yylsp[-8]).first_column);
       }
-#line 5944 "src/parser.tab.c"
-    break;
-
-  case 188: /* server_item_list: %empty  */
-#line 2030 "src/parser.y"
-             { (yyval.server_item_list) = ast_server_item_list_empty(); }
 #line 5950 "src/parser.tab.c"
     break;
 
-  case 189: /* server_item_list: server_item_list NEWLINE  */
-#line 2031 "src/parser.y"
-                               { (yyval.server_item_list) = (yyvsp[-1].server_item_list); }
+  case 188: /* server_item_list: %empty  */
+#line 2036 "src/parser.y"
+             { (yyval.server_item_list) = ast_server_item_list_empty(); }
 #line 5956 "src/parser.tab.c"
     break;
 
-  case 190: /* server_item_list: server_item_list server_item  */
-#line 2032 "src/parser.y"
-                                   { (yyval.server_item_list) = ast_server_item_list_append((yyvsp[-1].server_item_list), (yyvsp[0].server_item)); }
+  case 189: /* server_item_list: server_item_list NEWLINE  */
+#line 2037 "src/parser.y"
+                               { (yyval.server_item_list) = (yyvsp[-1].server_item_list); }
 #line 5962 "src/parser.tab.c"
     break;
 
+  case 190: /* server_item_list: server_item_list server_item  */
+#line 2038 "src/parser.y"
+                                   { (yyval.server_item_list) = ast_server_item_list_append((yyvsp[-1].server_item_list), (yyvsp[0].server_item)); }
+#line 5968 "src/parser.tab.c"
+    break;
+
   case 191: /* server_item: IDENT server_string_list NEWLINE  */
-#line 2036 "src/parser.y"
+#line 2042 "src/parser.y"
                                        {
         (yyval.server_item) = ast_server_directive((yyvsp[-2].text), (yyvsp[-1].name_list), (yylsp[-2]).first_line, (yylsp[-2]).first_column);
       }
-#line 5970 "src/parser.tab.c"
+#line 5976 "src/parser.tab.c"
     break;
 
   case 192: /* server_item: IDENT STRING LPAREN parameter_list_opt RPAREN NEWLINE statement_list END IDENT NEWLINE  */
-#line 2039 "src/parser.y"
+#line 2045 "src/parser.y"
                                                                                              {
         (yyval.server_item) = ast_server_handler((yyvsp[-9].text), (yyvsp[-8].text), (yyvsp[-6].name_list), (yyvsp[-3].stmt_list), (yyvsp[-1].text), (yylsp[-9]).first_line, (yylsp[-9]).first_column);
       }
-#line 5978 "src/parser.tab.c"
+#line 5984 "src/parser.tab.c"
     break;
 
   case 193: /* server_item: IDENT STRING LPAREN parameter_list_opt RPAREN COLON type_lock NEWLINE statement_list END IDENT NEWLINE  */
-#line 2046 "src/parser.y"
+#line 2052 "src/parser.y"
                                                                                                              {
         char who[400];
         snprintf(who, sizeof who, "%s \"%s\"(...)", (yyvsp[-11].text), (yyvsp[-10].text));
@@ -5989,11 +5995,11 @@ yyreduce:
         (yyval.server_item) = ast_server_handler((yyvsp[-11].text), (yyvsp[-10].text), (yyvsp[-8].name_list), (yyvsp[-3].stmt_list), (yyvsp[-1].text), (yylsp[-11]).first_line, (yylsp[-11]).first_column);
         (yyval.server_item)->returns = (yyvsp[-5].type_lock);
       }
-#line 5993 "src/parser.tab.c"
+#line 5999 "src/parser.tab.c"
     break;
 
   case 194: /* server_item: IDENT STRING LPAREN parameter_list_opt RPAREN IDENT NEWLINE statement_list END IDENT NEWLINE  */
-#line 2060 "src/parser.y"
+#line 2066 "src/parser.y"
                                                                                                    {
         if (!handler_word_is_public(ctx, (yyvsp[-5].text), (yylsp[-5]).first_line, (yylsp[-5]).first_column, (yylsp[-5]).last_line,
                                     (yylsp[-5]).last_column)) {
@@ -6003,11 +6009,11 @@ yyreduce:
         (yyval.server_item) = ast_server_handler((yyvsp[-10].text), (yyvsp[-9].text), (yyvsp[-7].name_list), (yyvsp[-3].stmt_list), (yyvsp[-1].text), (yylsp[-10]).first_line, (yylsp[-10]).first_column);
         (yyval.server_item)->is_public = 1;
       }
-#line 6007 "src/parser.tab.c"
+#line 6013 "src/parser.tab.c"
     break;
 
   case 195: /* server_item: IDENT STRING LPAREN parameter_list_opt RPAREN COLON type_lock IDENT NEWLINE statement_list END IDENT NEWLINE  */
-#line 2069 "src/parser.y"
+#line 2075 "src/parser.y"
                                                                                                                    {
         char who[400];
         snprintf(who, sizeof who, "%s \"%s\"(...)", (yyvsp[-12].text), (yyvsp[-11].text));
@@ -6022,95 +6028,95 @@ yyreduce:
         (yyval.server_item)->returns = (yyvsp[-6].type_lock);
         (yyval.server_item)->is_public = 1;
       }
-#line 6026 "src/parser.tab.c"
+#line 6032 "src/parser.tab.c"
     break;
 
   case 196: /* server_item: IDENT IDENT LPAREN record_field_list RPAREN NEWLINE server_item_list END IDENT NEWLINE  */
-#line 2083 "src/parser.y"
+#line 2089 "src/parser.y"
                                                                                              {
         (yyval.server_item) = ast_server_site((yyvsp[-9].text), (yyvsp[-8].text), (yyvsp[-6].record_field_list), (yyvsp[-3].server_item_list), (yyvsp[-1].text), (yylsp[-9]).first_line, (yylsp[-9]).first_column);
       }
-#line 6034 "src/parser.tab.c"
+#line 6040 "src/parser.tab.c"
     break;
 
   case 197: /* server_item: IDENT IDENT LPAREN RPAREN NEWLINE server_item_list END IDENT NEWLINE  */
-#line 2086 "src/parser.y"
+#line 2092 "src/parser.y"
                                                                            {
         (yyval.server_item) = ast_server_site((yyvsp[-8].text), (yyvsp[-7].text), ast_record_field_list_empty(), (yyvsp[-3].server_item_list), (yyvsp[-1].text), (yylsp[-8]).first_line, (yylsp[-8]).first_column);
       }
-#line 6042 "src/parser.tab.c"
+#line 6048 "src/parser.tab.c"
     break;
 
   case 198: /* server_item: ON IDENT NEWLINE statement_list END ON NEWLINE  */
-#line 2089 "src/parser.y"
+#line 2095 "src/parser.y"
                                                      {
         (yyval.server_item) = ast_server_hook((yyvsp[-5].text), (yyvsp[-3].stmt_list), (yylsp[-6]).first_line, (yylsp[-6]).first_column);
       }
-#line 6050 "src/parser.tab.c"
-    break;
-
-  case 199: /* server_string_list: STRING  */
-#line 2095 "src/parser.y"
-             { (yyval.name_list) = ast_name_list_append(ast_name_list_empty(), (yyvsp[0].text)); }
 #line 6056 "src/parser.tab.c"
     break;
 
-  case 200: /* server_string_list: server_string_list COMMA STRING  */
-#line 2096 "src/parser.y"
-                                      { (yyval.name_list) = ast_name_list_append((yyvsp[-2].name_list), (yyvsp[0].text)); }
+  case 199: /* server_string_list: STRING  */
+#line 2101 "src/parser.y"
+             { (yyval.name_list) = ast_name_list_append(ast_name_list_empty(), (yyvsp[0].text)); }
 #line 6062 "src/parser.tab.c"
     break;
 
-  case 201: /* watch_target_path: variable_name  */
-#line 2100 "src/parser.y"
-                    { (yyval.text) = (yyvsp[0].text); }
+  case 200: /* server_string_list: server_string_list COMMA STRING  */
+#line 2102 "src/parser.y"
+                                      { (yyval.name_list) = ast_name_list_append((yyvsp[-2].name_list), (yyvsp[0].text)); }
 #line 6068 "src/parser.tab.c"
     break;
 
-  case 202: /* watch_target_path: watch_target_path DOT IDENT  */
-#line 2101 "src/parser.y"
-                                  { (yyval.text) = join_watch_path((yyvsp[-2].text), (yyvsp[0].text)); }
+  case 201: /* watch_target_path: variable_name  */
+#line 2106 "src/parser.y"
+                    { (yyval.text) = (yyvsp[0].text); }
 #line 6074 "src/parser.tab.c"
     break;
 
+  case 202: /* watch_target_path: watch_target_path DOT IDENT  */
+#line 2107 "src/parser.y"
+                                  { (yyval.text) = join_watch_path((yyvsp[-2].text), (yyvsp[0].text)); }
+#line 6080 "src/parser.tab.c"
+    break;
+
   case 203: /* without_watchers_statement: WITHOUT WATCHERS NEWLINE statement_list END WITHOUT NEWLINE  */
-#line 2105 "src/parser.y"
+#line 2111 "src/parser.y"
                                                                   {
         (yyval.stmt) = ast_without_watchers((yyvsp[-3].stmt_list));
       }
-#line 6082 "src/parser.tab.c"
-    break;
-
-  case 204: /* on_error_statement: ON ERROR_VALUE GOTO IDENT  */
-#line 2111 "src/parser.y"
-                                { (yyval.stmt) = ast_on_error_goto((yyvsp[0].text)); }
 #line 6088 "src/parser.tab.c"
     break;
 
-  case 205: /* on_error_statement: ON ERROR_VALUE GOTO NEXT  */
-#line 2112 "src/parser.y"
-                               { (yyval.stmt) = ast_on_error_goto_next(); }
+  case 204: /* on_error_statement: ON ERROR_VALUE GOTO IDENT  */
+#line 2117 "src/parser.y"
+                                { (yyval.stmt) = ast_on_error_goto((yyvsp[0].text)); }
 #line 6094 "src/parser.tab.c"
     break;
 
-  case 206: /* on_error_statement: ON ERROR_VALUE STOP  */
-#line 2113 "src/parser.y"
-                          { (yyval.stmt) = ast_on_error_stop(); }
+  case 205: /* on_error_statement: ON ERROR_VALUE GOTO NEXT  */
+#line 2118 "src/parser.y"
+                               { (yyval.stmt) = ast_on_error_goto_next(); }
 #line 6100 "src/parser.tab.c"
     break;
 
+  case 206: /* on_error_statement: ON ERROR_VALUE STOP  */
+#line 2119 "src/parser.y"
+                          { (yyval.stmt) = ast_on_error_stop(); }
+#line 6106 "src/parser.tab.c"
+    break;
+
   case 207: /* on_error_statement: ON IDENT GOTO NEXT  */
-#line 2114 "src/parser.y"
+#line 2120 "src/parser.y"
                          {
         if (!warn_channel_ok(ctx, (yyvsp[-2].text), (yylsp[-2]).first_line, (yylsp[-2]).first_column)) { GB_REFUSE; }
         free((yyvsp[-2].text));
         (yyval.stmt) = ast_on_warning(WARN_MODE_NEXT);
       }
-#line 6110 "src/parser.tab.c"
+#line 6116 "src/parser.tab.c"
     break;
 
   case 208: /* on_error_statement: ON IDENT GOTO IDENT  */
-#line 2119 "src/parser.y"
+#line 2125 "src/parser.y"
                           {
         /* A warning fires from a statement that SUCCEEDED, so a label jump
          * would mean leaving successful code on an advisory signal. Refused
@@ -6126,31 +6132,31 @@ yyreduce:
         (yyval.stmt) = NULL;   /* never used: YYERROR discards it, but bison asks every rule to set one */
         GB_REFUSE;
       }
-#line 6130 "src/parser.tab.c"
+#line 6136 "src/parser.tab.c"
     break;
 
   case 209: /* on_error_statement: ON IDENT STOP  */
-#line 2134 "src/parser.y"
+#line 2140 "src/parser.y"
                     {
         if (!warn_channel_ok(ctx, (yyvsp[-1].text), (yylsp[-1]).first_line, (yylsp[-1]).first_column)) { GB_REFUSE; }
         free((yyvsp[-1].text));
         (yyval.stmt) = ast_on_warning(WARN_MODE_STOP);
       }
-#line 6140 "src/parser.tab.c"
+#line 6146 "src/parser.tab.c"
     break;
 
   case 210: /* on_error_statement: ON IDENT PRINT  */
-#line 2139 "src/parser.y"
+#line 2145 "src/parser.y"
                      {
         if (!warn_channel_ok(ctx, (yyvsp[-1].text), (yylsp[-1]).first_line, (yylsp[-1]).first_column)) { GB_REFUSE; }
         free((yyvsp[-1].text));
         (yyval.stmt) = ast_on_warning(WARN_MODE_PRINT);
       }
-#line 6150 "src/parser.tab.c"
+#line 6156 "src/parser.tab.c"
     break;
 
   case 211: /* on_error_statement: ON IDENT IDENT  */
-#line 2144 "src/parser.y"
+#line 2150 "src/parser.y"
                      {
         if (!warn_channel_ok(ctx, (yyvsp[-1].text), (yylsp[-1]).first_line, (yylsp[-1]).first_column)) { GB_REFUSE; }
         int mode = warn_mode_word(ctx, (yyvsp[0].text), (yylsp[0]).first_line, (yylsp[0]).first_column);
@@ -6158,113 +6164,113 @@ yyreduce:
         free((yyvsp[-1].text)); free((yyvsp[0].text));
         (yyval.stmt) = ast_on_warning(mode);
       }
-#line 6162 "src/parser.tab.c"
-    break;
-
-  case 212: /* error_statement: ERROR_VALUE expression  */
-#line 2154 "src/parser.y"
-                             { (yyval.stmt) = ast_error((yyvsp[0].expr)); }
 #line 6168 "src/parser.tab.c"
     break;
 
-  case 213: /* return_statement: RETURN  */
-#line 2158 "src/parser.y"
-             { (yyval.stmt) = ast_return(NULL); }
+  case 212: /* error_statement: ERROR_VALUE expression  */
+#line 2160 "src/parser.y"
+                             { (yyval.stmt) = ast_error((yyvsp[0].expr)); }
 #line 6174 "src/parser.tab.c"
     break;
 
-  case 214: /* return_statement: RETURN expression  */
-#line 2159 "src/parser.y"
-                        { (yyval.stmt) = ast_return((yyvsp[0].expr)); }
+  case 213: /* return_statement: RETURN  */
+#line 2164 "src/parser.y"
+             { (yyval.stmt) = ast_return(NULL); }
 #line 6180 "src/parser.tab.c"
     break;
 
-  case 215: /* label_statement: variable_name COLON  */
-#line 2163 "src/parser.y"
-                          { (yyval.stmt) = ast_label((yyvsp[-1].text)); }
+  case 214: /* return_statement: RETURN expression  */
+#line 2165 "src/parser.y"
+                        { (yyval.stmt) = ast_return((yyvsp[0].expr)); }
 #line 6186 "src/parser.tab.c"
     break;
 
-  case 216: /* goto_statement: GOTO variable_name  */
-#line 2170 "src/parser.y"
-                         { (yyval.stmt) = ast_goto((yyvsp[0].text)); }
+  case 215: /* label_statement: variable_name COLON  */
+#line 2169 "src/parser.y"
+                          { (yyval.stmt) = ast_label((yyvsp[-1].text)); }
 #line 6192 "src/parser.tab.c"
     break;
 
-  case 217: /* gosub_statement: GOSUB variable_name  */
-#line 2174 "src/parser.y"
-                          { (yyval.stmt) = ast_gosub((yyvsp[0].text)); }
+  case 216: /* goto_statement: GOTO variable_name  */
+#line 2176 "src/parser.y"
+                         { (yyval.stmt) = ast_goto((yyvsp[0].text)); }
 #line 6198 "src/parser.tab.c"
     break;
 
-  case 218: /* break_statement: BREAK  */
-#line 2183 "src/parser.y"
-            { (yyval.stmt) = ast_break(NULL); }
+  case 217: /* gosub_statement: GOSUB variable_name  */
+#line 2180 "src/parser.y"
+                          { (yyval.stmt) = ast_gosub((yyvsp[0].text)); }
 #line 6204 "src/parser.tab.c"
     break;
 
-  case 219: /* break_statement: BREAK IDENT  */
-#line 2184 "src/parser.y"
-                  { (yyval.stmt) = ast_break((yyvsp[0].text)); }
+  case 218: /* break_statement: BREAK  */
+#line 2189 "src/parser.y"
+            { (yyval.stmt) = ast_break(NULL); }
 #line 6210 "src/parser.tab.c"
     break;
 
-  case 220: /* continue_statement: CONTINUE  */
-#line 2188 "src/parser.y"
-               { (yyval.stmt) = ast_continue(NULL); }
+  case 219: /* break_statement: BREAK IDENT  */
+#line 2190 "src/parser.y"
+                  { (yyval.stmt) = ast_break((yyvsp[0].text)); }
 #line 6216 "src/parser.tab.c"
     break;
 
-  case 221: /* continue_statement: CONTINUE IDENT  */
-#line 2189 "src/parser.y"
-                     { (yyval.stmt) = ast_continue((yyvsp[0].text)); }
+  case 220: /* continue_statement: CONTINUE  */
+#line 2194 "src/parser.y"
+               { (yyval.stmt) = ast_continue(NULL); }
 #line 6222 "src/parser.tab.c"
     break;
 
+  case 221: /* continue_statement: CONTINUE IDENT  */
+#line 2195 "src/parser.y"
+                     { (yyval.stmt) = ast_continue((yyvsp[0].text)); }
+#line 6228 "src/parser.tab.c"
+    break;
+
   case 222: /* if_statement: IF expression THEN NEWLINE statement_list if_block_tail  */
-#line 2193 "src/parser.y"
+#line 2199 "src/parser.y"
                                                               {
         (yyval.stmt) = ast_if((yyvsp[-4].expr), (yyvsp[-1].stmt_list));
         (yyval.stmt)->as.if_stmt.else_body = (yyvsp[0].stmt_list);
       }
-#line 6231 "src/parser.tab.c"
+#line 6237 "src/parser.tab.c"
     break;
 
   case 223: /* if_statement: IF expression THEN inline_statement NEWLINE if_inline_tail  */
-#line 2197 "src/parser.y"
+#line 2203 "src/parser.y"
                                                                  {
         (yyval.stmt) = ast_if((yyvsp[-4].expr), ast_stmt_list_append(ast_stmt_list_empty(), (yyvsp[-2].stmt)));
         (yyval.stmt)->as.if_stmt.else_body = (yyvsp[0].stmt_list);
       }
-#line 6240 "src/parser.tab.c"
+#line 6246 "src/parser.tab.c"
     break;
 
   case 224: /* if_block_tail: END IF NEWLINE  */
-#line 2204 "src/parser.y"
+#line 2210 "src/parser.y"
                      {
         (yyval.stmt_list) = ast_stmt_list_empty();
       }
-#line 6248 "src/parser.tab.c"
+#line 6254 "src/parser.tab.c"
     break;
 
   case 225: /* if_block_tail: ELSE inline_statement NEWLINE  */
-#line 2207 "src/parser.y"
+#line 2213 "src/parser.y"
                                     {
         (yyval.stmt_list) = ast_stmt_list_append(ast_stmt_list_empty(), (yyvsp[-1].stmt));
       }
-#line 6256 "src/parser.tab.c"
+#line 6262 "src/parser.tab.c"
     break;
 
   case 226: /* if_block_tail: ELSE NEWLINE statement_list END IF NEWLINE  */
-#line 2210 "src/parser.y"
+#line 2216 "src/parser.y"
                                                  {
         (yyval.stmt_list) = (yyvsp[-3].stmt_list);
       }
-#line 6264 "src/parser.tab.c"
+#line 6270 "src/parser.tab.c"
     break;
 
   case 227: /* if_block_tail: ELSE IF expression THEN NEWLINE statement_list if_block_tail  */
-#line 2219 "src/parser.y"
+#line 2225 "src/parser.y"
                                                                    {
         AstStmt *inner = ast_if((yyvsp[-4].expr), (yyvsp[-1].stmt_list));
         inner->as.if_stmt.else_body = (yyvsp[0].stmt_list);
@@ -6272,35 +6278,35 @@ yyreduce:
                  ast_stmt_span(inner, (yylsp[-5]).first_line, (yylsp[-5]).first_column,
                                       (yylsp[-5]).last_line, (yylsp[-5]).last_column));
       }
-#line 6276 "src/parser.tab.c"
+#line 6282 "src/parser.tab.c"
     break;
 
   case 228: /* if_inline_tail: %empty  */
-#line 2229 "src/parser.y"
+#line 2235 "src/parser.y"
                                    {
         (yyval.stmt_list) = ast_stmt_list_empty();
       }
-#line 6284 "src/parser.tab.c"
+#line 6290 "src/parser.tab.c"
     break;
 
   case 229: /* if_inline_tail: ELSE inline_statement NEWLINE  */
-#line 2232 "src/parser.y"
+#line 2238 "src/parser.y"
                                     {
         (yyval.stmt_list) = ast_stmt_list_append(ast_stmt_list_empty(), (yyvsp[-1].stmt));
       }
-#line 6292 "src/parser.tab.c"
+#line 6298 "src/parser.tab.c"
     break;
 
   case 230: /* if_inline_tail: ELSE NEWLINE statement_list END IF NEWLINE  */
-#line 2235 "src/parser.y"
+#line 2241 "src/parser.y"
                                                  {
         (yyval.stmt_list) = (yyvsp[-3].stmt_list);
       }
-#line 6300 "src/parser.tab.c"
+#line 6306 "src/parser.tab.c"
     break;
 
   case 231: /* if_inline_tail: ELSE IF expression THEN inline_statement NEWLINE if_inline_tail  */
-#line 2241 "src/parser.y"
+#line 2247 "src/parser.y"
                                                                       {
         AstStmt *inner = ast_if((yyvsp[-4].expr), ast_stmt_list_append(ast_stmt_list_empty(), (yyvsp[-2].stmt)));
         inner->as.if_stmt.else_body = (yyvsp[0].stmt_list);
@@ -6308,11 +6314,11 @@ yyreduce:
                  ast_stmt_span(inner, (yylsp[-5]).first_line, (yylsp[-5]).first_column,
                                       (yylsp[-5]).last_line, (yylsp[-5]).last_column));
       }
-#line 6312 "src/parser.tab.c"
+#line 6318 "src/parser.tab.c"
     break;
 
   case 232: /* if_inline_tail: ELSE IF expression THEN NEWLINE statement_list if_block_tail  */
-#line 2248 "src/parser.y"
+#line 2254 "src/parser.y"
                                                                    {
         AstStmt *inner = ast_if((yyvsp[-4].expr), (yyvsp[-1].stmt_list));
         inner->as.if_stmt.else_body = (yyvsp[0].stmt_list);
@@ -6320,264 +6326,264 @@ yyreduce:
                  ast_stmt_span(inner, (yylsp[-5]).first_line, (yylsp[-5]).first_column,
                                       (yylsp[-5]).last_line, (yylsp[-5]).last_column));
       }
-#line 6324 "src/parser.tab.c"
-    break;
-
-  case 233: /* inline_statement: assignment  */
-#line 2258 "src/parser.y"
-                 { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
 #line 6330 "src/parser.tab.c"
     break;
 
-  case 234: /* inline_statement: print_statement  */
-#line 2259 "src/parser.y"
-                      { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
+  case 233: /* inline_statement: assignment  */
+#line 2264 "src/parser.y"
+                 { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
 #line 6336 "src/parser.tab.c"
     break;
 
-  case 235: /* inline_statement: call_statement  */
-#line 2260 "src/parser.y"
-                     { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
+  case 234: /* inline_statement: print_statement  */
+#line 2265 "src/parser.y"
+                      { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
 #line 6342 "src/parser.tab.c"
     break;
 
-  case 236: /* inline_statement: use_statement  */
-#line 2261 "src/parser.y"
-                    { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
+  case 235: /* inline_statement: call_statement  */
+#line 2266 "src/parser.y"
+                     { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
 #line 6348 "src/parser.tab.c"
     break;
 
-  case 237: /* inline_statement: on_error_statement  */
-#line 2262 "src/parser.y"
-                         { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
+  case 236: /* inline_statement: use_statement  */
+#line 2267 "src/parser.y"
+                    { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
 #line 6354 "src/parser.tab.c"
     break;
 
-  case 238: /* inline_statement: error_statement  */
-#line 2263 "src/parser.y"
-                      { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
+  case 237: /* inline_statement: on_error_statement  */
+#line 2268 "src/parser.y"
+                         { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
 #line 6360 "src/parser.tab.c"
     break;
 
-  case 239: /* inline_statement: return_statement  */
-#line 2264 "src/parser.y"
-                       { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
+  case 238: /* inline_statement: error_statement  */
+#line 2269 "src/parser.y"
+                      { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
 #line 6366 "src/parser.tab.c"
     break;
 
-  case 240: /* inline_statement: goto_statement  */
-#line 2265 "src/parser.y"
-                     { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
+  case 239: /* inline_statement: return_statement  */
+#line 2270 "src/parser.y"
+                       { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
 #line 6372 "src/parser.tab.c"
     break;
 
-  case 241: /* inline_statement: gosub_statement  */
-#line 2266 "src/parser.y"
-                      { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
+  case 240: /* inline_statement: goto_statement  */
+#line 2271 "src/parser.y"
+                     { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
 #line 6378 "src/parser.tab.c"
     break;
 
-  case 242: /* inline_statement: break_statement  */
-#line 2267 "src/parser.y"
+  case 241: /* inline_statement: gosub_statement  */
+#line 2272 "src/parser.y"
                       { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
 #line 6384 "src/parser.tab.c"
     break;
 
-  case 243: /* inline_statement: continue_statement  */
-#line 2268 "src/parser.y"
-                         { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
+  case 242: /* inline_statement: break_statement  */
+#line 2273 "src/parser.y"
+                      { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
 #line 6390 "src/parser.tab.c"
     break;
 
-  case 244: /* expression: conditional_expression  */
-#line 2276 "src/parser.y"
-                             { (yyval.expr) = (yyvsp[0].expr); }
+  case 243: /* inline_statement: continue_statement  */
+#line 2274 "src/parser.y"
+                         { (yyval.stmt) = ast_stmt_span((yyvsp[0].stmt), (yylsp[0]).first_line, (yylsp[0]).first_column, (yylsp[0]).last_line, (yylsp[0]).last_column); }
 #line 6396 "src/parser.tab.c"
     break;
 
-  case 245: /* expression: TRY expression  */
-#line 2277 "src/parser.y"
-                     { (yyval.expr) = expr_at(ast_unary(copy_const("try"), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+  case 244: /* expression: conditional_expression  */
+#line 2282 "src/parser.y"
+                             { (yyval.expr) = (yyvsp[0].expr); }
 #line 6402 "src/parser.tab.c"
     break;
 
-  case 246: /* conditional_expression: or_expression  */
-#line 2281 "src/parser.y"
-                    { (yyval.expr) = (yyvsp[0].expr); }
+  case 245: /* expression: TRY expression  */
+#line 2283 "src/parser.y"
+                     { (yyval.expr) = expr_at(ast_unary(copy_const("try"), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6408 "src/parser.tab.c"
     break;
 
+  case 246: /* conditional_expression: or_expression  */
+#line 2287 "src/parser.y"
+                    { (yyval.expr) = (yyvsp[0].expr); }
+#line 6414 "src/parser.tab.c"
+    break;
+
   case 247: /* conditional_expression: or_expression IF or_expression ELSE conditional_expression  */
-#line 2282 "src/parser.y"
+#line 2288 "src/parser.y"
                                                                  {
         (yyval.expr) = expr_at(ast_conditional((yyvsp[-2].expr), (yyvsp[-4].expr), (yyvsp[0].expr)), (yylsp[-3]).first_line, (yylsp[-3]).first_column);
       }
-#line 6416 "src/parser.tab.c"
-    break;
-
-  case 248: /* or_expression: and_expression  */
-#line 2288 "src/parser.y"
-                     { (yyval.expr) = (yyvsp[0].expr); }
 #line 6422 "src/parser.tab.c"
     break;
 
-  case 249: /* or_expression: or_expression OR and_expression  */
-#line 2289 "src/parser.y"
-                                      { (yyval.expr) = expr_at(ast_binary(copy_const("or"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+  case 248: /* or_expression: and_expression  */
+#line 2294 "src/parser.y"
+                     { (yyval.expr) = (yyvsp[0].expr); }
 #line 6428 "src/parser.tab.c"
     break;
 
-  case 250: /* and_expression: not_expression  */
-#line 2293 "src/parser.y"
-                     { (yyval.expr) = (yyvsp[0].expr); }
+  case 249: /* or_expression: or_expression OR and_expression  */
+#line 2295 "src/parser.y"
+                                      { (yyval.expr) = expr_at(ast_binary(copy_const("or"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6434 "src/parser.tab.c"
     break;
 
-  case 251: /* and_expression: and_expression AND not_expression  */
-#line 2294 "src/parser.y"
-                                        { (yyval.expr) = expr_at(ast_binary(copy_const("and"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+  case 250: /* and_expression: not_expression  */
+#line 2299 "src/parser.y"
+                     { (yyval.expr) = (yyvsp[0].expr); }
 #line 6440 "src/parser.tab.c"
     break;
 
-  case 252: /* not_expression: comparison_expression  */
-#line 2316 "src/parser.y"
-                            { (yyval.expr) = (yyvsp[0].expr); }
+  case 251: /* and_expression: and_expression AND not_expression  */
+#line 2300 "src/parser.y"
+                                        { (yyval.expr) = expr_at(ast_binary(copy_const("and"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6446 "src/parser.tab.c"
     break;
 
-  case 253: /* not_expression: NOT not_expression  */
-#line 2317 "src/parser.y"
-                         { (yyval.expr) = expr_at(ast_unary(copy_const("not"), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+  case 252: /* not_expression: comparison_expression  */
+#line 2322 "src/parser.y"
+                            { (yyval.expr) = (yyvsp[0].expr); }
 #line 6452 "src/parser.tab.c"
     break;
 
-  case 254: /* comparison_expression: set_expression  */
-#line 2321 "src/parser.y"
-                     { (yyval.expr) = (yyvsp[0].expr); }
+  case 253: /* not_expression: NOT not_expression  */
+#line 2323 "src/parser.y"
+                         { (yyval.expr) = expr_at(ast_unary(copy_const("not"), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6458 "src/parser.tab.c"
     break;
 
-  case 255: /* comparison_expression: set_expression comparison_operator set_expression  */
-#line 2322 "src/parser.y"
-                                                        { (yyval.expr) = expr_at(ast_binary((yyvsp[-1].text), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+  case 254: /* comparison_expression: set_expression  */
+#line 2327 "src/parser.y"
+                     { (yyval.expr) = (yyvsp[0].expr); }
 #line 6464 "src/parser.tab.c"
     break;
 
+  case 255: /* comparison_expression: set_expression comparison_operator set_expression  */
+#line 2328 "src/parser.y"
+                                                        { (yyval.expr) = expr_at(ast_binary((yyvsp[-1].text), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+#line 6470 "src/parser.tab.c"
+    break;
+
   case 256: /* comparison_expression: set_expression comparison_lens comparison_operator set_expression  */
-#line 2323 "src/parser.y"
+#line 2329 "src/parser.y"
                                                                         {
         (yyval.expr) = expr_at(ast_binary((yyvsp[-1].text), (yyvsp[-2].modifier), (yyvsp[-3].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column);
       }
-#line 6472 "src/parser.tab.c"
-    break;
-
-  case 257: /* set_expression: additive_expression  */
-#line 2329 "src/parser.y"
-                          { (yyval.expr) = (yyvsp[0].expr); }
 #line 6478 "src/parser.tab.c"
     break;
 
-  case 258: /* set_expression: set_expression EXCLUDING additive_expression  */
-#line 2330 "src/parser.y"
-                                                   { (yyval.expr) = expr_at(ast_binary(copy_const("excluding"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+  case 257: /* set_expression: additive_expression  */
+#line 2335 "src/parser.y"
+                          { (yyval.expr) = (yyvsp[0].expr); }
 #line 6484 "src/parser.tab.c"
     break;
 
-  case 259: /* set_expression: set_expression INTERSECTING additive_expression  */
-#line 2331 "src/parser.y"
-                                                      { (yyval.expr) = expr_at(ast_binary(copy_const("intersecting"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+  case 258: /* set_expression: set_expression EXCLUDING additive_expression  */
+#line 2336 "src/parser.y"
+                                                   { (yyval.expr) = expr_at(ast_binary(copy_const("excluding"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6490 "src/parser.tab.c"
     break;
 
-  case 260: /* additive_expression: multiplicative_expression  */
-#line 2335 "src/parser.y"
-                                { (yyval.expr) = (yyvsp[0].expr); }
+  case 259: /* set_expression: set_expression INTERSECTING additive_expression  */
+#line 2337 "src/parser.y"
+                                                      { (yyval.expr) = expr_at(ast_binary(copy_const("intersecting"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6496 "src/parser.tab.c"
     break;
 
-  case 261: /* additive_expression: additive_expression PLUS multiplicative_expression  */
-#line 2336 "src/parser.y"
-                                                         { (yyval.expr) = expr_at(ast_binary(copy_const("+"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+  case 260: /* additive_expression: multiplicative_expression  */
+#line 2341 "src/parser.y"
+                                { (yyval.expr) = (yyvsp[0].expr); }
 #line 6502 "src/parser.tab.c"
     break;
 
-  case 262: /* additive_expression: additive_expression MINUS multiplicative_expression  */
-#line 2337 "src/parser.y"
-                                                          { (yyval.expr) = expr_at(ast_binary(copy_const("-"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+  case 261: /* additive_expression: additive_expression PLUS multiplicative_expression  */
+#line 2342 "src/parser.y"
+                                                         { (yyval.expr) = expr_at(ast_binary(copy_const("+"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6508 "src/parser.tab.c"
     break;
 
-  case 263: /* multiplicative_expression: unary_expression  */
-#line 2341 "src/parser.y"
-                       { (yyval.expr) = (yyvsp[0].expr); }
+  case 262: /* additive_expression: additive_expression MINUS multiplicative_expression  */
+#line 2343 "src/parser.y"
+                                                          { (yyval.expr) = expr_at(ast_binary(copy_const("-"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6514 "src/parser.tab.c"
     break;
 
-  case 264: /* multiplicative_expression: multiplicative_expression STAR unary_expression  */
-#line 2342 "src/parser.y"
-                                                      { (yyval.expr) = expr_at(ast_binary(copy_const("*"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+  case 263: /* multiplicative_expression: unary_expression  */
+#line 2347 "src/parser.y"
+                       { (yyval.expr) = (yyvsp[0].expr); }
 #line 6520 "src/parser.tab.c"
     break;
 
-  case 265: /* multiplicative_expression: multiplicative_expression SLASH unary_expression  */
-#line 2343 "src/parser.y"
-                                                       { (yyval.expr) = expr_at(ast_binary(copy_const("/"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+  case 264: /* multiplicative_expression: multiplicative_expression STAR unary_expression  */
+#line 2348 "src/parser.y"
+                                                      { (yyval.expr) = expr_at(ast_binary(copy_const("*"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6526 "src/parser.tab.c"
     break;
 
-  case 266: /* unary_expression: postfix_expression  */
-#line 2347 "src/parser.y"
-                         { (yyval.expr) = (yyvsp[0].expr); }
+  case 265: /* multiplicative_expression: multiplicative_expression SLASH unary_expression  */
+#line 2349 "src/parser.y"
+                                                       { (yyval.expr) = expr_at(ast_binary(copy_const("/"), ast_modifier_none(), (yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6532 "src/parser.tab.c"
     break;
 
-  case 267: /* unary_expression: MINUS unary_expression  */
-#line 2348 "src/parser.y"
-                             { (yyval.expr) = expr_at(ast_unary(copy_const("-"), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+  case 266: /* unary_expression: postfix_expression  */
+#line 2353 "src/parser.y"
+                         { (yyval.expr) = (yyvsp[0].expr); }
 #line 6538 "src/parser.tab.c"
     break;
 
+  case 267: /* unary_expression: MINUS unary_expression  */
+#line 2354 "src/parser.y"
+                             { (yyval.expr) = expr_at(ast_unary(copy_const("-"), (yyvsp[0].expr)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+#line 6544 "src/parser.tab.c"
+    break;
+
   case 268: /* unary_expression: MODIFIER_PREFIX unary_expression  */
-#line 2355 "src/parser.y"
+#line 2361 "src/parser.y"
                                        {
         (yyval.expr) = expr_at(ast_modifier_apply(parse_modifier_use((yyvsp[-1].text)), (yyvsp[0].expr)),
                      (yylsp[-1]).first_line, (yylsp[-1]).first_column);
       }
-#line 6547 "src/parser.tab.c"
-    break;
-
-  case 269: /* unary_expression: NEW postfix_expression  */
-#line 2359 "src/parser.y"
-                             { (yyval.expr) = expr_at(ast_new((yyvsp[0].expr), NULL), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6553 "src/parser.tab.c"
     break;
 
-  case 270: /* unary_expression: NEW postfix_expression WITH record_literal  */
-#line 2360 "src/parser.y"
-                                                 { (yyval.expr) = expr_at(ast_new((yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-3]).first_line, (yylsp[-3]).first_column); }
+  case 269: /* unary_expression: NEW postfix_expression  */
+#line 2365 "src/parser.y"
+                             { (yyval.expr) = expr_at(ast_new((yyvsp[0].expr), NULL), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6559 "src/parser.tab.c"
     break;
 
-  case 271: /* unary_expression: SPAWN IDENT LPAREN argument_list_opt RPAREN  */
-#line 2361 "src/parser.y"
-                                                  { (yyval.expr) = expr_at(ast_spawn((yyvsp[-3].text), (yyvsp[-1].expr_list)), (yylsp[-4]).first_line, (yylsp[-4]).first_column); }
+  case 270: /* unary_expression: NEW postfix_expression WITH record_literal  */
+#line 2366 "src/parser.y"
+                                                 { (yyval.expr) = expr_at(ast_new((yyvsp[-2].expr), (yyvsp[0].expr)), (yylsp[-3]).first_line, (yylsp[-3]).first_column); }
 #line 6565 "src/parser.tab.c"
     break;
 
-  case 272: /* postfix_expression: primary  */
-#line 2365 "src/parser.y"
-              { (yyval.expr) = (yyvsp[0].expr); }
+  case 271: /* unary_expression: SPAWN IDENT LPAREN argument_list_opt RPAREN  */
+#line 2367 "src/parser.y"
+                                                  { (yyval.expr) = expr_at(ast_spawn((yyvsp[-3].text), (yyvsp[-1].expr_list)), (yylsp[-4]).first_line, (yylsp[-4]).first_column); }
 #line 6571 "src/parser.tab.c"
     break;
 
-  case 273: /* postfix_expression: postfix_expression LBRACKET expression RBRACKET  */
-#line 2366 "src/parser.y"
-                                                      { (yyval.expr) = expr_at(ast_index((yyvsp[-3].expr), (yyvsp[-1].expr)), (yylsp[-2]).first_line, (yylsp[-2]).first_column); }
+  case 272: /* postfix_expression: primary  */
+#line 2371 "src/parser.y"
+              { (yyval.expr) = (yyvsp[0].expr); }
 #line 6577 "src/parser.tab.c"
     break;
 
+  case 273: /* postfix_expression: postfix_expression LBRACKET expression RBRACKET  */
+#line 2372 "src/parser.y"
+                                                      { (yyval.expr) = expr_at(ast_index((yyvsp[-3].expr), (yyvsp[-1].expr)), (yylsp[-2]).first_line, (yylsp[-2]).first_column); }
+#line 6583 "src/parser.tab.c"
+    break;
+
   case 274: /* postfix_expression: postfix_expression LBRACKET expression COMMA argument_list RBRACKET  */
-#line 2370 "src/parser.y"
+#line 2376 "src/parser.y"
                                                                           {
         AstExprList items = ast_expr_list_append(ast_expr_list_empty(), (yyvsp[-3].expr));
         for (size_t i = 0; i < (yyvsp[-1].expr_list).count; i++) {
@@ -6586,35 +6592,35 @@ yyreduce:
         free((yyvsp[-1].expr_list).items);
         (yyval.expr) = expr_at(ast_index_list((yyvsp[-5].expr), items), (yylsp[-4]).first_line, (yylsp[-4]).first_column);
       }
-#line 6590 "src/parser.tab.c"
-    break;
-
-  case 275: /* postfix_expression: postfix_expression DOT dot_field_name  */
-#line 2378 "src/parser.y"
-                                            { (yyval.expr) = expr_at(ast_field((yyvsp[-2].expr), (yyvsp[0].text)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6596 "src/parser.tab.c"
     break;
 
+  case 275: /* postfix_expression: postfix_expression DOT dot_field_name  */
+#line 2384 "src/parser.y"
+                                            { (yyval.expr) = expr_at(ast_field((yyvsp[-2].expr), (yyvsp[0].text)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
+#line 6602 "src/parser.tab.c"
+    break;
+
   case 276: /* postfix_expression: postfix_expression PATH_LBRACE projection_names RBRACE  */
-#line 2383 "src/parser.y"
+#line 2389 "src/parser.y"
                                                              {
         (yyval.expr) = expr_at(ast_project((yyvsp[-3].expr), (yyvsp[-1].name_list)), (yylsp[-2]).first_line, (yylsp[-2]).first_column);
       }
-#line 6604 "src/parser.tab.c"
+#line 6610 "src/parser.tab.c"
     break;
 
   case 277: /* postfix_expression: postfix_expression DOT IDENT LPAREN argument_list_opt RPAREN  */
-#line 2386 "src/parser.y"
+#line 2392 "src/parser.y"
                                                                    {
         /* Method call on an expression receiver where the method name is a bare
          * IDENT (the receiver ends in ) or ], e.g. make().show(), a[0].show()). */
         (yyval.expr) = expr_at(ast_method_call((yyvsp[-5].expr), (yyvsp[-3].text), (yyvsp[-1].expr_list)), (yylsp[-4]).first_line, (yylsp[-4]).first_column);
       }
-#line 6614 "src/parser.tab.c"
+#line 6620 "src/parser.tab.c"
     break;
 
   case 278: /* postfix_expression: postfix_expression DOT QUALIFIED_IDENT LPAREN argument_list_opt RPAREN  */
-#line 2391 "src/parser.y"
+#line 2397 "src/parser.y"
                                                                              {
         /* Method call on an expression receiver where the lexer folded the final
          * `field.method(` into one QUALIFIED_IDENT (e.g. a.b.method(): the
@@ -6626,71 +6632,71 @@ yyreduce:
         AstExpr *recv = expr_at(ast_field((yyvsp[-5].expr), field), (yylsp[-4]).first_line, (yylsp[-4]).first_column);
         (yyval.expr) = expr_at(ast_method_call(recv, method, (yyvsp[-1].expr_list)), (yylsp[-4]).first_line, (yylsp[-4]).first_column);
       }
-#line 6630 "src/parser.tab.c"
-    break;
-
-  case 279: /* comparison_operator: OP_EQ  */
-#line 2405 "src/parser.y"
-            { (yyval.text) = copy_const("="); }
 #line 6636 "src/parser.tab.c"
     break;
 
-  case 280: /* comparison_operator: OP_NE  */
-#line 2406 "src/parser.y"
-            { (yyval.text) = copy_const("!="); }
+  case 279: /* comparison_operator: OP_EQ  */
+#line 2411 "src/parser.y"
+            { (yyval.text) = copy_const("="); }
 #line 6642 "src/parser.tab.c"
     break;
 
-  case 281: /* comparison_operator: OP_GT  */
-#line 2407 "src/parser.y"
-            { (yyval.text) = copy_const(">"); }
+  case 280: /* comparison_operator: OP_NE  */
+#line 2412 "src/parser.y"
+            { (yyval.text) = copy_const("!="); }
 #line 6648 "src/parser.tab.c"
     break;
 
-  case 282: /* comparison_operator: OP_LT  */
-#line 2408 "src/parser.y"
-            { (yyval.text) = copy_const("<"); }
+  case 281: /* comparison_operator: OP_GT  */
+#line 2413 "src/parser.y"
+            { (yyval.text) = copy_const(">"); }
 #line 6654 "src/parser.tab.c"
     break;
 
-  case 283: /* comparison_operator: OP_GE  */
-#line 2409 "src/parser.y"
-            { (yyval.text) = copy_const(">="); }
+  case 282: /* comparison_operator: OP_LT  */
+#line 2414 "src/parser.y"
+            { (yyval.text) = copy_const("<"); }
 #line 6660 "src/parser.tab.c"
     break;
 
-  case 284: /* comparison_operator: OP_LE  */
-#line 2410 "src/parser.y"
-            { (yyval.text) = copy_const("<="); }
+  case 283: /* comparison_operator: OP_GE  */
+#line 2415 "src/parser.y"
+            { (yyval.text) = copy_const(">="); }
 #line 6666 "src/parser.tab.c"
     break;
 
-  case 285: /* comparison_operator: OP_NGT  */
-#line 2411 "src/parser.y"
-             { (yyval.text) = copy_const("!>"); }
+  case 284: /* comparison_operator: OP_LE  */
+#line 2416 "src/parser.y"
+            { (yyval.text) = copy_const("<="); }
 #line 6672 "src/parser.tab.c"
     break;
 
-  case 286: /* comparison_operator: OP_NLT  */
-#line 2412 "src/parser.y"
-             { (yyval.text) = copy_const("!<"); }
+  case 285: /* comparison_operator: OP_NGT  */
+#line 2417 "src/parser.y"
+             { (yyval.text) = copy_const("!>"); }
 #line 6678 "src/parser.tab.c"
     break;
 
-  case 287: /* comparison_operator: OP_NGE  */
-#line 2413 "src/parser.y"
-             { (yyval.text) = copy_const("!>="); }
+  case 286: /* comparison_operator: OP_NLT  */
+#line 2418 "src/parser.y"
+             { (yyval.text) = copy_const("!<"); }
 #line 6684 "src/parser.tab.c"
     break;
 
-  case 288: /* comparison_operator: OP_NLE  */
-#line 2414 "src/parser.y"
-             { (yyval.text) = copy_const("!<="); }
+  case 287: /* comparison_operator: OP_NGE  */
+#line 2419 "src/parser.y"
+             { (yyval.text) = copy_const("!>="); }
 #line 6690 "src/parser.tab.c"
     break;
 
+  case 288: /* comparison_operator: OP_NLE  */
+#line 2420 "src/parser.y"
+             { (yyval.text) = copy_const("!<="); }
+#line 6696 "src/parser.tab.c"
+    break;
+
   case 289: /* primary: MODIFIER_VALUE  */
-#line 2418 "src/parser.y"
+#line 2424 "src/parser.y"
                      {
         /* A DECLARATION IS NOT AN EXPRESSION CONTEXT, which is the line the
          * `server` block's literal-only head already draws. `type: {USD}`
@@ -6709,29 +6715,29 @@ yyreduce:
         }
         (yyval.expr) = expr_at(ast_string((yyvsp[0].text)), (yylsp[0]).first_line, (yylsp[0]).first_column);
       }
-#line 6713 "src/parser.tab.c"
-    break;
-
-  case 290: /* primary: DOT dot_field_name  */
-#line 2439 "src/parser.y"
-                         { (yyval.expr) = expr_at(ast_column((yyvsp[0].text)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6719 "src/parser.tab.c"
     break;
 
-  case 291: /* primary: NUMBER  */
-#line 2440 "src/parser.y"
-             { (yyval.expr) = expr_at(ast_number((yyvsp[0].numlit).value, (yyvsp[0].numlit).exact, (yyvsp[0].numlit).is_exact, (yyvsp[0].numlit).scale), (yylsp[0]).first_line, (yylsp[0]).first_column); }
+  case 290: /* primary: DOT dot_field_name  */
+#line 2445 "src/parser.y"
+                         { (yyval.expr) = expr_at(ast_column((yyvsp[0].text)), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 6725 "src/parser.tab.c"
     break;
 
-  case 292: /* primary: WATCHERS LPAREN RPAREN  */
-#line 2441 "src/parser.y"
-                             { (yyval.expr) = expr_at(ast_call(copy_const("watchers"), ast_expr_list_empty()), (yylsp[-2]).first_line, (yylsp[-2]).first_column); }
+  case 291: /* primary: NUMBER  */
+#line 2446 "src/parser.y"
+             { (yyval.expr) = expr_at(ast_number((yyvsp[0].numlit).value, (yyvsp[0].numlit).exact, (yyvsp[0].numlit).is_exact, (yyvsp[0].numlit).scale), (yylsp[0]).first_line, (yylsp[0]).first_column); }
 #line 6731 "src/parser.tab.c"
     break;
 
+  case 292: /* primary: WATCHERS LPAREN RPAREN  */
+#line 2447 "src/parser.y"
+                             { (yyval.expr) = expr_at(ast_call(copy_const("watchers"), ast_expr_list_empty()), (yylsp[-2]).first_line, (yylsp[-2]).first_column); }
+#line 6737 "src/parser.tab.c"
+    break;
+
   case 293: /* primary: duration_terms  */
-#line 2442 "src/parser.y"
+#line 2448 "src/parser.y"
                      {
         if ((yyvsp[0].duration).cells) {
             /* `40 columns` is the record `{ columns: 40 }`, a size the `ui`
@@ -6756,17 +6762,17 @@ yyreduce:
             (yyval.expr) = expr_at(ast_duration((yyvsp[0].duration)), (yylsp[0]).first_line, (yylsp[0]).first_column);
         }
       }
-#line 6760 "src/parser.tab.c"
-    break;
-
-  case 294: /* primary: STRING  */
-#line 2466 "src/parser.y"
-             { (yyval.expr) = expr_at(ast_string((yyvsp[0].text)), (yylsp[0]).first_line, (yylsp[0]).first_column); }
 #line 6766 "src/parser.tab.c"
     break;
 
+  case 294: /* primary: STRING  */
+#line 2472 "src/parser.y"
+             { (yyval.expr) = expr_at(ast_string((yyvsp[0].text)), (yylsp[0]).first_line, (yylsp[0]).first_column); }
+#line 6772 "src/parser.tab.c"
+    break;
+
   case 295: /* primary: variable_name ident_suffix  */
-#line 2467 "src/parser.y"
+#line 2473 "src/parser.y"
                                  {
         if ((yyvsp[0].ident_suffix).kind == IDENT_SUFFIX_CALL) {
             (yyval.expr) = expr_at(ast_call((yyvsp[-1].text), (yyvsp[0].ident_suffix).args), (yylsp[-1]).first_line, (yylsp[-1]).first_column);
@@ -6784,119 +6790,119 @@ yyreduce:
             (yyval.expr) = expr_at(ast_ident((yyvsp[-1].text)), (yylsp[-1]).first_line, (yylsp[-1]).first_column);
         }
       }
-#line 6788 "src/parser.tab.c"
+#line 6794 "src/parser.tab.c"
     break;
 
   case 296: /* primary: QUALIFIED_IDENT LPAREN argument_list_opt RPAREN  */
-#line 2484 "src/parser.y"
+#line 2490 "src/parser.y"
                                                       {
         char *library = NULL;
         char *name = NULL;
         split_qualified_ident((yyvsp[-3].text), &library, &name);
         (yyval.expr) = expr_at(ast_qualified_call(library, name, (yyvsp[-1].expr_list)), (yylsp[-3]).first_line, (yylsp[-3]).first_column);
       }
-#line 6799 "src/parser.tab.c"
-    break;
-
-  case 297: /* primary: ERROR_VALUE  */
-#line 2490 "src/parser.y"
-                  { (yyval.expr) = expr_at(ast_ident(copy_const("error")), (yylsp[0]).first_line, (yylsp[0]).first_column); }
 #line 6805 "src/parser.tab.c"
     break;
 
-  case 298: /* primary: TRUE  */
-#line 2491 "src/parser.y"
-           { (yyval.expr) = expr_at(ast_bool(1), (yylsp[0]).first_line, (yylsp[0]).first_column); }
+  case 297: /* primary: ERROR_VALUE  */
+#line 2496 "src/parser.y"
+                  { (yyval.expr) = expr_at(ast_ident(copy_const("error")), (yylsp[0]).first_line, (yylsp[0]).first_column); }
 #line 6811 "src/parser.tab.c"
     break;
 
-  case 299: /* primary: FALSE  */
-#line 2492 "src/parser.y"
-            { (yyval.expr) = expr_at(ast_bool(0), (yylsp[0]).first_line, (yylsp[0]).first_column); }
+  case 298: /* primary: TRUE  */
+#line 2497 "src/parser.y"
+           { (yyval.expr) = expr_at(ast_bool(1), (yylsp[0]).first_line, (yylsp[0]).first_column); }
 #line 6817 "src/parser.tab.c"
     break;
 
-  case 300: /* primary: NOTHING  */
-#line 2493 "src/parser.y"
-              { (yyval.expr) = expr_at(ast_null(), (yylsp[0]).first_line, (yylsp[0]).first_column); }
+  case 299: /* primary: FALSE  */
+#line 2498 "src/parser.y"
+            { (yyval.expr) = expr_at(ast_bool(0), (yylsp[0]).first_line, (yylsp[0]).first_column); }
 #line 6823 "src/parser.tab.c"
     break;
 
-  case 301: /* primary: UNKNOWN_VALUE  */
-#line 2494 "src/parser.y"
-                    { (yyval.expr) = expr_at(ast_unknown(), (yylsp[0]).first_line, (yylsp[0]).first_column); }
+  case 300: /* primary: NOTHING  */
+#line 2499 "src/parser.y"
+              { (yyval.expr) = expr_at(ast_null(), (yylsp[0]).first_line, (yylsp[0]).first_column); }
 #line 6829 "src/parser.tab.c"
     break;
 
-  case 302: /* primary: LPAREN expression RPAREN  */
-#line 2495 "src/parser.y"
-                               { (yyval.expr) = (yyvsp[-1].expr); (yyval.expr)->parenthesized = 1; }
+  case 301: /* primary: UNKNOWN_VALUE  */
+#line 2500 "src/parser.y"
+                    { (yyval.expr) = expr_at(ast_unknown(), (yylsp[0]).first_line, (yylsp[0]).first_column); }
 #line 6835 "src/parser.tab.c"
     break;
 
-  case 303: /* primary: LBRACKET optional_newlines RBRACKET  */
-#line 2496 "src/parser.y"
-                                          { (yyval.expr) = expr_at(ast_array(ast_expr_list_empty()), (yylsp[-2]).first_line, (yylsp[-2]).first_column); }
+  case 302: /* primary: LPAREN expression RPAREN  */
+#line 2501 "src/parser.y"
+                               { (yyval.expr) = (yyvsp[-1].expr); (yyval.expr)->parenthesized = 1; }
 #line 6841 "src/parser.tab.c"
     break;
 
-  case 304: /* primary: LBRACKET optional_newlines array_argument_list optional_newlines RBRACKET  */
-#line 2497 "src/parser.y"
-                                                                                { (yyval.expr) = expr_at(ast_array((yyvsp[-2].expr_list)), (yylsp[-4]).first_line, (yylsp[-4]).first_column); }
+  case 303: /* primary: LBRACKET optional_newlines RBRACKET  */
+#line 2502 "src/parser.y"
+                                          { (yyval.expr) = expr_at(ast_array(ast_expr_list_empty()), (yylsp[-2]).first_line, (yylsp[-2]).first_column); }
 #line 6847 "src/parser.tab.c"
     break;
 
-  case 305: /* primary: record_literal  */
-#line 2498 "src/parser.y"
-                     { (yyval.expr) = (yyvsp[0].expr); }
+  case 304: /* primary: LBRACKET optional_newlines array_argument_list optional_newlines RBRACKET  */
+#line 2503 "src/parser.y"
+                                                                                { (yyval.expr) = expr_at(ast_array((yyvsp[-2].expr_list)), (yylsp[-4]).first_line, (yylsp[-4]).first_column); }
 #line 6853 "src/parser.tab.c"
     break;
 
-  case 306: /* record_literal: LBRACE optional_newlines RBRACE  */
-#line 2502 "src/parser.y"
-                                      { (yyval.expr) = expr_at(ast_record(ast_record_field_list_empty()), (yylsp[-2]).first_line, (yylsp[-2]).first_column); }
+  case 305: /* primary: record_literal  */
+#line 2504 "src/parser.y"
+                     { (yyval.expr) = (yyvsp[0].expr); }
 #line 6859 "src/parser.tab.c"
     break;
 
-  case 307: /* record_literal: LBRACE optional_newlines record_field_list optional_newlines RBRACE  */
-#line 2503 "src/parser.y"
-                                                                          { (yyval.expr) = expr_at(ast_record((yyvsp[-2].record_field_list)), (yylsp[-4]).first_line, (yylsp[-4]).first_column); }
+  case 306: /* record_literal: LBRACE optional_newlines RBRACE  */
+#line 2508 "src/parser.y"
+                                      { (yyval.expr) = expr_at(ast_record(ast_record_field_list_empty()), (yylsp[-2]).first_line, (yylsp[-2]).first_column); }
 #line 6865 "src/parser.tab.c"
     break;
 
+  case 307: /* record_literal: LBRACE optional_newlines record_field_list optional_newlines RBRACE  */
+#line 2509 "src/parser.y"
+                                                                          { (yyval.expr) = expr_at(ast_record((yyvsp[-2].record_field_list)), (yylsp[-4]).first_line, (yylsp[-4]).first_column); }
+#line 6871 "src/parser.tab.c"
+    break;
+
   case 308: /* ident_suffix: %empty  */
-#line 2507 "src/parser.y"
+#line 2513 "src/parser.y"
                           {
         (yyval.ident_suffix).kind = IDENT_SUFFIX_NONE;
         (yyval.ident_suffix).name = NULL;
         (yyval.ident_suffix).args = ast_expr_list_empty();
       }
-#line 6875 "src/parser.tab.c"
+#line 6881 "src/parser.tab.c"
     break;
 
   case 309: /* ident_suffix: LPAREN argument_list_opt RPAREN  */
-#line 2512 "src/parser.y"
+#line 2518 "src/parser.y"
                                       {
         (yyval.ident_suffix).kind = IDENT_SUFFIX_CALL;
         (yyval.ident_suffix).name = NULL;
         (yyval.ident_suffix).args = (yyvsp[-1].expr_list);
       }
-#line 6885 "src/parser.tab.c"
+#line 6891 "src/parser.tab.c"
     break;
 
   case 310: /* ident_suffix: DOT dot_field_name ident_dot_suffix  */
-#line 2517 "src/parser.y"
+#line 2523 "src/parser.y"
                                           {
         /* dot_field_name, not IDENT: a keyword is a legal FIELD name after a
          * dot, because nothing but a name can appear there. */
         (yyval.ident_suffix) = (yyvsp[0].ident_suffix);
         (yyval.ident_suffix).name = (yyvsp[-1].text);
       }
-#line 6896 "src/parser.tab.c"
+#line 6902 "src/parser.tab.c"
     break;
 
   case 311: /* ident_suffix: DOT QUALIFIED_IDENT LPAREN argument_list_opt RPAREN  */
-#line 2523 "src/parser.y"
+#line 2529 "src/parser.y"
                                                           {
         /* var.field.method(args): the lexer folds the trailing `field.method(` into
          * one QUALIFIED_IDENT, so after `var DOT` we see it directly. This is the
@@ -6906,31 +6912,31 @@ yyreduce:
         (yyval.ident_suffix).name = (yyvsp[-3].text);
         (yyval.ident_suffix).args = (yyvsp[-1].expr_list);
       }
-#line 6910 "src/parser.tab.c"
+#line 6916 "src/parser.tab.c"
     break;
 
   case 312: /* ident_dot_suffix: %empty  */
-#line 2535 "src/parser.y"
+#line 2541 "src/parser.y"
              {
         (yyval.ident_suffix).kind = IDENT_SUFFIX_FIELD;
         (yyval.ident_suffix).name = NULL;
         (yyval.ident_suffix).args = ast_expr_list_empty();
       }
-#line 6920 "src/parser.tab.c"
+#line 6926 "src/parser.tab.c"
     break;
 
   case 313: /* ident_dot_suffix: LPAREN argument_list_opt RPAREN  */
-#line 2540 "src/parser.y"
+#line 2546 "src/parser.y"
                                       {
         (yyval.ident_suffix).kind = IDENT_SUFFIX_QUALIFIED_CALL;
         (yyval.ident_suffix).name = NULL;
         (yyval.ident_suffix).args = (yyvsp[-1].expr_list);
       }
-#line 6930 "src/parser.tab.c"
+#line 6936 "src/parser.tab.c"
     break;
 
   case 314: /* duration_terms: NUMBER IDENT  */
-#line 2548 "src/parser.y"
+#line 2554 "src/parser.y"
                    {
         AstDuration duration = {0};
         char *bad = NULL;
@@ -6942,11 +6948,11 @@ yyreduce:
             GB_REFUSE;
         }
       }
-#line 6946 "src/parser.tab.c"
+#line 6952 "src/parser.tab.c"
     break;
 
   case 315: /* duration_terms: duration_terms NUMBER IDENT  */
-#line 2559 "src/parser.y"
+#line 2565 "src/parser.y"
                                   {
         char *bad = NULL;
         (yyval.duration) = duration_add_unit((yyvsp[-2].duration), (yyvsp[-1].numlit).value, (yyvsp[0].text), &bad);
@@ -6957,131 +6963,131 @@ yyreduce:
             GB_REFUSE;
         }
       }
-#line 6961 "src/parser.tab.c"
-    break;
-
-  case 316: /* argument_list_opt: %empty  */
-#line 2572 "src/parser.y"
-             { (yyval.expr_list) = ast_expr_list_empty(); }
 #line 6967 "src/parser.tab.c"
     break;
 
-  case 317: /* argument_list_opt: argument_list  */
-#line 2573 "src/parser.y"
-                    { (yyval.expr_list) = (yyvsp[0].expr_list); }
+  case 316: /* argument_list_opt: %empty  */
+#line 2578 "src/parser.y"
+             { (yyval.expr_list) = ast_expr_list_empty(); }
 #line 6973 "src/parser.tab.c"
     break;
 
-  case 318: /* argument_list: expression  */
-#line 2577 "src/parser.y"
-                 { (yyval.expr_list) = ast_expr_list_append(ast_expr_list_empty(), (yyvsp[0].expr)); }
+  case 317: /* argument_list_opt: argument_list  */
+#line 2579 "src/parser.y"
+                    { (yyval.expr_list) = (yyvsp[0].expr_list); }
 #line 6979 "src/parser.tab.c"
     break;
 
-  case 319: /* argument_list: argument_list COMMA expression  */
-#line 2578 "src/parser.y"
-                                     { (yyval.expr_list) = ast_expr_list_append((yyvsp[-2].expr_list), (yyvsp[0].expr)); }
+  case 318: /* argument_list: expression  */
+#line 2583 "src/parser.y"
+                 { (yyval.expr_list) = ast_expr_list_append(ast_expr_list_empty(), (yyvsp[0].expr)); }
 #line 6985 "src/parser.tab.c"
     break;
 
-  case 320: /* array_argument_list: expression  */
-#line 2582 "src/parser.y"
-                 { (yyval.expr_list) = ast_expr_list_append(ast_expr_list_empty(), (yyvsp[0].expr)); }
+  case 319: /* argument_list: argument_list COMMA expression  */
+#line 2584 "src/parser.y"
+                                     { (yyval.expr_list) = ast_expr_list_append((yyvsp[-2].expr_list), (yyvsp[0].expr)); }
 #line 6991 "src/parser.tab.c"
     break;
 
-  case 321: /* array_argument_list: array_argument_list COMMA optional_newlines expression  */
-#line 2583 "src/parser.y"
-                                                             { (yyval.expr_list) = ast_expr_list_append((yyvsp[-3].expr_list), (yyvsp[0].expr)); }
+  case 320: /* array_argument_list: expression  */
+#line 2588 "src/parser.y"
+                 { (yyval.expr_list) = ast_expr_list_append(ast_expr_list_empty(), (yyvsp[0].expr)); }
 #line 6997 "src/parser.tab.c"
     break;
 
-  case 322: /* parameter_list_opt: %empty  */
-#line 2587 "src/parser.y"
-             { (yyval.name_list) = ast_name_list_empty(); }
+  case 321: /* array_argument_list: array_argument_list COMMA optional_newlines expression  */
+#line 2589 "src/parser.y"
+                                                             { (yyval.expr_list) = ast_expr_list_append((yyvsp[-3].expr_list), (yyvsp[0].expr)); }
 #line 7003 "src/parser.tab.c"
     break;
 
-  case 323: /* parameter_list_opt: parameter_list  */
-#line 2588 "src/parser.y"
-                     { (yyval.name_list) = (yyvsp[0].name_list); }
+  case 322: /* parameter_list_opt: %empty  */
+#line 2593 "src/parser.y"
+             { (yyval.name_list) = ast_name_list_empty(); }
 #line 7009 "src/parser.tab.c"
     break;
 
-  case 324: /* parameter_default: NUMBER  */
-#line 2602 "src/parser.y"
-             { (yyval.expr) = expr_at(ast_number((yyvsp[0].numlit).value, (yyvsp[0].numlit).exact, (yyvsp[0].numlit).is_exact, (yyvsp[0].numlit).scale), (yylsp[0]).first_line, (yylsp[0]).first_column); }
+  case 323: /* parameter_list_opt: parameter_list  */
+#line 2594 "src/parser.y"
+                     { (yyval.name_list) = (yyvsp[0].name_list); }
 #line 7015 "src/parser.tab.c"
     break;
 
+  case 324: /* parameter_default: NUMBER  */
+#line 2608 "src/parser.y"
+             { (yyval.expr) = expr_at(ast_number((yyvsp[0].numlit).value, (yyvsp[0].numlit).exact, (yyvsp[0].numlit).is_exact, (yyvsp[0].numlit).scale), (yylsp[0]).first_line, (yylsp[0]).first_column); }
+#line 7021 "src/parser.tab.c"
+    break;
+
   case 325: /* parameter_default: MINUS NUMBER  */
-#line 2606 "src/parser.y"
+#line 2612 "src/parser.y"
                    { (yyval.expr) = expr_at(ast_number(-(yyvsp[0].numlit).value,
                                              (yyvsp[0].numlit).exact == LLONG_MIN ? 0 : -(yyvsp[0].numlit).exact,
                                              (yyvsp[0].numlit).exact == LLONG_MIN ? 0 : (yyvsp[0].numlit).is_exact,
                                              (yyvsp[0].numlit).exact == LLONG_MIN ? 0 : (yyvsp[0].numlit).scale),
                                   (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
-#line 7025 "src/parser.tab.c"
-    break;
-
-  case 326: /* parameter_default: PLUS NUMBER  */
-#line 2611 "src/parser.y"
-                  { (yyval.expr) = expr_at(ast_number((yyvsp[0].numlit).value, (yyvsp[0].numlit).exact, (yyvsp[0].numlit).is_exact, (yyvsp[0].numlit).scale), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 7031 "src/parser.tab.c"
     break;
 
-  case 327: /* parameter_default: STRING  */
-#line 2612 "src/parser.y"
-             { (yyval.expr) = expr_at(ast_string((yyvsp[0].text)), (yylsp[0]).first_line, (yylsp[0]).first_column); }
+  case 326: /* parameter_default: PLUS NUMBER  */
+#line 2617 "src/parser.y"
+                  { (yyval.expr) = expr_at(ast_number((yyvsp[0].numlit).value, (yyvsp[0].numlit).exact, (yyvsp[0].numlit).is_exact, (yyvsp[0].numlit).scale), (yylsp[-1]).first_line, (yylsp[-1]).first_column); }
 #line 7037 "src/parser.tab.c"
     break;
 
-  case 328: /* parameter_default: TRUE  */
-#line 2613 "src/parser.y"
-           { (yyval.expr) = expr_at(ast_bool(1), (yylsp[0]).first_line, (yylsp[0]).first_column); }
+  case 327: /* parameter_default: STRING  */
+#line 2618 "src/parser.y"
+             { (yyval.expr) = expr_at(ast_string((yyvsp[0].text)), (yylsp[0]).first_line, (yylsp[0]).first_column); }
 #line 7043 "src/parser.tab.c"
     break;
 
-  case 329: /* parameter_default: FALSE  */
-#line 2614 "src/parser.y"
-            { (yyval.expr) = expr_at(ast_bool(0), (yylsp[0]).first_line, (yylsp[0]).first_column); }
+  case 328: /* parameter_default: TRUE  */
+#line 2619 "src/parser.y"
+           { (yyval.expr) = expr_at(ast_bool(1), (yylsp[0]).first_line, (yylsp[0]).first_column); }
 #line 7049 "src/parser.tab.c"
     break;
 
-  case 330: /* parameter_default: NOTHING  */
-#line 2615 "src/parser.y"
-              { (yyval.expr) = expr_at(ast_null(), (yylsp[0]).first_line, (yylsp[0]).first_column); }
+  case 329: /* parameter_default: FALSE  */
+#line 2620 "src/parser.y"
+            { (yyval.expr) = expr_at(ast_bool(0), (yylsp[0]).first_line, (yylsp[0]).first_column); }
 #line 7055 "src/parser.tab.c"
     break;
 
-  case 331: /* parameter_default: UNKNOWN_VALUE  */
-#line 2616 "src/parser.y"
-                    { (yyval.expr) = expr_at(ast_unknown(), (yylsp[0]).first_line, (yylsp[0]).first_column); }
+  case 330: /* parameter_default: NOTHING  */
+#line 2621 "src/parser.y"
+              { (yyval.expr) = expr_at(ast_null(), (yylsp[0]).first_line, (yylsp[0]).first_column); }
 #line 7061 "src/parser.tab.c"
     break;
 
-  case 332: /* parameter_list: IDENT  */
-#line 2620 "src/parser.y"
-            { (yyval.name_list) = ast_name_list_append(ast_name_list_empty(), (yyvsp[0].text)); }
+  case 331: /* parameter_default: UNKNOWN_VALUE  */
+#line 2622 "src/parser.y"
+                    { (yyval.expr) = expr_at(ast_unknown(), (yylsp[0]).first_line, (yylsp[0]).first_column); }
 #line 7067 "src/parser.tab.c"
     break;
 
+  case 332: /* parameter_list: IDENT  */
+#line 2626 "src/parser.y"
+            { (yyval.name_list) = ast_name_list_append(ast_name_list_empty(), (yyvsp[0].text)); }
+#line 7073 "src/parser.tab.c"
+    break;
+
   case 333: /* parameter_list: IDENT OP_EQ parameter_default  */
-#line 2621 "src/parser.y"
+#line 2627 "src/parser.y"
                                     {
         (yyval.name_list) = ast_name_list_append_default(ast_name_list_empty(), (yyvsp[-2].text), (yyvsp[0].expr));
       }
-#line 7075 "src/parser.tab.c"
-    break;
-
-  case 334: /* parameter_list: parameter_list COMMA IDENT  */
-#line 2624 "src/parser.y"
-                                 { (yyval.name_list) = ast_name_list_append((yyvsp[-2].name_list), (yyvsp[0].text)); }
 #line 7081 "src/parser.tab.c"
     break;
 
+  case 334: /* parameter_list: parameter_list COMMA IDENT  */
+#line 2630 "src/parser.y"
+                                 { (yyval.name_list) = ast_name_list_append((yyvsp[-2].name_list), (yyvsp[0].text)); }
+#line 7087 "src/parser.tab.c"
+    break;
+
   case 335: /* parameter_list: IDENT COLON type_lock  */
-#line 2628 "src/parser.y"
+#line 2634 "src/parser.y"
                             {
         if (!type_lock_check(ctx, (yyvsp[-2].text), (yyvsp[0].type_lock).name, (yyvsp[0].type_lock).arg, (yylsp[0]).first_line, (yylsp[0]).first_column,
                              (yylsp[0]).last_line, (yylsp[0]).last_column)) {
@@ -7089,11 +7095,11 @@ yyreduce:
         }
         (yyval.name_list) = ast_name_list_lock_last(ast_name_list_append(ast_name_list_empty(), (yyvsp[-2].text)), (yyvsp[0].type_lock));
       }
-#line 7093 "src/parser.tab.c"
+#line 7099 "src/parser.tab.c"
     break;
 
   case 336: /* parameter_list: IDENT COLON type_lock OP_EQ parameter_default  */
-#line 2635 "src/parser.y"
+#line 2641 "src/parser.y"
                                                     {
         if (!type_lock_check(ctx, (yyvsp[-4].text), (yyvsp[-2].type_lock).name, (yyvsp[-2].type_lock).arg, (yylsp[-2]).first_line, (yylsp[-2]).first_column,
                              (yylsp[-2]).last_line, (yylsp[-2]).last_column)) {
@@ -7101,11 +7107,11 @@ yyreduce:
         }
         (yyval.name_list) = ast_name_list_lock_last(ast_name_list_append_default(ast_name_list_empty(), (yyvsp[-4].text), (yyvsp[0].expr)), (yyvsp[-2].type_lock));
       }
-#line 7105 "src/parser.tab.c"
+#line 7111 "src/parser.tab.c"
     break;
 
   case 337: /* parameter_list: parameter_list COMMA IDENT COLON type_lock  */
-#line 2642 "src/parser.y"
+#line 2648 "src/parser.y"
                                                  {
         if (!type_lock_check(ctx, (yyvsp[-2].text), (yyvsp[0].type_lock).name, (yyvsp[0].type_lock).arg, (yylsp[0]).first_line, (yylsp[0]).first_column,
                              (yylsp[0]).last_line, (yylsp[0]).last_column)) {
@@ -7113,11 +7119,11 @@ yyreduce:
         }
         (yyval.name_list) = ast_name_list_lock_last(ast_name_list_append((yyvsp[-4].name_list), (yyvsp[-2].text)), (yyvsp[0].type_lock));
       }
-#line 7117 "src/parser.tab.c"
+#line 7123 "src/parser.tab.c"
     break;
 
   case 338: /* parameter_list: parameter_list COMMA IDENT COLON type_lock OP_EQ parameter_default  */
-#line 2649 "src/parser.y"
+#line 2655 "src/parser.y"
                                                                          {
         if (!type_lock_check(ctx, (yyvsp[-4].text), (yyvsp[-2].type_lock).name, (yyvsp[-2].type_lock).arg, (yylsp[-2]).first_line, (yylsp[-2]).first_column,
                              (yylsp[-2]).last_line, (yylsp[-2]).last_column)) {
@@ -7125,367 +7131,367 @@ yyreduce:
         }
         (yyval.name_list) = ast_name_list_lock_last(ast_name_list_append_default((yyvsp[-6].name_list), (yyvsp[-4].text), (yyvsp[0].expr)), (yyvsp[-2].type_lock));
       }
-#line 7129 "src/parser.tab.c"
+#line 7135 "src/parser.tab.c"
     break;
 
   case 339: /* parameter_list: parameter_list COMMA IDENT OP_EQ parameter_default  */
-#line 2656 "src/parser.y"
+#line 2662 "src/parser.y"
                                                          {
         (yyval.name_list) = ast_name_list_append_default((yyvsp[-4].name_list), (yyvsp[-2].text), (yyvsp[0].expr));
       }
-#line 7137 "src/parser.tab.c"
-    break;
-
-  case 340: /* field_name: dot_field_name  */
-#line 2671 "src/parser.y"
-                     { (yyval.text) = (yyvsp[0].text); }
 #line 7143 "src/parser.tab.c"
     break;
 
-  case 341: /* field_name: STRING  */
-#line 2678 "src/parser.y"
-             { (yyval.text) = (yyvsp[0].text); }
+  case 340: /* field_name: dot_field_name  */
+#line 2677 "src/parser.y"
+                     { (yyval.text) = (yyvsp[0].text); }
 #line 7149 "src/parser.tab.c"
     break;
 
-  case 342: /* projection_names: dot_field_name  */
-#line 2687 "src/parser.y"
-                     { (yyval.name_list) = ast_name_list_append(ast_name_list_empty(), (yyvsp[0].text)); }
+  case 341: /* field_name: STRING  */
+#line 2684 "src/parser.y"
+             { (yyval.text) = (yyvsp[0].text); }
 #line 7155 "src/parser.tab.c"
     break;
 
-  case 343: /* projection_names: projection_names COMMA dot_field_name  */
-#line 2688 "src/parser.y"
-                                            { (yyval.name_list) = ast_name_list_append((yyvsp[-2].name_list), (yyvsp[0].text)); }
+  case 342: /* projection_names: dot_field_name  */
+#line 2693 "src/parser.y"
+                     { (yyval.name_list) = ast_name_list_append(ast_name_list_empty(), (yyvsp[0].text)); }
 #line 7161 "src/parser.tab.c"
     break;
 
-  case 344: /* dot_field_name: IDENT  */
-#line 2692 "src/parser.y"
-            { (yyval.text) = (yyvsp[0].text); }
+  case 343: /* projection_names: projection_names COMMA dot_field_name  */
+#line 2694 "src/parser.y"
+                                            { (yyval.name_list) = ast_name_list_append((yyvsp[-2].name_list), (yyvsp[0].text)); }
 #line 7167 "src/parser.tab.c"
     break;
 
-  case 345: /* dot_field_name: AS  */
-#line 2693 "src/parser.y"
-                     { (yyval.text) = kw_name("as"); }
+  case 344: /* dot_field_name: IDENT  */
+#line 2698 "src/parser.y"
+            { (yyval.text) = (yyvsp[0].text); }
 #line 7173 "src/parser.tab.c"
     break;
 
-  case 346: /* dot_field_name: NEXT  */
-#line 2694 "src/parser.y"
-                     { (yyval.text) = kw_name("next"); }
+  case 345: /* dot_field_name: AS  */
+#line 2699 "src/parser.y"
+                     { (yyval.text) = kw_name("as"); }
 #line 7179 "src/parser.tab.c"
     break;
 
-  case 347: /* dot_field_name: STOP  */
-#line 2695 "src/parser.y"
-                     { (yyval.text) = kw_name("stop"); }
+  case 346: /* dot_field_name: NEXT  */
+#line 2700 "src/parser.y"
+                     { (yyval.text) = kw_name("next"); }
 #line 7185 "src/parser.tab.c"
     break;
 
-  case 348: /* dot_field_name: ERROR_VALUE  */
-#line 2696 "src/parser.y"
-                     { (yyval.text) = kw_name("error"); }
+  case 347: /* dot_field_name: STOP  */
+#line 2701 "src/parser.y"
+                     { (yyval.text) = kw_name("stop"); }
 #line 7191 "src/parser.tab.c"
     break;
 
-  case 349: /* dot_field_name: END  */
-#line 2697 "src/parser.y"
-                     { (yyval.text) = kw_name("end"); }
+  case 348: /* dot_field_name: ERROR_VALUE  */
+#line 2702 "src/parser.y"
+                     { (yyval.text) = kw_name("error"); }
 #line 7197 "src/parser.tab.c"
     break;
 
-  case 350: /* dot_field_name: TO  */
-#line 2698 "src/parser.y"
-                     { (yyval.text) = kw_name("to"); }
+  case 349: /* dot_field_name: END  */
+#line 2703 "src/parser.y"
+                     { (yyval.text) = kw_name("end"); }
 #line 7203 "src/parser.tab.c"
     break;
 
-  case 351: /* dot_field_name: IN  */
-#line 2699 "src/parser.y"
-                     { (yyval.text) = kw_name("in"); }
+  case 350: /* dot_field_name: TO  */
+#line 2704 "src/parser.y"
+                     { (yyval.text) = kw_name("to"); }
 #line 7209 "src/parser.tab.c"
     break;
 
-  case 352: /* dot_field_name: ON  */
-#line 2700 "src/parser.y"
-                     { (yyval.text) = kw_name("on"); }
+  case 351: /* dot_field_name: IN  */
+#line 2705 "src/parser.y"
+                     { (yyval.text) = kw_name("in"); }
 #line 7215 "src/parser.tab.c"
     break;
 
-  case 353: /* dot_field_name: NEW  */
-#line 2701 "src/parser.y"
-                     { (yyval.text) = kw_name("new"); }
+  case 352: /* dot_field_name: ON  */
+#line 2706 "src/parser.y"
+                     { (yyval.text) = kw_name("on"); }
 #line 7221 "src/parser.tab.c"
     break;
 
-  case 354: /* dot_field_name: EACH  */
-#line 2702 "src/parser.y"
-                     { (yyval.text) = kw_name("each"); }
+  case 353: /* dot_field_name: NEW  */
+#line 2707 "src/parser.y"
+                     { (yyval.text) = kw_name("new"); }
 #line 7227 "src/parser.tab.c"
     break;
 
-  case 355: /* dot_field_name: WITH  */
-#line 2703 "src/parser.y"
-                     { (yyval.text) = kw_name("with"); }
+  case 354: /* dot_field_name: EACH  */
+#line 2708 "src/parser.y"
+                     { (yyval.text) = kw_name("each"); }
 #line 7233 "src/parser.tab.c"
     break;
 
-  case 356: /* dot_field_name: WITHOUT  */
-#line 2704 "src/parser.y"
-                     { (yyval.text) = kw_name("without"); }
+  case 355: /* dot_field_name: WITH  */
+#line 2709 "src/parser.y"
+                     { (yyval.text) = kw_name("with"); }
 #line 7239 "src/parser.tab.c"
     break;
 
-  case 357: /* dot_field_name: THEN  */
-#line 2705 "src/parser.y"
-                     { (yyval.text) = kw_name("then"); }
+  case 356: /* dot_field_name: WITHOUT  */
+#line 2710 "src/parser.y"
+                     { (yyval.text) = kw_name("without"); }
 #line 7245 "src/parser.tab.c"
     break;
 
-  case 358: /* dot_field_name: ELSE  */
-#line 2706 "src/parser.y"
-                     { (yyval.text) = kw_name("else"); }
+  case 357: /* dot_field_name: THEN  */
+#line 2711 "src/parser.y"
+                     { (yyval.text) = kw_name("then"); }
 #line 7251 "src/parser.tab.c"
     break;
 
-  case 359: /* dot_field_name: FOR  */
-#line 2707 "src/parser.y"
-                     { (yyval.text) = kw_name("for"); }
+  case 358: /* dot_field_name: ELSE  */
+#line 2712 "src/parser.y"
+                     { (yyval.text) = kw_name("else"); }
 #line 7257 "src/parser.tab.c"
     break;
 
-  case 360: /* dot_field_name: IF  */
-#line 2708 "src/parser.y"
-                     { (yyval.text) = kw_name("if"); }
+  case 359: /* dot_field_name: FOR  */
+#line 2713 "src/parser.y"
+                     { (yyval.text) = kw_name("for"); }
 #line 7263 "src/parser.tab.c"
     break;
 
-  case 361: /* dot_field_name: WHILE  */
-#line 2709 "src/parser.y"
-                     { (yyval.text) = kw_name("while"); }
+  case 360: /* dot_field_name: IF  */
+#line 2714 "src/parser.y"
+                     { (yyval.text) = kw_name("if"); }
 #line 7269 "src/parser.tab.c"
     break;
 
-  case 362: /* dot_field_name: DO  */
-#line 2710 "src/parser.y"
-                     { (yyval.text) = kw_name("do"); }
+  case 361: /* dot_field_name: WHILE  */
+#line 2715 "src/parser.y"
+                     { (yyval.text) = kw_name("while"); }
 #line 7275 "src/parser.tab.c"
     break;
 
-  case 363: /* dot_field_name: UNTIL  */
-#line 2711 "src/parser.y"
-                     { (yyval.text) = kw_name("until"); }
+  case 362: /* dot_field_name: DO  */
+#line 2716 "src/parser.y"
+                     { (yyval.text) = kw_name("do"); }
 #line 7281 "src/parser.tab.c"
     break;
 
-  case 364: /* dot_field_name: PRINT  */
-#line 2712 "src/parser.y"
-                     { (yyval.text) = kw_name("print"); }
+  case 363: /* dot_field_name: UNTIL  */
+#line 2717 "src/parser.y"
+                     { (yyval.text) = kw_name("until"); }
 #line 7287 "src/parser.tab.c"
     break;
 
-  case 365: /* dot_field_name: RETURN  */
-#line 2713 "src/parser.y"
-                     { (yyval.text) = kw_name("return"); }
+  case 364: /* dot_field_name: PRINT  */
+#line 2718 "src/parser.y"
+                     { (yyval.text) = kw_name("print"); }
 #line 7293 "src/parser.tab.c"
     break;
 
-  case 366: /* dot_field_name: LOAD  */
-#line 2714 "src/parser.y"
-                     { (yyval.text) = kw_name("load"); }
+  case 365: /* dot_field_name: RETURN  */
+#line 2719 "src/parser.y"
+                     { (yyval.text) = kw_name("return"); }
 #line 7299 "src/parser.tab.c"
     break;
 
-  case 367: /* dot_field_name: USE  */
-#line 2715 "src/parser.y"
-                     { (yyval.text) = kw_name("use"); }
+  case 366: /* dot_field_name: LOAD  */
+#line 2720 "src/parser.y"
+                     { (yyval.text) = kw_name("load"); }
 #line 7305 "src/parser.tab.c"
     break;
 
-  case 368: /* dot_field_name: NOT  */
-#line 2716 "src/parser.y"
-                     { (yyval.text) = kw_name("not"); }
+  case 367: /* dot_field_name: USE  */
+#line 2721 "src/parser.y"
+                     { (yyval.text) = kw_name("use"); }
 #line 7311 "src/parser.tab.c"
     break;
 
-  case 369: /* dot_field_name: TRY  */
-#line 2717 "src/parser.y"
-                     { (yyval.text) = kw_name("try"); }
+  case 368: /* dot_field_name: NOT  */
+#line 2722 "src/parser.y"
+                     { (yyval.text) = kw_name("not"); }
 #line 7317 "src/parser.tab.c"
     break;
 
-  case 370: /* dot_field_name: AND  */
-#line 2718 "src/parser.y"
-                     { (yyval.text) = kw_name("and"); }
+  case 369: /* dot_field_name: TRY  */
+#line 2723 "src/parser.y"
+                     { (yyval.text) = kw_name("try"); }
 #line 7323 "src/parser.tab.c"
     break;
 
-  case 371: /* dot_field_name: OR  */
-#line 2719 "src/parser.y"
-                     { (yyval.text) = kw_name("or"); }
+  case 370: /* dot_field_name: AND  */
+#line 2724 "src/parser.y"
+                     { (yyval.text) = kw_name("and"); }
 #line 7329 "src/parser.tab.c"
     break;
 
-  case 372: /* dot_field_name: TRUE  */
-#line 2720 "src/parser.y"
-                     { (yyval.text) = kw_name("true"); }
+  case 371: /* dot_field_name: OR  */
+#line 2725 "src/parser.y"
+                     { (yyval.text) = kw_name("or"); }
 #line 7335 "src/parser.tab.c"
     break;
 
-  case 373: /* dot_field_name: FALSE  */
-#line 2721 "src/parser.y"
-                     { (yyval.text) = kw_name("false"); }
+  case 372: /* dot_field_name: TRUE  */
+#line 2726 "src/parser.y"
+                     { (yyval.text) = kw_name("true"); }
 #line 7341 "src/parser.tab.c"
     break;
 
-  case 374: /* dot_field_name: NOTHING  */
-#line 2722 "src/parser.y"
-                     { (yyval.text) = kw_name("nothing"); }
+  case 373: /* dot_field_name: FALSE  */
+#line 2727 "src/parser.y"
+                     { (yyval.text) = kw_name("false"); }
 #line 7347 "src/parser.tab.c"
     break;
 
-  case 375: /* dot_field_name: BREAK  */
-#line 2723 "src/parser.y"
-                     { (yyval.text) = kw_name("break"); }
+  case 374: /* dot_field_name: NOTHING  */
+#line 2728 "src/parser.y"
+                     { (yyval.text) = kw_name("nothing"); }
 #line 7353 "src/parser.tab.c"
     break;
 
-  case 376: /* dot_field_name: CONTINUE  */
-#line 2724 "src/parser.y"
-                     { (yyval.text) = kw_name("continue"); }
+  case 375: /* dot_field_name: BREAK  */
+#line 2729 "src/parser.y"
+                     { (yyval.text) = kw_name("break"); }
 #line 7359 "src/parser.tab.c"
     break;
 
-  case 377: /* dot_field_name: GOTO  */
-#line 2725 "src/parser.y"
-                     { (yyval.text) = kw_name("goto"); }
+  case 376: /* dot_field_name: CONTINUE  */
+#line 2730 "src/parser.y"
+                     { (yyval.text) = kw_name("continue"); }
 #line 7365 "src/parser.tab.c"
     break;
 
-  case 378: /* dot_field_name: GOSUB  */
-#line 2726 "src/parser.y"
-                     { (yyval.text) = kw_name("gosub"); }
+  case 377: /* dot_field_name: GOTO  */
+#line 2731 "src/parser.y"
+                     { (yyval.text) = kw_name("goto"); }
 #line 7371 "src/parser.tab.c"
     break;
 
-  case 379: /* dot_field_name: SPAWN  */
-#line 2727 "src/parser.y"
-                     { (yyval.text) = kw_name("spawn"); }
+  case 378: /* dot_field_name: GOSUB  */
+#line 2732 "src/parser.y"
+                     { (yyval.text) = kw_name("gosub"); }
 #line 7377 "src/parser.tab.c"
     break;
 
-  case 380: /* dot_field_name: EXPORT  */
-#line 2728 "src/parser.y"
-                     { (yyval.text) = kw_name("export"); }
+  case 379: /* dot_field_name: SPAWN  */
+#line 2733 "src/parser.y"
+                     { (yyval.text) = kw_name("spawn"); }
 #line 7383 "src/parser.tab.c"
     break;
 
-  case 381: /* dot_field_name: LIBRARY  */
-#line 2729 "src/parser.y"
-                     { (yyval.text) = kw_name("library"); }
+  case 380: /* dot_field_name: EXPORT  */
+#line 2734 "src/parser.y"
+                     { (yyval.text) = kw_name("export"); }
 #line 7389 "src/parser.tab.c"
     break;
 
-  case 382: /* dot_field_name: FUNCTION  */
-#line 2730 "src/parser.y"
-                     { (yyval.text) = kw_name("function"); }
+  case 381: /* dot_field_name: LIBRARY  */
+#line 2735 "src/parser.y"
+                     { (yyval.text) = kw_name("library"); }
 #line 7395 "src/parser.tab.c"
     break;
 
-  case 383: /* dot_field_name: MODIFIER  */
-#line 2731 "src/parser.y"
-                     { (yyval.text) = kw_name("modifier"); }
+  case 382: /* dot_field_name: FUNCTION  */
+#line 2736 "src/parser.y"
+                     { (yyval.text) = kw_name("function"); }
 #line 7401 "src/parser.tab.c"
     break;
 
-  case 384: /* dot_field_name: PROGRAM  */
-#line 2732 "src/parser.y"
-                     { (yyval.text) = kw_name("program"); }
+  case 383: /* dot_field_name: MODIFIER  */
+#line 2737 "src/parser.y"
+                     { (yyval.text) = kw_name("modifier"); }
 #line 7407 "src/parser.tab.c"
     break;
 
-  case 385: /* dot_field_name: WATCH  */
-#line 2733 "src/parser.y"
-                     { (yyval.text) = kw_name("watch"); }
+  case 384: /* dot_field_name: PROGRAM  */
+#line 2738 "src/parser.y"
+                     { (yyval.text) = kw_name("program"); }
 #line 7413 "src/parser.tab.c"
     break;
 
-  case 386: /* dot_field_name: WATCHERS  */
-#line 2734 "src/parser.y"
-                     { (yyval.text) = kw_name("watchers"); }
+  case 385: /* dot_field_name: WATCH  */
+#line 2739 "src/parser.y"
+                     { (yyval.text) = kw_name("watch"); }
 #line 7419 "src/parser.tab.c"
     break;
 
-  case 387: /* dot_field_name: CONSIDER  */
-#line 2735 "src/parser.y"
-                     { (yyval.text) = kw_name("consider"); }
+  case 386: /* dot_field_name: WATCHERS  */
+#line 2740 "src/parser.y"
+                     { (yyval.text) = kw_name("watchers"); }
 #line 7425 "src/parser.tab.c"
     break;
 
-  case 388: /* dot_field_name: STEP  */
-#line 2736 "src/parser.y"
-                     { (yyval.text) = kw_name("step"); }
+  case 387: /* dot_field_name: CONSIDER  */
+#line 2741 "src/parser.y"
+                     { (yyval.text) = kw_name("consider"); }
 #line 7431 "src/parser.tab.c"
     break;
 
-  case 389: /* dot_field_name: UNWATCH  */
-#line 2737 "src/parser.y"
-                     { (yyval.text) = kw_name("unwatch"); }
+  case 388: /* dot_field_name: STEP  */
+#line 2742 "src/parser.y"
+                     { (yyval.text) = kw_name("step"); }
 #line 7437 "src/parser.tab.c"
     break;
 
-  case 390: /* dot_field_name: UNKNOWN_VALUE  */
-#line 2738 "src/parser.y"
-                     { (yyval.text) = kw_name("unknown"); }
+  case 389: /* dot_field_name: UNWATCH  */
+#line 2743 "src/parser.y"
+                     { (yyval.text) = kw_name("unwatch"); }
 #line 7443 "src/parser.tab.c"
     break;
 
-  case 391: /* dot_field_name: DIM  */
-#line 2739 "src/parser.y"
-                     { (yyval.text) = kw_name("dim"); }
+  case 390: /* dot_field_name: UNKNOWN_VALUE  */
+#line 2744 "src/parser.y"
+                     { (yyval.text) = kw_name("unknown"); }
 #line 7449 "src/parser.tab.c"
     break;
 
-  case 392: /* record_field_list: field_name OP_EQ expression  */
-#line 2743 "src/parser.y"
-                                  { (yyval.record_field_list) = ast_record_field_list_append(ast_record_field_list_empty(), (yyvsp[-2].text), (yyvsp[0].expr)); }
+  case 391: /* dot_field_name: DIM  */
+#line 2745 "src/parser.y"
+                     { (yyval.text) = kw_name("dim"); }
 #line 7455 "src/parser.tab.c"
     break;
 
-  case 393: /* record_field_list: field_name COLON expression  */
-#line 2744 "src/parser.y"
+  case 392: /* record_field_list: field_name OP_EQ expression  */
+#line 2749 "src/parser.y"
                                   { (yyval.record_field_list) = ast_record_field_list_append(ast_record_field_list_empty(), (yyvsp[-2].text), (yyvsp[0].expr)); }
 #line 7461 "src/parser.tab.c"
     break;
 
-  case 394: /* record_field_list: IDENT LPAREN field_policy RPAREN COLON expression  */
-#line 2745 "src/parser.y"
-                                                        { (yyval.record_field_list) = ast_record_field_list_append_policy(ast_record_field_list_empty(), (yyvsp[-5].text), (yyvsp[0].expr), (yyvsp[-3].field_policy).policy, (yyvsp[-3].field_policy).reset_expr); }
+  case 393: /* record_field_list: field_name COLON expression  */
+#line 2750 "src/parser.y"
+                                  { (yyval.record_field_list) = ast_record_field_list_append(ast_record_field_list_empty(), (yyvsp[-2].text), (yyvsp[0].expr)); }
 #line 7467 "src/parser.tab.c"
     break;
 
-  case 395: /* record_field_list: record_field_list COMMA optional_newlines field_name OP_EQ expression  */
-#line 2746 "src/parser.y"
-                                                                            { (yyval.record_field_list) = ast_record_field_list_append((yyvsp[-5].record_field_list), (yyvsp[-2].text), (yyvsp[0].expr)); }
+  case 394: /* record_field_list: IDENT LPAREN field_policy RPAREN COLON expression  */
+#line 2751 "src/parser.y"
+                                                        { (yyval.record_field_list) = ast_record_field_list_append_policy(ast_record_field_list_empty(), (yyvsp[-5].text), (yyvsp[0].expr), (yyvsp[-3].field_policy).policy, (yyvsp[-3].field_policy).reset_expr); }
 #line 7473 "src/parser.tab.c"
     break;
 
-  case 396: /* record_field_list: record_field_list COMMA optional_newlines field_name COLON expression  */
-#line 2747 "src/parser.y"
+  case 395: /* record_field_list: record_field_list COMMA optional_newlines field_name OP_EQ expression  */
+#line 2752 "src/parser.y"
                                                                             { (yyval.record_field_list) = ast_record_field_list_append((yyvsp[-5].record_field_list), (yyvsp[-2].text), (yyvsp[0].expr)); }
 #line 7479 "src/parser.tab.c"
     break;
 
-  case 397: /* record_field_list: record_field_list COMMA optional_newlines IDENT LPAREN field_policy RPAREN COLON expression  */
-#line 2748 "src/parser.y"
-                                                                                                  { (yyval.record_field_list) = ast_record_field_list_append_policy((yyvsp[-8].record_field_list), (yyvsp[-5].text), (yyvsp[0].expr), (yyvsp[-3].field_policy).policy, (yyvsp[-3].field_policy).reset_expr); }
+  case 396: /* record_field_list: record_field_list COMMA optional_newlines field_name COLON expression  */
+#line 2753 "src/parser.y"
+                                                                            { (yyval.record_field_list) = ast_record_field_list_append((yyvsp[-5].record_field_list), (yyvsp[-2].text), (yyvsp[0].expr)); }
 #line 7485 "src/parser.tab.c"
     break;
 
+  case 397: /* record_field_list: record_field_list COMMA optional_newlines IDENT LPAREN field_policy RPAREN COLON expression  */
+#line 2754 "src/parser.y"
+                                                                                                  { (yyval.record_field_list) = ast_record_field_list_append_policy((yyvsp[-8].record_field_list), (yyvsp[-5].text), (yyvsp[0].expr), (yyvsp[-3].field_policy).policy, (yyvsp[-3].field_policy).reset_expr); }
+#line 7491 "src/parser.tab.c"
+    break;
+
   case 398: /* field_policy: IDENT  */
-#line 2756 "src/parser.y"
+#line 2762 "src/parser.y"
             {
         FieldPolicySpec spec;
         spec.reset_expr = NULL;
@@ -7513,11 +7519,11 @@ yyreduce:
         free((yyvsp[0].text));
         (yyval.field_policy) = spec;
       }
-#line 7517 "src/parser.tab.c"
+#line 7523 "src/parser.tab.c"
     break;
 
   case 399: /* field_policy: IDENT expression  */
-#line 2783 "src/parser.y"
+#line 2789 "src/parser.y"
                        {
         FieldPolicySpec spec;
         if (strcmp((yyvsp[-1].text), "reset") == 0) {
@@ -7534,11 +7540,11 @@ yyreduce:
         free((yyvsp[-1].text));
         (yyval.field_policy) = spec;
       }
-#line 7538 "src/parser.tab.c"
+#line 7544 "src/parser.tab.c"
     break;
 
 
-#line 7542 "src/parser.tab.c"
+#line 7548 "src/parser.tab.c"
 
       default: break;
     }
@@ -7767,7 +7773,7 @@ yyreturnlab:
   return yyresult;
 }
 
-#line 2806 "src/parser.y"
+#line 2812 "src/parser.y"
 
 
 /* Reentrant parse core: all mutable parser state lives in a stack-allocated
@@ -7949,6 +7955,10 @@ int parse_source_reentrant_at(const char *source, const char *path,
      * directions at once, which is the signature of an uninitialised read
      * rather than of inverted logic. */
     ctx.window_depth = 0;
+    ctx.empty_container[0] = '\0';
+    ctx.empty_container_line = 0;
+    ctx.empty_container_parens = 0;
+    ctx.empty_container_parens_end = 0;
     ctx.synth_parens = 0;
     ctx.shape_open = 0;
     ctx.shape_fn_depth = 0;
@@ -8702,6 +8712,30 @@ static void report_syntax_error(gb_parse_ctx *ctx, int line, int column,
         memcpy(fix_text, ctx->fix.text, sizeof fix_text);
     }
     ctx->fix.set = 0;
+    /* A CONTAINER WITH EMPTY PARENTHESES, `column()`, earlier in this window:
+       read as a part, its `end column` closed the window, and whatever this
+       error is, it is that one's consequence */
+    char container_advice[400];
+    if (ctx->empty_container[0] && !basic_word && !operator_word) {
+        snprintf(container_advice, sizeof container_advice,
+                 "`%s()` at line %d has empty parentheses, which is how a part is written "
+                 "(`stretch()`), so it was read as one and its `end %s` closed the window early: "
+                 "write a container as `%s` alone, or with options, as `%s( spacing: 6 )`",
+                 ctx->empty_container, ctx->empty_container_line, ctx->empty_container,
+                 ctx->empty_container, ctx->empty_container);
+        message = container_advice;
+        /* certain: the parentheses are the whole mistake */
+        fix_set = 1;
+        fix_span = (gb_span){ ctx->empty_container_line, ctx->empty_container_parens,
+                              ctx->empty_container_line, ctx->empty_container_parens_end };
+        fix_text[0] = '\0';
+        line = ctx->empty_container_line;
+        column = 0;
+        end_line = line;
+        end_column = 0;
+        operator_word = container_advice;   /* no shape-line rewording */
+        ctx->empty_container[0] = '\0';
+    }
     const char *slice_advice = operator_word || basic_word ? NULL : syntax_error_slice(ctx, message);
     if (slice_advice) {
         message = slice_advice;
@@ -9026,6 +9060,7 @@ static int yylex(YYSTYPE *lvalp, YYLTYPE *llocp, gb_parse_ctx *ctx) {
          * head, so raising the depth as it is produced has the same effect and
          * costs nothing. It is lowered at each block's reduction. */
         ctx->window_depth++;
+        ctx->empty_container[0] = '\0';   /* a new window: an earlier one's note is not about it */
         return WINDOW_OPEN;
     case TOKEN_DATABASE_OPEN: return DATABASE_OPEN;
     case TOKEN_SQL_OPEN: return SQL_OPEN;

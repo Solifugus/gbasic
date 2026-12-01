@@ -202,6 +202,11 @@ fixcase "xs[a:b]" 'xs = [10, 20, 30, 40]\na = 0\nb = 2\nprint xs[a:b]\n' "\"fix\
 fixcase "xs[:2]" 'xs = [10, 20, 30, 40]\nprint xs[:2]\n' "\"fix\":$(pos 2 7 2 13 'slice(xs, 0, 2)')" '[10,20]'
 fixcase "xs[2:]" 'xs = [10, 20, 30, 40]\nprint xs[2:]\n' "\"fix\":$(pos 2 7 2 13 'slice(xs, 2, count(xs) - 2)')" '[30,40]'
 fixcase "r.rows[1:]" 'r = { rows: [1, 2, 3] }\nprint r.rows[1:]\n' "\"fix\":$(pos 2 7 2 17 'slice(r.rows, 1, count(r.rows) - 1)')" '[2,3]'
+# a container with empty parentheses (2026-12-01, found building Studio's
+# Find window): read as a part, its `end` closed the window lines later; the
+# sentence names it at its own line and the fix drops the parentheses
+fixcase "cells()" 'window w( title: "W" )\n    cells()\n        row\n            field a()\n        end row\n    end cells\nend window\nprint 1\n' "\"fix\":$(pos 2 10 2 12 '')" '1'
+fixcase "column() nested" 'window w( title: "W" )\n    row\n        column()\n            field a()\n        end column\n    end row\nend window\nprint 2\n' "\"fix\":$(pos 3 15 3 17 '')" '2'
 # the sentence only: a bound or a list that is an expression, or negative
 fixcase "xs[i+1:j]" 'xs = [1, 2, 3]\ni = 0\nj = 2\nprint xs[i+1:j]\n' none ''
 fixcase "xs[-2:]" 'xs = [1, 2, 3]\nprint xs[-2:]\n' none ''

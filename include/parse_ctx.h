@@ -95,6 +95,12 @@ typedef struct {
      *
      * A DEPTH RATHER THAN A FLAG, because a window's items nest. */
     int             window_depth;
+    /* a container word written with empty parentheses, `column()`: read as a
+       part, so its `end column` closes the window early and the error lands
+       lines later; report_syntax_error names this instead */
+    char            empty_container[24];
+    int             empty_container_line;
+    int             empty_container_parens, empty_container_parens_end; /* columns of `(` and past `)` */
 
     /* A BARE `stretch` OR `separator` IN A WINDOW (DOGFOOD 2026-11-19): read
      * as the head of a bare container, it was reported lines later at the
