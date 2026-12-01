@@ -233,7 +233,10 @@ svc = soap.service(wsdl, { security: {
 ### 3.1 The option
 
 `security` on `soap.client` and `soap.service` (and so on every call), a
-record, any field may be left out; an unknown field is refused by name:
+record, any field may be left out; an unknown field is refused by name. It
+needs libcrypto at call time (digests, RSA, X.509), so on a build without it
+`load soap` still works and a call with `security` raises naming it
+(docs/reference.md's call-time table, held by run_library_tiers):
 
 - **`username`, `password`, `password_type`** (`"text"`, the default, or
   `"digest"`): a `wsse:UsernameToken` (UsernameToken Profile 1.0). Digest is
