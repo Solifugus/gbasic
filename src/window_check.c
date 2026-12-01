@@ -223,7 +223,7 @@ static const char *ui_event_words[] = {
  * backend sets them on a widget. Was `qt_structural_option` in ui.c. */
 static const char *ui_structural_options[] = {
     "label", "margin", "spacing", "grow", "show", "edit", "type", "across",
-    "down", "options", "language", "theme", "line_numbers", "marks", "radios", NULL};
+    "down", "options", "language", "theme", "line_numbers", "marks", "radios", "edits", NULL};
 
 /* WHAT A PROGRAM WROTE BEFORE 0.12.0, when these were Qt's own names passed
  * through by name. Kept only to answer "did you mean" with the right word --

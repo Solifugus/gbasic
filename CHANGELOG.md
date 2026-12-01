@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Edit events**: a `source` or `memo` declared `edits: true` logs each
+  edit, and `ui.edits(win, part)` answers them (`{ line, column, line2,
+  column2, removed, inserted }`, plus `lost` on overflow), so a program keeps
+  its copy of a large text in step without reading it whole per keystroke.
 - **A table's current cell** (Studio's data view): `ui.current(win, table)`
   answers `{ row, column }`, `ui.select(win, table, row, column)` moves it, and
   a move along a row is a `chosen`. **An asking table (`to ask`) has `chosen`

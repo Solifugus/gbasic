@@ -4151,6 +4151,7 @@ static const GbUiBackend ui_tui_backend = {
     .table_heading      = tui_table_heading,
     .table_select       = tui_table_select,
     .table_current      = tui_table_current,
+    .edits_take         = tui_edits_take,
     .table_select_cell  = tui_table_select_cell,
     .set_display_only   = tui_set_display_only,
     .has_highlighting   = tui_has_highlighting,

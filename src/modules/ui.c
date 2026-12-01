@@ -1857,6 +1857,28 @@ static int qt_build_item(void *parent, Value *item, void *root) {
             typed_word = declared;
         }
     }
+    /* `edits: true` (Studio, 2026-12-01): a source or memo keeps a log of
+     * its edits for ui.edits. Off by default, since the removed text needs a
+     * copy of the buffer. Checked here, where `radios:` is. */
+    int keeps_edits = 0;
+    if (opts && opts->value && opts->value->kind == VALUE_RECORD) {
+        RecordField *ef = record_find(opts->value, "edits");
+        if (ef && ef->value) {
+            if (!word || (strcmp(word, "source") != 0 && strcmp(word, "memo") != 0)) {
+                snprintf(message, sizeof(message),
+                         "window: `edits:` keeps the edits of a `source` or a `memo`, and `%s` is a %s",
+                         name ? name : "this", word ? word : "part");
+                qt_raise(message);
+                return 0;
+            }
+            if (ef->value->kind != VALUE_BOOL) {
+                snprintf(message, sizeof(message), "window: `%s`'s edits: is true or false", name ? name : "");
+                qt_raise(message);
+                return 0;
+            }
+            keeps_edits = ef->value->as.boolean;
+        }
+    }
     /* MARKDOWN WHERE THERE IS NO NOTEBOOK (2129, said by ui_group_walk): its
        text, as written, in a read-only memo */
     int markdown_stand_in = word && strcmp(word, "markdown") == 0 && !ui_has("notebook");
@@ -1870,6 +1892,9 @@ static int qt_build_item(void *parent, Value *item, void *root) {
         }
     }
     if (node && radios && !ui->set_text(node, "radios", radios, err, sizeof(err))) {
+        node = NULL;
+    }
+    if (node && keeps_edits && !ui->set_bool(node, "edits", 1, err, sizeof(err))) {
         node = NULL;
     }
     if (!node) {
@@ -7039,6 +7064,62 @@ static Value qt_eval_call(AstExpr *expr) {
      * end in a language that allowed it -- so either would let a program act
      * on a row nobody picked. `unknown` is the answer `materiality` and
      * `principal()` already give for "nobody said". */
+    /* THE EDITS OF A SOURCE OR MEMO declared `edits: true` (Studio,
+     * 2026-12-01): `{ edits, lost }`, each edit `{ line, column, line2,
+     * column2, removed, inserted }` in the order made, the log emptied.
+     * `lost` true means the log overflowed and the program reads the text. */
+    if (CALL_IS(expr, edits)) {
+        if (argc != 2) {
+            qt_raise("ui.edits expects a window and a source's or memo's name");
+            return value_null();
+        }
+        Value win = eval_expr(expr->as.call.args.items[0]);
+        Value which = eval_expr(expr->as.call.args.items[1]);
+        if (error_action_pending()) {
+            value_free(win); value_free(which);
+            return value_null();
+        }
+        const char *wname = qt_window_record(&win, "edits") ? qt_record_text(&win, "name") : NULL;
+        void *root = wname ? qt_window_find(wname) : NULL;
+        if (!root || which.kind != VALUE_STRING) {
+            if (!error_action_pending()) {
+                qt_raise(root ? "ui.edits expects the part's name as text"
+                              : "ui.edits: that window is not open");
+            }
+            value_free(win); value_free(which);
+            return value_null();
+        }
+        GbUiEdit *got = NULL;
+        size_t n = 0;
+        int lost = 0;
+        err[0] = '\0';
+        int ok = ui->edits_take(root, which.as.string, &got, &n, &lost, err, sizeof(err));
+        value_free(win); value_free(which);
+        if (!ok) {
+            snprintf(message, sizeof(message), "ui.edits: %s", err[0] ? err : "that part keeps no edits");
+            qt_raise(message);
+            return value_null();
+        }
+        Value list = value_array(NULL, 0);
+        for (size_t i = 0; i < n; i++) {
+            Value e = value_record(NULL, 0);
+            record_set(&e, "line", value_number_exact(got[i].line));
+            record_set(&e, "column", value_number_exact(got[i].column));
+            record_set(&e, "line2", value_number_exact(got[i].line2));
+            record_set(&e, "column2", value_number_exact(got[i].column2));
+            record_set(&e, "removed", value_string(got[i].removed ? got[i].removed : ""));
+            record_set(&e, "inserted", value_string(got[i].inserted ? got[i].inserted : ""));
+            list = append_to_array_value(list, e, 0);
+            free(got[i].removed);
+            free(got[i].inserted);
+        }
+        free(got);
+        Value out = value_record(NULL, 0);
+        record_set(&out, "edits", list);
+        record_set(&out, "lost", value_bool(lost));
+        return out;
+    }
+
     /* THE CURRENT CELL, `{ row, column }` from 0, or `unknown` when the cursor
      * is on none (Studio, for Matthew's data view: "deep down in the rows, I
      * cannot easily tell what column my cursor is on"). Moving it along its

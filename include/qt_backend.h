@@ -725,6 +725,10 @@ int gb_qt_table_select(void *window, const char *name, int row, char *err,
                        size_t err_size);
 /* the current cell, `{row, column}` (Studio's data view, 2026-12-01) */
 int gb_qt_table_current(void *window, const char *name, int *row, int *col);
+/* a source's or memo's edits (ui.edits), GbUiEdit being ui_backend.h's */
+struct GbUiEdit;
+int gb_qt_edits_take(void *window, const char *name, struct GbUiEdit **edits, size_t *count,
+                     int *lost, char *err, size_t err_size);
 int gb_qt_table_select_cell(void *window, const char *name, int row, int col,
                             char *err, size_t err_size);
 

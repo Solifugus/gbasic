@@ -99,6 +99,19 @@ typedef int (*GbUiTickFn)(void);
  * (image_bytes) the image's bytes. A table's `cells` are its column names and
  * then each row's cells, all as text. Set replaces the whole set, reconciled
  * by id; get answers what Qt holds now (strings caller-freed). */
+/* One edit of a `source` or `memo`, as `ui.edits` answers it: 1-based
+ * codepoint positions in the text as it was just before this edit (as
+ * ui.replace_text's), and the text taken out and put in. */
+typedef struct GbUiEdit {
+    int line, column, line2, column2;
+    char *removed, *inserted;
+} GbUiEdit;
+
+/* past this many edits, or this many bytes of their text, since the last
+   take, the log is dropped and the take says lost */
+#define GB_UI_EDITS_MAX 10000
+#define GB_UI_EDITS_BYTES (16u * 1024u * 1024u)
+
 typedef struct {
     const char *id;
     const char *kind;          /* "text" | "table" | "image" | "markdown" */
@@ -323,6 +336,13 @@ typedef struct GbUiBackend {
      * it and the cursor put in that column. A move along a row is a `chosen`
      * too, which a backend owes the handler of that event. */
     int (*table_current)(void *window, const char *name, int *row, int *col);
+    /* THE EDITS of a `source` or `memo` declared `edits: true` (Studio,
+     * 2026-12-01), taken in order and the log emptied: each a GbUiEdit the
+     * front frees (removed and inserted are malloc'd UTF-8). `*lost` says the
+     * log overflowed since the last take, the program to read the whole text.
+     * 0 with err for a part that keeps no log. Turned on by set_bool "edits". */
+    int (*edits_take)(void *window, const char *name, GbUiEdit **edits, size_t *count,
+                      int *lost, char *err, size_t err_size);
     int (*table_select_cell)(void *window, const char *name, int row, int col,
                              char *err, size_t err_size);
     int (*set_display_only)(void *window, const char *name, int on, char *err,

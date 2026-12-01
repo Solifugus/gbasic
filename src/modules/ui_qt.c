@@ -98,6 +98,7 @@ static const GbUiBackend ui_qt_backend = {
     .table_heading      = gb_qt_table_heading,
     .table_select       = gb_qt_table_select,
     .table_current      = gb_qt_table_current,
+    .edits_take         = gb_qt_edits_take,
     .table_select_cell  = gb_qt_table_select_cell,
     .set_display_only   = gb_qt_set_display_only,
     .has_highlighting   = gb_qt_has_highlighting,

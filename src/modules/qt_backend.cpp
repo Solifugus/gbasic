@@ -43,6 +43,8 @@
  * (not in the validated vocabulary either), and the data-driven builder (§4).
  */
 #include "qt_backend.h"
+#include "ui_backend.h"
+#include <cstring>
 
 #include <QApplication>
 #include <cmath>
@@ -840,6 +842,196 @@ static int date_text_set(QDateTimeEdit *e, const char *name, const char *text, c
     e->setDateTime(dt);
     return 1;
 }
+
+
+/* THE EDITS OF A SOURCE OR MEMO (Studio, 2026-12-01; `edits: true`).
+ * QTextDocument::contentsChange(position, removed, added) arrives AFTER the
+ * change, the removed text gone, so the part keeps its own copy of the
+ * document: a GAP BUFFER of UTF-16, the gap left where the last edit was, so
+ * typing in one place moves nothing and a jump moves the distance jumped. Its
+ * positions are the document's, which count each paragraph's end once and
+ * the implicit last one too (characterCount), so the copy holds that too.
+ *
+ * A REPORTED SPAN CAN BE WIDER THAN THE CHANGE -- a change of format only
+ * comes as the same text removed and added, and Qt widens some edits to the
+ * whole block -- so each is cut to what differs, never inside a UTF-16 pair,
+ * and one that differs in nothing is not logged. Positions are counted in
+ * codepoints from the document's own blocks (unchanged before the edit). */
+class GbQtEditLog : public QObject {
+public:
+    explicit GbQtEditLog(QPlainTextEdit *ed) : QObject(ed), doc(ed->document()) {
+        QString all = doc->toRawText();
+        all.append(QChar(0x2029));   /* the implicit last paragraph's end */
+        buf.assign(all.utf16(), all.utf16() + all.size());
+        gap_at = gap_end = buf.size();
+        connect(doc, &QTextDocument::contentsChange, this,
+                [this](int pos, int removed, int added) { change(pos, removed, added); });
+    }
+    std::vector<GbUiEdit> log;
+    bool lost = false;
+
+    void take(GbUiEdit **out, size_t *n, int *was_lost) {
+        *n = log.size();
+        *was_lost = lost;
+        *out = (GbUiEdit *)malloc(sizeof(GbUiEdit) * (log.empty() ? 1 : log.size()));
+        if (!*out) {
+            abort();
+        }
+        for (size_t i = 0; i < log.size(); i++) {
+            (*out)[i] = log[i];
+        }
+        log.clear();
+        bytes = 0;
+        lost = false;
+    }
+    ~GbQtEditLog() override {
+        for (GbUiEdit &e : log) {
+            free(e.removed);
+            free(e.inserted);
+        }
+    }
+
+private:
+    QTextDocument *doc;
+    std::vector<char16_t> buf;
+    size_t gap_at, gap_end;   /* the gap is buf[gap_at, gap_end) */
+    size_t bytes = 0;
+
+    size_t length() const { return buf.size() - (gap_end - gap_at); }
+    void move_gap(size_t to) {
+        if (to < gap_at) {
+            size_t k = gap_at - to;
+            std::memmove(buf.data() + gap_end - k, buf.data() + to, k * sizeof(char16_t));
+            gap_at -= k;
+            gap_end -= k;
+        } else if (to > gap_at) {
+            size_t k = to - gap_at;
+            std::memmove(buf.data() + gap_at, buf.data() + gap_end, k * sizeof(char16_t));
+            gap_at += k;
+            gap_end += k;
+        }
+    }
+    QString cut(size_t pos, size_t n) {   /* the text at [pos, pos+n), taken out */
+        move_gap(pos);
+        if (gap_end + n > buf.size()) {
+            n = buf.size() - gap_end;
+        }
+        QString out = QString::fromUtf16(buf.data() + gap_end, (qsizetype)n);
+        gap_end += n;
+        return out;
+    }
+    void put(size_t pos, const QString &s) {
+        move_gap(pos);
+        size_t need = (size_t)s.size();
+        if (gap_end - gap_at < need) {
+            size_t grow = need + buf.size() / 4 + 1024;
+            buf.insert(buf.begin() + (long)gap_end, grow, u'\0');
+            gap_end += grow;
+        }
+        std::memcpy(buf.data() + gap_at, s.utf16(), need * sizeof(char16_t));
+        gap_at += need;
+    }
+    static QString plain(QString s) {
+        s.replace(QChar(0x2029), QChar('\n'));
+        return s;
+    }
+    static int codepoints(const QString &s) {
+        int n = 0;
+        for (int i = 0; i < s.size(); i++) {
+            n += !s.at(i).isLowSurrogate();
+        }
+        return n;
+    }
+    void change(int pos, int removed, int added) {
+        if (pos < 0 || (size_t)pos > length()) {
+            return;
+        }
+        size_t before_len = length();
+        QString gone = cut((size_t)pos, (size_t)removed);
+        QTextCursor c(doc);
+        c.setPosition(pos);
+        c.setPosition(qMin(pos + added, doc->characterCount() - 1), QTextCursor::KeepAnchor);
+        QString came = c.selectedText();
+        /* the document's own end is not in a selection: what it reports
+           added past that is the implicit end, which the copy keeps */
+        while (came.size() < added) {
+            came.append(QChar(0x2029));
+        }
+        put((size_t)pos, came);
+        /* THE IMPLICIT LAST PARAGRAPH'S END IS NO ONE'S TEXT: Qt's whole-text
+           changes take it out and put it back, which reported a line break
+           nobody typed. What lies past the visible end, before and after, is
+           left out of the report (the copy keeps it, as the document does). */
+        size_t after_len = length();
+        if ((size_t)pos + (size_t)removed > before_len - 1) {
+            gone.chop((qsizetype)((size_t)pos + (size_t)removed - (before_len - 1)));
+        }
+        if ((size_t)pos + (size_t)added > after_len - 1) {
+            came.chop((qsizetype)((size_t)pos + (size_t)added - (after_len - 1)));
+        }
+        /* cut to what differs, keeping UTF-16 pairs whole */
+        int p = 0;
+        while (p < gone.size() && p < came.size() && gone.at(p) == came.at(p)) p++;
+        if (p > 0 && p < gone.size() && gone.at(p).isLowSurrogate()) p--;
+        if (p > 0 && p < came.size() && came.at(p).isLowSurrogate()) p--;
+        int q = 0;
+        while (q < gone.size() - p && q < came.size() - p &&
+               gone.at(gone.size() - 1 - q) == came.at(came.size() - 1 - q)) q++;
+        if (q > 0 && gone.size() - q > p && gone.at(gone.size() - q).isLowSurrogate()) q--;
+        if (q > 0 && came.size() - q > p && came.at(came.size() - q).isLowSurrogate()) q--;
+        qsizetype gone_n = gone.size() - p - q, came_n = came.size() - p - q;
+        if (gone_n == 0 && came_n == 0) {
+            return;   /* a change of format, or of nothing */
+        }
+        /* AN EDIT THE LOG CANNOT HOLD IS NOT CONVERTED: a 193 MB text written
+           whole was made into UTF-8 only to overflow the log, and that alone
+           doubled the peak (measured, 2026-12-01). At least a byte a UTF-16
+           unit, so this count is a floor on what it would add. */
+        if (lost || log.size() >= GB_UI_EDITS_MAX ||
+            bytes + (size_t)gone_n + (size_t)came_n > GB_UI_EDITS_BYTES) {
+            for (GbUiEdit &old : log) {
+                free(old.removed);
+                free(old.inserted);
+            }
+            log.clear();
+            lost = true;
+            return;
+        }
+        QString out_gone = gone.mid(p, gone_n);
+        QString out_came = came.mid(p, came_n);
+        /* where: from the document's blocks, unchanged before the edit */
+        int at = pos + p;
+        QTextBlock b = doc->findBlock(at);
+        GbUiEdit e;
+        e.line = b.blockNumber() + 1;
+        e.column = codepoints(b.text().left(at - b.position())) + 1;
+        QString rp = plain(out_gone);
+        int nl = rp.count(QChar('\n'));
+        e.line2 = e.line + nl;
+        e.column2 = nl ? codepoints(rp.mid(rp.lastIndexOf(QChar('\n')) + 1)) + 1
+                       : e.column + codepoints(rp);
+        QByteArray r8 = rp.toUtf8(), i8 = plain(out_came).toUtf8();
+        bytes += (size_t)r8.size() + (size_t)i8.size();
+        if (lost) {
+            return;
+        }
+        if (log.size() >= GB_UI_EDITS_MAX || bytes > GB_UI_EDITS_BYTES) {
+            for (GbUiEdit &old : log) {
+                free(old.removed);
+                free(old.inserted);
+            }
+            log.clear();
+            lost = true;
+            return;
+        }
+        e.removed = strdup(r8.constData());
+        e.inserted = strdup(i8.constData());
+        if (!e.removed || !e.inserted) {
+            abort();
+        }
+        log.push_back(e);
+    }
+};
 
 /* RADIO BUTTONS (docs/ui_widgets_1_0.md §3 #1; Studio's Find window): a
  * `choice` drawn as one radio per item, every item shown. A QComboBox
@@ -3352,6 +3544,19 @@ extern "C" int gb_qt_set_number(void *widget, const char *prop, double value,
 
 extern "C" int gb_qt_set_bool(void *widget, const char *prop, int value,
                               char *err, size_t err_size) {
+    if (strcmp(prop, "edits") == 0) {
+        GbQtNode *n = (GbQtNode *)widget;
+        QPlainTextEdit *ed = n ? qobject_cast<QPlainTextEdit *>(n->widget) : nullptr;
+        if (!ed) {
+            say(err, err_size, "`edits` belongs to a source or a memo");
+            return 0;
+        }
+        if (value && !ed->findChild<QObject *>(QStringLiteral("gb_edit_log"), Qt::FindDirectChildrenOnly)) {
+            GbQtEditLog *log = new GbQtEditLog(ed);
+            log->setObjectName(QStringLiteral("gb_edit_log"));
+        }
+        return 1;
+    }
     return set_word(settable((GbQtNode *)widget), prop, QVariant(value != 0),
                     err, err_size);
 }
@@ -9347,5 +9552,25 @@ extern "C" int gb_qt_table_select_cell(void *window, const char *name, int row, 
     if (to.isValid()) {
         v->selectionModel()->setCurrentIndex(to, QItemSelectionModel::NoUpdate);
     }
+    return 1;
+}
+
+
+extern "C" int gb_qt_edits_take(void *window, const char *name, struct GbUiEdit **edits, size_t *count,
+                               int *lost, char *err, size_t err_size) {
+    GbQtNode *root = (GbQtNode *)window;
+    QObject *w = root ? root->parts.value(QString::fromUtf8(name ? name : ""), nullptr) : nullptr;
+    QPlainTextEdit *ed = qobject_cast<QPlainTextEdit *>(w);
+    if (!ed) {
+        say(err, err_size, QByteArray("`") + (name ? name : "") + "` is not a source or a memo");
+        return 0;
+    }
+    GbQtEditLog *log = static_cast<GbQtEditLog *>(
+        ed->findChild<QObject *>(QStringLiteral("gb_edit_log"), Qt::FindDirectChildrenOnly));
+    if (!log) {
+        say(err, err_size, QByteArray("`") + name + "` keeps no edits: declare it with `edits: true`");
+        return 0;
+    }
+    log->take(edits, count, lost);
     return 1;
 }

@@ -54,6 +54,10 @@ typedef struct TuiEdit {
     const KshTheme *theme;
     KshState **ls;
     int nls, capls;
+    /* `edits: true` (Studio, 2026-12-01): the log ui.edits takes */
+    int keeps_edits, edits_lost;
+    GbUiEdit *log;
+    size_t nlog, caplog, log_bytes;
 } TuiEdit;
 
 typedef struct {
@@ -92,6 +96,11 @@ static void tuie_free(TuiNode *n) {
     if (tuie_armed == n) {
         tuie_armed = NULL;
     }
+    for (size_t i = 0; i < e->nlog; i++) {
+        free(e->log[i].removed);
+        free(e->log[i].inserted);
+    }
+    free(e->log);
     for (int k = 0; k < TUIE_MARKS; k++) {
         free(e->mk[k]);
     }
@@ -363,10 +372,83 @@ static size_t tuie_moved(size_t p, size_t from, size_t to, size_t len) {
     return p > from ? from : p;
 }
 
+/* ONE EDIT INTO THE LOG (`edits: true`): bytes [from, to) of `t`, the text
+ * before it, become `ins`, cut to what differs (never inside a UTF-8
+ * sequence); positions 1-based in codepoints, as ui.replace_text's. */
+static void tuie_log_edit(TuiNode *n, const char *t, size_t from, size_t to, const char *ins, size_t len) {
+    TuiEdit *e = n->ed;
+    if (!e->keeps_edits) {
+        return;
+    }
+    size_t p = 0;
+    while (from + p < to && p < len && t[from + p] == ins[p]) p++;
+    while (p > 0 && ((unsigned char)ins[p] & 0xC0) == 0x80 && p < len) p--;
+    size_t q = 0;
+    while (q < to - from - p && q < len - p && t[to - 1 - q] == ins[len - 1 - q]) q++;
+    while (q > 0 && to - q > from + p && ((unsigned char)t[to - q] & 0xC0) == 0x80) q--;
+    from += p;
+    to -= q;
+    ins += p;
+    len -= p + q;
+    if (from == to && len == 0) {
+        return;
+    }
+    e->log_bytes += (to - from) + len;
+    if (e->edits_lost) {
+        return;
+    }
+    if (e->nlog >= GB_UI_EDITS_MAX || e->log_bytes > GB_UI_EDITS_BYTES) {
+        for (size_t i = 0; i < e->nlog; i++) {
+            free(e->log[i].removed);
+            free(e->log[i].inserted);
+        }
+        e->nlog = 0;
+        e->edits_lost = 1;
+        return;
+    }
+    if (e->nlog == e->caplog) {
+        e->caplog = e->caplog ? e->caplog * 2 : 16;
+        e->log = realloc(e->log, e->caplog * sizeof *e->log);
+        if (!e->log) {
+            abort();
+        }
+    }
+    GbUiEdit *ed = &e->log[e->nlog++];
+    int l = 1, c = 1;
+    for (size_t i = 0; i < from && t[i]; i++) {
+        if (t[i] == '\n') { l++; c = 1; }
+        else if (((unsigned char)t[i] & 0xC0) != 0x80) c++;
+    }
+    ed->line = l;
+    ed->column = c;
+    for (size_t i = from; i < to; i++) {
+        if (t[i] == '\n') { l++; c = 1; }
+        else if (((unsigned char)t[i] & 0xC0) != 0x80) c++;
+    }
+    ed->line2 = l;
+    ed->column2 = c;
+    ed->removed = malloc(to - from + 1);
+    ed->inserted = malloc(len + 1);
+    if (!ed->removed || !ed->inserted) {
+        abort();
+    }
+    memcpy(ed->removed, t + from, to - from);
+    ed->removed[to - from] = '\0';
+    memcpy(ed->inserted, ins, len);
+    ed->inserted[len] = '\0';
+}
+
+/* a whole text replaced (undo, redo, a program's write): one edit, what
+   differs between the two */
+static void tuie_log_whole(TuiNode *n, const char *was, const char *now) {
+    tuie_log_edit(n, was, 0, strlen(was), now, strlen(now));
+}
+
 /* Bytes [from, to) become `ins`. No history, no event: the callers decide. */
 static void tuie_splice(TuiNode *n, size_t from, size_t to, const char *ins, size_t len) {
     TuiEdit *e = n->ed;
     const char *t = tuie_text(n);
+    tuie_log_edit(n, t, from, to, ins, len);
     size_t old = strlen(t);
     char *grown = malloc(old - (to - from) + len + 1);
     if (!grown) {
@@ -440,6 +522,7 @@ static int tuie_history(TuiNode *n, int undo) {
     /* a whole text back, so no line's colours can be trusted (measured: an
      * undone block-comment opener left the line below it plain) */
     tuie_forget_states(e, 0);
+    tuie_log_whole(n, tuie_text(n), s.text ? s.text : "");
     free(n->text);
     n->text = s.text;
     n->caret = s.caret;
@@ -456,6 +539,7 @@ static int tuie_history(TuiNode *n, int undo) {
  * the start and the history gone, as Qt's setPlainText does. */
 static void tuie_set_text(TuiNode *n, const char *text) {
     TuiEdit *e = n->ed;
+    tuie_log_whole(n, tuie_text(n), text ? text : "");
     tui_set(&n->text, text ? text : "");
     tuie_forget_states(e, 0);
     n->caret = e->anchor = 0;
@@ -511,6 +595,7 @@ static int tuie_set_bool(TuiNode *n, const char *prop, int value) {
     if (strcmp(prop, "read_only") == 0) { n->read_only = value; return 1; }
     if (strcmp(prop, "wrap") == 0) { e->wrap = value; e->left = 0; return 1; }
     if (strcmp(prop, "whitespace") == 0) { e->whitespace = value; return 1; }
+    if (strcmp(prop, "edits") == 0) { e->keeps_edits = value; return 1; }
     return -1;
 }
 
@@ -1752,4 +1837,32 @@ static char *tui_highlight_theme(void *window, const char *name) {
     (void)n;
     return NULL;
 #endif
+}
+
+
+/* ui.edits: the log, taken and emptied */
+static int tui_edits_take(void *window, const char *name, GbUiEdit **edits, size_t *count, int *lost,
+                          char *err, size_t err_size) {
+    TuiNode *n = tui_named(window, name, err, err_size);
+    if (!n) {
+        return 0;
+    }
+    if (!tuie_is(n)) {
+        return TUI_ERR("`%s` is not a source or a memo", name);
+    }
+    TuiEdit *e = n->ed;
+    if (!e->keeps_edits) {
+        return TUI_ERR("`%s` keeps no edits: declare it with `edits: true`", name);
+    }
+    *edits = malloc(sizeof(GbUiEdit) * (e->nlog ? e->nlog : 1));
+    if (!*edits) {
+        abort();
+    }
+    memcpy(*edits, e->log, sizeof(GbUiEdit) * e->nlog);
+    *count = e->nlog;
+    *lost = e->edits_lost;
+    e->nlog = 0;
+    e->log_bytes = 0;
+    e->edits_lost = 0;
+    return 1;
 }
