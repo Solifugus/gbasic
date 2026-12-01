@@ -104,6 +104,26 @@ CANNED = {
     "fault12": (500, "application/soap+xml", f"<e:Envelope xmlns:e='{S12}'><e:Body><e:Fault><e:Code><e:Value>e:Sender</e:Value><e:Subcode><e:Value>m:BadSymbol</e:Value></e:Subcode></e:Code><e:Reason><e:Text xml:lang='en'>no such symbol</e:Text></e:Reason><e:Node>urn:edge</e:Node><e:Detail><m:sym xmlns:m='urn:m'>ZZZ</m:sym></e:Detail></e:Fault></e:Body></e:Envelope>"),
 }
 
+# ANSWERS TO A TYPED CALL THAT SPYNE NEVER GIVES (increment 2, tests/soap/
+# invoke_test.bas): an orderResponse whose orderResult holds `inner`, each
+# with one thing a WSDL's reader must notice.
+def order_answer(inner, attrs=""):
+    return (200, "text/xml", f"<e:Envelope xmlns:e='{S11}' xmlns:t='{TNS}' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>"
+            f"<e:Body><t:orderResponse><t:orderResult{attrs}>{inner}</t:orderResult></t:orderResponse></e:Body></e:Envelope>")
+
+CANNED.update({
+    "badint": order_answer("<t:id>12x</t:id>"),
+    "twice": order_answer("<t:id>1</t:id><t:id>2</t:id>"),
+    "fraction": order_answer("<t:placed>2027-01-02T03:04:05.1234567Z</t:placed>"),
+    "nooffset": order_answer("<t:placed>2027-01-02T03:04:05</t:placed>"),
+    "offset": order_answer("<t:placed>2027-01-02T03:04:05+02:00</t:placed><t:due>2027-01-02-05:00</t:due><t:at>23:59:59Z</t:at>"),
+    "enum": order_answer("<t:color>purple</t:color>"),
+    "extra": order_answer("<t:id>1</t:id><t:surprise>1</t:surprise>"),
+    "derived": order_answer("<t:id>9</t:id><t:reason>sub</t:reason>", " xsi:type='t:SpecialOrder'"),
+    "months": order_answer("<t:wait>-P1Y2M3DT4H5M6S</t:wait><t:weight>-INF</t:weight><t:ratio>NaN</t:ratio>"),
+    "wrongroot": (200, "text/xml", f"<e:Envelope xmlns:e='{S11}'><e:Body><other xmlns='urn:x'/></e:Body></e:Envelope>"),
+})
+
 def main():
     record = sys.argv[1]
     apps = {"/soap11": app(Soap11), "/soap12": app(Soap12)}

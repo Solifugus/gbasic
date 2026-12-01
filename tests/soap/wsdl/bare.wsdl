@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<!-- document/literal BARE (tests/soap/invoke_test.bas): an input of two
+     parts, each its own element, so a call's arguments are a record of the
+     parts by name; and a choice and a required attribute to refuse by. -->
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+    xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:b" targetNamespace="urn:b">
+  <types>
+    <xs:schema targetNamespace="urn:b" elementFormDefault="qualified">
+      <xs:element name="count" type="xs:int"/>
+      <xs:element name="target">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="name" type="xs:string"/>
+            <xs:choice>
+              <xs:element name="card" type="xs:string"/>
+              <xs:element name="iban" type="xs:string"/>
+            </xs:choice>
+            <xs:element name="tag" type="xs:string" minOccurs="0" maxOccurs="2"/>
+          </xs:sequence>
+          <xs:attribute name="rev" type="xs:int" use="required"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="done" type="xs:string"/>
+    </xs:schema>
+  </types>
+  <message name="in"><part name="count" element="tns:count"/><part name="target" element="tns:target"/></message>
+  <message name="out"><part name="done" element="tns:done"/></message>
+  <portType name="PT"><operation name="send"><input message="tns:in"/><output message="tns:out"/></operation></portType>
+  <binding name="B" type="tns:PT">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="send"><soap:operation soapAction="urn:b#send"/>
+      <input><soap:body use="literal"/></input><output><soap:body use="literal"/></output></operation>
+  </binding>
+  <service name="S"><port name="P" binding="tns:B"><soap:address location="http://127.0.0.1:1/b"/></port></service>
+</definitions>

@@ -260,6 +260,10 @@ library soap
     ' first element, or a raise. Public so a transport other than webclient
     ' (a test's, or a queue's) can be read the same way.
     function reply(c, status, text)
+        return _reply_body(c, status, text).first
+    end function
+
+    function _reply_body(c, status, text)
         doc = _parse(text)
         if is_unknown(doc) then
             if status != 200 then
@@ -297,7 +301,8 @@ library soap
         if status != 200 then
             error "soap.call: HTTP " + string(status) + " from " + c.endpoint + " with a SOAP answer that is not a Fault"
         end if
-        return first
+        ' the Body, with the envelope's prefixes in scope, for a WSDL's reading
+        return { first: first, body: b, scope: _scope(_scope({}, doc), b) }
     end function
 
     function _parse(text)
@@ -1370,6 +1375,821 @@ library soap
 
     function _svc_call(operation, args)
         return invoke(this, operation, args)
+    end function
+
+
+    ' -- a call made from the schema, and its answer read by it (§2.2) --
+
+    ' Call `operation` of a service from soap.service: `args` the input's
+    ' children as a record (any order; sent in the schema's, each name
+    ' qualified as the schema says), the answer the output's children as a
+    ' record of values of their schema types. svc.call(operation, args) is
+    ' the same. Options: header (Header blocks for this call only).
+    function invoke(svc, operation, args, options = nothing)
+        if not is_record(svc) or not has(svc, "operations") then
+            error "soap.invoke expects a service from soap.service first"
+        end if
+        op = unknown
+        names = []
+        for each o in svc.operations
+            append(names, o.name)
+            if o.name = operation then
+                op = o
+            end if
+        next
+        if is_unknown(op) then
+            error "soap: the service has no operation '" + string(operation) + "'; its operations are " + join(names, ", ")
+        end if
+        header = []
+        if is_record(options) then
+            for each k in keys(options)
+                if k = "header" then
+                    header = _header_blocks(options.header, "soap.invoke")
+                else
+                    error "soap.invoke: unknown option '" + k + "' (the option is: header)"
+                end if
+            next
+        end if
+        body = _out_parts(svc.types, op, args)
+        c = svc.client
+        req = { method: "POST", url: c.endpoint, headers: http_headers(c, op.action),
+                body: envelope(c, body, header), timeout: c.timeout }
+        resp = webclient.request(req)
+        r = _reply_body(c, resp.status, resp.body)
+        got = _in_parts(svc.types, op, r)
+        for each n in keys(got.notes)
+            warning("soap: " + n)
+        next
+        return got.v
+    end function
+
+    ' the body's XML: one part takes `args` as its element's content; several
+    ' a record of parts by name
+    function _out_parts(tb, op, args)
+        parts = op.input
+        if count(parts) = 0 then
+            return ""
+        end if
+        if count(parts) = 1 then
+            return _out_element(tb, parts[0].element, args, op.name)
+        end if
+        if not is_record(args) then
+            error "soap: " + op.name + " takes " + string(count(parts)) + " parts, so its arguments are a record of them by name"
+        end if
+        out = ""
+        for each k in keys(args)
+            found = false
+            for each p in parts
+                if p.name = k then
+                    found = true
+                end if
+            next
+            if not found then
+                error "soap: " + op.name + " has no part '" + k + "'"
+            end if
+        next
+        for each p in parts
+            out = out + _out_element(tb, p.element, args[p.name], op.name + "." + p.name)
+        next
+        return out
+    end function
+
+    function _out_element(tb, key, value, path)
+        e = tb.elements[key]
+        v = value
+        if (is_unknown(v) or is_nothing(v)) and not e.nillable and _is_complex(tb, e.type) then
+            ' an operation that takes nothing is called with nothing
+            v = {}
+        end if
+        return _out_tag(tb, e.name, e.ns, e.type, e.nillable, v, path, "")
+    end function
+
+    function _is_complex(tb, key)
+        return not _is_builtin(key) and has(tb.types, key) and tb.types[key].kind = "complex"
+    end function
+
+    ' one element: its namespace the default (xmlns="..."), declared where
+    ' it differs from its parent's, so no prefix is ever chosen
+    function _out_tag(tb, name, ns, tkey, nillable, value, path, parent_ns)
+        decl = ""
+        if ns != parent_ns then
+            decl = " xmlns=\"" + escape(ns) + "\""
+        end if
+        if is_unknown(value) or is_nothing(value) then
+            if not nillable then
+                error "soap: " + path + " is absent, and the WSDL says it cannot be nil"
+            end if
+            return "<" + name + decl + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/>"
+        end if
+        r = _out_content(tb, tkey, value, path, ns)
+        return "<" + name + decl + r.attrs + ">" + r.text + "</" + name + ">"
+    end function
+
+    ' an element's content by its type: { text, attrs }, both XML
+    function _out_content(tb, tkey, value, path, ns)
+        if _is_builtin(tkey) or not has(tb.types, tkey) or tb.types[tkey].kind = "simple" then
+            return { text: escape(_out_simple(tb, tkey, value, path)), attrs: "" }
+        end if
+        t = tb.types[tkey]
+        rec = value
+        if t.value != "" and not is_record(value) then
+            rec = { "#value": value }
+        end if
+        if not is_record(rec) then
+            error "soap: " + path + " is " + _kind_words(value) + ", and the WSDL makes it a record of: " + join(_field_names(tb, tkey), ", ")
+        end if
+        fields = _all_fields(tb, tkey)
+        attrs = _all_attrs(tb, tkey)
+        known = ["#value", "#any"]
+        for each f in fields
+            append(known, f.name)
+        next
+        for each a in attrs
+            append(known, "@" + a.name)
+        next
+        for each k in keys(rec)
+            if not contains(known, k) then
+                error "soap: " + path + " has a field '" + k + "', which the WSDL does not; its fields are " + join(_field_names(tb, tkey), ", ") + _near(k, known)
+            end if
+        next
+        ' attributes
+        at = ""
+        n = 0
+        for each a in attrs
+            k = "@" + a.name
+            if has(rec, k) and not is_unknown(rec[k]) and not is_nothing(rec[k]) then
+                text = escape(_out_simple(tb, a.type, rec[k], path + "." + k))
+                if a.ns = "" then
+                    at = at + " " + a.name + "=\"" + text + "\""
+                else
+                    at = at + " xmlns:a" + string(n) + "=\"" + escape(a.ns) + "\" a" + string(n) + ":" + a.name + "=\"" + text + "\""
+                    n = n + 1
+                end if
+            else if a.required then
+                error "soap: " + path + " needs its attribute '" + k + "' (required by the WSDL)"
+            end if
+        next
+        if t.value != "" or _value_type(tb, tkey) != "" then
+            vt = _value_type(tb, tkey)
+            return { text: escape(_out_simple(tb, vt, default(rec["#value"], ""), path)), attrs: at }
+        end if
+        ' a choice gives one of its alternatives
+        chosen = {}
+        for each f in fields
+            if f.choice > 0 and has(rec, f.name) and not is_unknown(rec[f.name]) then
+                ck = string(f.choice)
+                if has(chosen, ck) then
+                    error "soap: " + path + " gives both '" + chosen[ck] + "' and '" + f.name + "', which are a choice: give one"
+                end if
+                chosen[ck] = f.name
+            end if
+        next
+        text = ""
+        for each f in fields
+            if f.name = "#any" then
+                if has(rec, "#any") then
+                    xs = rec["#any"]
+                    if is_string(xs) then
+                        xs = [xs]
+                    end if
+                    for each x in xs
+                        text = text + x
+                    next
+                end if
+            else
+                fname = f.name
+                fns = f.ns
+                ftype = f.type
+                fnil = f.nillable
+                if f.element != "" then
+                    ge = tb.elements[f.element]
+                    ftype = ge.type
+                    fnil = ge.nillable
+                end if
+                fpath = path + "." + fname
+                present = has(rec, fname) and not is_nothing(rec[fname])
+                v = rec[fname] if present else unknown
+                if not present or (is_unknown(v) and not fnil) then
+                    if f.min > 0 and f.choice = 0 then
+                        error "soap: " + fpath + " is required by the WSDL, and is not given"
+                    end if
+                else if f.max != 1 then
+                    items = v if is_array(v) else [v]
+                    if count(items) < f.min then
+                        error "soap: " + fpath + " has " + string(count(items)) + " items; the WSDL needs at least " + string(f.min)
+                    end if
+                    if f.max > 0 and count(items) > f.max then
+                        error "soap: " + fpath + " has " + string(count(items)) + " items; the WSDL allows at most " + string(f.max)
+                    end if
+                    i = 0
+                    for each one in items
+                        text = text + _out_tag(tb, fname, fns, ftype, fnil, one, fpath + "[" + string(i) + "]", ns)
+                        i = i + 1
+                    next
+                else
+                    if is_array(v) and not _is_list(tb, ftype) then
+                        error "soap: " + fpath + " is an array, and the WSDL allows one " + fname
+                    end if
+                    text = text + _out_tag(tb, fname, fns, ftype, fnil, v, fpath, ns)
+                end if
+            end if
+        next
+        return { text: text, attrs: at }
+    end function
+
+    ' a complex type with simple content: its value's type ("" otherwise)
+    function _value_type(tb, key)
+        k = key
+        for i = 1 to 20
+            if _is_builtin(k) or not has(tb.types, k) or tb.types[k].kind = "simple" then
+                return k if i > 1 else ""
+            end if
+            if tb.types[k].value = "" then
+                return ""
+            end if
+            k = tb.types[k].value
+        next
+        return ""
+    end function
+
+    function _is_list(tb, key)
+        return not _is_builtin(key) and has(tb.types, key) and tb.types[key].kind = "simple" and tb.types[key].list != ""
+    end function
+
+    function _field_names(tb, key)
+        out = []
+        for each f in _all_fields(tb, key)
+            if f.name != "#any" then
+                append(out, f.name)
+            end if
+        next
+        for each a in _all_attrs(tb, key)
+            append(out, "@" + a.name)
+        next
+        return out
+    end function
+
+    ' " -- did you mean 'x'?" for a name differing only in case
+    function _near(k, known)
+        for each n in known
+            if lower(n) = lower(k) then
+                return " -- did you mean '" + n + "'?"
+            end if
+        next
+        return ""
+    end function
+
+    function _kind_words(v)
+        if is_array(v) then
+            return "an array"
+        end if
+        if is_record(v) then
+            return "a record"
+        end if
+        return "a " + type(v)
+    end function
+
+    ' a simple value as the text of its type, checked: a built-in's, a
+    ' restriction's (its values, if it lists them), a list's items
+    function _out_simple(tb, key, value, path)
+        if _is_builtin(key) then
+            return _xsd_text(_local(key), value, path)
+        end if
+        if not has(tb.types, key) then
+            error "soap: " + path + "'s type " + key + " is not defined"
+        end if
+        t = tb.types[key]
+        if t.kind = "complex" then
+            vt = _value_type(tb, key)
+            if vt = "" then
+                error "soap: " + path + " is a value, and the WSDL makes it a record of: " + join(_field_names(tb, key), ", ")
+            end if
+            return _out_simple(tb, vt, value, path)
+        end if
+        if t.list != "" then
+            items = value if is_array(value) else [value]
+            out = []
+            for each one in items
+                append(out, _out_simple(tb, t.list, one, path))
+            next
+            return join(out, " ")
+        end if
+        text = _out_simple(tb, t.base, value, path)
+        if count(t.enum) > 0 and not contains(t.enum, text) then
+            error "soap: " + path + " is '" + text + "', and the WSDL allows only " + join(t.enum, ", ")
+        end if
+        return text
+    end function
+
+    function _int_types()
+        return { integer: [], int: [-2147483648, 2147483647], long: [-9223372036854775807 - 1, 9223372036854775807],
+                 short: [-32768, 32767], byte: [-128, 127], unsignedLong: [0, 18446744073709551615],
+                 unsignedInt: [0, 4294967295], unsignedShort: [0, 65535], unsignedByte: [0, 255],
+                 nonNegativeInteger: [0], positiveInteger: [1], nonPositiveInteger: [unknown, 0],
+                 negativeInteger: [unknown, -1] }
+    end function
+
+    ' a value as the text of an XML Schema built-in type, or refused
+    function _xsd_text(t, v, path)
+        if is_record(v) or is_array(v) then
+            error "soap: " + path + " is " + _kind_words(v) + ", and the WSDL makes it an xs:" + t
+        end if
+        ints = _int_types()
+        if has(ints, t) or t = "decimal" or t = "float" or t = "double" then
+            n = v
+            if is_string(v) then
+                if is_unknown(match(trim(v), regex("^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$|^-?INF$|^NaN$"))) then
+                    error "soap: " + path + " is '" + v + "', which is not a number (xs:" + t + ")"
+                end if
+                n = number(replace(trim(v), "INF", "inf"))
+            end if
+            if not is_number(n) then
+                error "soap: " + path + " is a " + type(v) + ", and the WSDL makes it an xs:" + t
+            end if
+            if t = "float" or t = "double" then
+                if string(n) = "inf" then
+                    return "INF"
+                else if string(n) = "-inf" then
+                    return "-INF"
+                else if string(n) = "nan" then
+                    return "NaN"
+                end if
+                return string(n)
+            end if
+            if string(n) = "inf" or string(n) = "-inf" or string(n) = "nan" then
+                error "soap: " + path + " is " + string(n) + ", which an xs:" + t + " cannot be"
+            end if
+            if t = "decimal" then
+                return _plain_number(n)
+            end if
+            if n != floor(n) then
+                error "soap: " + path + " is " + string(n) + ", and an xs:" + t + " is a whole number"
+            end if
+            r = ints[t]
+            if (count(r) > 0 and not is_unknown(r[0]) and n < r[0]) or (count(r) > 1 and n > r[1]) then
+                error "soap: " + path + " is " + _plain_number(n) + ", outside an xs:" + t + "'s range"
+            end if
+            return _plain_number(n)
+        end if
+        if t = "boolean" then
+            if type(v) = "boolean" then
+                return "true" if v else "false"
+            end if
+            if v = "true" or v = "1" then
+                return "true"
+            end if
+            if v = "false" or v = "0" then
+                return "false"
+            end if
+            error "soap: " + path + " is " + string(v) + ", and an xs:boolean is true or false"
+        end if
+        if t = "date" or t = "dateTime" or t = "time" then
+            d = v
+            if is_string(v) then
+                d = _read_instant(t, v, path, {}).v
+            end if
+            if type(d) != "datetime" then
+                error "soap: " + path + " is a " + type(v) + ", and the WSDL makes it an xs:" + t
+            end if
+            return _instant_text(t, d, path)
+        end if
+        if t = "duration" then
+            if type(v) = "duration" then
+                return _iso_duration(v, path)
+            end if
+            if is_string(v) and not is_unknown(match(v, regex("^-?P(?=\\d|T\\d)(\\d+Y)?(\\d+M)?(\\d+W)?(\\d+D)?(T(\\d+H)?(\\d+M)?(\\d+(\\.\\d+)?S)?)?$"))) then
+                return v
+            end if
+            error "soap: " + path + " is " + string(v) + ", and an xs:duration is a duration (or ISO 8601 text, such as P1DT2H)"
+        end if
+        if t = "base64Binary" then
+            return base64_encode(string(v))
+        end if
+        if t = "hexBinary" then
+            return hex_encode(string(v))
+        end if
+        return string(v)
+    end function
+
+    ' a number in plain decimal digits, never an exponent (xs:decimal has none)
+    function _plain_number(n)
+        s = string(n)
+        e = find(lower(s), "e")
+        if is_nothing(e) then
+            return s
+        end if
+        mant = left(s, e)
+        ex = number(mid(s, e + 1))
+        neg = starts_with(mant, "-")
+        if neg then
+            mant = mid(mant, 1)
+        end if
+        dot = find(mant, ".")
+        digits = mant
+        point = len(mant)
+        if not is_nothing(dot) then
+            digits = left(mant, dot) + mid(mant, dot + 1)
+            point = dot
+        end if
+        point = point + ex
+        if point <= 0 then
+            out = "0." + repeat("0", -point) + digits
+        else if point >= len(digits) then
+            out = digits + repeat("0", point - len(digits))
+        else
+            out = left(digits, point) + "." + mid(digits, point)
+        end if
+        return ("-" if neg else "") + out
+    end function
+
+    function _two(n)
+        return right("0" + string(n), 2)
+    end function
+
+    function _instant_text(t, d, path)
+        dpart = ""
+        if not is_unknown(d.year) then
+            dpart = right("000" + string(d.year), 4) + "-" + _two(d.month) + "-" + _two(d.day)
+        end if
+        tpart = "00:00:00"
+        if not is_unknown(d.hour) then
+            tpart = _two(d.hour) + ":" + _two(default(d.minute, 0)) + ":" + _two(default(d.second, 0))
+        end if
+        if t = "date" then
+            if dpart = "" then
+                error "soap: " + path + " is a time of day, and the WSDL makes it an xs:date"
+            end if
+            return dpart
+        end if
+        if t = "time" then
+            return tpart
+        end if
+        if dpart = "" then
+            error "soap: " + path + " is a time of day, and the WSDL makes it an xs:dateTime"
+        end if
+        return dpart + "T" + tpart + "Z"
+    end function
+
+    ' a duration as ISO 8601's PnYnMnDTnHnMnS
+    function _iso_duration(d, path)
+        parts = [d.years, d.months, d.weeks * 7 + d.days, d.hours, d.minutes, d.seconds]
+        neg = false
+        pos = false
+        for each p in parts
+            if p < 0 then
+                neg = true
+            else if p > 0 then
+                pos = true
+            end if
+        next
+        if neg and pos then
+            error "soap: " + path + " is " + string(d) + ", which mixes signs; an xs:duration has one"
+        end if
+        units = ["Y", "M", "D", "H", "M", "S"]
+        out = "P"
+        for i = 0 to 2
+            if parts[i] != 0 then
+                out = out + string(abs(parts[i])) + units[i]
+            end if
+        next
+        tp = ""
+        for i = 3 to 5
+            if parts[i] != 0 then
+                tp = tp + string(abs(parts[i])) + units[i]
+            end if
+        next
+        if tp != "" then
+            out = out + "T" + tp
+        end if
+        if out = "P" then
+            out = "PT0S"
+        end if
+        return ("-" if neg else "") + out
+    end function
+
+    ' -- the answer --
+
+    function _in_parts(tb, op, r)
+        notes = {}
+        parts = op.output
+        if count(parts) = 0 then
+            return { v: nothing, notes: notes }
+        end if
+        kids = []
+        for each k in r.body.children
+            if is_record(k) then
+                append(kids, k)
+            end if
+        next
+        if count(parts) = 1 then
+            if count(kids) = 0 then
+                return { v: unknown, notes: notes }
+            end if
+            return _in_element(tb, parts[0].element, kids[0], op.name, r.scope)
+        end if
+        out = {}
+        for each p in parts
+            e = tb.elements[p.element]
+            out[p.name] = unknown
+            for each k in kids
+                if k.name = e.name and default(k.ns, "") = e.ns then
+                    g = _in_element(tb, p.element, k, op.name + "." + p.name, r.scope)
+                    out[p.name] = g.v
+                    notes = _notes(notes, g.notes)
+                end if
+            next
+        next
+        return { v: out, notes: notes }
+    end function
+
+    function _notes(a, b)
+        out = a
+        for each k in keys(b)
+            out[k] = true
+        next
+        return out
+    end function
+
+    function _in_element(tb, key, node, path, scope)
+        e = tb.elements[key]
+        if node.name != e.name or default(node.ns, "") != e.ns then
+            error "soap: " + path + " answered <" + node.qname + "> in {" + default(node.ns, "") + "}, where the WSDL says {" + e.ns + "}" + e.name
+        end if
+        return _in_value(tb, e.type, node, path, scope)
+    end function
+
+    ' a node's content by its type: { v, notes }
+    function _in_value(tb, tkey, node, path, outer)
+        scope = _scope(outer, node)
+        notes = {}
+        if _is_nil(node) then
+            return { v: unknown, notes: notes }
+        end if
+        k = tkey
+        ' xsi:type names a derived type the answer is of
+        for each a in keys(node.attrs)
+            if a = "type" or ends_with(a, ":type") then
+                p = "" if a = "type" else left(a, len(a) - 5)
+                if a != "type" and default(scope[p], "") = "http://www.w3.org/2001/XMLSchema-instance" then
+                    k2 = _qname(scope, node.attrs[a], "the answer")
+                    if has(tb.types, k2) or _is_builtin(k2) then
+                        k = k2
+                    else
+                        notes[path + " says it is of type " + k2 + ", which the WSDL does not reach; it was read as " + tkey] = true
+                    end if
+                end if
+            end if
+        next
+        if _is_builtin(k) or not has(tb.types, k) or tb.types[k].kind = "simple" then
+            return _in_simple(tb, k, _text_of(node), path)
+        end if
+        t = tb.types[k]
+        out = {}
+        for each a in _all_attrs(tb, k)
+            av = unknown
+            for each an in keys(node.attrs)
+                if an = a.name or ends_with(an, ":" + a.name) then
+                    if not starts_with(an, "xmlns") then
+                        g = _in_simple(tb, a.type, node.attrs[an], path + ".@" + a.name)
+                        av = g.v
+                        notes = _notes(notes, g.notes)
+                    end if
+                end if
+            next
+            out["@" + a.name] = av
+        next
+        if _value_type(tb, k) != "" then
+            g = _in_simple(tb, _value_type(tb, k), _text_of(node), path)
+            out["#value"] = g.v
+            return { v: out, notes: _notes(notes, g.notes) }
+        end if
+        kids = []
+        for each c in node.children
+            if is_record(c) then
+                append(kids, c)
+            end if
+        next
+        used = []
+        for each c in kids
+            append(used, false)
+        next
+        has_any = false
+        for each f in _all_fields(tb, k)
+            if f.name = "#any" then
+                has_any = true
+            else
+                ftype = f.type
+                if f.element != "" then
+                    ftype = tb.elements[f.element].type
+                end if
+                vals = []
+                for i = 0 to count(kids) - 1
+                    c = kids[i]
+                    if not used[i] and c.name = f.name and default(c.ns, "") = f.ns then
+                        used[i] = true
+                        g = _in_value(tb, ftype, c, path + "." + f.name, scope)
+                        append(vals, g.v)
+                        notes = _notes(notes, g.notes)
+                    end if
+                next
+                if f.max != 1 then
+                    out[f.name] = vals
+                else if count(vals) = 0 then
+                    out[f.name] = unknown
+                else
+                    if count(vals) > 1 then
+                        error "soap: " + path + " answered " + string(count(vals)) + " <" + f.name + ">, where the WSDL allows one"
+                    end if
+                    out[f.name] = vals[0]
+                end if
+            end if
+        next
+        extra = []
+        for i = 0 to count(kids) - 1
+            if not used[i] then
+                append(extra, kids[i])
+            end if
+        next
+        if has_any then
+            xs = []
+            for each c in extra
+                append(xs, xml.encode(c))
+            next
+            out["#any"] = xs
+        else
+            for each c in extra
+                notes[path + " answered <" + c.qname + ">, which the WSDL does not declare; it was left out"] = true
+            next
+        end if
+        return { v: out, notes: notes }
+    end function
+
+    function _in_simple(tb, key, text, path)
+        if _is_builtin(key) then
+            return _xsd_value(_local(key), text, path)
+        end if
+        if not has(tb.types, key) then
+            return { v: text, notes: {} }
+        end if
+        t = tb.types[key]
+        if t.kind = "complex" then
+            return _in_simple(tb, _value_type(tb, key), text, path)
+        end if
+        if t.list != "" then
+            out = []
+            notes = {}
+            for each one in split(trim(replace(replace(text, "\n", " "), "\t", " ")), " ")
+                if one != "" then
+                    g = _in_simple(tb, t.list, one, path)
+                    append(out, g.v)
+                    notes = _notes(notes, g.notes)
+                end if
+            next
+            return { v: out, notes: notes }
+        end if
+        g = _in_simple(tb, t.base, text, path)
+        if count(t.enum) > 0 and not contains(t.enum, trim(text)) then
+            g.notes[path + " answered '" + trim(text) + "', which is not one of the WSDL's " + join(t.enum, ", ")] = true
+        end if
+        return g
+    end function
+
+    ' text of an XML Schema built-in type as a value: { v, notes }, or raised
+    function _xsd_value(t, text, path)
+        notes = {}
+        s = trim(text)
+        bad = "soap: " + path + " answered '" + _brief(text) + "', which is not an xs:" + t
+        ints = _int_types()
+        if has(ints, t) then
+            if is_unknown(match(s, regex("^[+-]?[0-9]+$"))) then
+                error bad
+            end if
+            n = number(s)
+            if string(n) != _plain_number(n) or contains(string(n), "e") then
+                notes[path + " is " + s + ", past what a whole number holds exactly; it was read as " + string(n)] = true
+            end if
+            return { v: n, notes: notes }
+        end if
+        if t = "decimal" then
+            if is_unknown(match(s, regex("^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)$"))) then
+                error bad
+            end if
+            return { v: number(s), notes: notes }
+        end if
+        if t = "float" or t = "double" then
+            if s = "INF" or s = "+INF" then
+                return { v: number("inf"), notes: notes }
+            end if
+            if s = "-INF" then
+                return { v: number("-inf"), notes: notes }
+            end if
+            if s = "NaN" then
+                return { v: number("nan"), notes: notes }
+            end if
+            if is_unknown(match(s, regex("^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$"))) then
+                error bad
+            end if
+            return { v: number(s) * 1e0, notes: notes }
+        end if
+        if t = "boolean" then
+            if s = "true" or s = "1" then
+                return { v: true, notes: notes }
+            end if
+            if s = "false" or s = "0" then
+                return { v: false, notes: notes }
+            end if
+            error bad
+        end if
+        if t = "date" or t = "dateTime" or t = "time" then
+            return _read_instant(t, s, path, notes)
+        end if
+        if t = "duration" then
+            return _read_duration(s, path, notes)
+        end if
+        if t = "base64Binary" then
+            on error goto next
+            b = base64_decode(replace(replace(replace(s, "\n", ""), "\r", ""), " ", ""))
+            if error then
+                error.clear()
+                error bad
+            end if
+            return { v: b, notes: notes }
+        end if
+        if t = "hexBinary" then
+            on error goto next
+            b = hex_decode(lower(s))
+            if error then
+                error.clear()
+                error bad
+            end if
+            return { v: b, notes: notes }
+        end if
+        ' text: string, token, anyURI, QName and the rest, exactly as sent
+        return { v: text, notes: notes }
+    end function
+
+    ' xs:date, xs:dateTime, xs:time: gBASIC's times stop at whole seconds,
+    ' so a fraction is cut and said; a dateTime with no offset is read as
+    ' UTC and said; a date's or a time's zone is dropped
+    function _read_instant(t, s, path, notes)
+        pat = "^(-?[0-9]{4,})-([0-9]{2})-([0-9]{2})(Z|[+-][0-9]{2}:[0-9]{2})?$"
+        if t = "dateTime" then
+            pat = "^(-?[0-9]{4,}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$"
+        else if t = "time" then
+            pat = "^([0-9]{2}:[0-9]{2}:[0-9]{2})(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$"
+        end if
+        m = match(s, regex(pat))
+        if is_unknown(m) then
+            error "soap: " + path + " is '" + _brief(s) + "', which is not an xs:" + t
+        end if
+        g = m.groups
+        on error goto next
+        if t = "date" then
+            v = {date}(g[0] + "-" + g[1] + "-" + g[2])
+        else if t = "time" then
+            if default(g[1], "") != "" then
+                notes[path + " has a fraction of a second (" + g[1] + "), which was cut: gBASIC's times stop at whole seconds"] = true
+            end if
+            v = {time}g[0]
+        else
+            if default(g[1], "") != "" then
+                notes[path + " has a fraction of a second (" + g[1] + "), which was cut: gBASIC's times stop at whole seconds"] = true
+            end if
+            zone = default(g[2], "")
+            if zone = "" then
+                notes[path + " is " + s + ", with no offset; it was read as UTC"] = true
+            end if
+            v = {datetime}(g[0] + zone)
+        end if
+        if error then
+            msg = error.message
+            error.clear()
+            error "soap: " + path + " is '" + s + "', which is not an xs:" + t + " (" + msg + ")"
+        end if
+        return { v: v, notes: notes }
+    end function
+
+    function _read_duration(s, path, notes)
+        m = match(s, regex("^(-)?P(?=[0-9]|T[0-9])(?:([0-9]+)Y)?(?:([0-9]+)M)?(?:([0-9]+)W)?(?:([0-9]+)D)?(?:T(?:([0-9]+)H)?(?:([0-9]+)M)?(?:([0-9]+)(\\.[0-9]+)?S)?)?$"))
+        if is_unknown(m) then
+            error "soap: " + path + " is '" + _brief(s) + "', which is not an xs:duration"
+        end if
+        g = m.groups
+        names = ["", "years", "months", "weeks", "days", "hours", "minutes", "seconds"]
+        sign = "-" if default(g[0], "") = "-" else ""
+        words = []
+        for i = 1 to 7
+            if default(g[i], "") != "" and number(g[i]) != 0 then
+                append(words, sign + g[i] + " " + names[i])
+            end if
+        next
+        if default(g[8], "") != "" then
+            notes[path + " has a fraction of a second (" + g[8] + "), which was cut: gBASIC's durations count whole seconds"] = true
+        end if
+        if count(words) = 0 then
+            return { v: {duration}0, notes: notes }
+        end if
+        return { v: {duration}join(words, " "), notes: notes }
     end function
 
 end library

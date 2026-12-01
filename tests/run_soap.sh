@@ -29,7 +29,22 @@
 #             (tests/soap/wsdl_oracle.py); then by hand what zeep cannot
 #             judge (enumerations), the port options, imports from text,
 #             and every refusal by its words
-#   valgrind  the fixture, no invalid access, no definite leak
+#   calls     200 random orders sent by svc.call and by zeep to spyne, the
+#             answers compared (tests/soap/calls.py; SOAP_SEED to vary): every
+#             built-in type, an enumeration, a nested array, an extension,
+#             both versions. Two readings differ by design and are allowed,
+#             both an element that is there and empty, which zeep reads as
+#             None: a complex one (ours a record of empty fields) and an
+#             xs:string (ours the empty text)
+#   invoke    by hand (tests/soap/invoke_test.bas): answers spyne never gives
+#             (an offset, a fraction of a second, no offset, a value outside
+#             an enumeration, an undeclared element, xsi:type, a negative
+#             duration, INF/NaN, a value not of its type, one twice, another
+#             element), each warning by its words; a bare call of two parts by
+#             its bytes; every refusal made before anything is sent, and the
+#             service recording none of them
+#   valgrind  the fixtures, no invalid access, no definite leak
+# A gBASIC side of a tier that writes to stderr fails it.
 # Skips without python3's spyne or zeep, or a build without libxml2 or
 # libcurl (xml and webclient, which soap loads).
 . "$(dirname "$0")/portable.sh"
@@ -59,7 +74,14 @@ fi
 
 work=$(mktemp -d /tmp/soap_test.XXXXXX)
 svc_pid=""
-cleanup() { [ -n "$svc_pid" ] && kill "$svc_pid" 2>/dev/null; wait "$svc_pid" 2>/dev/null; rm -rf "$work"; }
+svc2_pid=""
+cleanup() {
+    for p in $svc_pid $svc2_pid; do
+        kill "$p" 2>/dev/null
+        wait "$p" 2>/dev/null
+    done
+    rm -rf "$work"
+}
 trap cleanup EXIT
 mkdir -p "$work/rec"
 python3 -I tests/soap/service.py "$work/rec" >"$work/port" 2>"$work/service.err" &
@@ -139,6 +161,40 @@ if [ -s "$work/werr" ]; then
     fail "wsdl: the fixture wrote to stderr"
 fi
 
+printf 'TIER calls: a call made from the WSDL answers as zeep'"'"'s does\n'
+# 200 random orders (every built-in type the WSDL names, an enumeration, a
+# nested array, an extension), half SOAP 1.1 and half 1.2, sent by svc.call
+# and by zeep to spyne (which validates each request against its schema),
+# the answers compared in tests/soap/calls.py's canonical form.
+python3 -I tests/soap/calls.py gen 200 "${SOAP_SEED:-20261130}" >"$work/cases.json"
+timeout -k 5 300 ./gbasic tests/soap/calls.bas "$port" "$work/cases.json" >"$work/answers" 2>"$work/answers.err"
+if [ -s "$work/answers.err" ]; then
+    head -5 "$work/answers.err"
+    fail "calls: the gBASIC side wrote to stderr"
+fi
+if timeout -k 5 300 python3 -I tests/soap/calls.py check "$port" "$work/cases.json" "$work/answers" >"$work/calls" 2>&1; then
+    pass "calls: $(tail -1 "$work/calls")"
+else
+    head -14 "$work/calls"
+    fail "calls"
+fi
+
+printf 'TIER invoke: answers spyne never gives, the bytes sent, refusals\n'
+mkdir -p "$work/rec2"
+python3 -I tests/soap/service.py "$work/rec2" >"$work/port2" 2>"$work/service2.err" &
+svc2_pid=$!
+for _ in $(seq 1 100); do
+    [ -s "$work/port2" ] && break
+    sleep 0.1
+done
+port2=$(head -1 "$work/port2")
+timeout -k 5 120 ./gbasic tests/soap/invoke_test.bas "$port2" "$work/rec2" >"$work/iout" 2>"$work/ierr"
+verdict "invoke" "$work/iout" 43
+if [ -s "$work/ierr" ]; then
+    head -5 "$work/ierr"
+    fail "invoke: the fixture wrote to stderr"
+fi
+
 printf 'TIER valgrind: the fixture\n'
 if vg_available; then
     vg_run ./gbasic tests/soap/soap_test.bas "$port" "$work/rec" >"$work/vg.out" 2>"$work/vg.err"
@@ -150,6 +206,17 @@ if vg_available; then
         fail "valgrind objected"
     else
         fail "valgrind: exit $vgst"
+    fi
+    rm -rf "$work/rec2"/*
+    vg_run ./gbasic tests/soap/invoke_test.bas "$port2" "$work/rec2" >"$work/vgi.out" 2>"$work/vgi.err"
+    vgst=$?
+    if [ "$vgst" = 0 ] && grep -qx 'mismatches: 0' "$work/vgi.out"; then
+        pass "valgrind: clean over $(sed -n 's/^checks: //p' "$work/vgi.out") checks of a call made from a WSDL"
+    elif [ "$vgst" = "$VG_EXIT" ]; then
+        grep -m8 'Invalid\|definitely lost\|uninitialised' "$work/vgi.err"
+        fail "valgrind objected to invoke_test"
+    else
+        fail "valgrind: invoke_test exit $vgst"
     fi
 else
     pass "SKIP valgrind (unavailable)"
