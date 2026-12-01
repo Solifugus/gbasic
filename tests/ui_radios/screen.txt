@@ -1,0 +1,12 @@
+ Find
+Search mode ( ) Normal  ( ) Extended  (•) Regular expression
+Do          ( ) Next
+            (•) All
+            ( ) Count
+            ( ) Mark
+Plain       b                                                        ▾
+
+
+
+
+

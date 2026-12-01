@@ -1771,8 +1771,41 @@ static int qt_build_item(void *parent, Value *item, void *root) {
         return 1;
     }
 
-    void *node = ui->part(parent, word ? word : "", name, label, err,
+    /* RADIOS (docs/ui_widgets_1_0.md §3 #1): a `choice` declaring
+     * `radios: true` (or "across", or "down") is asked of the backend as the
+     * part `radios`, then given its direction; everything else about it is a
+     * choice's. Checked here, where `options:` is: on a choice only. */
+    const char *radios = NULL;
+    if (opts && opts->value && opts->value->kind == VALUE_RECORD) {
+        RecordField *rf = record_find(opts->value, "radios");
+        if (rf && rf->value) {
+            if (!word || strcmp(word, "choice") != 0) {
+                snprintf(message, sizeof(message),
+                         "window: `radios:` draws a choice as radio buttons, and `%s` is a %s",
+                         name ? name : "this", word ? word : "part");
+                qt_raise(message);
+                return 0;
+            }
+            Value *rv = rf->value;
+            if (rv->kind == VALUE_BOOL) {
+                radios = rv->as.boolean ? "across" : NULL;
+            } else if (rv->kind == VALUE_STRING &&
+                       (strcmp(rv->as.string, "across") == 0 || strcmp(rv->as.string, "down") == 0)) {
+                radios = rv->as.string;
+            } else {
+                snprintf(message, sizeof(message),
+                         "window: choice `%s`: radios is true, \"across\" or \"down\"",
+                         name ? name : "");
+                qt_raise(message);
+                return 0;
+            }
+        }
+    }
+    void *node = ui->part(parent, radios ? "radios" : (word ? word : ""), name, label, err,
                             sizeof(err));
+    if (node && radios && !ui->set_text(node, "radios", radios, err, sizeof(err))) {
+        node = NULL;
+    }
     if (!node) {
         snprintf(message, sizeof(message), "window: %s",
                  err[0] ? err : "that part could not be built");

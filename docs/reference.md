@@ -6567,6 +6567,26 @@ position. `ui.write` chooses an item by its text and **refuses one that is not
 in the list**, where a toolkit commonly does nothing on an uneditable box, so a
 program setting an absent value would read back the old one with nothing said.
 
+**Radio buttons are a `choice` drawn differently** *(2026-12-01)*:
+`radios: true` (or `"across"`) shows one radio per item in a row, `radios:
+"down"` stacks them. Everything else is a choice's own: the list (declared or
+`ui.options`), `text` and `index`, the refusal of an item not in the list,
+the `changed` event and the binding. `ui.read(win, part, "checked")` answers
+which radio is checked (a line each: one, or none before a pick) and
+`"direction"` which way they run. The arrows along them move the pick, as
+`Up`/`Down` step a drop-down; on the terminal they are `(•) Normal  ( )
+Extended`. `radios:` on anything but a choice is refused when the window
+opens. A program's own pick is a `changed` on every backend, as a person's
+is (the terminal's choice fired only for a person's until 2026-12-01).
+
+```basic
+window find( title: "Find" )
+    form to edit settings
+        choice mode( label: "Search mode", options: ["Normal", "Extended", "Regular expression"], radios: true )
+    end form
+end window
+```
+
 A `choice` and a `memo` are both **bound** by a form, the rule being *it holds a
 value a person can change*: a description and a chosen value are data. A `text`
 is not bound — it carries no such value, so folding it would be meaningless. A

@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Radio buttons**: `choice ... radios: true` (or `"down"`), a choice drawn
+  as one radio per item on Qt and the terminal, with everything a choice
+  has; the first of docs/ui_widgets_1_0.md's widgets. **The terminal's
+  choice now says `changed` for a program's pick too**, as Qt's always did.
 - **`auth: { scheme, check }` on a server block** (2026-12-01,
   docs/web_openapi_console_design.md §11): every route behind a login the
   program's `check` decides, the handler run `with principal(p)`; a route

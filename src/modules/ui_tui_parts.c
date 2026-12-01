@@ -600,6 +600,20 @@ static int tuip_measure(TuiNode *n, int *w, int *h) {
         *h = (n->headings ? 1 : 0) + (int)(rows < 3 ? 3 : (rows > 8 ? 8 : rows));
         return 1;
     }
+    if (tui_is(n, "choice") && n->radios) {
+        /* `(•) item` each, two cells between across; a line each down */
+        int lw = n->label && *n->label && n->parent && !tui_is(n->parent, "form")
+               ? tui_text_cells(n->label) + 1 : 0;
+        int across = 0, widest = 0;
+        for (int i = 0; i < n->nitems; i++) {
+            int c = 4 + tui_text_cells(n->items[i]);
+            across += c + (i ? 2 : 0);
+            widest = c > widest ? c : widest;
+        }
+        *w = lw + (n->radios == 2 ? widest : across);
+        *h = n->radios == 2 ? (n->nitems > 0 ? n->nitems : 1) : 1;
+        return 1;
+    }
     if (tui_is(n, "choice")) {
         int widest = 6;
         for (int i = 0; i < n->nitems; i++) {
@@ -912,6 +926,39 @@ static int tuip_draw(TuiNode *n) {
         tuip_draw_grid(n);
         return 1;
     }
+    if (tui_is(n, "choice") && n->radios) {
+        int x = n->x, focused = tui_focus == n;
+        TermStyle plain = tui_style(tui_fg, tui_bg, n->enabled ? 0 : TERM_DIM);
+        if (n->label && *n->label && n->parent && !tui_is(n->parent, "form")) {
+            int lw = tui_text_cells(n->label) + 1;
+            tui_put_clipped(x, n->y, lw, n->label, plain);
+            x += lw;
+        }
+        int cx = x, cy = n->y;
+        for (int i = 0; i < n->nitems; i++) {
+            int on = i == n->index;
+            /* the focused radio is the checked one, as a radio group's is */
+            TermStyle st = focused && on ? tui_style(tui_on_sel, tui_sel, tui_sel == TERM_DEFAULT ? TERM_REVERSE : 0)
+                                         : plain;
+            char mark[8];
+            snprintf(mark, sizeof mark, "(%s) ", on ? "\xE2\x80\xA2" : " ");
+            int cw = 4 + tui_text_cells(n->items[i]);
+            int room = n->x + n->w - cx;
+            if (room <= 0) {
+                break;
+            }
+            tui_put_clipped(cx, cy, room < 4 ? room : 4, mark, st);
+            if (room > 4) {
+                tui_put_clipped(cx + 4, cy, room - 4, n->items[i], st);
+            }
+            if (n->radios == 2) {
+                cy++;
+            } else {
+                cx += cw + 2;
+            }
+        }
+        return 1;
+    }
     if (tui_is(n, "choice")) {
         int x = n->x, w = n->w, focused = tui_focus == n;
         TermStyle plain = tui_style(tui_fg, tui_bg, n->enabled ? 0 : TERM_DIM);
@@ -1081,6 +1128,20 @@ static int tuip_key(TuiNode *f, const TermEvent *ev) {
         tuip_select(f, to, 1);
         return 1;
     }
+    if (tui_is(f, "choice") && f->radios) {
+        /* the arrows along the radios move the pick, as a radio group's do */
+        const char *next = f->radios == 2 ? "down" : "right";
+        const char *prev = f->radios == 2 ? "up" : "left";
+        if (strcmp(k, next) == 0 && f->index + 1 < f->nitems) {
+            tuip_choice_pick(f, f->index + 1);
+            return 1;
+        }
+        if (strcmp(k, prev) == 0 && f->index > 0) {
+            tuip_choice_pick(f, f->index - 1);
+            return 1;
+        }
+        return 0;
+    }
     if (tui_is(f, "choice")) {
         if (strcmp(k, "enter") == 0 || strcmp(k, "space") == 0) {
             int lw = f->label && *f->label && f->parent && !tui_is(f->parent, "form") ? tui_text_cells(f->label) + 1 : 0;
@@ -1209,6 +1270,23 @@ static int tuip_mouse(TuiNode *hit, const TermEvent *ev) {
                 tuip_fire_tab(p->on_context, -1);
                 return 1;
             }
+        }
+        if (tui_is(p, "choice") && p->radios && ev->button == 1) {
+            /* the radio under the press */
+            tui_focus = p;
+            int x = p->x + (p->label && *p->label && p->parent && !tui_is(p->parent, "form")
+                            ? tui_text_cells(p->label) + 1 : 0);
+            for (int i = 0; i < p->nitems; i++) {
+                int cw = 4 + tui_text_cells(p->items[i]);
+                int hit = p->radios == 2 ? (ev->row - 1) == p->y + i : (ev->column - 1 >= x && ev->column - 1 < x + cw);
+                if (hit) {
+                    tuip_choice_pick(p, i);
+                    break;
+                }
+                x += cw + 2;
+            }
+            tui_dirty = 1;
+            return 1;
         }
         if (tui_is(p, "choice") && ev->button == 1) {
             tui_focus = p;
@@ -1599,8 +1677,12 @@ static int tui_choice_clear(void *window, const char *name, char *err, size_t er
         free(c->items[i]);
     }
     c->nitems = 0;
+    int had = c->index >= 0;
     c->index = -1;
     tui_dirty = 1;
+    if (had) {
+        tuip_fire_copy(c->on_changed);   /* as a combo box's clear() says it */
+    }
     return 1;
 }
 
@@ -1615,10 +1697,14 @@ static int tui_choice_add(void *window, const char *name, const char *item, char
     }
     c->items = items;
     c->items[c->nitems++] = copy_string(item);
-    if (c->index < 0) {
+    int first = c->index < 0;
+    if (first) {
         c->index = 0;    /* the first item shows, as a combo box shows it */
     }
     tui_dirty = 1;
+    if (first) {
+        tuip_fire_copy(c->on_changed);   /* and says so, as it does */
+    }
     return 1;
 }
 
@@ -2021,6 +2107,13 @@ static int tui_cell_of(void *window, const char *name, int *row, int *col, int *
 /* Each answers -1 when the part or word is not this file's, so the core's
  * own answer stands. */
 static int tuip_set_text(TuiNode *n, const char *prop, const char *value, char *err, size_t err_size) {
+    if (strcmp(prop, "radios") == 0) {
+        if (!tui_is(n, "choice") || !n->radios) {
+            return TUI_ERR("`radios` belongs to a choice drawn as radios");
+        }
+        n->radios = strcmp(value, "down") == 0 ? 2 : 1;
+        return 1;
+    }
     if (tuie_is(n)) {
         int own = tuie_set_text_prop(n, prop, value);
         if (own != -1) {
@@ -2041,8 +2134,14 @@ static int tuip_set_text(TuiNode *n, const char *prop, const char *value, char *
     if (tui_is(n, "choice") && strcmp(prop, "text") == 0) {
         for (int i = 0; i < n->nitems; i++) {
             if (strcmp(n->items[i], value) == 0) {
+                /* a program's pick is a change too, as Qt's currentIndexChanged
+                   says it, and as a field's text already is here */
+                int changed = n->index != i;
                 n->index = i;
                 tui_dirty = 1;
+                if (changed) {
+                    tuip_fire_copy(n->on_changed);
+                }
                 return 1;
             }
         }
@@ -2148,6 +2247,16 @@ static int tuip_get(TuiNode *n, const char *prop, char *kind, double *num, char 
     }
 #define TUIP_B(v) do { *kind = 'b'; *num = (v); return 1; } while (0)
 #define TUIP_N(v) do { *kind = 'n'; *num = (v); return 1; } while (0)
+    if (tui_is(n, "choice") && n->radios && strcmp(prop, "checked") == 0) {
+        *kind = 't';
+        *text = copy_string(n->index >= 0 && n->index < n->nitems ? n->items[n->index] : "");
+        return 1;
+    }
+    if (tui_is(n, "choice") && n->radios && strcmp(prop, "direction") == 0) {
+        *kind = 't';
+        *text = copy_string(n->radios == 2 ? "down" : "across");
+        return 1;
+    }
 #define TUIP_T(v) do { *kind = 't'; *text = copy_string((v) ? (v) : ""); return 1; } while (0)
     if (tuip_is_grid(n)) {
         if (strcmp(prop, "columns") == 0) TUIP_N(n->ncols);

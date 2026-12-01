@@ -44,6 +44,7 @@ struct TuiNode {
     char *name, *label, *text, *hint, *tip, *title;
     int secret, read_only, enabled, visible, checked, max_length, is_default;
     int display_only, bold, wrap, font_size;
+    int radios;             /* a choice drawn as radios: 0 no, 1 across, 2 down */
     long grow;
     int grow_set;
     int margin, spacing;    /* cells; -1 unset */
@@ -1827,6 +1828,12 @@ static void *tui_container(void *parent, const char *word, const char *name, con
 static void *tui_part(void *parent, const char *word, const char *name, const char *label,
                       char *err, size_t err_size) {
     TuiNode *p = parent;
+    /* a `choice` declaring `radios:` (docs/ui_widgets_1_0.md §3 #1): a
+       choice in every way but its drawing, its keys and its presses */
+    int radios = strcmp(word, "radios") == 0;
+    if (radios) {
+        word = "choice";
+    }
     if (!(strcmp(word, "field") == 0 || strcmp(word, "button") == 0 || strcmp(word, "check") == 0 ||
           strcmp(word, "text") == 0 || strcmp(word, "stretch") == 0 || strcmp(word, "separator") == 0 ||
           strcmp(word, "choice") == 0 || strcmp(word, "memo") == 0 || strcmp(word, "source") == 0)) {
@@ -1855,6 +1862,7 @@ static void *tui_part(void *parent, const char *word, const char *name, const ch
         tui_node_free(n);
         return NULL;
     }
+    n->radios = radios;
     return n;
 }
 

@@ -54,6 +54,8 @@
 #include <QScrollArea>
 #include <QDialog>
 #include <QComboBox>
+#include <QButtonGroup>
+#include <QRadioButton>
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QMenuBar>
@@ -732,6 +734,112 @@ static bool g_wheel_claimed_last = false;
  * QApplication, would see every wheel event in the program -- and a filter
  * that claims is a filter that costs a `source` or `table` its ordinary
  * scrolling, so its reach is the declaration's and nothing wider. */
+/* RADIO BUTTONS (docs/ui_widgets_1_0.md §3 #1; Studio's Find window): a
+ * `choice` drawn as one radio per item, every item shown. A QComboBox
+ * underneath, so every path a choice already takes -- `text` and `index`,
+ * ui.options and a declared `options:`, the `changed` event, a form's
+ * binding -- is the combo box's own, unchanged; only the drawing and the
+ * presses are the radios'. The box draws nothing and opens no list; the
+ * radios are rebuilt from its model whenever its items change, and kept to
+ * its current index both ways. */
+class GbQtRadioChoice : public QComboBox {
+public:
+    explicit GbQtRadioChoice(QWidget *parent) : QComboBox(parent) {
+        box_ = new QBoxLayout(QBoxLayout::LeftToRight, this);
+        box_->setContentsMargins(0, 0, 0, 0);
+        group_ = new QButtonGroup(this);
+        group_->setExclusive(true);
+        QAbstractItemModel *m = model();
+        connect(m, &QAbstractItemModel::rowsInserted, this, [this] { rebuild(); });
+        connect(m, &QAbstractItemModel::rowsRemoved, this, [this] { rebuild(); });
+        connect(m, &QAbstractItemModel::modelReset, this, [this] { rebuild(); });
+        connect(m, &QAbstractItemModel::dataChanged, this, [this] { rebuild(); });
+        connect(this, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+                [this](int i) { sync(i); });
+        connect(group_, &QButtonGroup::idClicked, this, [this](int id) {
+            if (id != currentIndex()) {
+                setCurrentIndex(id);
+            }
+        });
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    }
+    void setDown(bool down) {
+        box_->setDirection(down ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+        updateGeometry();
+    }
+    bool isDown() const { return box_->direction() == QBoxLayout::TopToBottom; }
+    /* the items whose radio is checked, in order: one, or none before a pick */
+    QStringList checkedItems() const {
+        QStringList out;
+        for (QAbstractButton *b : group_->buttons()) {
+            if (b->isChecked()) {
+                out << b->text();
+            }
+        }
+        return out;
+    }
+    QSize sizeHint() const override { return box_->sizeHint(); }
+    QSize minimumSizeHint() const override { return box_->minimumSize(); }
+    void showPopup() override {}
+
+protected:
+    void paintEvent(QPaintEvent *) override {}
+    /* a combo box steps its item on the wheel; a row of radios is scrolled past */
+    void wheelEvent(QWheelEvent *e) override { e->ignore(); }
+    /* the arrows along the radios move the pick, as the terminal's do: left
+       and right across, up and down when they are stacked */
+    void keyPressEvent(QKeyEvent *e) override {
+        int k = e->key();
+        bool down = isDown();
+        int step = (k == (down ? Qt::Key_Down : Qt::Key_Right)) ? 1
+                 : (k == (down ? Qt::Key_Up : Qt::Key_Left)) ? -1 : 0;
+        if (step && currentIndex() + step >= 0 && currentIndex() + step < count()) {
+            setCurrentIndex(currentIndex() + step);
+            e->accept();
+            return;
+        }
+        if (step) {
+            e->accept();
+            return;
+        }
+        e->ignore();
+    }
+
+private:
+    void rebuild() {
+        for (QAbstractButton *b : group_->buttons()) {
+            group_->removeButton(b);
+            delete b;
+        }
+        for (int i = 0; i < count(); i++) {
+            QRadioButton *b = new QRadioButton(itemText(i), this);
+            group_->addButton(b, i);
+            box_->addWidget(b);
+            b->show();
+        }
+        sync(currentIndex());
+        updateGeometry();
+    }
+    void sync(int i) {
+        QAbstractButton *b = group_->button(i);
+        if (b) {
+            if (!b->isChecked()) {
+                b->setChecked(true);
+            }
+            return;
+        }
+        /* no current item: no radio checked (an exclusive group will not
+           uncheck its last one, so it is let go for the moment) */
+        group_->setExclusive(false);
+        for (QAbstractButton *o : group_->buttons()) {
+            o->setChecked(false);
+        }
+        group_->setExclusive(true);
+    }
+    QBoxLayout *box_;
+    QButtonGroup *group_;
+};
+
 class GbQtWheeler : public QObject {
 public:
     QByteArray handler;
@@ -2345,6 +2453,10 @@ extern "C" void *gb_qt_part(void *parent, const char *word, const char *name,
          * than guessed here; a declared `options:` literal is handled above in
          * ui.c, for the fixed case where typing them out is the honest thing. */
         w = new QComboBox(host_of(p));
+    } else if (strcmp(word, "radios") == 0) {
+        /* a `choice` declaring `radios:` (ui.c asks for this word, then
+           sets its direction with set_text "radios") */
+        w = new GbQtRadioChoice(host_of(p));
     } else if (strcmp(word, "markdown") == 0) {
         /* RENDERED PROSE, read-only (§0.38 B4): Studio's preview pane. A
          * QTextBrowser so `ui.set(win, part, "markdown", text)` reaches
@@ -3072,6 +3184,16 @@ static QObject *settable(GbQtNode *n) {
 
 extern "C" int gb_qt_set_text(void *widget, const char *prop,
                               const char *value, char *err, size_t err_size) {
+    if (strcmp(prop, "radios") == 0) {
+        GbQtNode *n = (GbQtNode *)widget;
+        GbQtRadioChoice *r = n ? dynamic_cast<GbQtRadioChoice *>(n->widget) : nullptr;
+        if (!r) {
+            say(err, err_size, "`radios` belongs to a choice drawn as radios");
+            return 0;
+        }
+        r->setDown(strcmp(value, "down") == 0);
+        return 1;
+    }
     return set_word(settable((GbQtNode *)widget), prop,
                     QVariant(QString::fromUtf8(value)), err, err_size);
 }
@@ -3835,6 +3957,18 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
         *kind = 'b';
         *num = on ? 1.0 : 0.0;
         return 1;
+    }
+    /* A RADIO CHOICE: which items are checked (one, or none before a pick,
+       a line each) and which way they run */
+    if (GbQtRadioChoice *rc = dynamic_cast<GbQtRadioChoice *>(w)) {
+        if (strcmp(prop, "checked") == 0 || strcmp(prop, "direction") == 0) {
+            QByteArray t = strcmp(prop, "checked") == 0
+                         ? rc->checkedItems().join("\n").toUtf8()
+                         : QByteArray(rc->isDown() ? "down" : "across");
+            *kind = 't';
+            *text = strdup(t.constData());
+            return *text ? 1 : 0;
+        }
     }
     /* THE CONVERTED WORDS, read back in the shape they are set in. */
     {

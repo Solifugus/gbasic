@@ -1,0 +1,17 @@
+  changed: mode is Regular expression
+bound: mode [Regular expression] index 2 checked [Regular expression] across; op [] checked [] down
+  changed: op is Next
+op filled with 4
+filled: mode [Regular expression] index 2 checked [Regular expression] across; op [Next] checked [Next] down
+  changed: mode is Normal
+written: mode [Normal] index 0 checked [Normal] across; op [Next] checked [Next] down
+  changed: mode is Extended
+  changed: mode is Regular expression
+three Rights, the last past the end: mode [Regular expression] index 2 checked [Regular expression] across; op [Next] checked [Next] down
+  changed: op is All
+  changed: op is Count
+  changed: op is All
+Down, Down, Up: mode [Regular expression] index 2 checked [Regular expression] across; op [All] checked [All] down
+refused: ui.write: `mode` has no choice `Fuzzy` -- fill its list with ui.options first
+subject: {"mode":"Regular expression","op":"All","plain":"b"}
+plain choice is no radio group: b

@@ -1,6 +1,7 @@
 # Every common widget, before 1.0
 
-Status: **Proposal, 2026-12-01; Matthew's answers the same day in §6.** What the `ui` vocabulary lacks against what
+Status: **Proposal, 2026-12-01; Matthew's answers the same day in §6.
+#1 radio buttons BUILT the same day (tests/run_ui_radios.sh).** What the `ui` vocabulary lacks against what
 a GUI toolkit is expected to give, and how each is to be spelled and drawn.
 Nothing here is built.
 
