@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A box in a `cells` row is drawn** (Studio, 2026-12-01): a `row` or
+  `column` there takes the row's next column, as a part does, so a stretch
+  right-justifies a caption or centres buttons under a column; it was
+  accepted and never drawn, and the next part took its column. **A part's
+  `x` and `y` are from its window's corner on every backend**; Qt's were
+  from the part's parent.
 - **Radio buttons**: `choice ... radios: true` (or `"down"`), a choice drawn
   as one radio per item on Qt and the terminal, with everything a choice
   has; the first of docs/ui_widgets_1_0.md's widgets. **The terminal's

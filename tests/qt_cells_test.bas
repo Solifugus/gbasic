@@ -46,6 +46,31 @@ window sheet( title: "Cells", width: 480, height: 280 )
     end column
 end window
 
+' A BOX IN A CELL (Studio, 2026-12-01): a container in a `cells` row takes the
+' row's next column, as a part does, so a stretch inside it right-justifies a
+' caption against its field and centres buttons under a column. It was
+' accepted and never drawn, and the part after it took its column.
+window boxes( title: "Boxes", width: 320, height: 120 )
+    cells( spacing: 6 )
+        row
+            row capbox
+                stretch()
+                text cap( text: "Find what" )
+            end row
+            field what( hint: "text" )
+        end row
+        row
+            text blank( text: "" )
+            row pair
+                stretch()
+                button up( text: "Up" )
+                button down( text: "Down" )
+                stretch()
+            end row
+        end row
+    end cells
+end window
+
 program main()
     check("a window with cells opens", ui.open(sheet), true)
 
@@ -109,4 +134,26 @@ program main()
     else
         print "MISMATCH a part outside any cells reported a position"
     end if
+    on error stop
+
+    ' ------------------------------------------------------ A BOX IN A CELL
+    ' one window at a time, as a terminal has one screen
+    ui.close(sheet)
+    check("a second window with boxes in its cells opens", ui.open(boxes), true)
+    check("a box in a cell takes the row's first column", ui.at(boxes, "capbox").column, 0)
+    check("and the part after it the next one", ui.at(boxes, "what").column, 1)
+    check("the second row's box is under the field", ui.at(boxes, "pair").column, 1)
+    check("in the second row", ui.at(boxes, "pair").row, 1)
+    check("what is inside a box is drawn", ui.read(boxes, "up", "visible"), true)
+    check("and laid out with a width", ui.read(boxes, "up", "width") > 0, true)
+    ' the stretch pushes the caption right: it ends where its box ends
+    ' (x is from the window's corner on every backend)
+    cap_end = ui.read(boxes, "cap", "x") + ui.read(boxes, "cap", "width")
+    box_end = ui.read(boxes, "capbox", "x") + ui.read(boxes, "capbox", "width")
+    check("the caption is right-justified against its box", cap_end >= box_end - 2, true)
+    ' the two stretches centre the pair: as much room left of Up as right of Down
+    left = ui.read(boxes, "up", "x") - ui.read(boxes, "pair", "x")
+    right = ui.read(boxes, "pair", "x") + ui.read(boxes, "pair", "width") - (ui.read(boxes, "down", "x") + ui.read(boxes, "down", "width"))
+    ' within one terminal cell (8 units): an odd spare cannot halve
+    check("the buttons are centred under the column", abs(left - right) <= 8, true)
 end program

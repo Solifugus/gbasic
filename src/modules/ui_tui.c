@@ -125,6 +125,7 @@ static int tuip_set_text(TuiNode *n, const char *prop, const char *value, char *
 static int tuip_set_bool(TuiNode *n, const char *prop, int value, char *err, size_t err_size);
 static int tuip_set_number(TuiNode *n, const char *prop, double value, char *err, size_t err_size);
 static int tuip_get(TuiNode *n, const char *prop, char *kind, double *num, char **text);
+static void tuip_place_in_grid(TuiNode *row, TuiNode *n);
 static char **tuip_event_slot(TuiNode *n, const char *signal);
 static int tuip_click_row(TuiNode *n, int row, int right, char *err, size_t err_size);
 static void tuip_item_press(TuiNode *item);
@@ -1822,6 +1823,10 @@ static void *tui_container(void *parent, const char *word, const char *name, con
     TuiNode *n = tui_node_new(word, name, NULL);
     n->title = tui_dup(title);
     tui_add_kid(p, n, -1);
+    /* a box in a `cells` row takes the row's next column, as a part does */
+    if (tui_is(p, "row") && p->parent && tui_is(p->parent, "cells")) {
+        tuip_place_in_grid(p, n);
+    }
     return n;
 }
 

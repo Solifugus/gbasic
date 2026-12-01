@@ -2212,10 +2212,20 @@ extern "C" void *gb_qt_container(void *parent, const char *word,
 
     QBoxLayout *pb = qobject_cast<QBoxLayout *>(p->layout);
     QFormLayout *pf = qobject_cast<QFormLayout *>(p->layout);
+    QGridLayout *pg = qobject_cast<QGridLayout *>(p->layout);
     if (pb) {
         pb->addWidget(n->widget);
     } else if (pf) {
         pf->addRow(n->widget);
+    } else if (pg && p->grid_row >= 0 && n->widget) {
+        /* A BOX IN A CELL, as a part is placed (Studio, 2026-12-01): a
+         * container in a `cells` row takes the row's next column, so a
+         * stretch inside it can right-justify a caption or centre a pair of
+         * buttons under a column. It was created and never added: accepted,
+         * then not drawn, and the part after it took its column. */
+        n->grid_row = p->grid_row;
+        n->grid_col = p->grid_col;
+        pg->addWidget(n->widget, p->grid_row, p->grid_col++);
     }
     return n;
 }
@@ -3979,6 +3989,16 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
             *text = strdup(t.toUtf8().constData());
             return *text ? 1 : 0;
         };
+        /* WHERE A PART IS, from the window's own corner, on every backend
+           (the terminal's reading): Qt's own `x` is from its parent, a box a
+           program cannot name, so two backends answered two different
+           things. A window's own x and y stay its place on the screen. */
+        if ((strcmp(prop, "x") == 0 || strcmp(prop, "y") == 0) && ww && !ww->isWindow()) {
+            QPoint at = ww->mapTo(ww->window(), QPoint(0, 0));
+            *kind = 'n';
+            *num = strcmp(prop, "x") == 0 ? at.x() : at.y();
+            return 1;
+        }
         if (strcmp(prop, "font_size") == 0 && ww) {
             *kind = 'n';
             *num = ww->font().pointSizeF();

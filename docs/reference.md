@@ -7249,7 +7249,7 @@ program before it runs; a word a part does not carry is refused naming the part
 | `wrap`, `tab_width`, `whitespace` | long lines wrap; a tab's width; spaces and tabs shown |
 | `font_size`, `bold`, `fixed_width` | size in points (fractional); bold; one-width font (read only) |
 | `tip` | the hint shown under the pointer |
-| `x`, `y`, `width`, `height` | where a part is and its size (read only) |
+| `x`, `y`, `width`, `height` | where a part is, from its window's own corner, and its size (read only; the same on every backend since 2026-12-01, when Qt answered from a part's parent, a box a program cannot name) |
 | `min_width`, `max_width`, `min_height`, `max_height` | size limits |
 | `headings`, `striped`, `sortable`, `indent`, `expanders` | a table's or tree's column headings, alternate rows, sorting, indent and branch arrows |
 | `tab_side`, `movable`, `closable` | tabs at `"top"`, `"bottom"`, `"left"` or `"right"`; dragged; closed |
