@@ -16,6 +16,14 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Time written elsewhere, read in** (2026-12-01): `{datetime}` and `{time}`
+  accept a fraction of a second, drop it and warn once (2123), as a
+  database timestamp's already was; `{duration}` reads ISO 8601
+  (`P1DT2H30M`, `-P1Y`, `PT1.5S`) beside its own words. The earlier refusal
+  ("expects an ISO-like date-time string") is gone for these.
+- **`error error` re-raises what was caught**, code, details and trace kept;
+  it raised "explicit error" before. A frame that caught nothing is refused.
+- **`xs[a:b]`** is answered with `slice` and `mid`, and a `fix` where certain.
 - **`source_sections(text)`** (2026-12-01): a document's sections as gBASIC
   Studio cuts it (declarations alone, runs of statements split by `''` prose,
   `'' ---` step breaks, Studio's fingerprints), the one rule Studio and the

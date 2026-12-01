@@ -8338,6 +8338,14 @@ c {datetime}= "2026-03-07T14:05:09+02:00"  ' 2026-03-07 12:05:09  — see below
 
 `Z`, `+HH:MM`, `+HHMM` and `+HH` are all accepted, with their `-` forms.
 
+**A fraction of a second is accepted and dropped** *(2026-12-01)*: `{datetime}`
+and `{time}` read `14:05:09.250Z` (or ISO's `,250`, any number of digits, as
+.NET's seven and JavaScript's three) as `14:05:09`, cut towards zero, and say
+so once a site with warning 2123, as a database timestamp's fraction already
+is. gBASIC's time stops at whole seconds on purpose. Only a fraction after the
+seconds: `10:00.5` is half a minute, and is refused rather than read as
+`10:00:00`.
+
 **AN OFFSET IS HONOURED BY CONVERTING TO UTC**, and the type forces that rather
 than taste. A gBASIC `datetime` is **civil** and carries no zone — which is why
 `epoch(dt, zone)` exists — while `14:05:09+02:00` denotes an **instant**.
@@ -8507,7 +8515,14 @@ duration carries months or years, which have no fixed length.
 retention stored as a number comes back as `180 days`; `n` must be whole, as
 a duration's seconds are. Text is read as gBASIC prints a duration, field for
 field (`{duration}"2 hours 30 minutes"`, and `"24 hours"` stays 24 hours), so
-`{duration}string(d) = d`. A duration is itself; anything else is refused.
+`{duration}string(d) = d`. **ISO 8601's form is read too** *(2026-12-01)*,
+what XML Schema, SOAP and most APIs send: `{duration}"P1DT2H30M"` is 1 day 2
+hours 30 minutes, `"-P1Y2M"` -1 year -2 months, `"P2W"` 2 weeks, field for
+field again (`P1M` a month, `PT1M` a minute). It starts with `P` (or `-P`),
+so it cannot be mistaken for the words. A fraction of a second (`PT1.5S`) is
+dropped and said, as a datetime's is; of any other part, or parts out of ISO's
+order, refused naming what is wrong. A duration is itself; anything else is
+refused.
 
 **Datetime arithmetic follows the accountant's rule.** `d + duration` applies
 years and months first, **clamps the day** into the resulting month, then adds

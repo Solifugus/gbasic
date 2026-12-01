@@ -4102,7 +4102,134 @@ static double datetime_to_epoch(DateTime dt, int *ok) {
  * number lands in its OWN field, so '24 hours' is 24 hours rather than 1 day and
  * the printed form reads back as the very fields it was printed from. 1 when it
  * reads; otherwise 0, with `why` saying what did not. */
+static GB_NOINLINE void warn_fmt(int code, const char *source, const char *fmt, ...);
+
+/* AN ISO 8601 DURATION (Matthew, 2026-12-01; DOGFOOD 2026-11-30): what XML
+ * Schema, SOAP services and most APIs send, `P1DT2H30M`, `-P1Y`, `PT45S`,
+ * `P2W`. It cannot be mistaken for the words, which start with a number, so
+ * the one reader takes both. A fraction of a second (`PT1.5S`, .NET writes
+ * seven digits) is dropped and said once, as a datetime's is (2123); a
+ * fraction of any other part is refused, as it is in the words. Returns 1
+ * when `t` is ISO and read, 0 with `why` when it is ISO and wrong, and -1 when
+ * it is not ISO at all, so the words are tried. */
+static int duration_iso_read(const char *t, Duration *d, char *why, size_t cap) {
+    const char *p = t;
+    while (*p == ' ' || *p == '\t') {
+        p++;
+    }
+    int negative = 0;
+    if (*p == '-' || *p == '+') {
+        negative = *p == '-';
+        p++;
+    }
+    if (*p != 'P') {
+        return -1;
+    }
+    p++;
+    memset(d, 0, sizeof *d);
+    /* the designators in the order ISO writes them, date part then time */
+    static const char date_units[] = "YMWD";
+    static const char time_units[] = "HMS";
+    int *date_fields[] = { &d->years, &d->months, &d->weeks, &d->days };
+    int *time_fields[] = { &d->hours, &d->minutes, &d->seconds };
+    int in_time = 0, last = -1, parts = 0, time_parts = 0;
+    int fraction_dropped = 0;
+    while (*p && *p != ' ' && *p != '\t') {
+        if (*p == 'T') {
+            if (in_time) {
+                snprintf(why, cap, "'%.40s' has a second T", t);
+                return 0;
+            }
+            in_time = 1;
+            last = -1;
+            p++;
+            continue;
+        }
+        if (!isdigit((unsigned char)*p)) {
+            snprintf(why, cap, "an ISO 8601 duration has a number before each of Y M W D, "
+                     "and after T, of H M S, not '%c' in '%.40s'", *p, t);
+            return 0;
+        }
+        long long n = 0;
+        while (isdigit((unsigned char)*p)) {
+            n = n * 10 + (*p++ - '0');
+            if (n > INT32_MAX) {
+                snprintf(why, cap, "a part is past the largest amount a duration field holds");
+                return 0;
+            }
+        }
+        int fraction = 0;
+        if (*p == '.' || *p == ',') {
+            p++;
+            if (!isdigit((unsigned char)*p)) {
+                snprintf(why, cap, "'%.40s' has a decimal point with no digits after it", t);
+                return 0;
+            }
+            while (isdigit((unsigned char)*p)) {
+                fraction |= *p != '0';
+                p++;
+            }
+            fraction |= 2;   /* written, zero or not */
+        }
+        const char *units = in_time ? time_units : date_units;
+        const char *at = *p ? strchr(units, *p) : NULL;
+        if (!at) {
+            snprintf(why, cap, "'%c' in '%.40s' is not %s", *p ? *p : ' ', t,
+                     in_time ? "H, M or S (hours, minutes, seconds come after T)"
+                             : "Y, M, W or D (a time of day's parts come after T)");
+            return 0;
+        }
+        int u = (int)(at - units);
+        if (u == last) {
+            snprintf(why, cap, "'%.40s' gives its %c twice", t, units[u]);
+            return 0;
+        }
+        if (u < last) {
+            snprintf(why, cap, "the parts of '%.40s' are out of ISO's order (%s)", t,
+                     in_time ? "H, M, S" : "Y, M, W, D");
+            return 0;
+        }
+        if (fraction && !(in_time && u == 2)) {
+            snprintf(why, cap, "only seconds may have a fraction in '%.40s', and gBASIC drops "
+                     "even theirs: each part of a duration is a whole number", t);
+            return 0;
+        }
+        fraction_dropped |= fraction & 1;
+        last = u;
+        int *field = in_time ? time_fields[u] : date_fields[u];
+        *field = (int)(negative ? -n : n);
+        parts++;
+        time_parts += in_time;
+        p++;
+    }
+    while (*p == ' ' || *p == '\t') {
+        p++;
+    }
+    if (*p) {
+        snprintf(why, cap, "'%.40s' goes on past its ISO 8601 duration", t);
+        return 0;
+    }
+    if (!parts) {
+        snprintf(why, cap, "'%.40s' has no parts: a duration of nothing is PT0S", t);
+        return 0;
+    }
+    if (in_time && !time_parts) {
+        snprintf(why, cap, "'%.40s' ends in a T with no hours, minutes or seconds after it", t);
+        return 0;
+    }
+    if (fraction_dropped) {
+        warn_fmt(2123, "fractional seconds",
+                 "`{duration}`: %.40s has a fraction of a second, which a gBASIC duration does "
+                 "not hold; it was dropped", t);
+    }
+    return 1;
+}
+
 static int duration_text_read(const char *t, Duration *d, char *why, size_t cap) {
+    int iso = duration_iso_read(t, d, why, cap);
+    if (iso >= 0) {
+        return iso;
+    }
     static const char *const units[] = { "year", "month", "week", "day", "hour", "minute", "second" };
     int *fields[] = { &d->years, &d->months, &d->weeks, &d->days, &d->hours, &d->minutes, &d->seconds };
     int seen[7] = { 0 };
@@ -51473,6 +51600,52 @@ static int datetime_parse_layout_list(const char *who, const char *text,
     return 0;
 }
 
+/* A FRACTION OF A SECOND IN A TIME'S TEXT IS DROPPED AND SAID (Matthew,
+ * 2026-12-01: time stops at seconds on purpose, so a fraction from outside --
+ * .NET writes seven digits, JavaScript three -- is accepted, dropped and
+ * warned once, as a database timestamp's already is, 2123). `text` without
+ * the `.digits` (or ISO's `,digits`) after a time's seconds, into buf; 0 when
+ * there is no such fraction, so the caller's refusal stands as it was. A
+ * fraction of zero is dropped without a word. */
+static int datetime_text_without_fraction(const char *text, char *buf, size_t cap,
+                                          int *nonzero) {
+    size_t n = strlen(text);
+    for (size_t i = 0; i + 3 < n; i++) {
+        /* `MM:SS` then the fraction's mark and a digit: a fraction of a
+           SECOND only, since `10:00.5` is half a minute, 30 seconds */
+        if (text[i] != ':' || !isdigit((unsigned char)text[i + 1]) ||
+            !isdigit((unsigned char)text[i + 2]) || (text[i + 3] != '.' && text[i + 3] != ',') ||
+            i < 3 || text[i - 3] != ':' || !isdigit((unsigned char)text[i - 2]) ||
+            !isdigit((unsigned char)text[i - 1])) {
+            continue;
+        }
+        size_t f = i + 4;
+        if (f >= n || !isdigit((unsigned char)text[f])) {
+            return 0;
+        }
+        *nonzero = 0;
+        while (f < n && isdigit((unsigned char)text[f])) {
+            *nonzero |= text[f] != '0';
+            f++;
+        }
+        size_t head = i + 3;
+        if (head + (n - f) + 1 > cap) {
+            return 0;
+        }
+        memcpy(buf, text, head);
+        memcpy(buf + head, text + f, n - f);
+        buf[head + (n - f)] = '\0';
+        return 1;
+    }
+    return 0;
+}
+
+static void datetime_fraction_dropped(const char *who, const char *text) {
+    warn_fmt(2123, "fractional seconds",
+             "`{%s}`: %.48s has a fraction of a second, which a gBASIC %s does not hold; "
+             "it was dropped", who, text, who);
+}
+
 /* THE REFUSAL NAMES THE SUBJECT AND THE CAUSE when the text was shaped like a
  * date and broke a calendar rule, and keeps the old generic sentence when the
  * text is simply not a date. Both halves matter: the specific message is the
@@ -51780,8 +51953,14 @@ static Value apply_one_assignment_modifier(AstModifierUse modifier, Value value,
     if (!modifier.library && strcmp(modifier.name, "time") == 0) {
         DateTime datetime;
         char why[128] = {0};
+        /* a fraction of a second is cut first, then the text read once, so a
+           refusal of what is left keeps its cause */
+        char cut[96];
+        int nonzero = 0;
+        int had_fraction = value.kind == VALUE_STRING &&
+                           datetime_text_without_fraction(value.as.string, cut, sizeof cut, &nonzero);
         if (value.kind != VALUE_STRING ||
-            !parse_time_value_why(value.as.string, &datetime, why, sizeof why)) {
+            !parse_time_value_why(had_fraction ? cut : value.as.string, &datetime, why, sizeof why)) {
             /* THE SUBJECT IS COPIED BEFORE THE VALUE IS FREED. Pointing
              * at `value.as.string` and then freeing `value` is a
              * use-after-free that would print whatever the allocator left
@@ -51793,6 +51972,9 @@ static Value apply_one_assignment_modifier(AstModifierUse modifier, Value value,
             value_free(value);
             datetime_raise_parse_failure("time", "time", subject, why);
             return value_null();
+        }
+        if (had_fraction && nonzero) {
+            datetime_fraction_dropped("time", value.as.string);
         }
         value_free(value);
         return value_datetime(datetime);
@@ -51831,8 +52013,12 @@ static Value apply_one_assignment_modifier(AstModifierUse modifier, Value value,
          * `date`). Matches the value `now()` produces. */
         DateTime datetime;
         char why[128] = {0};
+        char cut[96];
+        int nonzero = 0;
+        int had_fraction = value.kind == VALUE_STRING &&
+                           datetime_text_without_fraction(value.as.string, cut, sizeof cut, &nonzero);
         if (value.kind != VALUE_STRING ||
-            !parse_date_value_why(value.as.string, &datetime, why, sizeof why)) {
+            !parse_date_value_why(had_fraction ? cut : value.as.string, &datetime, why, sizeof why)) {
             /* THE SUBJECT IS COPIED BEFORE THE VALUE IS FREED. Pointing
              * at `value.as.string` and then freeing `value` is a
              * use-after-free that would print whatever the allocator left
@@ -51844,6 +52030,9 @@ static Value apply_one_assignment_modifier(AstModifierUse modifier, Value value,
             value_free(value);
             datetime_raise_parse_failure("datetime", "date-time", subject, why);
             return value_null();
+        }
+        if (had_fraction && nonzero) {
+            datetime_fraction_dropped("datetime", value.as.string);
         }
         datetime.precision = PREC_SECOND;
         value_free(value);

@@ -1,0 +1,33 @@
+2026-12-01T10:00:00.5Z  -> 2026-12-01 10:00:00
+2026-12-01T10:00:00.1234567+05:30  -> 2026-12-01 04:30:00
+2026-12-01T10:00:00,25Z  -> 2026-12-01 10:00:00
+2026-12-01T10:00:00.000Z  -> 2026-12-01 10:00:00
+2026-12-01 10:00:00.5  -> 2026-12-01 10:00:00
+2026-12-01T10:00:00.Z  REFUSED: datetime modifier expects an ISO-like date-time string
+2026-12-01T10:00.5Z  REFUSED: datetime modifier expects an ISO-like date-time string
+2026-02-30T10:00:00.5Z  REFUSED: `2026-02-30T10:00:00.5Z` is not a real date-time -- February 2026 has 28 days
+2026-12-01T10:00:00Z  -> 2026-12-01 10:00:00
+10:00:00.5  -> 10:00:00
+23:59:59.999  -> 23:59:59
+10:00:00  -> 10:00:00
+10:00.5  REFUSED: time modifier expects an ISO-like time string
+2026-12-01 10:00:00
+P1DT2H30M  -> 1 day 2 hours 30 minutes
+-P1Y2M  -> -1 year -2 months
+PT45S  -> 45 seconds
+P2W  -> 2 weeks
+P1Y2M3W4DT5H6M7S  -> 1 year 2 months 3 weeks 4 days 5 hours 6 minutes 7 seconds
+PT1.5S  -> 1 second
+PT0.000S  -> 0 seconds
+PT0S  -> 0 seconds
+2 hours 30 minutes  -> 2 hours 30 minutes
+P  REFUSED: `{duration}` could not read 'P': 'P' has no parts: a duration of nothing is PT0S
+PT  REFUSED: `{duration}` could not read 'PT': 'PT' has no parts: a duration of nothing is PT0S
+P1H  REFUSED: `{duration}` could not read 'P1H': 'H' in 'P1H' is not Y, M, W or D (a time of day's parts come after T)
+PT1D  REFUSED: `{duration}` could not read 'PT1D': 'D' in 'PT1D' is not H, M or S (hours, minutes, seconds come after T)
+P1.5D  REFUSED: `{duration}` could not read 'P1.5D': only seconds may have a fraction in 'P1.5D', and gBASIC drops even theirs: each part of a duration is a whole number
+P2D1Y  REFUSED: `{duration}` could not read 'P2D1Y': the parts of 'P2D1Y' are out of ISO's order (Y, M, W, D)
+P1DT  REFUSED: `{duration}` could not read 'P1DT': 'P1DT' ends in a T with no hours, minutes or seconds after it
+P1D x  REFUSED: `{duration}` could not read 'P1D x': 'P1D x' goes on past its ISO 8601 duration
+p1d  REFUSED: `{duration}` could not read 'p1d': expected a whole number at 'p1d'
+P1DT2H3H  REFUSED: `{duration}` could not read 'P1DT2H3H': 'P1DT2H3H' gives its H twice

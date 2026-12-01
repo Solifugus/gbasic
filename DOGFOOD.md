@@ -14577,6 +14577,10 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   before converting, and says once that it did.
 - **Suggestion:** the message names the fraction ("gBASIC's times stop at
   whole seconds; this one has .250") and the way to drop it.
+- **Status:** FIXED 2026-12-01 (Matthew: accept, drop, warn). `{datetime}`
+  and `{time}` read a fraction of a second, drop it towards zero, and warn
+  once a site (2123); tests/run_time_text.sh, against Python's datetime.
+  `{date}"2027-01-02Z"` is still refused.
 
 ## 2026-11-30 — CC — while: SOAP increment 2's types (stdlib/soap.bas)
 - **Type:** gap
@@ -14587,6 +14591,10 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
 - **Workaround:** soap.bas converts `PnYnMnDTnHnMnS` to the words and back.
 - **Suggestion:** `{duration}` also reads ISO 8601's form, which cannot be
   mistaken for the words (it starts with P or -P).
+- **Status:** FIXED 2026-12-01 (Matthew: yes). `{duration}` reads
+  `[-]PnYnMnWnDTnHnMnS` beside the words, field for field; tests/
+  run_time_text.sh holds 3000 against isodate. soap.bas's own conversion
+  still stands; it can move to `{duration}` when SOAP is next touched.
 
 ## 2026-11-30 — CC — while: OpenAPI increment 1 (stdlib/web.bas, typed handlers)
 - **Type:** surprise (a silent loss of the error)
