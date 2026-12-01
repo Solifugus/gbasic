@@ -6957,17 +6957,46 @@ static Value qt_eval_call(AstExpr *expr) {
      * clears the selection, so "nobody has chosen" is sayable in both
      * directions rather than only readable. */
     if (CALL_IS(expr, select)) {
-        if (argc != 3) {
-            qt_raise("ui.select expects a window, a table's name and a row");
+        if (argc != 3 && argc != 4) {
+            qt_raise("ui.select expects a window, a table's name and a row, and may take a column");
             return value_null();
         }
         Value win = eval_expr(expr->as.call.args.items[0]);
         Value which = eval_expr(expr->as.call.args.items[1]);
         Value rowv = eval_expr(expr->as.call.args.items[2]);
+        Value colv = argc == 4 ? eval_expr(expr->as.call.args.items[3]) : value_null();
         if (error_action_pending()) {
-            value_free(win); value_free(which); value_free(rowv);
+            value_free(win); value_free(which); value_free(rowv); value_free(colv);
             return value_null();
         }
+        /* A CELL: the row and the column the cursor goes to (Studio's data
+           view, 2026-12-01) */
+        if (argc == 4) {
+            const char *wname = qt_window_record(&win, "select") ? qt_record_text(&win, "name") : NULL;
+            void *root = wname ? qt_window_find(wname) : NULL;
+            if (!root || which.kind != VALUE_STRING || rowv.kind != VALUE_NUMBER ||
+                colv.kind != VALUE_NUMBER) {
+                if (!error_action_pending()) {
+                    qt_raise(root ? "ui.select of a cell expects the table's name as text, a row "
+                                    "and a column, numbers from 0"
+                                  : "ui.select: that window is not open");
+                }
+                value_free(win); value_free(which); value_free(rowv); value_free(colv);
+                return value_null();
+            }
+            err[0] = '\0';
+            int ok = ui->table_select_cell(root, which.as.string, (int)rowv.as.num.value,
+                                           (int)colv.as.num.value, err, sizeof(err));
+            value_free(win); value_free(which); value_free(rowv); value_free(colv);
+            if (!ok) {
+                snprintf(message, sizeof(message), "ui.select: %s",
+                         err[0] ? err : "that cell could not be chosen");
+                qt_raise(message);
+                return value_null();
+            }
+            return value_bool(1);
+        }
+        value_free(colv);
         if (!qt_window_record(&win, "select") || which.kind != VALUE_STRING ||
             (rowv.kind != VALUE_NUMBER && rowv.kind != VALUE_UNKNOWN)) {
             if (!error_action_pending()) {
@@ -7010,6 +7039,50 @@ static Value qt_eval_call(AstExpr *expr) {
      * end in a language that allowed it -- so either would let a program act
      * on a row nobody picked. `unknown` is the answer `materiality` and
      * `principal()` already give for "nobody said". */
+    /* THE CURRENT CELL, `{ row, column }` from 0, or `unknown` when the cursor
+     * is on none (Studio, for Matthew's data view: "deep down in the rows, I
+     * cannot easily tell what column my cursor is on"). Moving it along its
+     * row says `chosen`, as choosing a row does. */
+    if (CALL_IS(expr, current)) {
+        if (argc != 2) {
+            qt_raise("ui.current expects a window and a table's name");
+            return value_null();
+        }
+        Value win = eval_expr(expr->as.call.args.items[0]);
+        Value which = eval_expr(expr->as.call.args.items[1]);
+        if (error_action_pending()) {
+            value_free(win); value_free(which);
+            return value_null();
+        }
+        const char *wname = qt_window_record(&win, "current") ? qt_record_text(&win, "name") : NULL;
+        void *root = wname ? qt_window_find(wname) : NULL;
+        if (!root || which.kind != VALUE_STRING) {
+            if (!error_action_pending()) {
+                qt_raise(root ? "ui.current expects the table's name as text"
+                              : "ui.current: that window is not open");
+            }
+            value_free(win); value_free(which);
+            return value_null();
+        }
+        if (ui->table_rows(root, which.as.string) < 0) {
+            snprintf(message, sizeof(message), "ui.current: `%s` is not a table or a tree",
+                     which.as.string);
+            value_free(win); value_free(which);
+            qt_raise(message);
+            return value_null();
+        }
+        int row = -1, col = -1;
+        int has = ui->table_current(root, which.as.string, &row, &col);
+        value_free(win); value_free(which);
+        if (!has) {
+            return value_unknown();
+        }
+        Value out = value_record(NULL, 0);
+        record_set(&out, "row", value_number_exact(row));
+        record_set(&out, "column", value_number_exact(col));
+        return out;
+    }
+
     if (CALL_IS(expr, selected)) {
         if (argc != 2) {
             qt_raise("ui.selected expects a window and a table's name");

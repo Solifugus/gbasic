@@ -723,6 +723,10 @@ char *gb_qt_table_heading(void *window, const char *name, int col);
  * how "nothing is chosen" is expressed on the way IN as well as out. */
 int gb_qt_table_select(void *window, const char *name, int row, char *err,
                        size_t err_size);
+/* the current cell, `{row, column}` (Studio's data view, 2026-12-01) */
+int gb_qt_table_current(void *window, const char *name, int *row, int *col);
+int gb_qt_table_select_cell(void *window, const char *name, int row, int col,
+                            char *err, size_t err_size);
 
 /* A `form to show` IS DISPLAY ONLY, so its parts must not take typing -- not
  * for neatness but because the alternative is a SILENT DISCARD: someone types

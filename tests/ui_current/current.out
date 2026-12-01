@@ -1,0 +1,11 @@
+opened: unknown
+  chosen: row 1, column 2 "ship_date"
+select 1, 2: row 1 column 2
+  chosen: row 1, column 0 "id"
+the same row, column 0: row 1 column 0
+  chosen: row 1, column 1 "name"
+Right: row 1 column 1
+  chosen: row 2, column 1 "name"
+Down: row 2 column 1
+refused: ui.select: `grid` has no column 9
+refused: ui.current: `nope` is not a table or a tree

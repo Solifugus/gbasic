@@ -46,6 +46,7 @@ struct TuiNode {
     int display_only, bold, wrap, font_size;
     int radios;             /* a choice drawn as radios: 0 no, 1 across, 2 down */
     int datekind;           /* a field typed {date} 1, {time} 2, {datetime} 3, else 0 */
+    int current_col;        /* a table's or tree's column the cursor is on */
     long grow;
     int grow_set;
     int margin, spacing;    /* cells; -1 unset */
@@ -4149,6 +4150,8 @@ static const GbUiBackend ui_tui_backend = {
     .table_selected     = tui_table_selected,
     .table_heading      = tui_table_heading,
     .table_select       = tui_table_select,
+    .table_current      = tui_table_current,
+    .table_select_cell  = tui_table_select_cell,
     .set_display_only   = tui_set_display_only,
     .has_highlighting   = tui_has_highlighting,
     .syntax_path        = tui_syntax_path,

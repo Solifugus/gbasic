@@ -2852,6 +2852,7 @@ static const char *word_of(const QObject *o) {
     if (o->inherits("QLabel"))         { return "text"; }
     if (o->inherits("QTreeWidget"))    { return "tree"; }
     if (o->inherits("QTableWidget"))   { return "table"; }
+    if (o->inherits("QTableView"))     { return "table"; }   /* an asking table */
     if (o->inherits("QTabWidget"))     { return "tabs"; }
     if (o->inherits("QAction"))        { return "item"; }
     if (o->inherits("QDockWidget"))    { return "dock"; }
@@ -3541,6 +3542,35 @@ extern "C" int gb_qt_connect(void *window, const char *target,
         return 0;
     }
     const char *word = signal;
+    /* AN ASKING TABLE'S `chosen` (Studio's data view, 2026-12-01): a
+     * QTableView, which has no itemSelectionChanged of its own, so the map
+     * below found nothing and `on data.chosen` was refused -- the one table
+     * Studio's million-row view is. Its selection model says it: a row's
+     * move by selectionChanged, a move along the row by currentChanged. */
+    if (strcmp(word, "chosen") == 0 && qobject_cast<QTableView *>(w) &&
+        !qobject_cast<QTableWidget *>(w)) {
+        QTableView *view = qobject_cast<QTableView *>(w);
+        QItemSelectionModel *sel = view->selectionModel();
+        if (!sel) {
+            say(err, err_size, QByteArray("`") + target + "` has no selection to choose from");
+            return 0;
+        }
+        QByteArray h(handler);
+        QObject::connect(sel, &QItemSelectionModel::selectionChanged, view,
+                         [h](const QItemSelection &, const QItemSelection &) {
+            if (g_invoke) {
+                invoke_handler(h.constData());
+            }
+        });
+        QObject::connect(sel, &QItemSelectionModel::currentChanged, view,
+                         [h](const QModelIndex &now, const QModelIndex &was) {
+            if (g_invoke && now.isValid() && was.isValid() && now.row() == was.row() &&
+                now.column() != was.column()) {
+                invoke_handler(h.constData());
+            }
+        });
+        return 1;
+    }
     QByteArray qtsignal = qt_name_of(ui_event_names, w, word);
     if (qtsignal.isEmpty()) {
         say_no_word(err, err_size, w, word, " event");
@@ -3682,6 +3712,25 @@ extern "C" int gb_qt_connect(void *window, const char *target,
     if (strcmp(signal, "customContextMenuRequested") == 0) {
         if (QWidget *cw = qobject_cast<QWidget *>(w)) {
             cw->setContextMenuPolicy(Qt::CustomContextMenu);
+        }
+    }
+    /* THE CURRENT CELL MOVING ALONG ITS ROW is a `chosen` too (Studio's data
+     * view, 2026-12-01: "deep down in the rows, I cannot easily tell what
+     * column my cursor is on"): a table selects whole rows, so a move to
+     * another column of the same row changes no selection and the signal
+     * below never says it. A row's own move still comes by that signal. */
+    if (strcmp(word, "chosen") == 0) {
+        if (QAbstractItemView *view = qobject_cast<QAbstractItemView *>(w)) {
+            if (QItemSelectionModel *sel = view->selectionModel()) {
+                QByteArray h(handler);
+                QObject::connect(sel, &QItemSelectionModel::currentChanged, view,
+                                 [h](const QModelIndex &now, const QModelIndex &was) {
+                    if (g_invoke && now.isValid() && was.isValid() && now.row() == was.row() &&
+                        now.column() != was.column()) {
+                        invoke_handler(h.constData());
+                    }
+                });
+            }
         }
     }
     GbQtRelay *relay = new GbQtRelay();
@@ -7829,6 +7878,34 @@ extern "C" char *gb_qt_table_heading(void *window, const char *name,
  * a row (§0.22's own use-after-free, §0.27's reconcile never connecting a
  * built child's handlers, and this), and run_ui_reentry.sh is the answer to
  * the class rather than to the instance. */
+/* THE CURRENT CELL, the row and the column the cursor is on (Studio, for
+ * Matthew's data view): 0 when there is none. A tree's column is the one its
+ * cursor is in, as a table's. */
+extern "C" int gb_qt_table_current(void *window, const char *name, int *row, int *col) {
+    GbQtNode *root = (GbQtNode *)window;
+    QAbstractItemView *v = root ? qobject_cast<QAbstractItemView *>(
+                                      root->parts.value(QString::fromUtf8(name ? name : ""), nullptr))
+                                : nullptr;
+    if (!v || !v->currentIndex().isValid()) {
+        return 0;
+    }
+    QModelIndex at = v->currentIndex();
+    if (QTreeWidget *tr = qobject_cast<QTreeWidget *>(v)) {
+        *row = tree_index_of(tr, tr->currentItem());
+    } else {
+        *row = at.row();
+    }
+    *col = at.column();
+    return 1;
+}
+
+/* MOVE THE CURRENT CELL: the row chosen as ui.select chooses it, then the
+ * cursor put in that row's column -- which says `chosen` once for the row and,
+ * where the row is unchanged, once for the column (the hook in
+ * gb_qt_connect). */
+extern "C" int gb_qt_table_select_cell(void *window, const char *name, int row, int col,
+                                      char *err, size_t err_size);
+
 extern "C" int gb_qt_table_select(void *window, const char *name, int row,
                                  char *err, size_t err_size) {
     if (QTreeWidget *tr = tree_of(window, name)) {
@@ -9206,6 +9283,69 @@ extern "C" int gb_qt_cell_size(int *width, int *height) {
     }
     if (*height < 1) {
         *height = 16;
+    }
+    return 1;
+}
+
+
+extern "C" int gb_qt_table_select_cell(void *window, const char *name, int row, int col,
+                                      char *err, size_t err_size) {
+    GbQtNode *root = (GbQtNode *)window;
+    QAbstractItemView *v = root ? qobject_cast<QAbstractItemView *>(
+                                      root->parts.value(QString::fromUtf8(name ? name : ""), nullptr))
+                                : nullptr;
+    if (!v || !v->model()) {
+        say(err, err_size, QByteArray("`") + (name ? name : "") + "` is not a table or a tree");
+        return 0;
+    }
+    if (col < 0 || col >= v->model()->columnCount()) {
+        say(err, err_size, QByteArray("`") + name + "` has no column " + QByteArray::number(col));
+        return 0;
+    }
+    int had_row = -1, had_col = -1;
+    gb_qt_table_current(window, name, &had_row, &had_col);
+    /* ONE MOVE, ONE `chosen`, the cell already right when it is said (the
+       terminal's order). A table's row is selected and its cursor put in the
+       column QUIETLY, then the selection's change announced once, as the
+       tree's ui.select announces it (a handler run inside Qt's own change
+       may refresh the table under it); a row select alone put the cursor in
+       column 0 and said `chosen` twice more. */
+    if (row != had_row && row >= 0 && !qobject_cast<QTreeWidget *>(v) && v->selectionModel()) {
+        QItemSelectionModel *sm = v->selectionModel();
+        if (row >= v->model()->rowCount()) {
+            say(err, err_size, "that row is outside the table");
+            return 0;
+        }
+        const QItemSelection was = sm->selection();
+        {
+            QSignalBlocker quiet(sm);
+            QModelIndex to = v->model()->index(row, col);
+            sm->select(to, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            sm->setCurrentIndex(to, QItemSelectionModel::NoUpdate);
+        }
+        v->viewport()->update();
+        emit sm->selectionChanged(sm->selection(), was);
+        return 1;
+    }
+    if (row != had_row && !gb_qt_table_select(window, name, row, err, err_size)) {
+        return 0;
+    }
+    /* the handler run by the row's move may have refreshed the table */
+    v = qobject_cast<QAbstractItemView *>(root->parts.value(QString::fromUtf8(name), nullptr));
+    if (!v || !v->selectionModel()) {
+        return 1;
+    }
+    QModelIndex at = v->currentIndex();
+    QModelIndex to = at.isValid() ? at.sibling(at.row(), col) : QModelIndex();
+    if (QTreeWidget *tr = qobject_cast<QTreeWidget *>(v)) {
+        QTreeWidgetItem *item = tr->currentItem();
+        if (item) {
+            tr->setCurrentItem(item, col);
+        }
+        return 1;
+    }
+    if (to.isValid()) {
+        v->selectionModel()->setCurrentIndex(to, QItemSelectionModel::NoUpdate);
     }
     return 1;
 }

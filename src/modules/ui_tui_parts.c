@@ -845,6 +845,40 @@ static void tuip_put_aligned(int x, int y, int w, const char *text, char align, 
     tui_put_clipped(x + pad, y, w - pad, text, st);
 }
 
+static void tuip_grid_widths(TuiNode *t, char **shown, long first, int nshown, int *widths);
+
+/* the column a press at screen column x lands in, from the widths the grid
+   is drawn with, or -1 */
+static int tuip_grid_col_at(TuiNode *t, int x) {
+    int body = t->h - (t->headings ? 1 : 0);
+    long rows = tuip_rows(t);
+    int nshown = rows - t->top < body ? (int)(rows - t->top) : body;
+    if (nshown < 0) nshown = 0;
+    char **shown = calloc((size_t)(nshown ? nshown : 1) * (size_t)(t->ncols ? t->ncols : 1), sizeof(char *));
+    if (!shown) {
+        abort();
+    }
+    for (int r = 0; r < nshown; r++) {
+        for (int c = 0; c < t->ncols; c++) {
+            shown[(size_t)r * t->ncols + c] = tuip_cell(t, t->top + r, c);
+        }
+    }
+    int widths[64] = { 0 };
+    tuip_grid_widths(t, shown, t->top, nshown, widths);
+    for (long i = 0; i < (long)nshown * t->ncols; i++) {
+        free(shown[i]);
+    }
+    free(shown);
+    int cx = t->x;
+    for (int c = 0; c < t->ncols && c < 64; c++) {
+        if (x >= cx && x < cx + widths[c] + 1) {
+            return c;
+        }
+        cx += widths[c] + 1;
+    }
+    return -1;
+}
+
 static void tuip_draw_grid(TuiNode *t) {
     int body = t->h - (t->headings ? 1 : 0);
     if (body < 0) {
@@ -905,7 +939,12 @@ static void tuip_draw_grid(TuiNode *t) {
                     cw -= 2;
                 }
             }
-            tuip_put_aligned(cx, y, cw, text, t->aligns[c], st);
+            TermStyle cs = st;
+            if (row == t->selected && c == t->current_col && t->ncols > 1) {
+                /* the current cell, within its row */
+                cs = tui_style(tui_on_sel, tui_sel, TERM_BOLD | TERM_UNDERLINE | (focused ? TERM_REVERSE : 0));
+            }
+            tuip_put_aligned(cx, y, cw, text, t->aligns[c], cs);
             x += widths[c] + 1;
         }
         y++;
@@ -1117,6 +1156,16 @@ static int tuip_key(TuiNode *f, const TermEvent *ev) {
         else if (strcmp(k, "page_up") == 0 && !ev->mods) to = f->selected - page;
         else if (strcmp(k, "home") == 0) to = 0;
         else if (strcmp(k, "end") == 0) to = rows - 1;
+        else if ((strcmp(k, "right") == 0 || strcmp(k, "left") == 0) && f->selected >= 0 && f->ncols > 0) {
+            /* the cursor along the row: a `chosen` too (Studio's data view) */
+            int c = f->current_col + (strcmp(k, "right") == 0 ? 1 : -1);
+            if (c >= 0 && c < f->ncols && c != f->current_col) {
+                f->current_col = c;
+                tui_dirty = 1;
+                tuip_fire_copy(f->on_chosen);
+            }
+            return 1;
+        }
         else if (strcmp(k, "enter") == 0 || strcmp(k, "space") == 0) {
             if (f->selected >= 0) {
                 tuip_fire_copy(f->on_activated);
@@ -1243,7 +1292,15 @@ static int tuip_mouse(TuiNode *hit, const TermEvent *ev) {
                 long row = p->top + (y - body_y);
                 if (row < tuip_rows(p)) {
                     tui_focus = p;
+                    int col = tuip_grid_col_at(p, x);
+                    int moved_col = row == p->selected && col >= 0 && col != p->current_col;
+                    if (col >= 0) {
+                        p->current_col = col;
+                    }
                     tuip_select(p, row, 1);
+                    if (moved_col) {
+                        tuip_fire_copy(p->on_chosen);
+                    }
                     if (ev->button == 1) {
                         tuip_fire_copy(p->on_activated);
                     } else if (ev->button == 3) {
@@ -1732,6 +1789,39 @@ static int tui_table_select(void *window, const char *name, int row, char *err, 
         return TUI_ERR(t->is_tree ? "that tree has no such row" : "that row is outside the table");
     }
     tuip_select(t, row < 0 ? -1 : row, 1);
+    return 1;
+}
+
+static int tui_table_current(void *window, const char *name, int *row, int *col) {
+    TuiNode *t = tuip_grid_named(window, name);
+    if (!t || t->selected < 0) {
+        return 0;
+    }
+    *row = t->selected;
+    *col = t->current_col < t->ncols ? t->current_col : 0;
+    return 1;
+}
+
+static int tui_table_select_cell(void *window, const char *name, int row, int col, char *err,
+                                 size_t err_size) {
+    TuiNode *t = tuip_grid_named(window, name);
+    if (!t) {
+        return TUI_ERR("`%s` is not a table here", name);
+    }
+    if (col < 0 || col >= t->ncols) {
+        return TUI_ERR("`%s` has no column %d", name, col);
+    }
+    if (row >= tuip_rows(t)) {
+        return TUI_ERR(t->is_tree ? "that tree has no such row" : "that row is outside the table");
+    }
+    int same_row = row == t->selected;
+    int moved_col = col != t->current_col;
+    t->current_col = col;
+    tuip_select(t, row < 0 ? -1 : row, 1);
+    if (same_row && moved_col && row >= 0) {
+        tuip_fire_copy(t->on_chosen);
+    }
+    tui_dirty = 1;
     return 1;
 }
 

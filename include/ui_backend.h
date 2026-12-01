@@ -318,6 +318,13 @@ typedef struct GbUiBackend {
     char *(*table_heading)(void *window, const char *name, int col);
     int (*table_select)(void *window, const char *name, int row, char *err,
                         size_t err_size);
+    /* THE CURRENT CELL (Studio, 2026-12-01): the row and column the cursor is
+     * on, 0 when none; and moving it, the row chosen as table_select chooses
+     * it and the cursor put in that column. A move along a row is a `chosen`
+     * too, which a backend owes the handler of that event. */
+    int (*table_current)(void *window, const char *name, int *row, int *col);
+    int (*table_select_cell)(void *window, const char *name, int row, int col,
+                             char *err, size_t err_size);
     int (*set_display_only)(void *window, const char *name, int on, char *err,
                             size_t err_size);
     int (*has_highlighting)(void);

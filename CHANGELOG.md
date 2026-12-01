@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A table's current cell** (Studio's data view): `ui.current(win, table)`
+  answers `{ row, column }`, `ui.select(win, table, row, column)` moves it, and
+  a move along a row is a `chosen`. **An asking table (`to ask`) has `chosen`
+  on Qt**; it was refused there ("a `part` has no `chosen` event").
 - **Date, time and datetime entry**: a `field` typed `{date}`, `{time}` or
   `{datetime}` is the toolkit's own entry (a calendar on Qt; F4's month on the
   terminal), reading and writing gBASIC's text, held to UTC. **A form shows
