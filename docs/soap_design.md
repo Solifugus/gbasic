@@ -192,7 +192,10 @@ empty (spyne's `<items/>`, an empty `xs:string`) as None, where ours is the
 record of empty fields or the empty text, the one difference the calls
 differential allows. spyne itself refuses a 32-bit integer whose text is
 past 10 characters (a 10-digit negative one), so the generator stays inside
-that. Eighteen perturbations, each found.
+that. Eighteen perturbations (eight of the reader, ten of a call), each
+found in the end; three stayed green at first and each gave a fixture what
+it lacked: a repeated sequence, an element ref into another namespace, and
+an xs:double answer added to another (read exact, 0.1 + 0.2 was 0.3).
 
 The oracle is **zeep reading the same WSDLs**, never our reading:
 `tests/soap/wsdl_oracle.py` prints each operation's input and output as zeep
