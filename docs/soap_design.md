@@ -1,7 +1,7 @@
 # SOAP client (`stdlib/soap.bas`)
 
 Status: **increment 1 built 2026-11-29**, **increment 2 (the WSDL) built
-2026-11-30** (tests/run_soap.sh). Increment 3 (WS-Security) designed 2026-11-30, being built.
+2026-11-30** (tests/run_soap.sh). **Increment 3 (WS-Security) built 2026-11-30.**
 
 Matthew, 2026-11-29: a SOAP client for outside vendors, or vendors'
 applications run inside an organization; **no SOAP server** (a gBASIC program
@@ -214,7 +214,7 @@ unsupported construct refused by its name and place, a value of the wrong
 type refused before anything is sent (the service records it sent nothing),
 an answer of the wrong type raised (`/raw`).
 
-## 3. Increment 3: WS-Security (design 2026-11-30, being built)
+## 3. Increment 3: WS-Security (built 2026-11-30)
 
 Matthew 2026-11-30: go ahead. OASIS Web Services Security 1.0 (and 1.1's
 token profiles), the header vendors still ask for: a username and password, a
@@ -290,4 +290,10 @@ Signature, which is the order a receiver processes them in (WSS 1.0 §5:
   its place), an expired Timestamp, no signature, another certificate,
   EncryptedData.
 - Certificates and keys made per run by openssl.
+- **For a test only**, `security` takes `fixed_nonce` and `fixed_created`,
+  so a header can be compared with zeep's for the same values; a program
+  never gives them (a fixed nonce is a replayable one).
+- Building it needed `xml.canonicalize`'s `id_attribute` to name an
+  attribute in a namespace (`{URI}Id`): it found only unprefixed ones, as
+  SAML's are, and WS-Security's `wsu:Id` is namespaced.
 

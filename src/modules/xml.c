@@ -1752,13 +1752,13 @@ static Value xml_eval_canonicalize(AstExpr *expr) {
     if (ok && id) {
         XmlIdFind f = { id_attr ? id_attr : "ID", id, NULL, 0 };
         xml_find_id(xmlDocGetRootElement(doc), &f);
-        char m[512];
+        char m[768];   /* a namespaced attribute's name is long: {URI}Id */
         if (f.count == 0) {
-            snprintf(m, sizeof m, "xml.canonicalize: no element has %.60s=\"%.200s\"", f.attr, id);
+            snprintf(m, sizeof m, "xml.canonicalize: no element has %.300s=\"%.200s\"", f.attr, id);
             runtime_error_raise(m, XML_ERROR_CODE, "xml");
             ok = 0;
         } else if (f.count > 1) {
-            snprintf(m, sizeof m, "xml.canonicalize: %zu elements have %.60s=\"%.200s\", and a signed ID must be "
+            snprintf(m, sizeof m, "xml.canonicalize: %zu elements have %.300s=\"%.200s\", and a signed ID must be "
                      "one element's (two is how a signature is wrapped round other content)", f.count, f.attr, id);
             runtime_error_raise(m, XML_ERROR_CODE, "xml");
             ok = 0;

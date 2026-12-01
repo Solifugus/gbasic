@@ -33,7 +33,7 @@ library soap
         if not is_string(endpoint) or endpoint = "" then
             error "soap.client expects the service's address as text, such as \"https://vendor.example/service\""
         end if
-        c = { endpoint: endpoint, version: "1.1", headers: {}, header: [], timeout: 60 }
+        c = { endpoint: endpoint, version: "1.1", headers: {}, header: [], timeout: 60, security: {} }
         if is_unknown(options) or is_nothing(options) then
             return c
         end if
@@ -59,8 +59,10 @@ library soap
                     error "soap.client: timeout is a number of seconds, more than 0"
                 end if
                 c.timeout = v
+            else if k = "security" then
+                c.security = _security(v)
             else
-                error "soap.client: unknown option '" + k + "' (the options are: version, headers, header, timeout)"
+                error "soap.client: unknown option '" + k + "' (the options are: version, headers, header, timeout, security)"
             end if
         next
         return c
@@ -195,6 +197,9 @@ library soap
         for each h in header
             append(blocks, h)
         next
+        if count(keys(default(c["security"], {}))) > 0 then
+            return _secured_envelope(c, body, blocks)
+        end if
         e = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
         e = e + "<soap:Envelope xmlns:soap=\"" + _ns_of(c.version) + "\">"
         if count(blocks) > 0 then
@@ -300,6 +305,9 @@ library soap
         end if
         if status != 200 then
             error "soap.call: HTTP " + string(status) + " from " + c.endpoint + " with a SOAP answer that is not a Fault"
+        end if
+        if has(default(c["security"], {}), "verify") then
+            _verify_answer(c, text, doc, b)
         end if
         ' the Body, with the envelope's prefixes in scope, for a WSDL's reading
         return { first: first, body: b, scope: _scope(_scope({}, doc), b) }
@@ -479,10 +487,10 @@ library soap
                         error "soap.service: " + k + " is text"
                     end if
                     o[k] = v
-                else if k = "headers" or k = "header" or k = "timeout" then
+                else if k = "headers" or k = "header" or k = "timeout" or k = "security" then
                     o.client[k] = v
                 else
-                    error "soap.service: unknown option '" + k + "' (the options are: port, version, endpoint, base, headers, header, timeout)"
+                    error "soap.service: unknown option '" + k + "' (the options are: port, version, endpoint, base, headers, header, timeout, security)"
                 end if
             next
         else if not (is_unknown(options) or is_nothing(options)) then
@@ -2190,6 +2198,361 @@ library soap
             return { v: {duration}0, notes: notes }
         end if
         return { v: {duration}join(words, " "), notes: notes }
+    end function
+
+
+    ' -- INCREMENT 3: WS-SECURITY (docs/soap_design.md §3) --
+
+    function _wsse()
+        return "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
+    end function
+
+    function _wsu()
+        return "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
+    end function
+
+    function _ds()
+        return "http://www.w3.org/2000/09/xmldsig#"
+    end function
+
+    function _wss_profile(what)
+        if what = "text" or what = "digest" then
+            return "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#Password" + ("Text" if what = "text" else "Digest")
+        end if
+        if what = "base64" then
+            return "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary"
+        end if
+        return "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-x509-token-profile-1.0#X509v3"
+    end function
+
+    ' the security option checked, its key read and its certificates parsed
+    function _security(v)
+        if is_unknown(v) or is_nothing(v) then
+            return {}
+        end if
+        if not is_record(v) then
+            error "soap: security is a record, such as { username: \"u\", password: \"p\" }"
+        end if
+        out = {}
+        for each k in keys(v)
+            x = v[k]
+            if k = "username" or k = "password" then
+                if not is_string(x) or x = "" then
+                    error "soap: security's " + k + " is text, not empty"
+                end if
+                out[k] = x
+            else if k = "password_type" then
+                if x != "text" and x != "digest" then
+                    error "soap: security's password_type is \"text\" or \"digest\", not " + string(x)
+                end if
+                out[k] = x
+            else if k = "timestamp" then
+                if not is_number(x) or x < 1 or x != floor(x) then
+                    error "soap: security's timestamp is the whole seconds a message is good for, from 1"
+                end if
+                out[k] = x
+            else if k = "sign" then
+                out.sign = _sign_options(x)
+            else if k = "verify" then
+                out.verify = _certificate(x, "security's verify")
+            else if k = "fixed_nonce" or k = "fixed_created" then
+                ' for a test that compares a header with another's: never fresh
+                out[k] = x
+            else
+                error "soap: security has no field '" + k + "' (its fields are: username, password, password_type, timestamp, sign, verify)"
+            end if
+        next
+        if has(out, "username") != has(out, "password") then
+            error "soap: security gives a " + ("username" if has(out, "username") else "password") + " without a " + ("password" if has(out, "username") else "username")
+        end if
+        if has(out, "password_type") and not has(out, "password") then
+            error "soap: security's password_type is given with no password"
+        end if
+        return out
+    end function
+
+    function _certificate(x, what)
+        on error goto next
+        cert = x509_parse(x)
+        if error then
+            msg = error.message
+            error.clear()
+            error "soap: " + what + " is not an X.509 certificate (PEM text or DER): " + msg
+        end if
+        if cert.key_type != "rsa" then
+            error "soap: " + what + "'s certificate has a " + cert.key_type + " key; WS-Security here signs and checks RSA"
+        end if
+        return cert
+    end function
+
+    function _sign_options(x)
+        if not is_record(x) then
+            error "soap: security's sign is a record: { key, certificate, digest }"
+        end if
+        o = { key: unknown, certificate: unknown, digest: "sha256" }
+        for each k in keys(x)
+            if k = "key" then
+                o.key = x.key
+            else if k = "certificate" then
+                o.certificate = x.certificate
+            else if k = "digest" then
+                if x.digest = "sha1" then
+                    error "soap: security's sign digest sha1 is refused: SHA-1 signatures are forgeable (sha256 or sha512)"
+                end if
+                if x.digest != "sha256" and x.digest != "sha512" then
+                    error "soap: security's sign digest is \"sha256\" or \"sha512\", not " + string(x.digest)
+                end if
+                o.digest = x.digest
+            else
+                error "soap: security's sign has no field '" + k + "' (its fields are: key, certificate, digest)"
+            end if
+        next
+        if is_unknown(o.key) or is_unknown(o.certificate) then
+            error "soap: security's sign needs both its key and its certificate"
+        end if
+        if is_string(o.key) then
+            o.key = rsa_from_pem(o.key)
+        end if
+        if not is_record(o.key) or not has(o.key, "d") then
+            error "soap: security's sign key is an RSA private key, as rsa_from_pem reads one"
+        end if
+        o.certificate = _certificate(o.certificate, "security's sign certificate")
+        if o.certificate.public_key.n != o.key.n or o.certificate.public_key.e != o.key.e then
+            error "soap: security's sign key and certificate do not belong together (the certificate is for another key)"
+        end if
+        return o
+    end function
+
+    ' the envelope with its wsse:Security header: a Timestamp, the signing
+    ' certificate, a UsernameToken and a Signature, in the order a receiver
+    ' processes them
+    function _secured_envelope(c, body, blocks)
+        sec = c.security
+        signing = has(sec, "sign")
+        when = default(sec["fixed_created"], now())
+        created = _instant_text("dateTime", when, "the time")
+        inner = ""
+        ttl = default(sec["timestamp"], 300 if signing else 0)
+        if ttl > 0 then
+            inner = inner + "<wsu:Timestamp wsu:Id=\"TS-1\"><wsu:Created>" + created + "</wsu:Created><wsu:Expires>" +
+                    _instant_text("dateTime", when + {duration}ttl, "the time") + "</wsu:Expires></wsu:Timestamp>"
+        end if
+        if signing then
+            inner = inner + "<wsse:BinarySecurityToken EncodingType=\"" + _wss_profile("base64") + "\" ValueType=\"" +
+                    _wss_profile("x509") + "\" wsu:Id=\"X509-1\">" + base64_encode(sec.sign.certificate.der) + "</wsse:BinarySecurityToken>"
+        end if
+        if has(sec, "username") then
+            inner = inner + _username_token(sec, created)
+        end if
+        must = "true" if c.version = "1.2" else "1"
+        head = "<wsse:Security xmlns:wsse=\"" + _wsse() + "\" xmlns:wsu=\"" + _wsu() + "\" soap:mustUnderstand=\"" + must + "\">"
+        if not signing then
+            return _put_together(c, head + inner + "</wsse:Security>", blocks, "<soap:Body>", body)
+        end if
+        open_body = "<soap:Body xmlns:wsu=\"" + _wsu() + "\" wsu:Id=\"id-Body\">"
+        doc = _put_together(c, head + inner + "</wsse:Security>", blocks, open_body, body)
+        idattr = "{" + _wsu() + "}Id"
+        refs = ["id-Body"]
+        if ttl > 0 then
+            append(refs, "TS-1")
+        end if
+        d = sec.sign.digest
+        digest_uri = "http://www.w3.org/2001/04/xmlenc#" + d
+        si = "<ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/>" +
+             "<ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#rsa-" + d + "\"/>"
+        for each id in refs
+            canon = xml.canonicalize(doc, { id: id, id_attribute: idattr })
+            si = si + "<ds:Reference URI=\"#" + id + "\"><ds:Transforms><ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/></ds:Transforms>" +
+                 "<ds:DigestMethod Algorithm=\"" + digest_uri + "\"/><ds:DigestValue>" + base64_encode(_digest(d, canon)) + "</ds:DigestValue></ds:Reference>"
+        next
+        si = si + "</ds:SignedInfo>"
+        sig = "<ds:Signature xmlns:ds=\"" + _ds() + "\" Id=\"SIG-1\">" + si + "<ds:SignatureValue>@@SIGNATURE@@</ds:SignatureValue>" +
+              "<ds:KeyInfo><wsse:SecurityTokenReference><wsse:Reference URI=\"#X509-1\" ValueType=\"" + _wss_profile("x509") +
+              "\"/></wsse:SecurityTokenReference></ds:KeyInfo></ds:Signature>"
+        doc = _put_together(c, head + inner + sig + "</wsse:Security>", blocks, open_body, body)
+        signed = xml.canonicalize(doc, { element: "SignedInfo", namespace: _ds() })
+        return replace(doc, "@@SIGNATURE@@", base64_encode(rsa_sign(sec.sign.key, signed, d)))
+    end function
+
+    function _digest(d, text)
+        if d = "sha512" then
+            return sha512(text)
+        end if
+        if d = "sha1" then
+            return sha1(text)
+        end if
+        return sha256(text)
+    end function
+
+    function _put_together(c, security, blocks, open_body, body)
+        e = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        e = e + "<soap:Envelope xmlns:soap=\"" + _ns_of(c.version) + "\">"
+        e = e + "<soap:Header>" + security + join(blocks, "") + "</soap:Header>"
+        return e + open_body + body + "</soap:Body></soap:Envelope>"
+    end function
+
+    ' UsernameToken Profile 1.0: the password as text, or its digest,
+    ' Base64(SHA-1(nonce + created + password)), with the nonce and the time
+    function _username_token(sec, created)
+        t = "<wsse:UsernameToken><wsse:Username>" + escape(sec.username) + "</wsse:Username>"
+        if default(sec["password_type"], "text") = "text" then
+            return t + "<wsse:Password Type=\"" + _wss_profile("text") + "\">" + escape(sec.password) + "</wsse:Password></wsse:UsernameToken>"
+        end if
+        nonce = default(sec["fixed_nonce"], random_bytes(16))
+        d = base64_encode(sha1(nonce + created + sec.password))
+        return t + "<wsse:Password Type=\"" + _wss_profile("digest") + "\">" + d + "</wsse:Password>" +
+               "<wsse:Nonce EncodingType=\"" + _wss_profile("base64") + "\">" + base64_encode(nonce) + "</wsse:Nonce>" +
+               "<wsu:Created>" + created + "</wsu:Created></wsse:UsernameToken>"
+    end function
+
+
+    ' -- an answer's signature, checked against the pinned certificate --
+
+    function _refuse_answer(c, why)
+        error "soap: the answer from " + c.endpoint + " " + why
+    end function
+
+    ' the answer's ds:Signature: its SignedInfo verified with the pinned
+    ' certificate's key, each reference's digest recomputed, the Body among
+    ' them (a signature over something else is how wrapping works), and a
+    ' Timestamp not expired
+    function _verify_answer(c, text, doc, body)
+        pinned = c.security.verify
+        if _holds(doc, "http://www.w3.org/2001/04/xmlenc#", "EncryptedData") then
+            _refuse_answer(c, "is encrypted (xenc:EncryptedData), which is not read")
+        end if
+        header = _child(doc, "Header", doc.ns)
+        sec = _child(header, "Security", _wsse())
+        if is_unknown(sec) then
+            _refuse_answer(c, "is not signed (it has no wsse:Security header), and security's verify asks that it be")
+        end if
+        sigs = _kids(sec, _ds(), "Signature")
+        if count(sigs) = 0 then
+            _refuse_answer(c, "is not signed (its wsse:Security has no ds:Signature), and security's verify asks that it be")
+        end if
+        if count(sigs) > 1 then
+            _refuse_answer(c, "carries " + string(count(sigs)) + " signatures in its wsse:Security, which is not read")
+        end if
+        for each t in _kids(sec, _wsse(), "BinarySecurityToken")
+            if base64_decode(trim(_text_of(t))) != pinned.der then
+                _refuse_answer(c, "is signed with another certificate than the one security's verify pins")
+            end if
+        next
+        si = _child(sigs[0], "SignedInfo", _ds())
+        if is_unknown(si) then
+            _refuse_answer(c, "has a ds:Signature with no ds:SignedInfo")
+        end if
+        cm = _alg(_child(si, "CanonicalizationMethod", _ds()))
+        if cm != "http://www.w3.org/2001/10/xml-exc-c14n#" then
+            _refuse_answer(c, "is signed after the canonicalization " + cm + ", and only Exclusive C14N 1.0 is read")
+        end if
+        sm = _alg(_child(si, "SignatureMethod", _ds()))
+        hash = _hash_of(sm, "http://www.w3.org/2000/09/xmldsig#rsa-sha1", "http://www.w3.org/2001/04/xmldsig-more#rsa-")
+        if hash = "" then
+            _refuse_answer(c, "is signed by " + sm + ", and RSA with SHA-1, -256 or -512 is read")
+        end if
+        signed_ids = []
+        for each r in _kids(si, _ds(), "Reference")
+            uri = default(r.attrs["URI"], "")
+            if not starts_with(uri, "#") then
+                _refuse_answer(c, "has a signed reference '" + uri + "' that is not to an element of the message")
+            end if
+            for each tr in _kids(_child(r, "Transforms", _ds()), _ds(), "Transform")
+                if default(tr.attrs["Algorithm"], "") != "http://www.w3.org/2001/10/xml-exc-c14n#" then
+                    _refuse_answer(c, "has a signed reference transformed by " + default(tr.attrs["Algorithm"], "") + ", and only Exclusive C14N 1.0 is read")
+                end if
+            next
+            dm = _alg(_child(r, "DigestMethod", _ds()))
+            dh = _hash_of(dm, "http://www.w3.org/2000/09/xmldsig#sha1", "http://www.w3.org/2001/04/xmlenc#")
+            if dh = "" then
+                _refuse_answer(c, "has a reference digested by " + dm + ", and SHA-1, -256 or -512 is read")
+            end if
+            id = mid(uri, 1)
+            canon = _canon_by_id(c, text, id)
+            if base64_encode(_digest(dh, canon)) != trim(_text_of(_child(r, "DigestValue", _ds()))) then
+                _refuse_answer(c, "was changed after it was signed: the element '" + id + "' is not what was signed")
+            end if
+            append(signed_ids, id)
+        next
+        body_id = ""
+        for each a in keys(body.attrs)
+            if a = "Id" or ends_with(a, ":Id") then
+                body_id = body.attrs[a]
+            end if
+        next
+        if body_id = "" or not contains(signed_ids, body_id) then
+            _refuse_answer(c, "has a signature that does not cover its Body, so the Body is not what was signed")
+        end if
+        signed = xml.canonicalize(text, { element: "SignedInfo", namespace: _ds() })
+        value = base64_decode(replace(replace(trim(_text_of(_child(sigs[0], "SignatureValue", _ds()))), "\n", ""), "\r", ""))
+        if not rsa_verify(pinned.public_key, signed, value, hash) then
+            _refuse_answer(c, "has a signature that does not verify with the certificate security's verify pins")
+        end if
+        ts = _child(sec, "Timestamp", _wsu())
+        if not is_unknown(ts) then
+            ex = _child(ts, "Expires", _wsu())
+            if not is_unknown(ex) then
+                when = _read_instant("dateTime", trim(_text_of(ex)), "the answer's Timestamp", {}).v
+                if when < now() then
+                    _refuse_answer(c, "expired at " + trim(_text_of(ex)) + " (its wsu:Timestamp)")
+                end if
+            end if
+        end if
+        return nothing
+    end function
+
+    ' an element's Algorithm, "" when the element is not there
+    function _alg(node)
+        if is_unknown(node) then
+            return ""
+        end if
+        return default(node.attrs["Algorithm"], "")
+    end function
+
+    ' "sha1", "sha256" or "sha512" from an algorithm's URI, or ""
+    function _hash_of(uri, sha1_uri, prefix)
+        if uri = sha1_uri then
+            return "sha1"
+        end if
+        if uri = prefix + "sha256" then
+            return "sha256"
+        end if
+        if uri = prefix + "sha512" then
+            return "sha512"
+        end if
+        return ""
+    end function
+
+    ' an element by its wsu:Id (or an unprefixed Id), canonical; one held
+    ' twice is refused by xml.canonicalize, which is a wrapping's other form
+    function _canon_by_id(c, text, id)
+        on error goto next
+        out = xml.canonicalize(text, { id: id, id_attribute: "{" + _wsu() + "}Id" })
+        if not error then
+            return out
+        end if
+        first = error.message
+        error.clear()
+        out = xml.canonicalize(text, { id: id, id_attribute: "Id" })
+        if not error then
+            return out
+        end if
+        error.clear()
+        _refuse_answer(c, "has a signed reference to '" + id + "' that cannot be read: " + first)
+    end function
+
+    function _holds(node, ns, name)
+        for each k in node.children
+            if is_record(k) then
+                if k.name = name and default(k.ns, "") = ns then
+                    return true
+                end if
+                if _holds(k, ns, name) then
+                    return true
+                end if
+            end if
+        next
+        return false
     end function
 
 end library

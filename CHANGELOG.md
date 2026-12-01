@@ -24,6 +24,11 @@ reader sees.
   stuck in a call; a server or timer a chunk starts goes on between chunks;
   a server declared again while it serves takes the new declaration, on the
   same port when its options are unchanged (note 2128, at the prompt too).
+- **WS-Security for SOAP** (2026-11-30, increment 3): the option `security`
+  on `soap.client` and `soap.service` sends a username and password (as
+  text or as the profile's digest) and a timestamp, signs requests with a
+  certificate, and checks that an answer is signed by the service's pinned
+  certificate, over its Body (a signature over something else is refused).
 - **SOAP from a WSDL** (2026-11-30, increment 2): `soap.service(wsdl)`
   reads a WSDL 1.1 (a URL, a file or its text, its imports followed) into
   its operations and their XML Schema types, and `svc.call("GetQuote",

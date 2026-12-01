@@ -149,7 +149,7 @@ program main(args)
         return "no refusal"
     end function
     check("a version there is none of", refusal(bad_version), "soap.client: version is \"1.1\" or \"1.2\", not 2")
-    check("a misspelt option", refusal(bad_option), "soap.client: unknown option 'verison' (the options are: version, headers, header, timeout)")
+    check("a misspelt option", refusal(bad_option), "soap.client: unknown option 'verison' (the options are: version, headers, header, timeout, security)")
     check("a NUL in a value", refusal(nul_value), "soap: a value holds a NUL byte, which XML cannot carry")
     check("an element name XML has no such", refusal(bad_name), "soap.element: '1st' is not an XML element name")
     check("a body that is not XML text", refusal(body_record), "soap.call: the body is XML text, such as soap.element makes, not record")

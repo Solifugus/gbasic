@@ -125,6 +125,65 @@ CANNED.update({
     "wrongroot": (200, "text/xml", f"<e:Envelope xmlns:e='{S11}'><e:Body><other xmlns='urn:x'/></e:Body></e:Envelope>"),
 })
 
+# SIGNED ANSWERS (increment 3, tests/soap/wsse_test.bas): an addResponse
+# signed by python3-xmlsec with the key and certificate SOAP_SIGN_KEY and
+# SOAP_SIGN_CERT name (OTHER_ for another pair), the Body and the Timestamp
+# referenced by wsu:Id, and the cases a verifier must refuse.
+WSSE = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
+WSU = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
+
+def signed_answer(case):
+    import base64, datetime, xmlsec
+    from lxml import etree
+    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    expires = now + (datetime.timedelta(seconds=-60) if case == "expired" else datetime.timedelta(seconds=300))
+    z = lambda d: d.strftime("%Y-%m-%dT%H:%M:%SZ")
+    body_xml = f"<t:addResponse><t:addResult>42</t:addResult></t:addResponse>"
+    if case == "encrypted":
+        body_xml = "<xenc:EncryptedData xmlns:xenc='http://www.w3.org/2001/04/xmlenc#'><xenc:CipherData><xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData>"
+    text = (f"<e:Envelope xmlns:e='{S11}' xmlns:t='{TNS}' xmlns:wsse='{WSSE}' xmlns:wsu='{WSU}'><e:Header>"
+            f"<wsse:Security e:mustUnderstand='1'><wsu:Timestamp wsu:Id='TS-9'><wsu:Created>{z(now)}</wsu:Created>"
+            f"<wsu:Expires>{z(expires)}</wsu:Expires></wsu:Timestamp></wsse:Security></e:Header>"
+            f"<e:Body wsu:Id='Body-9'>{body_xml}</e:Body></e:Envelope>")
+    root = etree.fromstring(text)
+    if case == "unsigned":
+        return etree.tostring(root).decode()
+    prefix = "OTHER_" if case == "othercert" else ""
+    key_file, cert_file = os.environ[prefix + "SOAP_SIGN_KEY"], os.environ[prefix + "SOAP_SIGN_CERT"]
+    sha1 = case == "sha1"
+    sec = root.find(f"{{{S11}}}Header/{{{WSSE}}}Security")
+    der = open(cert_file).read().split("-----")[2].replace("\n", "")
+    bst = etree.SubElement(sec, f"{{{WSSE}}}BinarySecurityToken",
+                           {"EncodingType": "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary",
+                            "ValueType": "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-x509-token-profile-1.0#X509v3",
+                            f"{{{WSU}}}Id": "X509-9"})
+    bst.text = der
+    sig = xmlsec.template.create(root, xmlsec.constants.TransformExclC14N,
+                                 xmlsec.constants.TransformRsaSha1 if sha1 else xmlsec.constants.TransformRsaSha256, ns="ds")
+    sec.append(sig)
+    digest = xmlsec.constants.TransformSha1 if sha1 else xmlsec.constants.TransformSha256
+    for uri in (["#TS-9"] if case == "tsonly" else ["#Body-9", "#TS-9"]):
+        ref = xmlsec.template.add_reference(sig, digest, uri=uri)
+        xmlsec.template.add_transform(ref, xmlsec.constants.TransformExclC14N)
+    xmlsec.tree.add_ids(root, ["Id"])
+    ctx = xmlsec.SignatureContext()
+    ctx.key = xmlsec.Key.from_file(key_file, xmlsec.KeyFormat.PEM)
+    ctx.sign(sig)
+    body = root.find(f"{{{S11}}}Body")
+    if case == "tampered":
+        body.find(f".//{{{TNS}}}addResult").text = "43"
+    elif case in ("wrapped", "wrapped_dup"):
+        # the signed Body moved into the header, another Body in its place
+        wrapper = etree.SubElement(sec, f"{{{WSSE}}}Wrapper")
+        root.remove(body)
+        wrapper.append(body)
+        fresh = etree.SubElement(root, f"{{{S11}}}Body")
+        if case == "wrapped_dup":
+            fresh.set(f"{{{WSU}}}Id", "Body-9")
+        r = etree.SubElement(fresh, f"{{{TNS}}}addResponse")
+        etree.SubElement(r, f"{{{TNS}}}addResult").text = "666"
+    return etree.tostring(root).decode()
+
 def main():
     record = sys.argv[1]
     apps = {"/soap11": app(Soap11), "/soap12": app(Soap12)}
@@ -139,9 +198,24 @@ def main():
             case = env.get("QUERY_STRING", "").replace("case=", "") or "empty"
             with open(os.path.join(record, case + ".json"), "w") as f:
                 json.dump({"headers": headers, "body": body}, f)
-            status, ctype, text = CANNED[case]
+            # a case with no canned answer is recorded and answered with an
+            # empty Body, for a test that reads only what was sent
+            if case in CANNED:
+                status, ctype, text = CANNED[case]
+            elif "soap+xml" in env.get("CONTENT_TYPE", ""):
+                status, ctype, text = 200, "application/soap+xml", f"<e:Envelope xmlns:e='{S12}'><e:Body/></e:Envelope>"
+            else:
+                status, ctype, text = CANNED["empty"]
             start(f"{status} X", [("Content-Type", ctype)])
             return [text.encode("utf-8")]
+        if path == "/signed":
+            case = env.get("QUERY_STRING", "").replace("case=", "") or "ok"
+            n = int(env.get("CONTENT_LENGTH") or 0)
+            body = env["wsgi.input"].read(n).decode("utf-8")
+            with open(os.path.join(record, "signed_" + case + ".json"), "w") as f:
+                json.dump({"body": body}, f)
+            start("200 OK", [("Content-Type", "text/xml")])
+            return [signed_answer(case).encode("utf-8")]
         if path.startswith("/files/"):
             # the WSDL fixtures served by URL, so their relative imports are
             # resolved against a URL as a vendor's are

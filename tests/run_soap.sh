@@ -43,6 +43,16 @@
 #             element), each warning by its words; a bare call of two parts by
 #             its bytes; every refusal made before anything is sent, and the
 #             service recording none of them
+#   wsse      increment 3 (§3), WS-Security: UsernameTokens (text, digest)
+#             byte for byte zeep's after C14N for the same nonce and time, a
+#             fresh digest recomputed from the profile's formula; signed
+#             requests (SHA-256, SHA-512, with a token, SOAP 1.2) verified by
+#             python3-xmlsec, and refused by it with a byte of the Body or the
+#             Timestamp changed or another certificate; answers the service
+#             signed with xmlsec read (SHA-256, SHA-1), and refused: changed,
+#             a signature over the Timestamp alone, two wrappings, expired,
+#             unsigned, another certificate, encrypted; the option's refusals.
+#             Keys made per run by openssl; skips without it or xmlsec
 #   valgrind  the fixtures, no invalid access, no definite leak
 # A gBASIC side of a tier that writes to stderr fails it.
 # Skips without python3's spyne or zeep, or a build without libxml2 or
@@ -75,8 +85,9 @@ fi
 work=$(mktemp -d /tmp/soap_test.XXXXXX)
 svc_pid=""
 svc2_pid=""
+svc3_pid=""
 cleanup() {
-    for p in $svc_pid $svc2_pid; do
+    for p in $svc_pid $svc2_pid $svc3_pid; do
         kill "$p" 2>/dev/null
         wait "$p" 2>/dev/null
     done
@@ -195,6 +206,69 @@ if [ -s "$work/ierr" ]; then
     fail "invoke: the fixture wrote to stderr"
 fi
 
+printf 'TIER wsse: WS-Security held to zeep and xmlsec\n'
+svc3_pid=""
+if ! command -v openssl >/dev/null 2>&1 || ! python3 -I -c 'import xmlsec' 2>/dev/null; then
+    pass "SKIP wsse (no openssl or python3's xmlsec: sudo apt install python3-xmlsec -- WS-Security was NOT measured)"
+else
+    for who in client service other; do
+        openssl req -x509 -newkey rsa:2048 -nodes -keyout "$work/$who.key" -out "$work/$who.pem" -days 2 \
+            -subj "/CN=$who" >/dev/null 2>&1
+    done
+    mkdir -p "$work/rec3"
+    SOAP_SIGN_KEY="$work/service.key" SOAP_SIGN_CERT="$work/service.pem" \
+        OTHER_SOAP_SIGN_KEY="$work/other.key" OTHER_SOAP_SIGN_CERT="$work/other.pem" \
+        python3 -I tests/soap/service.py "$work/rec3" >"$work/port3" 2>"$work/service3.err" &
+    svc3_pid=$!
+    for _ in $(seq 1 100); do
+        [ -s "$work/port3" ] && break
+        sleep 0.1
+    done
+    port3=$(head -1 "$work/port3")
+    timeout -k 5 120 ./gbasic tests/soap/wsse_test.bas "$port3" "$work/rec3" "$work/client.key" "$work/client.pem" \
+        "$work/service.pem" "$work/other.key" >"$work/wout3" 2>"$work/werr3"
+    verdict "wsse by hand (tokens, a timestamp, signed answers read and refused, the option's refusals)" "$work/wout3" 28
+    if [ -s "$work/werr3" ]; then
+        head -5 "$work/werr3"
+        fail "wsse: the fixture wrote to stderr"
+    fi
+    # the UsernameToken zeep makes for the same values, Exclusive C14N
+    for kind in text digest; do
+        ours=$(sed -n "s/^TOKEN $kind //p" "$work/wout3")
+        theirs=$(python3 -I tests/soap/wsse_check.py zeep acme "s3 <cret>" 0123456789abcdef 2027-01-02T03:04:05Z "$kind" 2>&1)
+        if [ -n "$ours" ] && [ "$ours" = "$theirs" ]; then
+            pass "wsse: the $kind UsernameToken is zeep's, byte for byte after C14N"
+        else
+            printf '    ours:  %s\n    zeep:  %s\n' "$ours" "$theirs"
+            fail "wsse: the $kind UsernameToken"
+        fi
+    done
+    d=$(python3 -I tests/soap/wsse_check.py digest "$work/rec3/fresh.json" pw 2>&1)
+    [ "$d" = "digest ok" ] && pass "wsse: a fresh digest recomputed from the profile's formula" || fail "wsse: $d"
+    # every signed request verified by xmlsec, and refused once a byte of what
+    # it signed is changed
+    for c in sign256 sign512 signuser sign12; do
+        v=$(python3 -I tests/soap/wsse_check.py verify "$work/client.pem" "$work/rec3/$c.json" 2>&1)
+        if [ "$v" = "verified #id-Body #TS-1" ]; then
+            pass "wsse: $c verified by xmlsec over the Body and the Timestamp"
+        else
+            fail "wsse: $c: $v"
+        fi
+        for t in body timestamp; do
+            v=$(python3 -I tests/soap/wsse_check.py verify "$work/client.pem" "$work/rec3/$c.json" "$t" 2>&1)
+            case "$v" in
+                refused*) pass "wsse: $c with its $t changed, refused by xmlsec" ;;
+                *) fail "wsse: $c with its $t changed: $v" ;;
+            esac
+        done
+    done
+    v=$(python3 -I tests/soap/wsse_check.py verify "$work/other.pem" "$work/rec3/sign256.json" 2>&1)
+    case "$v" in
+        refused*) pass "wsse: another certificate does not verify it" ;;
+        *) fail "wsse: another certificate: $v" ;;
+    esac
+fi
+
 printf 'TIER valgrind: the fixture\n'
 if vg_available; then
     vg_run ./gbasic tests/soap/soap_test.bas "$port" "$work/rec" >"$work/vg.out" 2>"$work/vg.err"
@@ -217,6 +291,19 @@ if vg_available; then
         fail "valgrind objected to invoke_test"
     else
         fail "valgrind: invoke_test exit $vgst"
+    fi
+    if [ -n "$svc3_pid" ]; then
+        vg_run ./gbasic tests/soap/wsse_test.bas "$port3" "$work/rec3" "$work/client.key" "$work/client.pem" \
+            "$work/service.pem" "$work/other.key" >"$work/vgw.out" 2>"$work/vgw.err"
+        vgst=$?
+        if [ "$vgst" = 0 ] && grep -qx 'mismatches: 0' "$work/vgw.out"; then
+            pass "valgrind: clean over $(sed -n 's/^checks: //p' "$work/vgw.out") checks of WS-Security"
+        elif [ "$vgst" = "$VG_EXIT" ]; then
+            grep -m8 'Invalid\|definitely lost\|uninitialised' "$work/vgw.err"
+            fail "valgrind objected to wsse_test"
+        else
+            fail "valgrind: wsse_test exit $vgst"
+        fi
     fi
 else
     pass "SKIP valgrind (unavailable)"
