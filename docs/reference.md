@@ -9196,6 +9196,43 @@ print r.comments[0].text        ' " Rates\n are read here"
 print r.comments[1].trailing    ' true
 ```
 
+**`source_sections(text)` — a document's sections, as gBASIC Studio cuts
+it.** *(2026-12-01; docs/terminal_notebook_design.md §3.2)* The units a
+notebook runs one at a time, by the rule Studio and the terminal notebook
+share, so a file shows the same sections in both. It answers
+`{ ok, diagnostics, sections, prose }`:
+
+- **A declaration is a section of its own**: `program`, `library`,
+  `function`, `modifier`, `server`, `window`, `database`, `sql`, `shape`.
+- **Every other run of top-level statements is one `statements` section.** A
+  compound statement (`if`, `for each`, ...) is one statement, never split.
+  Blank lines and plain `'` comments do not split a run; a declaration, or a
+  `''` prose run starting between two of its statements, does.
+- **In a file with exactly one `program`**, its body's statements are the
+  units (`ancestry: "program:NAME"`) and everything outside it is `"top"`.
+- **Prose** is consecutive `''` lines within one comment that does not follow
+  code, as `{ start_line, end_line, text }`, each line's `''` and one space
+  after it removed. It belongs to no section. A section whose prose run above
+  it reads exactly `---` has `step_break: true`: a `'' ---` line is a step
+  break, a comment to plain gBASIC and a rule to Markdown.
+
+Each section is `{ kind, name, ancestry, start_line, start_column, end_line,
+end_column, start_offset, end_offset, member_kinds, step_break, header_fp,
+body_fp }`, positions as `source_outline` gives them (the end at the last
+statement, not after its line break). `header_fp` and `body_fp` are Studio's
+fingerprints of the first line and of the whole, with white space runs folded,
+so an edit that only reindents does not change them. A text that does not
+parse has no sections; prose past the error is found by reading the lines.
+`tests/run_source_sections.sh` holds it to the answers Studio's own derivation
+gives.
+
+```basic
+s = source_sections("x = 1\n'' ---\ny = 2\nfunction f()\n    return 1\nend function\n")
+print count(s.sections)               ' 3
+print s.sections[1].step_break        ' true
+print s.sections[2].kind + " " + s.sections[2].name   ' function f
+```
+
 **`try_decode(text)` — decode that reports failure as a value.** `decode` raises
 on malformed input. That raise *is* catchable — see **Errors** — but a raise
 tells you only that the JSON was bad; `try_decode` also tells you **where**,

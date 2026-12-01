@@ -167,6 +167,7 @@ int gbasic_builtin_function(const char *name) {
         "json_schema",
         "source_outline",
         "source_comments",
+        "source_sections",
         "watchers",
         "serialize",
         "deserialize",

@@ -37391,6 +37391,334 @@ static Value builtin_source_comments_value(Value text) {
     return result;
 }
 
+/* ---- source_sections: a document's sections, as Studio derives them -------
+ *
+ * docs/terminal_notebook_design.md §3.2: the terminal notebook, Studio and
+ * (later) the web console must cut one file into the SAME sections, so the
+ * rule is here once, read from source_outline and source_comments, and held
+ * to the fixtures Studio generates from its own `studio_sections.derive`
+ * (tests/source_sections/, copied from gbasic-studio's
+ * tests/sections_fixtures/). The derivation only: Studio keeps section ids,
+ * reattachment across edits and persistence.
+ *
+ * The rule: the scope nodes are the outline's roots, or, when the file has
+ * exactly one top-level `program`, its children (ancestry "program:NAME")
+ * and every other root ("top"). A declaration is a section of its own;
+ * every other run of scope nodes is one "statements" section, split by a
+ * declaration or by a prose run (consecutive `''` lines within one
+ * non-trailing comment) starting strictly between two of its nodes. Prose
+ * belongs to no section. A step break is a prose run that is exactly `---`
+ * directly above a section. header_fp and body_fp are Studio's `_norm_hash`
+ * (white space runs folded to one, ends trimmed; h = h*131 + byte + 1 mod
+ * 1000000007, a fold counting as byte 32). */
+
+static const Value *sections_field(const Value *r, const char *name) {
+    const RecordField *f = record_find_const(r, name);
+    return f ? f->value : NULL;
+}
+
+static long sections_int(const Value *r, const char *name) {
+    const Value *v = sections_field(r, name);
+    return v && v->kind == VALUE_NUMBER ? (long)v->as.num.value : 0;
+}
+
+static const char *sections_text(const Value *r, const char *name) {
+    const Value *v = sections_field(r, name);
+    return v && v->kind == VALUE_STRING ? v->as.string : NULL;
+}
+
+static long long sections_hash(const char *src, size_t start, size_t end) {
+    const long long m = 1000000007LL;
+    long long h = 0;
+    int started = 0, pending = 0;
+    for (size_t i = start; i < end; i++) {
+        unsigned char b = (unsigned char)src[i];
+        if (b == ' ' || b == '\t' || b == '\n' || b == '\r') {
+            pending = 1;
+            continue;
+        }
+        if (started && pending) {
+            h = (h * 131 + 33) % m;
+        }
+        h = (h * 131 + b + 1) % m;
+        started = 1;
+        pending = 0;
+    }
+    return h;
+}
+
+static size_t sections_first_nl(const char *src, size_t start, size_t end) {
+    for (size_t i = start; i < end; i++) {
+        if (src[i] == '\n') {
+            return i;
+        }
+    }
+    return end;
+}
+
+/* One source line, trimmed of white space at both ends: [*from, *to). */
+static void sections_trimmed(const OutlineLines *l, long line, size_t *from, size_t *to) {
+    size_t a = l->starts[line - 1];
+    size_t b = (size_t)line < l->line_count ? l->starts[line] : l->len;
+    while (b > a && (l->src[b - 1] == '\n' || l->src[b - 1] == '\r' ||
+                     l->src[b - 1] == ' ' || l->src[b - 1] == '\t')) {
+        b--;
+    }
+    while (a < b && (l->src[a] == ' ' || l->src[a] == '\t')) {
+        a++;
+    }
+    *from = a;
+    *to = b;
+}
+
+static int sections_is_prose(const OutlineLines *l, long line) {
+    size_t a, b;
+    sections_trimmed(l, line, &a, &b);
+    return b - a >= 2 && l->src[a] == '\'' && l->src[a + 1] == '\'';
+}
+
+/* A prose run's text: each line trimmed, `''` and one space after it gone. */
+static Value sections_prose(const OutlineLines *l, long first, long last) {
+    StringBuilder sb;
+    sb_init(&sb);
+    for (long k = first; k <= last; k++) {
+        size_t a, b;
+        sections_trimmed(l, k, &a, &b);
+        a += 2;
+        if (a < b && l->src[a] == ' ') {
+            a++;
+        }
+        if (k > first) {
+            sb_append_char(&sb, '\n');
+        }
+        for (size_t i = a; i < b; i++) {
+            sb_append_char(&sb, l->src[i]);
+        }
+    }
+    char *t = sb_take(&sb);
+    Value r = value_record(NULL, 0);
+    record_set(&r, "start_line", value_number_exact(first));
+    record_set(&r, "end_line", value_number_exact(last));
+    record_set(&r, "text", value_string(t));
+    free(t);
+    return r;
+}
+
+static int sections_is_decl(const char *kind) {
+    static const char *const decls[] = { "program", "library", "function", "modifier", "server",
+                                         "window", "database", "sql", "shape", NULL };
+    for (int i = 0; decls[i]; i++) {
+        if (kind && strcmp(kind, decls[i]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static Value sections_section(const char *src, const Value *first, const Value *last,
+                              const char *ancestry, int decl) {
+    Value s = value_record(NULL, 0);
+    const char *kind = sections_text(first, "kind");
+    const char *name = sections_text(first, "name");
+    size_t so = (size_t)sections_int(first, "start_offset");
+    size_t fe = (size_t)sections_int(first, "end_offset");
+    size_t eo = (size_t)sections_int(last, "end_offset");
+    record_set(&s, "kind", value_string(decl ? kind : "statements"));
+    record_set(&s, "name", decl && name ? value_string(name) : value_null());
+    record_set(&s, "ancestry", value_string(ancestry));
+    record_set(&s, "start_line", value_number_exact(sections_int(first, "start_line")));
+    record_set(&s, "start_column", value_number_exact(sections_int(first, "start_column")));
+    record_set(&s, "end_line", value_number_exact(sections_int(last, "end_line")));
+    record_set(&s, "end_column", value_number_exact(sections_int(last, "end_column")));
+    record_set(&s, "start_offset", value_number_exact((long long)so));
+    record_set(&s, "end_offset", value_number_exact((long long)eo));
+    Value kinds = value_array(NULL, 0);
+    for (const Value *n = first; n <= last; n++) {
+        kinds = append_to_array_value(kinds, value_string(sections_text(n, "kind")), 0);
+    }
+    record_set(&s, "member_kinds", kinds);
+    size_t nl = sections_first_nl(src, so, fe);
+    record_set(&s, "header_fp", value_number_exact(sections_hash(src, so, nl)));
+    record_set(&s, "body_fp", value_number_exact(decl ? sections_hash(src, nl, eo)
+                                                      : sections_hash(src, so, eo)));
+    return s;
+}
+
+/* source_sections(text) -> { ok, diagnostics, sections, prose }. Consumes text. */
+static Value builtin_source_sections_value(Value text) {
+    if (text.kind != VALUE_STRING) {
+        value_free(text);
+        runtime_error_raise("source_sections expects a string", 1003, "invalid function call");
+        return value_null();
+    }
+    const char *src = text.as.string;
+    size_t len = string_length(text.as.string);
+    Value outline = builtin_source_outline_value(value_copy(text), NULL);
+    Value comments = builtin_source_comments_value(value_copy(text));
+    OutlineLines lines;
+    outline_lines_build(&lines, src, len);
+    int ok = sections_field(&outline, "ok")->as.boolean;
+
+    /* the prose runs: within each comment the parser read; past the last
+       one, when the text does not parse, found by reading the lines */
+    Value prose = value_array(NULL, 0);
+    const Value *cs = sections_field(&comments, "comments");
+    long last_read = 0;
+    for (size_t c = 0; c < cs->as.array.store->count; c++) {
+        const Value *run = &cs->as.array.store->items[c];
+        long sl = sections_int(run, "start_line"), el = sections_int(run, "end_line");
+        if (el > last_read) {
+            last_read = el;
+        }
+        const Value *trailing = sections_field(run, "trailing");
+        if (trailing && trailing->as.boolean) {
+            continue;
+        }
+        long k = sl;
+        while (k <= el) {
+            if (!sections_is_prose(&lines, k)) {
+                k++;
+                continue;
+            }
+            long first = k;
+            while (k <= el && sections_is_prose(&lines, k)) {
+                k++;
+            }
+            prose = append_to_array_value(prose, sections_prose(&lines, first, k - 1), 0);
+        }
+    }
+    if (!ok) {
+        long k = last_read + 1;
+        while ((size_t)k <= lines.line_count) {
+            if (!sections_is_prose(&lines, k)) {
+                k++;
+                continue;
+            }
+            long first = k;
+            while ((size_t)k <= lines.line_count && sections_is_prose(&lines, k)) {
+                k++;
+            }
+            prose = append_to_array_value(prose, sections_prose(&lines, first, k - 1), 0);
+        }
+    }
+    size_t np = prose.as.array.store->count;
+    const Value *pv = prose.as.array.store->items;
+
+    Value sections = value_array(NULL, 0);
+    if (ok) {
+        const Value *nodes = sections_field(&outline, "nodes");
+        size_t nn = nodes->as.array.store->count;
+        const Value *nv = nodes->as.array.store->items;
+        long prog_id = 0;
+        int prog_count = 0;
+        const char *prog_name = NULL;
+        for (size_t i = 0; i < nn; i++) {
+            const Value *parent = sections_field(&nv[i], "parent_id");
+            const char *kind = sections_text(&nv[i], "kind");
+            if ((!parent || parent->kind != VALUE_NUMBER) && kind && strcmp(kind, "program") == 0) {
+                prog_count++;
+                prog_id = sections_int(&nv[i], "id");
+                prog_name = sections_text(&nv[i], "name");
+            }
+        }
+        /* the scope nodes, in source order, each with its ancestry */
+        Value *scope = malloc((nn ? nn : 1) * sizeof(Value));
+        int *in_program = malloc((nn ? nn : 1) * sizeof(int));
+        if (!scope || !in_program) {
+            abort();
+        }
+        size_t ns = 0;
+        for (size_t i = 0; i < nn; i++) {
+            const Value *parent = sections_field(&nv[i], "parent_id");
+            int root = !parent || parent->kind != VALUE_NUMBER;
+            const char *kind = sections_text(&nv[i], "kind");
+            int keep, inside = 0;
+            if (prog_count == 1) {
+                inside = !root && sections_int(&nv[i], "parent_id") == prog_id;
+                keep = (root && strcmp(kind, "program") != 0) || inside;
+            } else {
+                keep = root;
+            }
+            if (keep) {
+                in_program[ns] = inside;
+                scope[ns++] = nv[i];
+            }
+        }
+        char *program_ancestry = malloc(strlen(prog_name ? prog_name : "") + 9);
+        if (!program_ancestry) {
+            abort();
+        }
+        sprintf(program_ancestry, "program:%s", prog_name ? prog_name : "");
+        size_t run = 0, run_len = 0;
+        long prev_end = 0;
+        for (size_t i = 0; i <= ns; i++) {
+            int decl = i < ns && sections_is_decl(sections_text(&scope[i], "kind"));
+            int close = i == ns || decl;
+            if (!close && run_len > 0) {
+                long after = sections_int(&scope[i - 1], "end_line");
+                long before = sections_int(&scope[i], "start_line");
+                for (size_t p = 0; p < np && !close; p++) {
+                    long at = sections_int(&pv[p], "start_line");
+                    close = at > after && at < before;
+                }
+            }
+            for (int pass = 0; pass < 2; pass++) {
+                const Value *first, *last;
+                const char *anc;
+                if (pass == 0) {
+                    if (!close || run_len == 0) {
+                        continue;
+                    }
+                    first = &scope[run];
+                    last = &scope[run + run_len - 1];
+                    anc = in_program[run] ? program_ancestry : "top";
+                    run_len = 0;
+                } else {
+                    if (!decl) {
+                        continue;
+                    }
+                    first = last = &scope[i];
+                    anc = in_program[i] ? program_ancestry : "top";
+                }
+                Value s = sections_section(src, first, last, anc, pass == 1);
+                /* a step break: the prose run directly above, after the
+                   section before, is exactly `---` */
+                long start = sections_int(&s, "start_line");
+                const char *above = NULL;
+                for (size_t p = 0; p < np; p++) {
+                    if (sections_int(&pv[p], "end_line") < start &&
+                        sections_int(&pv[p], "start_line") > prev_end) {
+                        above = sections_text(&pv[p], "text");
+                    }
+                }
+                record_set(&s, "step_break", value_bool(above && strcmp(above, "---") == 0));
+                prev_end = sections_int(&s, "end_line");
+                sections = append_to_array_value(sections, s, 0);
+            }
+            if (i < ns && !decl) {
+                if (run_len == 0) {
+                    run = i;
+                }
+                run_len++;
+            }
+        }
+        free(program_ancestry);
+        free(scope);
+        free(in_program);
+    }
+
+    Value result = value_record(NULL, 0);
+    record_set(&result, "ok", value_bool(ok));
+    record_set(&result, "diagnostics", value_copy(*sections_field(&outline, "diagnostics")));
+    record_set(&result, "sections", sections);
+    record_set(&result, "prose", prose);
+    free(lines.starts);
+    value_free(outline);
+    value_free(comments);
+    value_free(text);
+    return result;
+}
+
 /* --- PLAT-MONEY phase 3: exchange rates, which are DATED facts -------------
  *
  * Converting without an as-of date produces a number nobody can reproduce.
@@ -44933,6 +45261,17 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         Value text = eval_expr(expr->as.call.args.items[0]);
         if (error_action_pending()) { value_free(text); return value_null(); }
         return builtin_source_comments_value(text);
+    }
+
+    if (CALL_IS(expr, source_sections)) {
+        if (expr->as.call.args.count != 1) {
+            runtime_error_raise("source_sections expects one argument, the text",
+                                1003, "invalid function call");
+            return value_null();
+        }
+        Value text = eval_expr(expr->as.call.args.items[0]);
+        if (error_action_pending()) { value_free(text); return value_null(); }
+        return builtin_source_sections_value(text);
     }
 
     if (CALL_IS(expr, source_outline)) {

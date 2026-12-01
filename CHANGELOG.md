@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`source_sections(text)`** (2026-12-01): a document's sections as gBASIC
+  Studio cuts it (declarations alone, runs of statements split by `''` prose,
+  `'' ---` step breaks, Studio's fingerprints), the one rule Studio and the
+  coming terminal notebook share, held to fixtures Studio generates.
 - **Swagger UI, bundled** (2026-12-01, docs/web_openapi_console_design.md
   §10): `openapi: { ui: "/docs" }` serves Swagger UI (swagger-ui-dist 5.35.0,
   Apache-2.0, shipped in `stdlib/web/swagger-ui/` and installed beside the
