@@ -279,7 +279,7 @@ fi
 # stopped invoking make at all: the build and the install must BOTH be there,
 # and both must use the list.
 n_shared="$(printf '%s\n' "$region" | grep -cE '^make .*args\[@\]' || true)"
-if [ "${n_shared:-0}" -ge 2 ] && printf '%s\n' "$region" | grep -qE '^make install .*args\[@\]'; then
+if [ "${n_shared:-0}" -ge 2 ] && grep -qE '^make install .*args\[@\]' <<<"$region"; then
     pass "the build and the install are both present and both use it"
 else
     fail "expected a build AND an install sharing the switch list; found $n_shared line(s)"

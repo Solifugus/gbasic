@@ -39,7 +39,7 @@ status=0
 
 printf 'TIER semantics\n'
 out="$(timeout 600 ./gbasic tests/ari_advisor/advisor_test.bas 2>&1)"
-if printf '%s' "$out" | grep -q '^mismatches: 0$'; then
+if grep -q '^mismatches: 0$' <<<"$out"; then
     n="$(printf '%s' "$out" | sed -n 's/^checks: //p')"
     printf '  ok   %s checks, 0 mismatches\n' "$n"
     [ "${n:-0}" -ge 24 ] || { printf '  FAIL too few checks ran (%s)\n' "$n"; status=1; }

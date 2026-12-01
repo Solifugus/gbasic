@@ -115,7 +115,7 @@ rm -f "$stdout_file.nul.bas" "$stdout_file.ok.bas"
 # the memory, a million rows capped against the same uncapped, by the
 # kernel's peak (process.start's peak_memory): measured 33.5 MB against 655.
 mr="$(timeout 120 ./gbasic tests/max_rows/max_rows_test.bas pg 2>&1 || true)"
-if printf '%s\n' "$mr" | grep -q '^MISMATCH' || [ "$(printf '%s\n' "$mr" | grep -c '^ok ')" -lt 9 ]; then
+if grep -q '^MISMATCH' <<<"$mr" || [ "$(printf '%s\n' "$mr" | grep -c '^ok ')" -lt 9 ]; then
     printf '%s\n' "$mr"; printf 'FAIL max_rows semantics\n'; exit 1
 fi
 printf 'PASS max_rows (the cap answered, one past it raised MAX_ROWS, a 5,000,000-row query cancelled)\n'

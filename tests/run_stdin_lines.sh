@@ -43,7 +43,7 @@ tier() {   # name floor
     local name=$1 floor=$2 o n
     o=$(timeout -k 5 120 python3 -I tests/stdin_lines/drive.py "$name" ./gbasic 2>&1)
     n=$(printf '%s\n' "$o" | sed -n 's/^checks: //p')
-    if printf '%s\n' "$o" | grep -q '^SKIP'; then
+    if grep -q '^SKIP' <<<"$o"; then
         printf 'SKIP %s (%s)\n' "$name" "$(printf '%s\n' "$o" | sed -n 's/^SKIP //p')"
     elif [ "$(printf '%s\n' "$o" | tail -1)" = "mismatches: 0" ] && [ "${n:-0}" -ge "$floor" ]; then
         printf 'PASS %s (%s checks)\n' "$name" "$n"

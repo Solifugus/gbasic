@@ -737,9 +737,9 @@ sqopts="$( cd "$work" && env -u GBASIC_PATH "$root/bin/gbasic" "$work/sqopts.bas
 missing=""
 for f in $SQLITE_OPTS; do
     t="${f#-DSQLITE_}"
-    printf '%s\n' "$sqopts" | grep -qx "$t" || missing="$missing $t"
+    grep -qx "$t" <<<"$sqopts" || missing="$missing $t"
 done
-if [ -z "$missing" ] && printf '%s\n' "$sqopts" | grep -q .; then
+if [ -z "$missing" ] && grep -q . <<<"$sqopts"; then
     ok "static sqlite reports every option this script asked for"
 else
     bad "static sqlite is not built as asked -- missing:${missing:- (it reported nothing at all)}"

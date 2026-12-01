@@ -579,8 +579,8 @@ EOF
     esac
     printf 'window w( title: "x" )\n    row\n        button save( icon: "tests/gpdf/images/alpha.png" )\n        button open( label: "Open", icon: "tests/gpdf/images/alpha.png" )\n    end row\nend window\nprint ui.check(w)\n' >"$work/ic.bas"
     got=$("$GB" "$work/ic.bas" 2>&1)
-    if printf '%s' "$got" | grep -q "\`save\` has an icon and no label, so where icons are not drawn (the terminal) it shows only its name -- give it a label.*\[2124\]" \
-       && ! printf '%s' "$got" | grep -q "\`open\` has an icon"; then
+    if grep -q "\`save\` has an icon and no label, so where icons are not drawn (the terminal) it shows only its name -- give it a label.*\[2124\]" <<<"$got" \
+       && ! grep -q "\`open\` has an icon" <<<"$got"; then
         pass "warning 2124 for the icon with no label, and not for its labelled neighbour"
     else
         fail "2124: $got"
@@ -615,7 +615,7 @@ EOF
     else
         fail "Qt sizes: $got"
     fi
-    if printf '%s' "$got" | grep -q "ui.set: \`min_height:\` is measured down, so it takes rows, not columns"; then
+    if grep -q "ui.set: \`min_height:\` is measured down, so it takes rows, not columns" <<<"$got"; then
         pass "a height in columns is refused, naming rows"
     else
         fail "wrong axis: $got"

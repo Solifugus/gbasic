@@ -235,9 +235,9 @@ print "rec5=" + type({ a: { b: 1 } })
 print "rec6=" + type({ serial (reset 7): 0 })
 EOF
     out=$(GBASIC_PATH=stdlib run "$WORK/c.bas")
-    if printf '%s' "$out" | grep -q 'args=3' &&
-       printf '%s' "$out" | grep -q 'words=2026-02-28' &&
-       printf '%s' "$out" | grep -q 'chain=HI' &&
+    if grep -q 'args=3' <<<"$out" &&
+       grep -q 'words=2026-02-28' <<<"$out" &&
+       grep -q 'chain=HI' <<<"$out" &&
        [ "$(printf '%s' "$out" | grep -c '=record')" = "6" ]; then
         ok "CONTROL: every modifier shape applies inline, and every record literal is still a record"
     else
@@ -260,7 +260,7 @@ probe_spawn_bare_name() {
     # error and still decides.
     . tests/build_has.sh
     if ! build_has actors; then
-        if printf '%s' "$qualified_out" | grep -q 'syntax error'; then
+        if grep -q 'syntax error' <<<"$qualified_out"; then
             skipped "spawn's function-value half (spawn is refused on this platform); the qualified half still holds"
         else
             fixed "spawn now accepts a qualified name"
@@ -273,9 +273,9 @@ probe_spawn_bare_name() {
     printf 'library lib1\nfunction worker(back)\n  send(back, 1)\n  return nothing\nend function\nfunction start()\n  return spawn worker(self())\nend function\nend library\n' > "$WORK/sl/lib1.bas"
     printf 'load lib1\nprogram main()\n  h = lib1.start()\n  print receive()\nend program\n' > "$WORK/sl/main.bas"
     own_out=$( (cd "$WORK/sl" && timeout 20 "$OLDPWD/gbasic" main.bas 2>&1) )
-    if printf '%s' "$qualified_out" | grep -q 'syntax error' &&
-       printf '%s' "$value_out" | grep -q 'spawn: no function named' &&
-       printf '%s' "$own_out" | grep -q 'spawn: no function named worker'; then
+    if grep -q 'syntax error' <<<"$qualified_out" &&
+       grep -q 'spawn: no function named' <<<"$value_out" &&
+       grep -q 'spawn: no function named worker' <<<"$own_out"; then
         ok "spawn still takes a bare function name (not a qualified one, not a value, not a library's own)"
     else
         fixed "spawn now accepts a qualified name, a function value, or a library's own function"
@@ -289,7 +289,7 @@ probe_decimal_key_collision() {
     # (they would then have distinct keys). Skips without G-SQL in the build.
     printf 'load gsql\ndb = gsql.connect("%s/dk.gsql", { create: true })\ndb.exec("create table t (x number)")\ndb.exec("create unique index u on t (x)")\ndb.insert("t", [{x: 0.100000000000000001}])\nr = try db.insert("t", [{x: 0.100000000000000002}])\nprint error.details.code\nprint count(db.query("select x from t where x = 0.100000000000000001"))\n' "$WORK" > "$WORK/dk.bas"
     dk_out=$(timeout 30 ./gbasic "$WORK/dk.bas" 2>&1 | tr '\n' ' ')
-    if printf '%s' "$dk_out" | grep -q 'library not loaded: gsql\|no G-SQL'; then
+    if grep -q 'library not loaded: gsql\|no G-SQL' <<<"$dk_out"; then
         ok "SKIP decimal key collision (no G-SQL in this build)"
     elif [ "$dk_out" = "DUPLICATE 1 " ]; then
         ok "two decimals differing past 17 digits still share a G-SQL index key (a unique index refuses the pair)"
@@ -435,11 +435,11 @@ EOF
     printf 'on error resume next\nprint 1\n' > "$WORK/c2.bas"
     old_spelling=$(run "$WORK/c2.bas")
 
-    if printf '%s' "$out" | grep -q 'fallback' \
-       && printf '%s' "$out" | grep -q 'caller continued' \
-       && printf '%s' "$old_spelling" | grep -q 'expecting `goto` or `stop`'; then
+    if grep -q 'fallback' <<<"$out" \
+       && grep -q 'caller continued' <<<"$out" \
+       && grep -q 'expecting `goto` or `stop`' <<<"$old_spelling"; then
         ok "CONTROL: a raise is catchable, a fallback returnable, and 'resume next' is gone (PLAT-ERR)"
-    elif ! printf '%s' "$old_spelling" | grep -q 'expecting `goto` or `stop`'; then
+    elif ! grep -q 'expecting `goto` or `stop`' <<<"$old_spelling"; then
         regressed "CONTROL: 'on error resume next' parses again"
     else
         regressed "CONTROL: a raise is no longer catchable"
@@ -514,9 +514,9 @@ control_exponent_literal() {
     b=$(run "$WORK/c.bas")
 
     if [ "$a" = "$(printf '1e+20\n0.0015\n20000000000')" ] \
-       && printf '%s' "$b" | grep -q "syntax error" \
-       && printf '%s' "$b" | grep -q "unknown duration unit 'fortnight'" \
-       && ! printf '%s' "$b" | grep -q "ran anyway"; then
+       && grep -q "syntax error" <<<"$b" \
+       && grep -q "unknown duration unit 'fortnight'" <<<"$b" \
+       && ! grep -q "ran anyway" <<<"$b"; then
         ok "CONTROL: scientific notation is a literal, and an unknown unit is a located parse error"
     else
         regressed "CONTROL: the exponent literal or the unit refusal is gone (numbers: $a / unit: $b)"
@@ -542,7 +542,7 @@ control_dir_ref_and_make_dir() {
 
     if [ "$a" = "true" ] \
        && [ "$b" = "$(printf 'true\ntrue\nfolder')" ] \
-       && printf '%s' "$c" | grep -q 'could not create directory'; then
+       && grep -q 'could not create directory' <<<"$c"; then
         ok "CONTROL: exists takes a dir reference, make_dir parents is idempotent, plain make_dir is not"
     else
         regressed "CONTROL: the ensure_dir ceremony is back (exists: $a / parents: $b / plain: $c)"
@@ -691,7 +691,7 @@ fi
 bad_struck=0
 while IFS='|' read -r key marker; do
     [ -z "$key" ] && continue
-    if printf '%s\n' "$struck_bullets" | grep -qF -- "$marker"; then
+    if grep -qF -- "$marker" <<<"$struck_bullets"; then
         fail "COVER: probe $key guards a bullet that is already struck through"
         bad_struck=$((bad_struck + 1))
     fi
@@ -737,9 +737,9 @@ printf 'TIER open_worth_fixing\n'
 # the fix, because positions are OPT-IN -- so it would have kept the entry open
 # for ever while the capability shipped.
 probe="$(timeout 60 ./gbasic tests/limitations/xml_no_position.bas 2>&1)"
-if printf '%s' "$probe" | grep -q '^FIXED:'; then
+if grep -q '^FIXED:' <<<"$probe"; then
     ok "DOGFOOD -3 is struck and stays fixed: ${probe#FIXED: }"
-elif printf '%s' "$probe" | grep -q '^REGRESSED:'; then
+elif grep -q '^REGRESSED:' <<<"$probe"; then
     fail "DOGFOOD entry -3 (xml node positions) HAS REGRESSED -- ${probe#REGRESSED: }"
 else
     fail "the -3 control did not run: $probe"

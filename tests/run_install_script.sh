@@ -61,7 +61,7 @@ fi
 probes=$(grep -v '^[[:space:]]*#' Makefile | grep -oE 'pkg-config --(exists|libs|variable=[a-z]+) [A-Za-z0-9_.+-]+' | awk '{print $3}' | sort -u)
 extra=""
 for p in $(grep -v '^[[:space:]]*#' tools/deps.list | awk -F'|' '$1 == "pc" { print $2 }'); do
-    printf '%s\n' "$probes" | grep -qx "$p" || extra="$extra $p"
+    grep -qx "$p" <<<"$probes" || extra="$extra $p"
 done
 [ -z "$extra" ] && pass "and every listed library is one the Makefile probes" || fail "listed but never probed:$extra"
 # CONTROL: the self-check sees a probe taken out of the list

@@ -207,8 +207,8 @@ fi
 # it crossed, both silently.
 printf 'TIER monotonic\n'
 body="$(sed -n '/^static double timer_now_seconds/,/^}/p' src/eval.c)"
-if printf '%s' "$body" | grep -q 'CLOCK_MONOTONIC' &&
-   ! printf '%s' "$body" | grep -qE 'CLOCK_REALTIME|\btime\(|gettimeofday'; then
+if grep -q 'CLOCK_MONOTONIC' <<<"$body" &&
+   ! grep -qE 'CLOCK_REALTIME|\btime\(|gettimeofday' <<<"$body"; then
     ok "the timer clock is CLOCK_MONOTONIC and reads no wall clock"
 else
     bad "monotonic: timer_now_seconds does not read CLOCK_MONOTONIC alone"

@@ -130,7 +130,7 @@ fi
 # Only NON-attached functions are registered by the loop. That guard is part of the
 # contract: a dotted definition is handled by register_method_bodies_in instead, and
 # STU-4B treats attached definitions as inert on the strength of it.
-if printf '%s\n' "$region" | grep -q '!stmt->as.function.object'; then
+if grep -q '!stmt->as.function.object' <<<"$region"; then
     printf 'PASS plat_guard_prereg_guard (only non-attached functions register here)\n'
 else
     printf 'FAIL plat_guard_prereg_guard (the non-attached-function guard is gone)\n'
@@ -168,7 +168,7 @@ fi
 
 # And the child must not have grown its own loop back beside the shared call.
 actor_region=$(awk '/^int eval_run_actor\(/,/^}/' src/eval.c)
-if printf '%s\n' "$actor_region" | grep -qE '\b(function_register|modifier_register|library_import)\b'; then
+if grep -qE '\b(function_register|modifier_register|library_import)\b' <<<"$actor_region"; then
     printf 'FAIL plat_guard_prereg_actor_loop (eval_run_actor registers declarations itself)\n'
     printf '  It must delegate to register_hoistable_declarations and nothing else,\n'
     printf '  or the two passes can disagree again.\n'

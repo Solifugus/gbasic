@@ -336,7 +336,7 @@ BEOF
     got="$(timeout 60 ./gbasic "$scratch/scan.bas" "$scratch/arch" 2>&1)"
     chmod 644 "$scratch/arch/locked.bin"
     line="$(printf '%s\n' "$got" | sed -n 's/^examined //p')"
-    if [ "$line" = "3 ach 1 unknown 1 unreadable 1" ] && printf '%s' "$got" | grep -q 'locked: .*locked.bin'; then
+    if [ "$line" = "3 ach 1 unknown 1 unreadable 1" ] && grep -q 'locked: .*locked.bin' <<<"$got"; then
         ok "a scan finishes, counts the unreadable file separately, and names it"
     else
         bad "unreadable: got [$got], wanted examined 3 ach 1 unknown 1 unreadable 1"

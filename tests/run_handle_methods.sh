@@ -103,13 +103,13 @@ sql make on db
 end sql
 GB
     err=$(cd "$work/u" && "$root/gbasic" used.bas 2>&1)
-    if printf '%s' "$err" | grep -q 2121; then
+    if grep -q 2121 <<<"$err"; then
         fail "unused: make.exec() was not counted as a use: $err"
     else
         pass "unused: make.exec() counts as a use"
     fi
     err=$(cd "$work/u" && "$root/gbasic" unused.bas 2>&1)
-    if printf '%s' "$err" | grep -qF "only when make.exec(), make.query() or"; then
+    if grep -qF "only when make.exec(), make.query() or" <<<"$err"; then
         pass "unused: 2121 names the method form"
     else
         fail "unused: $err"

@@ -141,8 +141,8 @@ program main( args )
 end program
 BEOF
 rep="$(timeout 60 ./gbasic "$scratch/rep.bas" 2>&1)"
-if printf '%s' "$rep" | grep -q '^IMPLEMENTABLE ' && printf '%s' "$rep" | grep -q '^BLOCKED ' \
-   && printf '%s' "$rep" | grep -q 'OPEN ' && printf '%s' "$rep" | grep -q 'CONTROLLED '; then
+if grep -q '^IMPLEMENTABLE ' <<<"$rep" && grep -q '^BLOCKED ' <<<"$rep" \
+   && grep -q 'OPEN ' <<<"$rep" && grep -q 'CONTROLLED ' <<<"$rep"; then
     ok "the survey reports both what is reachable and what is blocked"
     printf '%s\n' "$rep" | sed 's/^/       /'
 else

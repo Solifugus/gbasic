@@ -28,7 +28,7 @@ status=0
 
 printf 'TIER semantics\n'
 out="$(timeout 300 ./gbasic tests/finio_rates/rates_test.bas 2>&1)"
-if printf '%s' "$out" | grep -q '^mismatches: 0$'; then
+if grep -q '^mismatches: 0$' <<<"$out"; then
     n="$(printf '%s' "$out" | sed -n 's/^checks: //p')"
     printf '  ok   %s checks, 0 mismatches\n' "$n"
     [ "${n:-0}" -ge 20 ] || { printf '  FAIL too few checks ran (%s)\n' "$n"; status=1; }
@@ -43,7 +43,7 @@ fi
 # the same recordings, not by this library.
 printf 'TIER fx\n'
 out="$(timeout 300 ./gbasic tests/finio_rates/fx_test.bas 2>&1)"
-if printf '%s' "$out" | grep -q '^mismatches: 0$'; then
+if grep -q '^mismatches: 0$' <<<"$out"; then
     n="$(printf '%s' "$out" | sed -n 's/^checks: //p')"
     printf '  ok   %s checks, 0 mismatches\n' "$n"
     [ "${n:-0}" -ge 38 ] || { printf '  FAIL too few checks ran (%s)\n' "$n"; status=1; }

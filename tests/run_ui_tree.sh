@@ -84,13 +84,13 @@ end program
 BAS
     out="$(GBASIC_PATH=stdlib ./gbasic "$work/d.bas" 2>&1 || true)"
     if [ -z "$3" ]; then
-        if printf '%s' "$out" | grep -q RAN; then
+        if grep -q RAN <<<"$out"; then
             pass "$1"
         else
             printf '     %s\n' "$(printf '%s' "$out" | head -2)"
             fail "$1 (should have been accepted)"
         fi
-    elif printf '%s' "$out" | grep -qF -- "$3"; then
+    elif grep -qF -- "$3" <<<"$out"; then
         pass "$1"
     else
         printf '     %s\n' "$(printf '%s' "$out" | head -2)"

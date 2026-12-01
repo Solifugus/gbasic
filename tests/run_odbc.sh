@@ -539,7 +539,7 @@ printf 'TIER max_rows (gdash GDASH-16 B2)\n'
 # buffers its whole result, and no fetch-side cap reaches below it.
 if [[ "$GBASIC_ODBC_CONNECTION" == *"Driver=SQLite3"* ]]; then
     mr="$(timeout 120 ./gbasic tests/max_rows/max_rows_test.bas odbc "$GBASIC_ODBC_CONNECTION" 2>&1)"
-    if printf '%s\n' "$mr" | grep -q '^MISMATCH' || [ "$(printf '%s\n' "$mr" | grep -c '^ok ')" -lt 9 ]; then
+    if grep -q '^MISMATCH' <<<"$mr" || [ "$(printf '%s\n' "$mr" | grep -c '^ok ')" -lt 9 ]; then
         printf '%s\n' "$mr" | sed 's/^/       /'
         fail "max_rows semantics"
     else

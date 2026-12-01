@@ -127,9 +127,9 @@ kinds=$(field_line kinds)
 # A DEFINITION THAT LOADS AND CLASSIFIES NOTHING IS WORSE THAN NONE, so the
 # claim is the classification rather than the load.
 if [ "${formats:-0}" -ge 10 ] \
-   && printf '%s' "$kinds" | grep -q Comment \
-   && printf '%s' "$kinds" | grep -q Keyword \
-   && printf '%s' "$kinds" | grep -q String; then
+   && grep -q Comment <<<"$kinds" \
+   && grep -q Keyword <<<"$kinds" \
+   && grep -q String <<<"$kinds"; then
     pass "and it classifies: $formats formats over five lines -- $kinds"
 else
     printf '%s\n' "$out"; fail "the definition loaded but classified too little: $formats formats, $kinds"

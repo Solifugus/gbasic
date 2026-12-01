@@ -82,7 +82,7 @@ printf 'TIER [N] reference: docs/reference.md documents every word\n'
 words_section=$(sed -n '/^### Words$/,/^## /p' docs/reference.md)
 missing=""
 for w in $(cat "$work/all"); do
-    printf '%s' "$words_section" | grep -q "\`$w\`" || missing="$missing $w"
+    grep -q "\`$w\`" <<<"$words_section" || missing="$missing $w"
 done
 if [ -n "$words_section" ] && [ -z "$missing" ]; then
     pass "the reference's *Words* names every word"
@@ -96,7 +96,7 @@ refused() {   # $1 = name, $2 = window body lines, $3 = expected text
         "$2" "${4:-}" > "$work/$1.bas"
     out=$(./gbasic "$work/$1.bas" 2>&1)
     rc=$?
-    if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qF -- "$3" && ! printf '%s' "$out" | grep -q RAN; then
+    if [ "$rc" -ne 0 ] && grep -qF -- "$3" <<<"$out" && ! grep -q RAN <<<"$out"; then
         pass "$1"
     else
         fail "$1: exit $rc, $(printf '%s' "$out" | head -2 | tr '\n' '|')"
@@ -181,8 +181,8 @@ fi
 printf 'window w( title: "W" )\n    column\n        field a( hint: "x" )\n    end column\nend window\nprogram main()\n    print ui.check(w)\n    print ui.can_display()\n    ui.open(w)\n    print "OPENED"\nend program\n' > "$work/be.bas"
 out=$(GBASIC_UI=nonesuch ./gbasic "$work/be.bas" 2> "$work/be.err")
 err=$(cat "$work/be.err")
-if printf '%s' "$err" | grep -q 'GBASIC_UI names `nonesuch`, and this build has no such backend -- it has: ' \
-   || printf '%s' "$err" | grep -q 'Qt support is not available in this build'; then
+if grep -q 'GBASIC_UI names `nonesuch`, and this build has no such backend -- it has: ' <<<"$err" \
+   || grep -q 'Qt support is not available in this build' <<<"$err"; then
     if [ "$out" = "$(printf 'true\nfalse')" ]; then
         pass "GBASIC_UI=nonesuch: check and can_display answer, open is refused naming it"
     else
@@ -208,11 +208,11 @@ else
         local held free
         held=$(GBASIC_UI_WITHHOLD="$2" ./gbasic "$work/g.bas" 2>&1)
         free=$(./gbasic "$work/g.bas" 2>&1)
-        if ! printf '%s' "$held" | grep -qF -- "$6 needs \`$2\`, which the $(./gbasic "$work/b.bas") backend does not have -- ask ui.can(\"$2\") first"; then
+        if ! grep -qF -- "$6 needs \`$2\`, which the $(./gbasic "$work/b.bas") backend does not have -- ask ui.can(\"$2\") first" <<<"$held"; then
             fail "$1: withheld, not refused as expected: $(printf '%s' "$held" | grep -v propagateSize | head -2 | tr '\n' '|')"
-        elif printf '%s' "$held" | grep -q RAN; then
+        elif grep -q RAN <<<"$held"; then
             fail "$1: refused, and the program went on"
-        elif printf '%s' "$free" | grep -qF "needs \`$2\`"; then
+        elif grep -qF "needs \`$2\`" <<<"$free"; then
             fail "$1: refused with nothing withheld: $(printf '%s' "$free" | head -2 | tr '\n' '|')"
         else
             pass "$1"
@@ -362,7 +362,7 @@ fi
 sed "s/^printf 'TIER \[C\] semantics/printf 'TIER semantics/; s/^ui_each_backend \"\$0\" \"\$@\"/: /" \
     tests/run_ui_tree.sh > "$work/run_ui_planted.sh"
 planted=$(classes_problems "$work/run_ui_planted.sh")
-if printf '%s' "$planted" | grep -q '^unclassed: ' && printf '%s' "$planted" | grep -q '^C without ui_each_backend'; then
+if grep -q '^unclassed: ' <<<"$planted" && grep -q '^C without ui_each_backend' <<<"$planted"; then
     pass "CONTROL: an unclassed tier and a lost per-backend call are reported"
 else
     fail "CONTROL: the planted suite was not reported: [$planted]"

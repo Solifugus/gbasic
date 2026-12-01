@@ -303,7 +303,7 @@ else
 fi
 # IT REACHES --json-diagnostics AS JSON, like every warning since increment 4.
 json="$({ printf 'print 9000000000000000000 * 2\n' >"$tmp/j.bas"; ./gbasic --json-diagnostics "$tmp/j.bas" 2>&1 >/dev/null </dev/null || true; })"
-if printf '%s' "$json" | grep -q '"subcode":2112' && printf '%s' "$json" | grep -q '"severity":"warning"'; then
+if grep -q '"subcode":2112' <<<"$json" && grep -q '"severity":"warning"' <<<"$json"; then
     printf 'ok   --json-diagnostics carries it\n'
 else
     printf 'MISMATCH --json-diagnostics\n  got: %s\n' "$json"; status=1

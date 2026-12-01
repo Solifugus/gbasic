@@ -55,7 +55,7 @@ line() { printf '%s\n' "$out" | grep "^$1" | head -1; }
 [ "$(line env)" = "env carried" ] && [ "$(line cwd)" = "cwd /" ] \
     && pass "inherit: env: and cwd: reach the command" \
     || fail "inherit: env/cwd ($(line env); $(line cwd))"
-printf '%s\n' "$out" | grep -q "never reached" && fail "same: the program went on after the exec"
+grep -q "never reached" <<<"$out" && fail "same: the program went on after the exec"
 
 # ---- signals
 # bit N-1 of a /proc status mask is signal N; the gate may hand this runner
@@ -104,7 +104,7 @@ fi
 
 # ---- refuse
 got=$(./gbasic "$F" refuse x 2>&1); rc=$?
-if [ "$rc" != 0 ] && printf '%s' "$got" | grep -q "shell"; then
+if [ "$rc" != 0 ] && grep -q "shell" <<<"$got"; then
     pass "refuse: an unknown option is named ($(printf '%s' "$got" | sed 's/.*: //' | head -1))"
 else
     fail "refuse: exit $rc, $got"

@@ -88,10 +88,10 @@ print one()' ;;
     local compile=""
     [ "$name" = compile ] && compile=report
     out=$(cd "$work" && GBASIC_UI="$chosen" GBASIC_COMPILE="$compile" timeout 30 "$bin" "$name.bas" 2>&1)
-    if printf '%s' "$out" | grep -q 'not available in this build'; then
+    if grep -q 'not available in this build' <<<"$out"; then
         echo "left out"
     elif [ "$name" = compile ]; then
-        printf '%s' "$out" | grep -qE '^compile: one: 1 statement, .*, ran 1 time$' &&
+        grep -qE '^compile: one: 1 statement, .*, ran 1 time$' <<<"$out" &&
             echo built || echo "neither: $out"
     else
         printf '%s\n' "$out" | tail -1

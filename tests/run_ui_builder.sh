@@ -326,9 +326,9 @@ EOF
 set +e
 out=$(QT_QPA_PLATFORM=offscreen GBASIC_PATH=stdlib ./gbasic "$work/at_open.bas" 2>&1 | grep -v propagateSize)
 set -e
-if printf '%s\n' "$out" | grep -q 'REFUSED.*needs a name'; then
+if grep -q 'REFUSED.*needs a name' <<<"$out"; then
     pass "ui.open refuses an invalid built window in the same words"
-elif printf '%s\n' "$out" | grep -q 'Qt support is not available'; then
+elif grep -q 'Qt support is not available' <<<"$out"; then
     pass "SKIP ui.open (no Qt in this build) -- the refusal tier above still ran"
 else
     printf '%s\n' "$out"
@@ -341,7 +341,7 @@ if ./gbasic -e 'print 1' >/dev/null 2>&1 || true; then :; fi
 set +e
 probe=$(QT_QPA_PLATFORM=offscreen ./gbasic tests/qt_nodisplay_test.bas 2>&1)
 set -e
-if printf '%s\n' "$probe" | grep -q 'Qt support is not available'; then
+if grep -q 'Qt support is not available' <<<"$probe"; then
     printf '  SKIP built (no Qt in this build) -- NOTHING was measured about rendering a built window\n'
 else
     set +e
@@ -380,8 +380,8 @@ EOF
 set +e
 out=$(GBASIC_PATH=stdlib ./gbasic "$work/degrade.bas" 2>&1)
 set -e
-if printf '%s\n' "$out" | grep -q 'check good: true' && \
-   printf '%s\n' "$out" | grep -q "did you mean 'field'?"; then
+if grep -q 'check good: true' <<<"$out" && \
+   grep -q "did you mean 'field'?" <<<"$out"; then
     pass "ui.check validates with no display at all"
 else
     printf '%s\n' "$out"

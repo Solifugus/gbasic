@@ -227,10 +227,10 @@ top_case() {   # name, statement, its line in the library, a hint the message mu
     printf 'library tl\n    function get()\n        return 1\n    end function\n    %b\nend library\n' "$2" >"$scratch/top/tl.bas"
     printf 'load tl\nprogram main()\n    print "PROGRAM RAN"\n    print tl.get()\nend program\n' >"$scratch/top/m.bas"
     out=$( (cd "$scratch/top" && "$OLDPWD/gbasic" m.bas 2>&1); echo "exit=$?")
-    if printf '%s' "$out" | grep -q "^runtime error at \./tl\.bas:5:5: library tl: this statement is at the top level of the library, where it would never run" &&
-       printf '%s' "$out" | grep -qF "$4" &&
-       ! printf '%s' "$out" | grep -q 'PROGRAM RAN\|LIBRARY TOP' &&
-       printf '%s' "$out" | grep -q 'exit=1$'; then
+    if grep -q "^runtime error at \./tl\.bas:5:5: library tl: this statement is at the top level of the library, where it would never run" <<<"$out" &&
+       grep -qF "$4" <<<"$out" &&
+       ! grep -q 'PROGRAM RAN\|LIBRARY TOP' <<<"$out" &&
+       grep -q 'exit=1$' <<<"$out"; then
         pass "$1 is refused at tl.bas:5:5, and the program does not run"
     else
         fail "$1"; printf '%s\n' "$out" | head -3
@@ -272,8 +272,8 @@ printf 'library dep\n    function answer()\n        return 42\n    end function\
 printf 'load dep\nlibrary outer\n    function ask()\n        return dep.answer()\n    end function\nend library\n' >"$scratch/own/outer.bas"
 printf 'load outer\nprint outer.ask()\n' >"$scratch/own/m.bas"
 out=$( (cd "$scratch/own" && "$OLDPWD/gbasic" m.bas 2>&1) )
-if printf '%s' "$out" | grep -qF 'library `outer` cannot see `dep`: its `load dep` (./outer.bas:1) is outside the `library` block' &&
-   ! printf '%s' "$out" | grep -q "does not define"; then
+if grep -qF 'library `outer` cannot see `dep`: its `load dep` (./outer.bas:1) is outside the `library` block' <<<"$out" &&
+   ! grep -q "does not define" <<<"$out"; then
     pass "the outside load is named at outer.bas:1, not blamed on dep.bas"
 else
     fail "the outside load"; printf '%s\n' "$out" | head -3
@@ -285,7 +285,7 @@ out=$( (cd "$scratch/own" && "$OLDPWD/gbasic" m.bas 2>&1) )
 # and a function that is truly missing keeps the plain sentence
 printf 'library outer\n    load dep\n    function ask()\n        return dep.nothere()\n    end function\nend library\n' >"$scratch/own/outer.bas"
 out=$( (cd "$scratch/own" && "$OLDPWD/gbasic" m.bas 2>&1) )
-printf '%s' "$out" | grep -qF "'dep' does not define 'nothere'" && pass "a function dep truly lacks is still 'does not define'" \
+grep -qF "'dep' does not define 'nothere'" <<<"$out" && pass "a function dep truly lacks is still 'does not define'" \
     || { fail "a missing function"; printf '%s\n' "$out" | head -3; }
 
 printf 'TIER valgrind\n'

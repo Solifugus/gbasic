@@ -70,7 +70,7 @@ fi
 
 printf 'TIER split: the splitter by hand\n'
 out=$(./gbasic tests/gsql_shell/split_hand.bas 2>&1)
-if printf '%s\n' "$out" | grep -qx 'mismatches: 0' && [ "$(printf '%s\n' "$out" | sed -n 's/^checks: //p')" -ge 16 ]; then
+if grep -qx 'mismatches: 0' <<<"$out" && [ "$(printf '%s\n' "$out" | sed -n 's/^checks: //p')" -ge 16 ]; then
     pass "split: $(printf '%s\n' "$out" | sed -n 's/^checks: //p') checks"
 else
     printf '%s\n' "$out" | grep -v '^ok ' | head -10
@@ -91,7 +91,7 @@ fi
 
 printf 'TIER errors: refusals, and a pipe ending at its first error\n'
 err=$("$GB" --gsql "$work/nothere" </dev/null 2>&1 >/dev/null); rc=$?
-if [ "$rc" = 1 ] && printf '%s' "$err" | grep -q '^gbasic --gsql: ' && printf '%s' "$err" | grep -q -- '--create makes a new database there' && [ ! -e "$work/nothere" ]; then
+if [ "$rc" = 1 ] && grep -q '^gbasic --gsql: ' <<<"$err" && grep -q -- '--create makes a new database there' <<<"$err" && [ ! -e "$work/nothere" ]; then
     pass "a database not there: exit 1, the hint, and nothing made"
 else
     fail "a database not there: exit $rc, $err"
@@ -146,7 +146,7 @@ EOF
 printf 'load gsql_shell\nprint gsql_shell.run([])\n' > "$work/imp/control.bas"
 shell_out=$(cd "$work/imp" && printf 'select 1 as one;\n' | "$GB" --gsql "$work/imp/db" --create 2>&1)
 control=$(cd "$work/imp" && "$GB" control.bas 2>&1)
-if printf '%s' "$control" | grep -q IMPOSTOR && ! printf '%s' "$shell_out" | grep -q IMPOSTOR && printf '%s' "$shell_out" | grep -q '(1 row)'; then
+if grep -q IMPOSTOR <<<"$control" && ! grep -q IMPOSTOR <<<"$shell_out" && grep -q '(1 row)' <<<"$shell_out"; then
     pass "a gsql_shell.bas beside the user is not run (the control program there loads it)"
 else
     fail "impostor: shell said '$shell_out', control said '$control'"
@@ -157,9 +157,9 @@ if command -v python3 >/dev/null 2>&1; then
     pty() { printf '%s' "$1" | GBASIC_GSQL_HISTORY="$2" python3 "$root/tests/repl_pty.py" "$GB" --gsql "$work/p/db" --create 2>/dev/null |
             tr -d '\r' | sed $'s/\033\\[[0-9]*[A-Za-z]//g'; }
     one=$(pty $'select 41 + 1 as v;\nselect\n 2 as w;\nbegin;\nselect 3 as x;\ncommit;\n.quit\n' "$work/hist")
-    if printf '%s' "$one" | grep -q 'gsql> ' && printf '%s' "$one" | grep -q '  \.\.\.> ' &&
-       printf '%s' "$one" | grep -q 'gsql\*> ' && printf '%s' "$one" | grep -q '^ *42$' &&
-       printf '%s' "$one" | grep -q "A statement ends with ';'"; then
+    if grep -q 'gsql> ' <<<"$one" && grep -q '  \.\.\.> ' <<<"$one" &&
+       grep -q 'gsql\*> ' <<<"$one" && grep -q '^ *42$' <<<"$one" &&
+       grep -q "A statement ends with ';'" <<<"$one"; then
         pass "the prompt, the continuation prompt, gsql*> in a transaction, and the banner"
     else
         printf '%s\n' "$one" | head -30
@@ -167,14 +167,14 @@ if command -v python3 >/dev/null 2>&1; then
     fi
     # the second session's first key is Up: the last line kept, from the file
     two=$(pty $'\033[A\033[A\033[A\033[A\033[A\033[A\n.quit\n' "$work/hist")
-    if [ -s "$work/hist" ] && grep -q 'select 41 + 1 as v;' "$work/hist" && printf '%s' "$two" | grep -q '^ *42$'; then
+    if [ -s "$work/hist" ] && grep -q 'select 41 + 1 as v;' "$work/hist" && grep -q '^ *42$' <<<"$two"; then
         pass "history between sessions: Up six times reaches the first session's first line, and it runs"
     else
         printf '%s\n' "$two" | head -20
         fail "pty: history (file: $(cat "$work/hist" 2>/dev/null | head -3))"
     fi
     three=$(pty $'\004' "")
-    if printf '%s' "$three" | grep -q 'gsql> '; then
+    if grep -q 'gsql> ' <<<"$three"; then
         pass "Ctrl-D at the prompt leaves"
     else
         fail "pty: Ctrl-D ($three)"

@@ -124,13 +124,13 @@ end program
 BAS
     out="$(GBASIC_PATH=stdlib ./gbasic "$work/d.bas" 2>&1 || true)"
     if [ -z "$3" ]; then
-        if printf '%s' "$out" | grep -q RAN; then
+        if grep -q RAN <<<"$out"; then
             pass "$1"
         else
             printf '     %s\n' "$(printf '%s' "$out" | head -2)"
             fail "$1 (should have been accepted)"
         fi
-    elif printf '%s' "$out" | grep -qF -- "$3"; then
+    elif grep -qF -- "$3" <<<"$out"; then
         pass "$1"
     else
         printf '     %s\n' "$(printf '%s' "$out" | head -2)"
@@ -314,7 +314,7 @@ BAS
     # later tier. FIFTH instance of this trap in the tree and the SECOND in two
     # days, both caught by run_portable.sh within minutes of the suite existing.
     # The `set +e` above is kept because a failure there really is expected.
-    if printf '%s' "$out" | grep -qF "cannot be shown modally"; then
+    if grep -qF "cannot be shown modally" <<<"$out"; then
         pass "a window with furniture is refused modally, naming why"
     else
         printf '     %s\n' "$(printf '%s' "$out" | head -2)"

@@ -54,11 +54,11 @@ addloads_err() {
 }
 
 says() {   # label, needle, haystack
-    if printf '%s' "$3" | grep -qxF "$2"; then pass "$1"; else
+    if grep -qxF "$2" <<<"$3"; then pass "$1"; else
         fail "$1"; printf '       want line: %s\n       got:\n%s\n' "$2" "$3"; fi
 }
 lacks() {
-    if printf '%s' "$3" | grep -qxF "$2"; then
+    if grep -qxF "$2" <<<"$3"; then
         fail "$1"; printf '       unwanted line present: %s\n' "$2"
     else pass "$1"; fi
 }

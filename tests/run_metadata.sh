@@ -156,12 +156,12 @@ BAS
     # BOTH ROUTES, because the defect was that they disagreed -- and the FIFO is
     # the case that makes it dangerous rather than merely wrong: a reader that
     # believes the old "file" label BLOCKS FOREVER on it.
-    if printf '%s\n' "$got" | grep -qx 'pipe other other'; then
+    if grep -qx 'pipe other other' <<<"$got"; then
         pass "a FIFO is 'other' in the listing AND in file_type"
     else
         printf '%s\n' "$got"; fail "the FIFO was not reported as other by both routes"
     fi
-    if printf '%s\n' "$got" | grep -qx 'plain file file'; then
+    if grep -qx 'plain file file' <<<"$got"; then
         pass "CONTROL: an ordinary file is still 'file' both ways"
     else
         printf '%s\n' "$got"; fail "an ordinary file stopped being reported as a file"

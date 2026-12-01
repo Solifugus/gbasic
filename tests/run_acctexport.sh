@@ -91,9 +91,9 @@ fi
 printf -- '-- example\n'
 mkdir -p "$work/ex"
 if o=$(timeout 120 ./gbasic examples/acctexport/worksplicer_month.bas "$work/ex" 2>&1) &&
-   printf '%s\n' "$o" | grep -q '^valid: true$' &&
-   printf '%s\n' "$o" | grep -q '^  total payouts USD 142.44$' &&
-   printf '%s\n' "$o" | grep -q '^05/02/2027,142.44,Stripe,Payout from Stripe po_1Q,po_501' &&
+   grep -q '^valid: true$' <<<"$o" &&
+   grep -q '^  total payouts USD 142.44$' <<<"$o" &&
+   grep -q '^05/02/2027,142.44,Stripe,Payout from Stripe po_1Q,po_501' <<<"$o" &&
    [ -s "$work/ex/manifest.json" ]; then
     printf 'PASS example (worksplicer_month.bas: invoice, payment, fee, payout, the batch written)\n'
 else

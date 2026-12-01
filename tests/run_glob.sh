@@ -253,10 +253,10 @@ program main( args )
 end program
 EOF
 got=$(./gbasic "$work/enc.bas" "$O" 2>&1 || true)
-if printf '%s' "$got" | grep -q 'encode refuses an entry' \
-   && printf '%s' "$got" | grep -q 'epoch is a number: number' \
-   && printf '%s' "$got" | grep -q 'and they do: true' \
-   && ! printf '%s' "$got" | grep -q MISMATCH; then
+if grep -q 'encode refuses an entry' <<<"$got" \
+   && grep -q 'epoch is a number: number' <<<"$got" \
+   && grep -q 'and they do: true' <<<"$got" \
+   && ! grep -q MISMATCH <<<"$got"; then
     pass "encode refuses a typed entry; CONTROL: epoch() gives a number and the rest still encodes"
 else
     printf '%s\n' "$got"; fail "the encode cost is not what is documented"
@@ -272,8 +272,8 @@ program main( args )
 end program
 EOF
 got=$(./gbasic "$work/not.bas" "$O" 2>&1 || true)
-if printf '%s' "$got" | grep -q 'modified survives: true datetime' \
-   && printf '%s' "$got" | grep -q 'size survives: true'; then
+if grep -q 'modified survives: true datetime' <<<"$got" \
+   && grep -q 'size survives: true' <<<"$got"; then
     pass "CONTROL: notation round-trips the whole entry, datetime and all"
 else
     printf '%s\n' "$got"; fail "notation did not round-trip an entry"
@@ -560,7 +560,7 @@ refuse() {
     printf 'program main( args )\n    d {dir}= args[0]\n    print count(files(d, %s))\nend program\n' "$arg" > "$work/ref.bas"
     local out
     out=$(./gbasic "$work/ref.bas" "$O" 2>&1 || true)
-    if printf '%s' "$out" | grep -q "runtime error at" && printf '%s' "$out" | grep -qF "$expect"; then
+    if grep -q "runtime error at" <<<"$out" && grep -qF "$expect" <<<"$out"; then
         pass "$label"
     else
         printf '    got: %s\n' "$out"; fail "$label"
@@ -581,7 +581,7 @@ printf 'program main( args )\n    d {dir}= args[0]\n    print count(files(d, "*"
 # and the first one I wrote while the helper directly above it already does it
 # the right way.
 arity_out=$(./gbasic "$work/ref.bas" "$O" 2>&1 || true)
-if printf '%s' "$arity_out" | grep -q 'expects a directory and an optional pattern'; then
+if grep -q 'expects a directory and an optional pattern' <<<"$arity_out"; then
     pass "a third argument is still an arity error"
 else
     printf '    got: %s\n' "$arity_out"; fail "a third argument was accepted"

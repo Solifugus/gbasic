@@ -232,7 +232,7 @@ else
     for n in 1 2 4 8; do
         rf=$(run_speed "$f" "" "$n")
         rs=$(run_speed "$s" 0 "$n")
-        if printf '%s\n%s\n' "$rf" "$rs" | grep -q '^BAD'; then
+        if grep -q '^BAD' <<<"$rf"$'\n'"$rs"; then
             printf '%s\n%s\n' "$rf" "$rs" | grep '^BAD' | head -2
             bad=1
             continue

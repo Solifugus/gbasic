@@ -119,14 +119,14 @@ BAS
 tb_out="$( (cd "$trace_dir" && "$OLDPWD/gbasic" show.bas 2>&1 >/dev/null) || true )"
 tb_full="$( (cd "$trace_dir" && "$OLDPWD/gbasic" --full-trace show.bas 2>&1 >/dev/null) || true )"
 # THE USER'S OWN FRAME IS SHOWN -- that is the information the header lacks.
-if printf '%s\n' "$tb_out" | grep -q "in mine  show.bas"; then
+if grep -q "in mine  show.bas" <<<"$tb_out"; then
     printf 'PASS traceback shows the caller frame\n'
 else
     printf '%s\n' "$tb_out" | sed 's/^/  /'
     fail "traceback (the caller frame is missing)"
 fi
 # AND THE LIBRARY RUN IS NOT, because the header already names that file.
-if printf '%s\n' "$tb_out" | grep -q "in library deep"; then
+if grep -q "in library deep" <<<"$tb_out"; then
     printf '%s\n' "$tb_out" | sed 's/^/  /'
     fail "traceback (a redundant library line was printed)"
 else
@@ -134,7 +134,7 @@ else
 fi
 # CONTROL: --full-trace shows every frame, or "suppressed" would be
 # indistinguishable from "never collected".
-if printf '%s\n' "$tb_full" | grep -q "in a  " && printf '%s\n' "$tb_full" | grep -q "in b  "; then
+if grep -q "in a  " <<<"$tb_full" && grep -q "in b  " <<<"$tb_full"; then
     printf 'PASS --full-trace lists every library frame\n'
 else
     printf '%s\n' "$tb_full" | sed 's/^/  /'

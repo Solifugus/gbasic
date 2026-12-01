@@ -45,9 +45,9 @@ out=$(./gbasic "$work/bad.bas" 2>&1); rc=$?
 want="window: a table's column takes \`label\`, \`type\`, \`depth\` and \`align\`, and 'alignn' is none of them -- did you mean 'align'?"
 if [ "$rc" = "0" ]; then
     fail "a misspelled column option was accepted"
-elif printf '%s' "$out" | grep -q '^RAN'; then
+elif grep -q '^RAN' <<<"$out"; then
     fail "the program ran despite the refusal"
-elif printf '%s' "$out" | grep -qF "$want"; then
+elif grep -qF "$want" <<<"$out"; then
     pass "refused at load, by name, with the near miss, and nothing ran"
 else
     printf '     %s\n' "$out" | head -2
@@ -64,7 +64,7 @@ program main()
 end program
 BAS
 out=$(./gbasic "$work/good.bas" 2>&1)
-if printf '%s' "$out" | grep -q '^RAN'; then
+if grep -q '^RAN' <<<"$out"; then
     pass "and the four known options are accepted (the control)"
 else
     printf '     %s\n' "$out" | head -2

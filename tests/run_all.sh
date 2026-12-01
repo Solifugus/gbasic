@@ -338,7 +338,7 @@ routine_leaves_out() {
             continue
         fi
         while IFS= read -r f; do
-            [ -n "$f" ] && printf '%s\n' "$f" | grep -qE "$p" && return 1
+            [ -n "$f" ] && grep -qE "$p" <<<"$f" && return 1
         done <<< "$rchanged"
     done
     return 0

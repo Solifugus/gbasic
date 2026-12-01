@@ -220,7 +220,7 @@ tier_pass 'a bare load resolves libs/<name>/<name>.bas, and the library finds it
 tier_ok=1
 printf 'load c\nprint c.tag()\n' >"$vend/leak.bas"
 leak="$( (cd "$vend" && "$OLDPWD/gbasic" leak.bas 2>&1) || true )"
-printf '%s' "$leak" | grep -q "library not found: c" \
+grep -q "library not found: c" <<<"$leak" \
     || fail "the program reached producer's PRIVATE dependency: [$leak]"
 tier_pass "a library's private dependency is invisible to the program"
 

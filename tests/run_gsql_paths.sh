@@ -103,7 +103,7 @@ verdict() {
 printf 'TIER grammar: `.column` and a list in brackets, and each refused outside a path\n'
 printf 'x = db.t[.a = 1, 2]\n' > "$work/ast.bas"
 ast=$(./gbasic --ast "$work/ast.bas" 2>&1)
-if printf '%s\n' "$ast" | grep -q 'Column a' && printf '%s\n' "$ast" | grep -q 'Subscripts'; then
+if grep -q 'Column a' <<<"$ast" && grep -q 'Subscripts' <<<"$ast"; then
     pass "grammar: --ast shows the column and the list"
 else
     printf '%s\n' "$ast" | head -20

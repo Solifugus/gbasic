@@ -168,7 +168,7 @@ printf 'write({file}"%s/ran", "x")\nx:vector(0) = [1]\n' "$tmp" >"$tmp/c2.bas"
 c1="$(./gbasic --check "$tmp/c1.bas" 2>&1 || true)"
 c2rc=0; c2="$(./gbasic --check "$tmp/c2.bas" 2>/dev/null)" || c2rc=$?
 if [ -z "$c1" ] && [ "$c2rc" = 1 ] && [ ! -e "$tmp/ran" ] &&
-   printf '%s' "$c2" | grep -q 'vector takes its dimension'; then
+   grep -q 'vector takes its dimension' <<<"$c2"; then
     pass "--check: vector(1536) clean, vector(0) refused with exit 1, nothing run"
 else
     printf '  c1: %s\n  c2 (rc %s): %s\n' "$c1" "$c2rc" "$c2"; fail "--check"

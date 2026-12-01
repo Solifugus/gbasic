@@ -38,7 +38,7 @@ fail() { printf 'FAIL %s\n' "$1"; exit 1; }
 located_only() { # label errfile
     while IFS= read -r line; do
         [ -z "$line" ] && continue
-        printf '%s\n' "$line" | grep -qE '^[a-z ]+ (error|warning) at .+:[0-9]+:[0-9]+: ' \
+        grep -qE '^[a-z ]+ (error|warning) at .+:[0-9]+:[0-9]+: ' <<<"$line" \
             || fail "$1 (unlocated line bypassed the diagnostic sink: $line)"
     done <"$2"
 }

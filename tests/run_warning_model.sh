@@ -164,11 +164,11 @@ out="$(GBASIC_PATH=stdlib ./gbasic tests/warning_model/local_shadows_library.bas
 
 # THE BEHAVIOUR, which matters more than the warning: unqualified reaches the
 # LOCAL (unchanged precedence) and qualified reaches the LIBRARY (the fix).
-printf '%s' "$out" | grep -qx 'local:1' \
+grep -qx 'local:1' <<<"$out" \
     || { printf 'FAIL local_shadows_library (unqualified must reach the local)\n'; exit 1; }
-printf '%s' "$out" | grep -qx 'library:2' \
+grep -qx 'library:2' <<<"$out" \
     || { printf 'FAIL local_shadows_library (QUALIFIED must reach the library)\n'; exit 1; }
-printf '%s' "$out" | grep -q "shadows 'start_server' from library 'shadowlib'" \
+grep -q "shadows 'start_server' from library 'shadowlib'" <<<"$out" \
     || { printf 'FAIL local_shadows_library (no shadow warning)\n'; exit 1; }
 printf 'PASS local_shadows_library (qualified call escapes the collision, and it warns)\n'
 
@@ -192,11 +192,11 @@ printf 'PASS local_shadows_library (qualified call escapes the collision, and it
 # would abort the suite with no message at all -- red, but silent about which
 # tier. Measured while red-proofing this change.
 out="$(GBASIC_PATH=stdlib ./gbasic tests/warning_model/top_level_load.bas 2>&1 || true)"
-if printf '%s' "$out" | grep -q 'never runs'; then
+if grep -q 'never runs' <<<"$out"; then
     printf 'FAIL top_level_load (the retired warning is back)\n'
     exit 1
 fi
-printf '%s' "$out" | grep -qx 'library:7' \
+grep -qx 'library:7' <<<"$out" \
     || { printf 'FAIL top_level_load (a top-level load did not run)\n'; exit 1; }
 printf 'PASS top_level_load (a load outside the program block runs, silently)\n'
 
@@ -204,11 +204,11 @@ printf 'PASS top_level_load (a load outside the program block runs, silently)\n'
 # still silent. Without it, "no warning and the import works" is also satisfied
 # by a build that only ever honours the top-level position.
 out="$(GBASIC_PATH=stdlib ./gbasic tests/warning_model/local_shadows_library.bas 2>&1 || true)"
-if printf '%s' "$out" | grep -q 'never runs'; then
+if grep -q 'never runs' <<<"$out"; then
     printf 'FAIL top_level_load control (a load INSIDE the block must not warn)\n'
     exit 1
 fi
-printf '%s' "$out" | grep -qx 'library:2' \
+grep -qx 'library:2' <<<"$out" \
     || { printf 'FAIL top_level_load control (a load inside the block did not run)\n'; exit 1; }
 printf 'PASS top_level_load control (a load inside the block runs, silently)\n'
 

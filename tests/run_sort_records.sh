@@ -88,13 +88,13 @@ done
 for pair in "stdlib/fundamentals.bas:_sort_rows" "stdlib/nlq.bas:_by_score"; do
     file="${pair%%:*}"; fn="${pair##*:}"
     body="$(awk -v f="$fn" '$0 ~ ("function " f "\\(") {on=1} on {print} on && /end function/ {exit}' "$file")"
-    if printf '%s' "$body" | grep -q 'sort(.*by:'; then
+    if grep -q 'sort(.*by:' <<<"$body"; then
         printf 'ok   %s %s calls core sort\n' "$file" "$fn"
     else
         printf 'MISMATCH %s %s does not call core sort with `by:`\n' "$file" "$fn"
         status=1
     fi
-    if printf '%s' "$body" | grep -qE 'while|for each'; then
+    if grep -qE 'while|for each' <<<"$body"; then
         printf 'MISMATCH %s %s still contains a loop; the hand-rolled sort is not gone\n' "$file" "$fn"
         status=1
     else
@@ -161,7 +161,7 @@ want_asc='asc:  [1,3,unknown,nothing]'
 # and is the stronger statement of the two.
 want_desc='desc: [unknown,nothing,3,1]'
 for want in "$want_asc" "$want_desc"; do
-    if printf '%s\n' "$out" | grep -qxF "$want"; then
+    if grep -qxF "$want" <<<"$out"; then
         printf 'ok   %s\n' "$want"
     else
         printf 'MISMATCH the ruled absence order moved\n  want: %s\n  got:\n' "$want"

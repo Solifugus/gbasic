@@ -318,12 +318,12 @@ program main( args )
 end program
 BEOF
 nr="$(timeout 60 ./gbasic "$scratch/nr.bas" tests/nlq/estate_bank.json 2>&1)"
-if printf '%s\n' "$nr" | grep -q 'KIND same_name_different_schema .*staging_2.tmp_load_notes'; then
+if grep -q 'KIND same_name_different_schema .*staging_2.tmp_load_notes' <<<"$nr"; then
     ok "the planted null region is reported, all three candidates named"
 else
     bad "null region not reported: $nr"
 fi
-if printf '%s\n' "$nr" | grep -q '^REFUSED'; then
+if grep -q '^REFUSED' <<<"$nr"; then
     ok "and producing an ANSWER from it is refused"
 else
     bad "an answer was produced from the null region: $nr"

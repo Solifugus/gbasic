@@ -476,7 +476,7 @@ else
         timeout -k 5 300 ./gbasic tests/qt_lifecycle_growth_fixture.bas 2000 \
         2>"$work/b.rss"); b_rc=$?
     s_rss=$(tail -1 "$work/s.rss"); b_rss=$(tail -1 "$work/b.rss")
-    if printf '%s' "$small" | grep -q "SKIP no display"; then
+    if grep -q "SKIP no display" <<<"$small"; then
         printf '  SKIP (no display -- reopening was NOT measured)\n'
     elif [ "$s_rc" != "0" ] || [ "$b_rc" != "0" ]; then
         cat "$work/s.rss" "$work/b.rss"

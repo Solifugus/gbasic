@@ -38,7 +38,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
 echo "--- TIER 1: semantics, refusals and controls ---"
 out="$({ ./gbasic tests/bound/bound_test.bas 2>&1 </dev/null || true; })"
-if printf '%s\n' "$out" | grep -q '^MISMATCH'; then
+if grep -q '^MISMATCH' <<<"$out"; then
     printf '%s\n' "$out" | grep '^MISMATCH' | sed 's/^/  /'
     echo "FAIL semantics"; status=1
 else
@@ -81,8 +81,8 @@ BAS
 got="$({ GBASIC_PATH=stdlib ./gbasic "$tmp/real.bas" 2>&1 </dev/null || true; })"
 # ASSERTED AS A DIFFERENCE: two costs must give two prices, or "it ran" is
 # satisfied by a mechanism that accepts a context and ignores it.
-if printf '%s\n' "$got" | grep -q "cost 10 price 20" && \
-   printf '%s\n' "$got" | grep -q "cost 22.5 price 45"; then
+if grep -q "cost 10 price 20" <<<"$got" && \
+   grep -q "cost 22.5 price 45" <<<"$got"; then
     echo "PASS generality (an unchanged library, two contexts, two answers)"
 else
     printf '%s\n' "$got" | sed 's/^/  /'

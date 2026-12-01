@@ -41,7 +41,7 @@ fi
 
 printf -- '-- oracle: hand-computed pixel coordinates under fixed margins\n'
 ora=$(timeout 60 ./gbasic tests/chart_oracle_test.bas 2>&1)
-if [ -n "$ora" ] && ! printf '%s' "$ora" | grep -q "MISMATCH"; then
+if [ -n "$ora" ] && ! grep -q "MISMATCH" <<<"$ora"; then
     n=$(printf '%s\n' "$ora" | grep -c "^ok ")
     printf 'PASS oracle: %s hand-computed assertions hold\n' "$n"
 else
@@ -93,7 +93,7 @@ rm -f "$a" "$b"
 
 printf -- '-- structure: our own xml.parse as the second pair of eyes\n'
 sout=$(timeout 60 ./gbasic tests/chart_structure_test.bas 2>&1)
-if printf '%s' "$sout" | grep -q "not available in this build"; then
+if grep -q "not available in this build" <<<"$sout"; then
     printf 'SKIP structure tier (xml module not in this build)\n'
 else
     want='root svg

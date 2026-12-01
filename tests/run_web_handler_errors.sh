@@ -145,9 +145,9 @@ printf 'PASS echo_header/benign (the value is echoed)\n'
 
 # %0d%0a -- the split attempt. Refused, and NOT on the wire as a second header.
 raw="$(curl -s -m 5 -D - -o /dev/null "http://127.0.0.1:$port/echo?v=a%0d%0aevil:%201" || true)"
-printf '%s' "$raw" | grep -qi '^evil:' \
+grep -qi '^evil:' <<<"$raw" \
     && fail "echo_header (RESPONSE SPLIT: an injected header reached the wire)"
-printf '%s' "$raw" | grep -q '500' \
+grep -q '500' <<<"$raw" \
     || fail "echo_header (expected 500 for the CRLF value, got: $(printf '%s' "$raw" | head -1))"
 [ "$(curl -s -m 5 "http://127.0.0.1:$port/ok")" = "fine" ] \
     || fail "echo_header (a CRLF query value KILLED THE LISTENER -- remote kill switch)"

@@ -1337,7 +1337,7 @@ if timeout 120 ./gbasic tests/xlsx_formats/style_test.bas "$tmp/styled.xlsx" exa
         timeout 240 libreoffice --headless --convert-to xlsx "$tmp/styled.xlsx" --outdir "$tmp/lo" >/dev/null 2>&1
         timeout 240 libreoffice --headless --convert-to fods "$tmp/styled_basic.xlsx" --outdir "$tmp" >/dev/null 2>&1
         o=$(python3 -I tests/xlsx_formats/style_oracle.py "$tmp/styled.xlsx" "$tmp/styled.fods" "$tmp/lo/styled.xlsx" 2>&1)
-        if printf '%s\n' "$o" | grep -q '^mismatches: 0$' && [ "$(printf '%s\n' "$o" | sed -n 's/^checks: //p')" -ge 38 ] &&
+        if grep -q '^mismatches: 0$' <<<"$o" && [ "$(printf '%s\n' "$o" | sed -n 's/^checks: //p')" -ge 38 ] &&
            [ -s "$tmp/styled_basic.fods" ]; then
             printf 'PASS   and LibreOffice shows each cell, pane, width and filter as set, and opens a styled fixture (%s checks)\n' \
                 "$(printf '%s\n' "$o" | sed -n 's/^checks: //p')"

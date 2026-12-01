@@ -368,5 +368,34 @@ else
     bad "CONTROL: the scan missed a planted mode change, so it is measuring nothing"
 fi
 
+echo "TIER no printf piped into grep -q"
+# Under `set -o pipefail`, `grep -q` leaves at its first match, and a printf
+# still writing then dies of SIGPIPE: the pipeline fails though the text
+# matched, once the text is past a pipe's buffer. Every such check was
+# rewritten as `grep -q ... <<<"$x"` (Matthew, 2026-12-01; 241 sites), and
+# this keeps it so. A comment is not code, and this file holds the planted
+# example, so it is left out of the scan.
+pipe_scan() {   # pipe_scan DIR... -> offending lines
+    grep -rnE "(^|[[:space:];&|(!])printf[[:space:]][^|#]*\|[[:space:]]*grep[[:space:]]+-[A-Za-z]*q" "$@" --include='*.sh' \
+        --exclude=run_portable.sh 2>/dev/null \
+        | grep -vE '^[^:]+:[0-9]+:[^#]*#.*printf' || true
+}
+found=$(pipe_scan tests tools)
+if [ -z "$found" ]; then
+    ok "no printf | grep -q in tests/ or tools/"
+else
+    bad "printf | grep -q is back (write grep -q PATTERN <<<\"\$x\"):
+$found"
+fi
+mkdir -p "$tmp/pipescan"
+printf '%s\n' "if printf '%s' \"\$out\" | grep -qx ok; then :; fi" \
+    "x=1   # printf '%s' \"\$a\" | grep -q b, in a comment" >"$tmp/pipescan/run_planted.sh"
+planted=$(pipe_scan "$tmp/pipescan")
+if [ "$(printf '%s\n' "$planted" | grep -c .)" = 1 ] && grep -q 'grep -qx ok' <<<"$planted"; then
+    ok "CONTROL: a planted one is flagged, and only the code line"
+else
+    bad "CONTROL: the scan found $(printf '%s\n' "$planted" | grep -c .) of the one planted line: $planted"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" = "0" ]

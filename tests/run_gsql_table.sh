@@ -189,7 +189,7 @@ printf 'TIER hnsw: an HNSW graph against a model, the invariant check after ever
 for seed in 1 2; do
     out=$(bounded 600 "$work/table_test" hnsw "$seed" 2>&1)
     last=$(printf '%s\n' "$out" | tail -1)
-    if printf '%s\n' "$out" | grep -q 'runtime error\|ERROR: AddressSanitizer'; then
+    if grep -q 'runtime error\|ERROR: AddressSanitizer' <<<"$out"; then
         printf '%s\n' "$out" | grep -m3 'runtime error\|ERROR: AddressSanitizer'
         fail "hnsw seed $seed: the sanitizers objected"
     fi

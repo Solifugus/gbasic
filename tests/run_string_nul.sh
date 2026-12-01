@@ -135,7 +135,7 @@ error.clear()
 on error stop
 EOF
 if out=$(GBASIC_PATH=stdlib timeout 10 ./gbasic "$scratch/empty.bas" 2>&1); then
-    if printf '%s' "$out" | grep -q 'cannot be empty'; then
+    if grep -q 'cannot be empty' <<<"$out"; then
         pass "an empty needle raises rather than looping forever"
     else
         fail "an empty needle raises rather than looping forever (got: $out)"

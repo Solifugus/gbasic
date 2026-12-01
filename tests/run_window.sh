@@ -104,13 +104,13 @@ set -e
 for want in 'Window "customer"' 'Container column' 'Container form to edit cust' \
             'Leaf field id' 'Container group "Credit"' 'Leaf check hold' \
             'Container row' 'Leaf stretch' 'Leaf button save' 'Handler save.pressed'; do
-    if ! printf '%s\n' "$tree" | grep -qF "$want"; then
+    if ! grep -qF "$want" <<<"$tree"; then
         printf '%s\n' "$tree"
         fail "the tree is missing: $want"
         break
     fi
 done
-printf '%s\n' "$tree" | grep -qF 'Handler save.pressed' && pass "the whole example parses into the tree the document draws"
+grep -qF 'Handler save.pressed' <<<"$tree" && pass "the whole example parses into the tree the document draws"
 
 # AND IT BINDS ITS NAME, which is the whole introspection surface and needs no
 # new builtin: a `server` block does the same and `web.routes` reads the record
@@ -226,8 +226,8 @@ m = {USD}
 print m
 EOF
 got=$(out_of "$written")
-if printf '%s' "$got" | grep -q "names a type only inside a declaration" \
-   && printf '%s' "$got" | grep -qE ":1:5:"; then
+if grep -q "names a type only inside a declaration" <<<"$got" \
+   && grep -qE ":1:5:" <<<"$got"; then
     pass "a bare modifier outside a declaration is a LOCATED parse error"
 else
     printf '%s\n' "$got"; fail "a bare modifier was not refused with a position"
@@ -257,7 +257,7 @@ refuse() {   # refuse LABEL NEEDLE
     local label="$1" needle="$2"
     local got
     got=$(out_of "$written")
-    if printf '%s' "$got" | grep -qF "$needle"; then
+    if grep -qF "$needle" <<<"$got"; then
         pass "$label"
     else
         printf '    %s\n' "$(printf '%s' "$got" | head -2)"
@@ -393,7 +393,7 @@ program main()
 end program
 EOF
 got=$(out_of "$written")
-if printf '%s' "$got" | grep -qF 'ACCEPTED'; then
+if grep -qF 'ACCEPTED' <<<"$got"; then
     pass "CONTROL: a table with columns and a handler is accepted"
 else
     printf '    %s\n' "$(printf '%s' "$got" | head -2)"
@@ -448,7 +448,7 @@ program main()
 end program
 EOF
 got=$(out_of "$written")
-if printf '%s' "$got" | grep -qF 'ACCEPTED'; then
+if grep -qF 'ACCEPTED' <<<"$got"; then
     pass "CONTROL: cells holding rows of cells, with a span, is accepted"
 else
     printf '    %s\n' "$(printf '%s' "$got" | head -2)"
@@ -497,7 +497,7 @@ program main()
 end program
 EOF
 got=$(out_of "$written")
-if printf '%s' "$got" | grep -qF 'ACCEPTED'; then
+if grep -qF 'ACCEPTED' <<<"$got"; then
     pass "CONTROL: a named tabs with two captioned pages and a handler is accepted"
 else
     printf '    %s\n' "$(printf '%s' "$got" | head -2)"
@@ -599,7 +599,7 @@ program main()
 end program
 EOF
 got=$(out_of "$written")
-if printf '%s' "$got" | grep -qF 'ACCEPTED'; then
+if grep -qF 'ACCEPTED' <<<"$got"; then
     pass "CONTROL: a table and a form may show the same field names"
 else
     printf '    %s\n' "$(printf '%s' "$got" | head -2)"
@@ -662,7 +662,7 @@ program main()
 end program
 EOF
 got=$(out_of "$written")
-if printf '%s' "$got" | grep -qF 'ACCEPTED'; then
+if grep -qF 'ACCEPTED' <<<"$got"; then
     pass "CONTROL: a menu bar with a submenu, a separator and a handler is accepted"
 else
     printf '    %s\n' "$(printf '%s' "$got" | head -2)"
@@ -918,7 +918,7 @@ window w( title: "x" )
 end window
 EOF
     got=$(out_of "$written")
-    if printf '%s' "$got" | grep -qF "did you mean '$w'?"; then
+    if grep -qF "did you mean '$w'?" <<<"$got"; then
         pass "a typo for '$w' suggests it"
     else
         printf '    %s\n' "$(printf '%s' "$got" | head -1)"
@@ -1043,16 +1043,16 @@ EOF
 set +e
 js=$(./gbasic --json-diagnostics "$written" 2>&1 >/dev/null)
 set -e
-if printf '%s' "$js" | grep -q '"message"' \
-   && printf '%s' "$js" | grep -q "did you mean" \
-   && printf '%s' "$js" | grep -qE '"line": *2|"line":2'; then
+if grep -q '"message"' <<<"$js" \
+   && grep -q "did you mean" <<<"$js" \
+   && grep -qE '"line": *2|"line":2' <<<"$js"; then
     pass "a window refusal arrives as JSON, with its line"
 else
     printf '%s\n' "$js" | head -3; fail "the refusal did not reach --json-diagnostics"
 fi
 # AND NOTHING ELSE ON THE STREAM, which is the defect run_parse_exit exists for.
-if printf '%s' "$js" | grep -qv '^[[:space:]]*[{}\[]' >/dev/null 2>&1; then
-    if printf '%s' "$js" | grep -vqE '^\s*[{}\[\]"]|^\s*$|^\s*"' ; then
+if grep -qv '^[[:space:]]*[{}\[]' <<<"$js" >/dev/null 2>&1; then
+    if grep -vqE '^\s*[{}\[\]"]|^\s*$|^\s*"' <<<"$js"; then
         printf '%s\n' "$js" | head -3; fail "something non-JSON reached the stream"
     else
         pass "and nothing non-JSON is on the stream"

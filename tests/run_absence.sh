@@ -73,14 +73,14 @@ case "$err" in
     *) printf 'MISMATCH the warning is not located\n  got: %s\n' "$err"; status=1 ;;
 esac
 json="$({ ./gbasic --json-diagnostics "$tmp/warn.bas" 2>&1 >/dev/null </dev/null || true; })"
-if printf '%s' "$json" | grep -q '"subcode":2111' && printf '%s' "$json" | grep -q '"severity":"warning"'; then
+if grep -q '"subcode":2111' <<<"$json" && grep -q '"severity":"warning"' <<<"$json"; then
     printf 'ok   --json-diagnostics carries it as a warning\n'
 else
     printf 'MISMATCH --json-diagnostics\n  got: %s\n' "$json"; status=1
 fi
 # AND NOTHING ELSE REACHES THE STREAM, which is the defect run_parse_exit.sh exists
 # for: one unlocated bare line in a JSON stream makes the stream unparseable.
-if printf '%s\n' "$json" | grep -qvE '^\{|^\[|^\s*$|^\]'; then
+if grep -qvE '^\{|^\[|^\s*$|^\]' <<<"$json"; then
     printf 'MISMATCH a non-JSON line reached the JSON stream\n'
     printf '%s\n' "$json" | grep -vE '^\{|^\[|^\s*$|^\]' | sed 's/^/  /'
     status=1
@@ -130,7 +130,7 @@ fi
 # column holding `nothing` fell through to `a < b` and RAISED mid-sort. A frame
 # built from JSON, a database or read_csv holds `nothing` wherever a value was
 # absent, so that column could not be sorted at all.
-if printf '%s\n' "$out" | grep -q 'support only = and !='; then
+if grep -q 'support only = and !=' <<<"$out"; then
     printf 'MISMATCH sorting a column holding `nothing` raises again\n'; status=1
 else
     printf 'ok   a column holding `nothing` sorts instead of raising\n'
@@ -140,12 +140,12 @@ fi
 for pair in "sort_by:sort(rows, { by:" "dedupe:unique(to_rows"; do
     fn="${pair%%:*}"; needle="${pair##*:}"
     body="$(awk -v f="$fn" '$0 ~ ("function " f "\\(") {on=1} on {print} on && /end function/ {exit}' stdlib/frame.bas)"
-    if printf '%s' "$body" | grep -qF "$needle"; then
+    if grep -qF "$needle" <<<"$body"; then
         printf 'ok   frame.%s is built on core\n' "$fn"
     else
         printf 'MISMATCH frame.%s does not call core\n' "$fn"; status=1
     fi
-    if printf '%s' "$body" | grep -qE '^\s*while '; then
+    if grep -qE '^\s*while ' <<<"$body"; then
         printf 'MISMATCH frame.%s still has a loop; the hand-rolled version is not gone\n' "$fn"
         status=1
     else

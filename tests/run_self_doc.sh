@@ -63,7 +63,7 @@ stale=""
 for n in $UNDOCUMENTED; do
     case " $missing " in *" $n "*) ;; *)
         # a name this build lacks is neither documented nor missing here
-        if printf '%s\n' $built | grep -qx "$n"; then stale="$stale $n"; fi ;;
+        if grep -qx "$n" <<<"$(printf '%s\n' $built)"; then stale="$stale $n"; fi ;;
     esac
 done
 count=$(printf '%s\n' $built | wc -l | tr -d ' ')

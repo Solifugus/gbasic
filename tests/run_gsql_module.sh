@@ -270,9 +270,9 @@ lib_case() {
         fail "library refusal $name: the program was not refused"
     elif [ -n "$out" ]; then
         fail "library refusal $name: something ran before the refusal: $out"
-    elif ! printf '%s' "$err" | grep -q "$name.bas:$where: "; then
+    elif ! grep -q "$name.bas:$where: " <<<"$err"; then
         fail "library refusal $name: not located at $name.bas:$where: $err"
-    elif ! printf '%s' "$err" | grep -qF -- "$phrase"; then
+    elif ! grep -qF -- "$phrase" <<<"$err"; then
         fail "library refusal $name: does not say \"$phrase\": $err"
     else
         pass "library refusal $name: at $name.bas:$where, \"$phrase\""
@@ -544,7 +544,7 @@ t0=$(date +%s%N)
 out=$(GSQL_ROLE=starter GSQL_DB="$L/capture" GSQL_GATE=/ timeout -k 5 60 ./gbasic "$LIFE" 2>&1)
 lingering=$(life_owner "$L/capture")
 ms=$(( ($(date +%s%N) - t0) / 1000000 ))
-if [ -n "$lingering" ] && printf '%s\n' "$out" | grep -q "starter exits"; then
+if [ -n "$lingering" ] && grep -q "starter exits" <<<"$out"; then
     pass "lifetime: \$(...) returned in $ms ms with the owner still lingering: it held none of the output"
 else
     fail "lifetime: \$(...) took $ms ms and the owner had already gone: it held the program's output open"
@@ -690,9 +690,9 @@ load_case() {
         fail "load $name: the program was not refused"
     elif [ -n "$out" ]; then
         fail "load $name: something ran before the refusal: $out"
-    elif ! printf '%s' "$err" | grep -q "at $name.bas:$where: "; then
+    elif ! grep -q "at $name.bas:$where: " <<<"$err"; then
         fail "load $name: not located at $where: $err"
-    elif ! printf '%s' "$err" | grep -qF -- "$phrase"; then
+    elif ! grep -qF -- "$phrase" <<<"$err"; then
         fail "load $name: does not say \"$phrase\": $err"
     else
         pass "load $name: $where, \"$phrase\""
@@ -766,7 +766,7 @@ end sql"
 # captured first: the program is REFUSED, so gbasic exits 1, and under
 # pipefail a `gbasic | grep -q` pipeline answers 1 even when grep matches
 json=$(./gbasic --json-diagnostics "$work/load/syntax.bas" 2>&1 >/dev/null)
-if printf '%s' "$json" | grep -q '"code":"GB_DIAG_GSQL_BLOCK".*"start":{"line":6,"column":26}'; then
+if grep -q '"code":"GB_DIAG_GSQL_BLOCK".*"start":{"line":6,"column":26}' <<<"$json"; then
     pass "load: the refusal reaches --json-diagnostics with its code and place"
 else
     fail "load: --json-diagnostics did not carry GB_DIAG_GSQL_BLOCK at 6:26"
@@ -885,7 +885,7 @@ fi
 printf 'TIER unclosed: a block with no `end sql` names where it opened\n'
 printf 'load gsql\ndatabase db( file: "x.gsql" )\nsql q on db\n    select 1\n' > "$work/load/open.bas"
 err=$(./gbasic "$work/load/open.bas" 2>&1)
-if printf '%s' "$err" | grep -qF "unclosed 'sql' block opened on line 3"; then
+if grep -qF "unclosed 'sql' block opened on line 3" <<<"$err"; then
     pass "unclosed: names line 3, in the words the prompt reads as \"give me the rest\""
 else
     fail "unclosed: $err"
@@ -939,7 +939,7 @@ for seed in 7 11 2026; do
     if [ "$rc" != 0 ]; then
         printf '%s\n' "$out" | tail -5 | sed 's/^/       /'
         fail "frames model, seed $seed: exited $rc"
-    elif ! printf '%s\n' "$last" | grep -qE '^checks (1[1-9][0-9]{2}|[2-9][0-9]{3}), 0 differences$'; then
+    elif ! grep -qE '^checks (1[1-9][0-9]{2}|[2-9][0-9]{3}), 0 differences$' <<<"$last"; then
         printf '%s\n' "$out" | grep '^DIFF' | head -8 | sed 's/^/       /'
         fail "frames model, seed $seed: $last"
     elif [ "$(field columns)" -lt 500 ] || [ "$(field arrays)" -lt 45 ] || [ "$(field empty)" -lt 13 ] ||
@@ -968,7 +968,7 @@ printf 'TIER wait: gsql.connect and a block wait for an owner as long as they ar
 mkdir -p "$work/wait"
 wdb="$work/wait/db"
 o=$(timeout -k 5 120 ./gbasic tests/gsql/wait_test.bas "$wdb" options 2>&1)
-if printf '%s\n' "$o" | grep -q MISMATCH || [ "$(printf '%s\n' "$o" | grep -c '^ok ')" != 6 ]; then
+if grep -q MISMATCH <<<"$o" || [ "$(printf '%s\n' "$o" | grep -c '^ok ')" != 6 ]; then
     printf '%s\n' "$o" | grep -v '^ok ' | head -5
     fail "wait: the options' refusals and legal neighbours"
 else

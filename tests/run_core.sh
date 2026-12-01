@@ -256,7 +256,7 @@ rm -f "$bin_prog" "$bin_path"
 # surfaced AT THE MODIFIER -- reading as "the modifier is broken" rather than
 # "the listing returned a type you did not expect".
 idem_out="$(GBASIC_PATH=stdlib ./gbasic tests/file_modifier_idempotent.bas 2>&1)"
-printf '%s' "$idem_out" | grep -qx 'mismatches: 0'
+grep -qx 'mismatches: 0' <<<"$idem_out"
 check "{file}/{dir} idempotent, and still refuse a wrong type" $?
 
 # --- recursion too deep for the stack raises, never crashes -----------------
@@ -272,9 +272,9 @@ check "{file}/{dir} idempotent, and still refuse a wrong type" $?
 #   - an uncaught one is a located runtime error and exit 1, not 139
 #   - the control: 100 deep still just returns
 rec_out="$(CALLS=100000 ./gbasic tests/recursion_guard_test.bas 2>&1)"; rec_st=$?
-[[ "$rec_st" -eq 0 ]] && printf '%s' "$rec_out" | grep -qx 'caught code=1005 source=recursion' \
-  && printf '%s' "$rec_out" | grep -qx 'trace frames=64 first=down last=down' \
-  && printf '%s' "$rec_out" | grep -qx 'and the program goes on'
+[[ "$rec_st" -eq 0 ]] && grep -qx 'caught code=1005 source=recursion' <<<"$rec_out" \
+  && grep -qx 'trace frames=64 first=down last=down' <<<"$rec_out" \
+  && grep -qx 'and the program goes on' <<<"$rec_out"
 check "recursion 100000 deep is caught as 1005/recursion, 64 real frames, and the program goes on" $?
 rec_dir="$(mktemp -d)"; printf 'function down(n)\n    return down(n + 1)\nend function\nprint down(0)\n' > "$rec_dir/u.bas"
 rec_out="$(./gbasic "$rec_dir/u.bas" 2>&1)"; rec_st=$?
@@ -282,11 +282,11 @@ rec_out="$(./gbasic "$rec_dir/u.bas" 2>&1)"; rec_st=$?
 check "uncaught, it is a located runtime error and exit 1 (got $rec_st)" $?
 rm -rf "$rec_dir"
 rec_out="$(CALLS=100 ./gbasic tests/recursion_guard_test.bas 2>&1)"
-printf '%s' "$rec_out" | grep -qx 'returned 100'
+grep -qx 'returned 100' <<<"$rec_out"
 check "the control: recursion 100 deep still returns" $?
 if ( ulimit -s 2048 ) 2>/dev/null; then
     rec_out="$( ( ulimit -s 2048; CALLS=100000 ./gbasic tests/recursion_guard_test.bas 2>&1 ) )"; rec_st=$?
-    [[ "$rec_st" -eq 0 ]] && printf '%s' "$rec_out" | grep -qx 'caught code=1005 source=recursion'
+    [[ "$rec_st" -eq 0 ]] && grep -qx 'caught code=1005 source=recursion' <<<"$rec_out"
     check "and at a 2 MB stack the same (exit $rec_st)" $?
 else
     printf 'ok   SKIP recursion at 2 MB (this shell cannot set ulimit -s -- NOT measured)\n'

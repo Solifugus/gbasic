@@ -35,7 +35,7 @@ printf 'PASS typecheck\n'
 
 out="$(cd "$ext" && timeout -k 10 900 npm test 2>&1)"
 rc=$?
-if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q '^diagnostics cleared after the fix'; then
+if [ "$rc" -eq 0 ] && grep -q '^diagnostics cleared after the fix' <<<"$out"; then
     printf 'PASS in VS Code: %s; cleared after the fix\n' "$(printf '%s\n' "$out" | grep -m1 '^diagnostic:')"
 else
     printf 'FAIL in VS Code (exit %s)\n' "$rc"

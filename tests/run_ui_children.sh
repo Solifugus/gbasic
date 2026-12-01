@@ -90,13 +90,13 @@ end program
 BAS
     out="$(GBASIC_PATH=stdlib ./gbasic "$work/d.bas" 2>&1 || true)"
     if [ -z "$3" ]; then
-        if printf '%s' "$out" | grep -q RAN; then
+        if grep -q RAN <<<"$out"; then
             pass "$1"
         else
             printf '     %s\n' "$(printf '%s' "$out" | head -2)"
             fail "$1 (should have been accepted)"
         fi
-    elif printf '%s' "$out" | grep -qF -- "$3"; then
+    elif grep -qF -- "$3" <<<"$out"; then
         pass "$1"
     else
         printf '     %s\n' "$(printf '%s' "$out" | head -2)"
@@ -137,15 +137,15 @@ decl "and a named tab with no caption is still refused" '    tabs book
 # different tiers rather than both resting on this one.
 printf 'TIER [N] drop: the dropped child is deleted, not merely unhooked\n'
 dropfn="$(sed -n '/^extern "C" int gb_qt_child_drop/,/^}/p' src/modules/qt_backend.cpp)"
-if printf '%s' "$dropfn" | grep -q 'delete w;' \
-   && printf '%s' "$dropfn" | grep -q 'setParent(nullptr)'; then
+if grep -q 'delete w;' <<<"$dropfn" \
+   && grep -q 'setParent(nullptr)' <<<"$dropfn"; then
     pass "the drop path reparents and deletes the widget"
 else
     fail "the drop path no longer deletes -- a child merely unhooked from a box layout stays PARENTED AND VISIBLE, measured"
 fi
 # THE CONTROL, since "it contains the word delete" is equally satisfied by a
 # scanner that read the wrong function or nothing at all.
-if printf '%s' "$dropfn" | grep -q 'gb_qt_child_drop' \
+if grep -q 'gb_qt_child_drop' <<<"$dropfn" \
    && [ "$(printf '%s' "$dropfn" | wc -l)" -gt 20 ]; then
     pass "and the scanner really read that function"
 else

@@ -143,8 +143,8 @@ case "$out" in
     *) printf '%s\n' "$out"; fail "the refusal was not located or not named" ;;
 esac
 [ "$rc" != "0" ] && pass "nonzero exit ($rc)" || fail "exited 0 over a refused path"
-printf '%s\n' "$out" | grep -q '^after ' && fail "execution continued past the refusal" || pass "nothing after it ran"
-printf '%s\n' "$out" | grep -qx 'before' && pass "and what came before it did" || fail "the statement before the refusal did not run"
+grep -q '^after ' <<<"$out" && fail "execution continued past the refusal" || pass "nothing after it ran"
+grep -qx 'before' <<<"$out" && pass "and what came before it did" || fail "the statement before the refusal did not run"
 
 printf 'TIER migration: edgar stops hand-rolling directory_name\n'
 # The hand-rolled walk is gone from the library; its goldens are what say the

@@ -251,7 +251,7 @@ else
         esac
         printf 'program main(args)\n  print(string(%s))\nend program\n' "$call" >"$tmp/r.bas"
         if out="$({ ./gbasic "$tmp/r.bas" 2>&1 || true; })" && [ -n "$out" ] \
-           && ! printf '%s' "$out" | grep -q 'error'; then
+           && ! grep -q 'error' <<<"$out"; then
             printf 'ok   remedy %s runs -> %s\n' "$fn" "$out"
         else
             printf 'MISMATCH remedy %s is NAMED BY A DIAGNOSTIC AND DOES NOT RUN: %s\n' "$fn" "$out"
@@ -375,10 +375,10 @@ for src in 'print 7 mod 3' 'print 7 \ 2' 'print 2 ^ 3' 'a$ = "x"' 'a% = 5' 'prin
     out="$(./gbasic "$tmp/p.bas" 2>&1)" && rc=0 || rc=$?
     problems=""
     [ "$rc" -ne 0 ] || problems="$problems exit=0"
-    printf '%s' "$out" | grep -qE 'p\.bas:[0-9]+:[0-9]+:' || problems="$problems unlocated"
+    grep -qE 'p\.bas:[0-9]+:[0-9]+:' <<<"$out" || problems="$problems unlocated"
     # `grep -qx && assign` returns grep's status, and grep NOT matching is the
     # PASSING case here -- so written that way it ends the suite under set -e.
-    if printf '%s\n' "$out" | grep -qx 'RAN'; then problems="$problems something-ran"; fi
+    if grep -qx 'RAN' <<<"$out"; then problems="$problems something-ran"; fi
     # Same trap a third time: this run is MEANT to fail, so under pipefail the
     # assignment inherits the failure and set -e ends the suite before Tier 6
     # prints anything at all.
@@ -401,8 +401,8 @@ table="$(sed -n '/bison_spelled\[\] = {/,/^};/p' src/parser.y | grep -o '{ "[A-Z
 unspelled=""
 for t in $(sed -n 's/^%token\( <[a-z]*>\)\? //p' src/parser.y); do
     lower="$(printf '%s' "$t" | tr 'A-Z' 'a-z')"
-    if printf '%s\n' "$table" | grep -qx "$t"; then continue; fi
-    if printf '%s\n' "$keywords" | grep -qx "$lower"; then continue; fi
+    if grep -qx "$t" <<<"$table"; then continue; fi
+    if grep -qx "$lower" <<<"$keywords"; then continue; fi
     unspelled="$unspelled $t"
 done
 checks=$((checks + 1))

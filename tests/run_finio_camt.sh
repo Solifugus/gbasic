@@ -58,7 +58,7 @@ program main( args )
 end program
 BEOF
 probe="$(timeout 60 ./gbasic "$scratch/probe.bas" 2>&1)"
-if ! printf '%s' "$probe" | grep -q '^XML'; then
+if ! grep -q '^XML' <<<"$probe"; then
     printf '  SKIP camt (this build cannot parse XML: %s)\n' "$probe"
     printf 'run_finio_camt: SKIPPED (no libxml2 in this build)\n'
     exit 0

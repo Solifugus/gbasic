@@ -30,7 +30,7 @@ for f in tests/windows/*.bas; do
         ran=$((ran + 1))
     elif [ "$rc" -eq 0 ] && [ "${last#SKIP}" != "$last" ]; then
         printf '%s\n' "$last"
-    elif printf '%s' "$out" | grep -qE 'support is (not available in this build|unavailable)|requires OpenSSL|not available on Windows'; then
+    elif grep -qE 'support is (not available in this build|unavailable)|requires OpenSSL|not available on Windows' <<<"$out"; then
         # A module this build lacks (xml_encodings.bas needs libxml2): the
         # binary's own refusal, never a feature under test failing.
         printf 'SKIP %s (%s)\n' "$f" "$(printf '%s' "$out" | grep -m1 -oE '[A-Za-z0-9 -]*(support is [a-z ]*|requires OpenSSL|not available on Windows)')"
@@ -112,7 +112,7 @@ BAS
     jwant="$(printf 'premise true true\ndangling false unknown\nlive true folder hello\nlisted unknown')"
     if [ "$jout" = "$jwant" ]; then
         printf 'PASS a dangling junction does not exist; a live one is its target\n'
-    elif printf '%s\n' "$jout" | grep -qx 'premise true true'; then
+    elif grep -qx 'premise true true' <<<"$jout"; then
         printf 'FAIL links are not followed:\n%s\n' "$jout"
         status=1
     else
@@ -201,8 +201,8 @@ BAS
     if [ "${premise:-0}" -lt 1 ]; then
         printf 'FAIL the folder was not leaky (no Users grant on a plain file), so NOTHING was measured\n'
         status=1
-    elif [ "$(printf '%s\n' "$fa" | wc -l)" -eq 1 ] && printf '%s' "$fa" | grep -qi "\\\\$me:" &&
-         [ "$(printf '%s\n' "$da" | wc -l)" -eq 1 ] && printf '%s' "$da" | grep -qi "\\\\$me:"; then
+    elif [ "$(printf '%s\n' "$fa" | wc -l)" -eq 1 ] && grep -qi "\\\\$me:" <<<"$fa" &&
+         [ "$(printf '%s\n' "$da" | wc -l)" -eq 1 ] && grep -qi "\\\\$me:" <<<"$da"; then
         printf 'PASS temp_file and temp_dir are owner-only even in a folder that grants Users\n'
     else
         printf 'FAIL temp_file/temp_dir are not owner-only:\n  file: %s\n  dir:  %s\n  (gbasic said: %s)\n' \

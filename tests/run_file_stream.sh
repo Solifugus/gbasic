@@ -70,11 +70,11 @@ run_selfchecking tests/file_stream/agreement.bas 12 "agreement over 12 shapes" "
 echo "--- TIER 2: EXITS -- the loop owns the handle, on every way out ---"
 out="$({ GBASIC_PATH=stdlib ./gbasic tests/file_stream/exits.bas "$work/e.txt" 2>&1 </dev/null || true; })"
 for want in "normal end" "break " "break outer" "return " "raise escapes" "nested streams"; do
-    printf '%s' "$out" | grep -q "$want" \
+    grep -q "$want" <<<"$out" \
         && printf 'ok   exit path: %s\n' "$want" \
         || { printf 'FAIL exit path missing: %s\n' "$want"; status=1; }
 done
-printf '%s' "$out" | grep -q "NOT RAISED" && { printf 'FAIL the escaping raise did not raise\n'; status=1; }
+grep -q "NOT RAISED" <<<"$out" && { printf 'FAIL the escaping raise did not raise\n'; status=1; }
 # THROUGH THE SHARED POLICY, not a hand-typed invocation: run_valgrind_policy.sh
 # tripwires a suite that types its own flags, and it caught this suite doing
 # exactly that on its first run. `vg_run` is the ordinary tier and ALREADY

@@ -72,7 +72,7 @@ report optional qt
 # the lists had lost PCRE2, which the build requires, and six optional modules.
 listed="$(deps_rows required optional qt | awk -F'|' '$1 == "pc" { print $2 }')"
 for mod in $(grep -v '^[[:space:]]*#' Makefile | grep -oE 'pkg-config --(exists|libs) [A-Za-z0-9_.+-]+' | awk '{print $3}' | sort -u); do
-    if ! printf '%s\n' "$listed" | grep -qx "$mod"; then
+    if ! grep -qx "$mod" <<<"$listed"; then
         printf '\n  DRIFT: the Makefile probes %s, which tools/deps.list does not list\n' "$mod"
         drift=1
     fi

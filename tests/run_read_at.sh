@@ -255,7 +255,7 @@ else
         strace -f -e trace=openat,fsync -o "$work/st.trace" ./gbasic tests/read_at_chunks_test.bas "$work/st" >/dev/null 2>&1
         synced=$(awk '/openat\(.*O_RDONLY\|O_CLOEXEC\) = [0-9]+$/ { fd = $NF; name = $0; sub(/^[^"]*"/, "", name); sub(/".*/, "", name); last[fd] = name }
                       /fsync\([0-9]+\) += 0/ { match($0, /fsync\([0-9]+/); fd = substr($0, RSTART + 6, RLENGTH - 6); print last[fd] }' "$work/st.trace")
-        if printf '%s\n' "$synced" | grep -qx "$work/st/vault.bin" && printf '%s\n' "$synced" | grep -qx "$work/st"; then
+        if grep -qx "$work/st/vault.bin" <<<"$synced" && grep -qx "$work/st" <<<"$synced"; then
             pass "strace: fsync reached the kernel for the file and for its directory"
         else
             printf '%s\n' "$synced" | head -3

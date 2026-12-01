@@ -34,7 +34,7 @@ trap 'rm -f "$stdout_file" "$stderr_file"' EXIT
 # same shape with gBASIC itself as the child. The cases left run everywhere.
 posix_only=""
 probe_out="$(./gbasic tests/native_platform/nap6_streams.bas 2>&1 || true)"
-if printf '%s' "$probe_out" | grep -q 'not a valid Win32 application'; then
+if grep -q 'not a valid Win32 application' <<<"$probe_out"; then
     posix_only=" nap6_streams nap6_argv nap6_bigstreams nap6_binary nap6_cwd nap6_timeout nap6_which
                  plat_proc_basic plat_proc_exit plat_proc_big plat_proc_stop plat_proc_ignore
                  plat_proc_interleave plat_proc_bytes plat_proc_actor
@@ -232,12 +232,12 @@ fi
 # sharper here: an ignored option there leaves a server on loopback, here it
 # leaves a credential unset.
 env_out="$(GB_INHERITED=1 ./gbasic tests/process/env_options.bas 2>&1)"
-if printf '%s' "$env_out" | grep -q MISMATCH; then
+if grep -q MISMATCH <<<"$env_out"; then
     printf 'FAIL env_options\n'
     printf '%s\n' "$env_out" | grep MISMATCH
     exit 1
 fi
-if ! printf '%s' "$env_out" | grep -qx 'mismatches: 0'; then
+if ! grep -qx 'mismatches: 0' <<<"$env_out"; then
     printf 'FAIL env_options (did not finish)\n'
     printf '%s\n' "$env_out" | tail -3
     exit 1
@@ -257,12 +257,12 @@ printf 'PASS env_options (%s checks: env merged, nothing unsets, unknown options
 # tool launched by a gBASIC program would stop working if it were piped without
 # anyone asking.
 stdin_out="$(./gbasic tests/native_platform/plat_proc_stdin.bas 2>&1 || true)"
-if printf '%s' "$stdin_out" | grep -q MISMATCH; then
+if grep -q MISMATCH <<<"$stdin_out"; then
     printf 'FAIL plat_proc_stdin\n'
     printf '%s\n' "$stdin_out" | grep MISMATCH
     exit 1
 fi
-if ! printf '%s' "$stdin_out" | grep -qx 'mismatches: 0'; then
+if ! grep -qx 'mismatches: 0' <<<"$stdin_out"; then
     printf 'FAIL plat_proc_stdin (did not finish)\n'
     printf '%s\n' "$stdin_out" | tail -3
     exit 1
@@ -288,12 +288,12 @@ printf 'PASS plat_proc_stdin (%s checks: a two-way conversation, and the default
 # and this is the Linux-side counterpart, so the coverage does not depend on a file
 # named for another platform.
 busy_out="$(./gbasic tests/process/wait_timeout_busy_child.bas 2>&1 || true)"
-if printf '%s' "$busy_out" | grep -q MISMATCH; then
+if grep -q MISMATCH <<<"$busy_out"; then
     printf 'FAIL wait_timeout_busy_child\n'
     printf '%s\n' "$busy_out" | grep MISMATCH
     exit 1
 fi
-if ! printf '%s' "$busy_out" | grep -qx 'mismatches: 0'; then
+if ! grep -qx 'mismatches: 0' <<<"$busy_out"; then
     printf 'FAIL wait_timeout_busy_child (did not finish)\n'
     printf '%s\n' "$busy_out" | tail -3
     exit 1
@@ -312,7 +312,7 @@ if [ -z "$shell_pid" ] || [ "$shell_pid" != "$self_pid" ]; then
     printf '%s\n' "$pid_out" | tail -3
     exit 1
 fi
-if ! printf '%s\n' "$pid_out" | grep -qx 'actor differs'; then
+if ! grep -qx 'actor differs' <<<"$pid_out"; then
     printf 'FAIL self_pid (a spawned actor did not answer its own pid)\n'
     printf '%s\n' "$pid_out" | tail -3
     exit 1

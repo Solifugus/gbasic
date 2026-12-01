@@ -77,7 +77,7 @@ build_has() {
     printf '%s\n' "$probe" > "$f"
     out="$(./gbasic "$f" 2>&1)"
     rm -f "$f"
-    if printf '%s' "$out" | grep -qE 'not available in this build|requires OpenSSL|not available on Windows'; then
+    if grep -qE 'not available in this build|requires OpenSSL|not available on Windows' <<<"$out"; then
         return 1
     fi
     return 0

@@ -227,7 +227,7 @@ fi
 # exemption list is the thing that rots.
 while IFS= read -r bullet; do
     [ -n "$bullet" ] || continue
-    printf '%s\n' "$bullet" | grep -qE 'O\(n²\)|O\(n\^2\)|O\(1\)|quadratic|superlinear|linear|amortized|copies' || continue
+    grep -qE 'O\(n²\)|O\(n\^2\)|O\(1\)|quadratic|superlinear|linear|amortized|copies' <<<"$bullet" || continue
     label="COOKBOOK: $(printf '%s' "$bullet" | sed -e 's/^- //' -e 's/\*\*//g' | cut -c1-51)"
     check_citation "$label" "$bullet"
 done <<EOF
@@ -350,7 +350,7 @@ if [ -f "$STATE" ]; then
     for f in stdlib/*.bas; do
         [ -e "$f" ] || continue
         base=$(basename "$f" .bas)
-        if ! printf '%s' "$section" | grep -qF "\`$base\`"; then
+        if ! grep -qF "\`$base\`" <<<"$section"; then
             echo "FAIL roster missing $STATE does not name stdlib/$base.bas -- add it to the toolkit list"
             roster_ok=0; status=1
         fi
@@ -386,7 +386,7 @@ if [ -f README.md ]; then
     for f in stdlib/*.bas; do
         [ -e "$f" ] || continue
         base=$(basename "$f" .bas)
-        if ! printf '%s' "$rsection" | grep -qF "\`$base\`"; then
+        if ! grep -qF "\`$base\`" <<<"$rsection"; then
             echo "FAIL roster missing README.md does not name stdlib/$base.bas in its standard-library section"
             readme_ok=0; status=1
         fi
@@ -450,7 +450,7 @@ if [ -f "$CI" ] && [ -f README.md ]; then
     # this was red-proofed.
     plat=$(grep -m1 -A3 '^\*\*Platform' README.md | tr '\n' ' ')
     for v in $(grep -oE 'ubuntu-[0-9]+\.[0-9]+' "$CI" | sed 's/ubuntu-//' | sort -u); do
-        if ! printf '%s' "$plat" | grep -qF "$v"; then
+        if ! grep -qF "$v" <<<"$plat"; then
             echo "FAIL platform       $CI builds on Ubuntu $v and README.md's platform note does not say so"
             plat_ok=0; status=1
         fi
@@ -471,7 +471,7 @@ if [ -f "$CI" ] && [ -f README.md ]; then
             END { if (has && !soft) print "gating" }
         ' "$CI" | head -1)
         if [ -n "$gating" ] \
-           && printf '%s' "$plat" | grep -qiE "$other.*not|not.*$other"; then
+           && grep -qiE "$other.*not|not.*$other" <<<"$plat"; then
             echo "FAIL platform       $CI has a gating $other runner but README.md says $other is not tested"
             plat_ok=0; status=1
         fi
@@ -597,7 +597,7 @@ if [ -f README.md ]; then
     fi
     for f in docs/*cookbook*.md; do
         [ -e "$f" ] || continue
-        if ! printf '%s' "$bsection" | grep -qF "$(basename "$f")"; then
+        if ! grep -qF "$(basename "$f")" <<<"$bsection"; then
             echo "FAIL cookbook list  README.md cookbook section does not link $f"
             count_ok=0; status=1
         fi
@@ -654,7 +654,7 @@ if [ -f Makefile ] && [ -f README.md ]; then
             *) echo "FAIL dependency     Makefile probes $m and this check has no README spelling for it"
                dep_ok=0; status=1; continue ;;
         esac
-        if ! printf '%s' "$deptable" | grep -qiF "$want"; then
+        if ! grep -qiF "$want" <<<"$deptable"; then
             echo "FAIL dependency     Makefile probes $m and README.md's dependency table does not name $want"
             dep_ok=0; status=1
         fi
@@ -762,11 +762,11 @@ if [ -f "$LIC" ]; then
     lic_listed=$(awk '/^- All [0-9]+ standard libraries/{f=1;next} f&&/^## /{exit} f' "$LIC" \
                  | grep -o '`[a-z_0-9]*`' | tr -d '`' | sort -u)
     for n in $lic_apache; do
-        printf '%s\n' "$lic_listed" | grep -qx "$n" \
+        grep -qx "$n" <<<"$lic_listed" \
             || { echo "FAIL licence list   $LIC does not list \`$n\`, but stdlib/$n.bas declares Apache-2.0"; lic_ok=0; status=1; }
     done
     for n in $lic_listed; do
-        printf '%s\n' "$lic_apache" | grep -qx "$n" \
+        grep -qx "$n" <<<"$lic_apache" \
             || { echo "FAIL licence ghost  $LIC lists \`$n\`, but there is no stdlib/$n.bas declaring Apache-2.0"; lic_ok=0; status=1; }
     done
     grep -qF "all $n_files standard libraries" "$LIC" \
@@ -801,7 +801,7 @@ if [ -f "$DREADME" ]; then
     status_ok=1
     for w in $used; do
         case "$w" in Status|Means) continue ;; esac
-        printf '%s\n' "$legend" | grep -qx "$w" \
+        grep -qx "$w" <<<"$legend" \
             || { echo "FAIL doc status     $DREADME uses status '$w', which its own legend does not define"; status_ok=0; status=1; }
     done
     [ "$status_ok" = "1" ] \
@@ -841,7 +841,7 @@ if [ -f "$ERRDOC" ] && [ -f src/eval.c ]; then
     # ghost warnings, which is a check reporting a defect in itself.
     for c in $(grep -oE '^\| 2[0-9]{3} \|' "$warn_table" | grep -oE '2[0-9]{3}'); do
         [ "$c" = "2100" ] && continue   # explicit warning(...), raised from gBASIC
-        printf '%s\n' "$emitted" | grep -qx "$c" \
+        grep -qx "$c" <<<"$emitted" \
             || { echo "FAIL warning ghost  $ERRDOC lists warning $c, which the runtime does not emit"; codes_ok=0; status=1; }
     done
     [ "$codes_ok" = "1" ] \
@@ -910,9 +910,9 @@ hb_ok=1
 # passes any floor low enough to be safe -- and `merge`, one of the three names
 # this tier was built for, is in the 32 that vanish. So each shape is asserted
 # by a name known to be written that way.
-printf '%s\n' "$hb_names" | grep -qx mod \
+grep -qx mod <<<"$hb_names" \
     || { echo "FAIL has_builtin    \`mod\` is not in the derived list -- the \`- \\\`name(\` bullet shape stopped matching"; hb_ok=0; status=1; }
-printf '%s\n' "$hb_names" | grep -qx merge \
+grep -qx merge <<<"$hb_names" \
     || { echo "FAIL has_builtin    \`merge\` is not in the derived list -- the \`**\\\`name(\` bullet shape stopped matching"; hb_ok=0; status=1; }
 if [ "${hb_count:-0}" -lt 100 ]; then
     echo "FAIL has_builtin    only $hb_count core builtins found in docs/reference.md (117 at 0.3.0) -- the scanner stopped matching, it did not pass"
@@ -978,11 +978,11 @@ elif [ "$(printf '%s\n' "$tk_doc" | grep -c .)" = "0" ]; then
 else
     tk_ok=1
     for k in $tk_src; do
-        printf '%s\n' "$tk_doc" | grep -qx "$k" \
+        grep -qx "$k" <<<"$tk_doc" \
             || { echo "FAIL type kinds    \`type\` can answer \`$k\` and docs/reference.md's TYPEKINDS table does not list it"; tk_ok=0; status=1; }
     done
     for k in $tk_doc; do
-        printf '%s\n' "$tk_src" | grep -qx "$k" \
+        grep -qx "$k" <<<"$tk_src" \
             || { echo "FAIL type kinds    docs/reference.md lists \`$k\` as a \`type\` answer and builtin_type_name never returns it"; tk_ok=0; status=1; }
     done
     if [ "$tk_ok" = "1" ]; then

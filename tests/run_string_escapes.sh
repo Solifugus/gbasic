@@ -53,7 +53,7 @@ echo "--- TIER 1: an unknown escape is kept, warned about, and the program runs 
 run 'print "a\db"
 print len("a\db")'
 [ "$rc" = "0" ] && [ "$out" = "a\\db
-4" ] && printf '%s' "$err" | grep -q 'unknown escape \\d' \
+4" ] && grep -q 'unknown escape \\d' <<<"$err" \
     && ok 'unknown escape kept as two characters, warned, exit 0' \
     || bad 'unknown escape' "rc=$rc out=[$out] err=[$err]"
 
@@ -124,7 +124,7 @@ for pair in 'print "\u{0}"::not allowed in a literal' \
             'print "\u{}"::needs hex digits'; do
     src="${pair%%::*}"; want="${pair##*::}"
     run "$src"
-    if [ "$rc" != "0" ] && printf '%s' "$err" | grep -q "$want"; then
+    if [ "$rc" != "0" ] && grep -q "$want" <<<"$err"; then
         ok "still refused: $src"
     else
         bad "should still be refused: $src" "rc=$rc err=[$err]"
@@ -136,7 +136,7 @@ echo "--- TIER 5: it is a WARNING, not an error, in both renderings ---"
 # as "runtime error" until gb_diag_format was taught to prefer severity over the
 # code's stage word -- which is worse than saying nothing at all.
 run 'print "a\db"'
-printf '%s' "$err" | grep -q '^warning at ' \
+grep -q '^warning at ' <<<"$err" \
     && ok 'the CLI prints it as a warning, not as an error' \
     || bad 'CLI rendering' "err=[$err]"
 printf '%s\n' 'print "a\db"' >"$tmp/p.bas"

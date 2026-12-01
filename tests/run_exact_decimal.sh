@@ -53,7 +53,7 @@ echo "--- TIER semantics ---"
 out="$(timeout -k 5 60 ./gbasic tests/exact_decimal/decimal_test.bas 2>"$tmp/sem.err" </dev/null)"
 printf '%s\n' "$out" | grep '^MISMATCH' | sed 's/^/  /'
 oks="$(printf '%s\n' "$out" | grep -c '^ok ')"
-if printf '%s\n' "$out" | grep -q '^MISMATCH'; then
+if grep -q '^MISMATCH' <<<"$out"; then
     printf 'FAIL semantics\n'; status=1
 elif [ "$oks" -lt 44 ]; then
     printf 'FAIL semantics (only %s checks ran)\n' "$oks"; status=1
@@ -174,7 +174,7 @@ echo "--- TIER warning ---"
 printf 'x = 1.5 * 1000000000000000000\nprint x > 1e18\n' > "$tmp/loud.bas"
 printf 'x = 0.005 * pow(1.005, 12)\ny = 0.123456789 * 0.123456789123\nprint x > 0\n' > "$tmp/quiet.bas"
 loud="$(./gbasic "$tmp/loud.bas" 2>&1)"; quiet="$(./gbasic "$tmp/quiet.bas" 2>&1)"
-if printf '%s' "$loud" | grep -q '\[2112\]' && [ "$quiet" = true ]; then
+if grep -q '\[2112\]' <<<"$loud" && [ "$quiet" = true ]; then
     printf 'PASS warning (1.5 * 10^18 warns 2112; a far fractional loss is silent)\n'
 else
     printf '  loud: %s\n  quiet: %s\n' "$loud" "$quiet"
@@ -189,7 +189,7 @@ if grep -q 'library not loaded: gsql\|no G-SQL' "$tmp/g.err"; then
 else
     printf '%s\n' "$gout" | grep '^MISMATCH' | sed 's/^/  /'
     gok="$(printf '%s\n' "$gout" | grep -c '^ok ')"
-    if printf '%s\n' "$gout" | grep -q '^MISMATCH' || [ "$gok" -lt 18 ] || [ -s "$tmp/g.err" ]; then
+    if grep -q '^MISMATCH' <<<"$gout" || [ "$gok" -lt 18 ] || [ -s "$tmp/g.err" ]; then
         head -5 "$tmp/g.err" | sed 's/^/  /'
         printf 'FAIL gsql (%s checks passed)\n' "$gok"; status=1
     else
@@ -200,7 +200,7 @@ fi
 echo "--- TIER drivers ---"
 printf 'load sqlite\ndb = sqlite.connect("%s/p.db")\nsqlite.exec(db, "create table t (i integer, s text)")\nsqlite.exec(db, "insert into t values (?, ?)", [9007199254740993, string(0.123456789012345678)])\nprint sqlite.query(db, "select cast(i as text) as i from t")[0].i\n' "$tmp" > "$tmp/sq.bas"
 sq="$(timeout 30 ./gbasic "$tmp/sq.bas" 2>&1)"
-if printf '%s' "$sq" | grep -q 'library not loaded\|not available'; then
+if grep -q 'library not loaded\|not available' <<<"$sq"; then
     printf 'SKIP drivers sqlite (no sqlite in this build)\n'
 elif [ "$sq" = 9007199254740993 ]; then
     printf 'PASS drivers sqlite (2^53 + 1 bound as an integer, read back by SQLite as text: %s)\n' "$sq"

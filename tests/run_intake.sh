@@ -199,12 +199,12 @@ program main(args)
 end program
 BAS
 out=$(./gbasic "$work/stable.bas" "$d")
-if printf '%s\n' "$out" | grep -qx 'ready old.csv'; then
+if grep -qx 'ready old.csv' <<<"$out"; then
     pass "a file older than the window is ready"
 else
     printf '%s\n' "$out"; fail "a backdated file was not ready"
 fi
-if printf '%s\n' "$out" | grep -qx 'ready new.csv'; then
+if grep -qx 'ready new.csv' <<<"$out"; then
     printf '%s\n' "$out"; fail "a file written a moment ago was taken as settled"
 else
     pass "CONTROL: one written a moment ago is not"
@@ -234,9 +234,9 @@ out=$(./gbasic "$work/scan.bas" "$d" led content renamed 2>&1); rc=$?
 set -e
 if [ "$rc" != "0" ]; then
     printf '%s\n' "$out"; fail "the scan died on a dangling entry (exit $rc)"
-elif ! printf '%s\n' "$out" | grep -q "vanished during the scan"; then
+elif ! grep -q "vanished during the scan" <<<"$out"; then
     printf '%s\n' "$out"; fail "it was skipped in SILENCE -- a withdrawn file must be reported"
-elif ! printf '%s\n' "$out" | grep -qx "took 1"; then
+elif ! grep -qx "took 1" <<<"$out"; then
     printf '%s\n' "$out"; fail "the scan did not continue to the file beside it"
 else
     pass "it warns, skips, and still takes the file beside it"
@@ -260,7 +260,7 @@ program main(args)
 end program
 BAS
 pout=$(./gbasic "$work/premise.bas" "$d")
-if printf '%s\n' "$pout" | grep -q "listing reports it" && printf '%s\n' "$pout" | grep -qx "exists says: false"; then
+if grep -q "listing reports it" <<<"$pout" && grep -qx "exists says: false" <<<"$pout"; then
     pass "PREMISE: the listing reports it and exists() denies it"
 else
     printf '%s\n' "$pout"; fail "the premise this tier rests on does not hold"
@@ -325,7 +325,7 @@ BAS
     set -e
     if [ "$arc" != "0" ]; then
         printf '%s\n' "$aout"; fail "the ledger could not be opened after the kill (exit $arc)"
-    elif printf '%s\n' "$aout" | grep -qx "recorded 3" && printf '%s\n' "$aout" | grep -qx "remaining 3"; then
+    elif grep -qx "recorded 3" <<<"$aout" && grep -qx "remaining 3" <<<"$aout"; then
         pass "exactly the 3 that completed survived, and the other 3 are still to do"
     else
         printf '%s\n' "$aout"
@@ -448,9 +448,9 @@ program main(args)
 end program
 BAS
 oout=$(./gbasic "$work/ordering.bas" "$d" 2>&1 || true)
-if ! printf '%s\n' "$oout" | grep -qx "took 3"; then
+if ! grep -qx "took 3" <<<"$oout"; then
     printf '%s\n' "$oout"; fail "the ordering tier did not get as far as taking its files"
-elif ! printf '%s\n' "$oout" | grep -qx "close raised"; then
+elif ! grep -qx "close raised" <<<"$oout"; then
     printf '%s\n' "$oout"; fail "close did not fail, so this tier measured nothing"
 elif [ -f "$d/led.json.journal" ] && [ "$(wc -l < "$d/led.json.journal")" = "3" ]; then
     pass "the write failed and all 3 entries are still in the journal"
@@ -486,12 +486,12 @@ end program
 BAS
 mkdir -p "$d/adirectory"
 dout=$(./gbasic "$work/dirread.bas" "$d/adirectory" 2>&1 || true)
-if printf '%s\n' "$dout" | grep -q "read refused.*Is a directory"; then
+if grep -q "read refused.*Is a directory" <<<"$dout"; then
     pass "read names it rather than aborting the process"
 else
     printf '%s\n' "$dout"; fail "read on a directory did not refuse by name"
 fi
-if printf '%s\n' "$dout" | grep -qx "read_status: corrupt"; then
+if grep -qx "read_status: corrupt" <<<"$dout"; then
     pass "persist.read_status keeps its promise and reports it as a value"
 else
     printf '%s\n' "$dout"; fail "persist.read_status did not report an unreadable store as a value"
@@ -499,7 +499,7 @@ fi
 # THE CONTROL: an ordinary file still reads, so neither fix is "refuse things".
 printf 'hello\n' > "$d/ordinary.txt"
 cout2=$(./gbasic "$work/dirread.bas" "$d/ordinary.txt" 2>&1 || true)
-if printf '%s\n' "$cout2" | grep -q "read ANSWERED 6 bytes"; then
+if grep -q "read ANSWERED 6 bytes" <<<"$cout2"; then
     pass "CONTROL: an ordinary file still reads, and its status is still reported"
 else
     printf '%s\n' "$cout2"; fail "an ordinary file stopped reading"
@@ -772,7 +772,7 @@ if [ "$dout" != "purged 4" ]; then
     printf '%s\n' "$dout"; fail "the purge did not run ($dout)"
 elif [ "$(ls -1 "$d/arch" 2>/dev/null | wc -l)" != "0" ]; then
     ls -la "$d/arch"; fail "the archived files were not deleted"
-elif printf '%s\n' "$aout" | grep -qx "entries 4 marked 4" && printf '%s\n' "$aout" | grep -qx "due again 0"; then
+elif grep -qx "entries 4 marked 4" <<<"$aout" && grep -qx "due again 0" <<<"$aout"; then
     pass "all 4 purges survived a ledger the caller dropped, and none is due again"
 else
     printf '%s\n' "$aout"

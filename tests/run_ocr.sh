@@ -37,11 +37,11 @@ fi
 
 printf 'TIER semantics\n'
 out="$(timeout 600 ./gbasic tests/ocr/ocr_test.bas 2>&1)"
-if printf '%s' "$out" | grep -q '^SKIP'; then
+if grep -q '^SKIP' <<<"$out"; then
     printf '  %s\n' "$(printf '%s' "$out" | grep '^SKIP')"
     exit 0
 fi
-if printf '%s' "$out" | grep -q '^mismatches: 0$'; then
+if grep -q '^mismatches: 0$' <<<"$out"; then
     n="$(printf '%s' "$out" | sed -n 's/^checks: //p')"
     printf '  ok   %s checks, 0 mismatches\n' "$n"
     [ "${n:-0}" -ge 15 ] || { printf '  FAIL too few checks ran (%s)\n' "$n"; status=1; }
@@ -60,14 +60,14 @@ printf 'TIER grid\n'
 # a space (G52), grid_lines names each word's index, and a refusal measured on
 # the page itself, drift across the words against the line pitch (G53).
 gout="$(timeout 120 ./gbasic tests/ocr/grid_test.bas 2>&1)"
-if printf '%s' "$gout" | grep -q '^mismatches: 0$'; then
+if grep -q '^mismatches: 0$' <<<"$gout"; then
     printf '  ok   %s checks, 0 mismatches\n' "$(printf '%s' "$gout" | sed -n 's/^checks: //p')"
 else
     printf '  FAIL grid_test\n'; printf '%s\n' "$gout" | grep -E '^MISMATCH|error' | head -5; status=1
 fi
 
 printf 'TIER seam\n'
-if printf '%s' "$out" | grep -q '^ok   ari_discover finds the detail family of the two well-read rows'; then
+if grep -q '^ok   ari_discover finds the detail family of the two well-read rows' <<<"$out"; then
     printf '  ok   a page that began as a PNG profiles as a report\n'
 else
     printf '  FAIL the OCR -> ari_discover seam did not hold\n'
@@ -81,7 +81,7 @@ fi
 # pages from 3 to 117 high-confidence words.
 printf 'TIER languages\n'
 langs="$(tesseract --list-langs 2>&1 | tail -n +2 | tr '\n' ' ')"
-if printf '%s' "$langs" | grep -qw eng; then
+if grep -qw eng <<<"$langs"; then
     printf '  ok   eng is installed (%s)\n' "$(printf '%s' "$langs" | tr -s ' ')"
 else
     printf '  FAIL no eng traineddata; every page would read as plausible nonsense\n'

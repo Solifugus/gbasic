@@ -93,7 +93,7 @@ if [ -z "$body" ]; then
 else
     banned=""
     for name in "now(" "epoch(" "sleep(" "read(" "write(" "random_bytes(" "webclient." "http." "pg." "sqlite."; do
-        if printf '%s' "$body" | grep -q -- "$name"; then
+        if grep -q -- "$name" <<<"$body"; then
             banned="$banned $name"
         fi
     done
