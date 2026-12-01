@@ -1,7 +1,7 @@
 # SOAP client (`stdlib/soap.bas`)
 
 Status: **increment 1 built 2026-11-29**, **increment 2 (the WSDL) built
-2026-11-30** (tests/run_soap.sh). Increment 3 (WS-Security) is a proposal.
+2026-11-30** (tests/run_soap.sh). Increment 3 (WS-Security) designed 2026-11-30, being built.
 
 Matthew, 2026-11-29: a SOAP client for outside vendors, or vendors'
 applications run inside an organization; **no SOAP server** (a gBASIC program
@@ -214,9 +214,80 @@ unsupported construct refused by its name and place, a value of the wrong
 type refused before anything is sent (the service records it sent nothing),
 an answer of the wrong type raised (`/raw`).
 
-## 3. Increment 3 (proposal): WS-Security
+## 3. Increment 3: WS-Security (design 2026-11-30, being built)
 
-UsernameToken (text and digest) and a Timestamp first; then signed messages
-(XML-DSig over exclusive c14n, which `xml.canonicalize` already does for SAML,
-`x509_parse` for the certificate), held to python3-xmlsec. MTOM attachments
-when a vendor needs them.
+Matthew 2026-11-30: go ahead. OASIS Web Services Security 1.0 (and 1.1's
+token profiles), the header vendors still ask for: a username and password, a
+timestamp, a request signed with a certificate, an answer whose signature is
+checked. Encryption (`xenc`) is not built: refused by name when an answer
+carries it. MTOM stays for when a vendor needs it.
+
+```basic
+svc = soap.service(wsdl, { security: {
+    username: "acme", password: secret, password_type: "digest",
+    timestamp: 300,
+    sign: { key: rsa_from_pem(read({file}"client.key")), certificate: read({file}"client.pem") },
+    verify: read({file}"vendor.pem") } })
+```
+
+### 3.1 The option
+
+`security` on `soap.client` and `soap.service` (and so on every call), a
+record, any field may be left out; an unknown field is refused by name:
+
+- **`username`, `password`, `password_type`** (`"text"`, the default, or
+  `"digest"`): a `wsse:UsernameToken` (UsernameToken Profile 1.0). Digest is
+  `Base64(SHA-1(nonce + created + password))` with a fresh 16-byte nonce
+  (`random_bytes`) and `wsu:Created`, so the password never crosses the wire;
+  text sends it (over TLS, the profile's own advice). A password without a
+  username is refused, and the other way round.
+- **`timestamp`**: seconds the message is good for: a `wsu:Timestamp` with
+  `Created` (now, UTC, whole seconds) and `Expires`. Signing adds one of 300
+  seconds when none is asked for, since a signature without a time can be
+  replayed for ever.
+- **`sign`**: `{ key, certificate, digest }`: `key` an RSA private key as
+  `rsa_from_pem` reads it (or its PEM text), `certificate` the matching X.509
+  certificate as PEM text or DER (checked against the key: a pair that does
+  not belong together is refused before anything is sent), `digest`
+  `"sha256"` (the default) or `"sha512"`. SHA-1 is refused for signing, as
+  `rsa_sign` refuses it. The request carries the certificate as a
+  `wsse:BinarySecurityToken` (X.509v3, Base64 DER), and a `ds:Signature`
+  over the Body and the Timestamp, each found by its `wsu:Id`, each with
+  Exclusive C14N 1.0, the `SignedInfo` canonicalized the same way and signed
+  RSA-SHA256 (or -512), its `KeyInfo` a `SecurityTokenReference` to the token.
+- **`verify`**: the service's certificate (PEM or DER), pinned: an answer
+  must carry a `ds:Signature` in its `wsse:Security` whose `SignedInfo`
+  verifies with that certificate's key (RSA with SHA-1, -256 or -512: old
+  services sign with SHA-1, and checking one is not making one), whose every
+  reference's digest is the canonical element's, and whose references include
+  the Body the answer is read from (a signature over something else is how
+  XML signature wrapping works, so a signed Timestamp beside an unsigned Body
+  is refused). A Timestamp, signed or not, whose `Expires` has passed is
+  refused. An answer with no signature, an `xenc:EncryptedData`, or a
+  certificate in the answer other than the pinned one (when it carries one)
+  is refused by name. A Fault is raised as a fault before any of this (a
+  vendor's error page is rarely signed).
+
+The `wsse:Security` header carries `mustUnderstand` ("1" in 1.1, "true" in
+1.2), in the order Timestamp, BinarySecurityToken, UsernameToken,
+Signature, which is the order a receiver processes them in (WSS 1.0 §5:
+"prepending"; the signature last so the token it names comes first).
+
+### 3.2 How it is tested
+
+- **UsernameToken**: the header zeep makes (`zeep.wsse.UsernameToken`, text
+  and digest) for the same username, password, nonce and created, compared
+  after Exclusive C14N with ours (a hook fixes the nonce and the time, for
+  the test alone); and the digest of a recorded request recomputed in Python
+  from the profile's formula.
+- **Signing**: every recorded signed request verified by **python3-xmlsec**
+  (xmlsec1, not ours) with the certificate, both references and the
+  SignedInfo; controls: a byte of the Body changed, the Timestamp changed, the
+  signature from another key, each refused by xmlsec.
+- **Verifying**: answers signed by python3-xmlsec in the test service, read;
+  and refused: a Body changed after signing, a signature over the Timestamp
+  alone, a wrapped Body (the signed one moved into the header, another in
+  its place), an expired Timestamp, no signature, another certificate,
+  EncryptedData.
+- Certificates and keys made per run by openssl.
+
