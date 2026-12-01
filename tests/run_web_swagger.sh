@@ -22,6 +22,7 @@
 #             and the summaries; then the branded server's page, which must
 #             draw its own one route and none of billing's (so the DOM is
 #             Swagger's reading of the document, not something fixed)
+# GATE-LANE: exclusive -- the installed tier puts a whole stdlib under /tmp, and a probe in /tmp that loads a library finds it BELOW itself and warns (2103): in lane 1 of 2026-12-01 run_soap skipped as "soap does not load in this build" beside such a copy
 . "$(dirname "$0")/portable.sh"
 set -euo pipefail
 cd "$(dirname "$0")/.."
