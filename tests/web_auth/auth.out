@@ -3,6 +3,7 @@
 401 [Bearer realm="books"] {"type":"about:blank","title":"Unauthorized","status":401,"detail":"this needs a login","code":"UNAUTHORIZED"}
 200 you are ann, a clerk
 401 [Bearer realm="books"] {"type":"about:blank","title":"Unauthorized","status":401,"detail":"this needs a login","code":"UNAUTHORIZED"}
+401 [Bearer realm="books"] {"type":"about:blank","title":"Unauthorized","status":401,"detail":"this needs a login","code":"UNAUTHORIZED"}
 400 {"type":"about:blank","title":"Bad Request","status":400,"detail":"the body is not JSON","field":"body","code":"INVALID_FIELD"}
 200 7
 200 42

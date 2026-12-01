@@ -22,6 +22,9 @@ function who_is(req)
     if h.authorization = "Bearer text" then
         return "ann"
     end if
+    if h.authorization = "Bearer revoked" then
+        return false
+    end if
     return nothing
 end function
 
@@ -99,6 +102,8 @@ program main( args )
     ask("GET", "/me", "", "")
     ask("GET", "/me", "wrong", "")
     ask("GET", "/me", "ann-token", "")
+    ' false is a refusal, as nothing and unknown are
+    ask("GET", "/me", "revoked", "")
     ' a stranger is told 401, never how the body would have been read
     ask("POST", "/invoices", "", "not json")
     ask("POST", "/invoices", "ann-token", "not json")
