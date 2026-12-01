@@ -1510,13 +1510,31 @@ typedef struct {
 } XmlIdFind;
 
 static void xml_find_id(xmlNodePtr n, XmlIdFind *f) {
+    /* "{namespace}local" names an attribute in a namespace, as WS-Security's
+       wsu:Id is (2026-11-30); a bare name an unprefixed one, as SAML's ID is */
+    const char *local = f->attr;
+    size_t ns_len = 0;
+    if (f->attr[0] == '{') {
+        const char *close = strchr(f->attr, '}');
+        if (close) {
+            ns_len = (size_t)(close - f->attr - 1);
+            local = close + 1;
+        }
+    }
     for (; n; n = n->next) {
         if (n->type != XML_ELEMENT_NODE) {
             continue;
         }
         for (xmlAttrPtr a = n->properties; a; a = a->next) {
-            /* an unprefixed attribute, as SAML's ID is */
-            if (a->ns || strcmp((const char *)a->name, f->attr) != 0) {
+            if (strcmp((const char *)a->name, local) != 0) {
+                continue;
+            }
+            if (f->attr[0] == '{') {
+                const char *href = a->ns && a->ns->href ? (const char *)a->ns->href : NULL;
+                if (!href || strlen(href) != ns_len || strncmp(href, f->attr + 1, ns_len) != 0) {
+                    continue;
+                }
+            } else if (a->ns) {
                 continue;
             }
             xmlChar *v = xmlNodeListGetString(n->doc, a->children, 1);

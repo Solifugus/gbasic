@@ -79,6 +79,12 @@ check("a signature further down is not the enveloped one", xml.canonicalize(deep
 other = "<a ID=\"x\"><Signature/><b/></a>"
 check("a Signature in no namespace is not XML-DSig's", xml.canonicalize(other, { id: "x", exclude_signature: true }), "<a ID=\"x\"><Signature></Signature><b></b></a>")
 check("id_attribute", xml.canonicalize("<r><e AssertionID=\"q\"/><e ID=\"q\" n=\"2\"/></r>", { id: "q", id_attribute: "AssertionID" }), "<e AssertionID=\"q\"></e>")
+' a namespaced id (WS-Security's wsu:Id): the declaration first, then the
+' attributes, the one in no namespace before the one in urn:u (C14N 1.0 §2.2)
+ns_doc = "<r xmlns:u=\"urn:u\" xmlns:v=\"urn:v\"><e Id=\"q\" n=\"0\"/><e v:Id=\"q\" n=\"1\"/><e u:Id=\"q\" n=\"2\"/></r>"
+check("id_attribute in a namespace", xml.canonicalize(ns_doc, { id: "q", id_attribute: "{urn:u}Id" }), "<e xmlns:u=\"urn:u\" n=\"2\" u:Id=\"q\"></e>")
+check("the same local name in another namespace", xml.canonicalize(ns_doc, { id: "q", id_attribute: "{urn:v}Id" }), "<e xmlns:v=\"urn:v\" n=\"1\" v:Id=\"q\"></e>")
+check("a bare name is the unprefixed one only", xml.canonicalize(ns_doc, { id: "q", id_attribute: "Id" }), "<e Id=\"q\" n=\"0\"></e>")
 
 ' --- refusals ------------------------------------------------------------
 check("an ID held twice", refusal("<r><e ID=\"s\"/><f ID=\"s\"/></r>", { id: "s" }), "xml.canonicalize: 2 elements have ID=\"s\", and a signed ID must be one element's (two is how a signature is wrapped round other content)")

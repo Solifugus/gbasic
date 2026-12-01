@@ -5757,7 +5757,9 @@ form there. A method on a missed find (`unknown`) is refused saying so.
   **source text**, never a tree from `xml.parse`, which has already dropped
   comments and merged CDATA. Options:
   - `id` — the element whose `ID` attribute (or the unprefixed attribute
-    `id_attribute` names, such as `AssertionID`) is this value.
+    `id_attribute` names, such as `AssertionID`) is this value. An attribute
+    in a namespace is named `{namespace}local` *(2026-11-30)*, as
+    WS-Security's `wsu:Id` is (`{http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd}Id`).
   - `element`, `namespace` — the element of that local name (in that
     namespace URI), inside the `id` element when both are given: how a
     signature's `ds:SignedInfo`, which has no ID, is reached.
