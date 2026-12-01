@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<!-- refused by soap.service (tests/soap/wsdl_test.bas): a SOAP-encoded body -->
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+    xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:r" targetNamespace="urn:r">
+  <types>
+    <xs:schema targetNamespace="urn:r" elementFormDefault="qualified">
+      <xs:element name="op"><xs:complexType><xs:sequence><xs:element name="a" type="xs:string"/></xs:sequence></xs:complexType></xs:element>
+      <xs:element name="opResponse"><xs:complexType><xs:sequence><xs:element name="b" type="xs:string"/></xs:sequence></xs:complexType></xs:element>
+      
+    </xs:schema>
+  </types>
+  <message name="in"><part name="p" element="tns:op"/></message>
+  <message name="out"><part name="p" element="tns:opResponse"/></message>
+  <portType name="PT"><operation name="op"><input message="tns:in"/><output message="tns:out"/></operation></portType>
+  <binding name="B" type="tns:PT">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="op"><soap:operation soapAction="op"/>
+      <input><soap:body use="encoded"/></input><output><soap:body use="encoded"/></output></operation>
+  </binding>
+  <service name="S"><port name="P" binding="tns:B"><soap:address location="http://127.0.0.1:1/r"/></port></service>
+</definitions>

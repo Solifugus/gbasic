@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A WSDL as JAX-WS publishes one (tests/run_soap.sh tier wsdl): its
+     schema imported from java.xsd, which is UNQUALIFIED (children in no
+     namespace, JAX-WS's default), and the constructs vendors' schemas use:
+     choice, attributes and attribute groups, simpleContent, a group ref, an
+     element ref, any, an extension, a list type, an anonymous type. -->
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"
+    xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+    xmlns:tns="http://payments.vendor.example/"
+    targetNamespace="http://payments.vendor.example/" name="PaymentService">
+  <types>
+    <xsd:schema>
+      <xsd:import namespace="http://payments.vendor.example/" schemaLocation="java.xsd"/>
+    </xsd:schema>
+  </types>
+  <message name="submitPayment">
+    <part name="parameters" element="tns:submitPayment"/>
+  </message>
+  <message name="submitPaymentResponse">
+    <part name="parameters" element="tns:submitPaymentResponse"/>
+  </message>
+  <portType name="Payments">
+    <operation name="submitPayment">
+      <input message="tns:submitPayment"/>
+      <output message="tns:submitPaymentResponse"/>
+    </operation>
+  </portType>
+  <binding name="PaymentsPortBinding" type="tns:Payments">
+    <soap:binding transport="http://schemas.xmlsoap.org/soap/http" style="document"/>
+    <operation name="submitPayment">
+      <soap:operation soapAction=""/>
+      <input><soap:body use="literal"/></input>
+      <output><soap:body use="literal"/></output>
+    </operation>
+  </binding>
+  <service name="PaymentService">
+    <port name="PaymentsPort" binding="tns:PaymentsPortBinding">
+      <soap:address location="http://vendor.example/payments"/>
+    </port>
+  </service>
+</definitions>

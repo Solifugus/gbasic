@@ -1,5 +1,5 @@
 #!/bin/bash
-# The soap client (stdlib/soap.bas, docs/soap_design.md), increment 1: SOAP
+# The soap client (stdlib/soap.bas, docs/soap_design.md), increments 1-2: SOAP
 # 1.1 and 1.2 envelopes posted to a service, the Body's first element back, a
 # Fault raised with its parts. No SOAP server: a gBASIC program serves REST.
 #
@@ -21,6 +21,14 @@
 #             not what was asked, and the refusals
 #   zeep      the same calls made by zeep, an independent client, from the
 #             services' WSDL: every answer must be zeep's
+#   wsdl      increment 2 (§2): soap.service's reading of six WSDLs (spyne's
+#             1.1 and 1.2 by URL; .NET's, its schemas imported three deep,
+#             each port, from a file and by URL; Java's, unqualified, with
+#             choice, attributes, simpleContent, group and element refs,
+#             any, an extension, a list) held line for line to zeep's
+#             (tests/soap/wsdl_oracle.py); then by hand what zeep cannot
+#             judge (enumerations), the port options, imports from text,
+#             and every refusal by its words
 #   valgrind  the fixture, no invalid access, no definite leak
 # Skips without python3's spyne or zeep, or a build without libxml2 or
 # libcurl (xml and webclient, which soap loads).
@@ -92,6 +100,43 @@ if timeout -k 5 120 python3 -I tests/soap/zeep_oracle.py "$port" "$work/out" >"$
 else
     head -12 "$work/zeep"
     fail "zeep"
+fi
+
+printf 'TIER wsdl: soap.service reads a WSDL as zeep does\n'
+# Each WSDL described by soap.describe and by tests/soap/wsdl_oracle.py
+# (zeep's reading, never ours), compared line for line. zeep does not read an
+# enumeration's values, so they are taken off both sides here and held by
+# hand in tests/soap/wsdl_test.bas.
+wsdls=(
+    "http://127.0.0.1:$port/soap11?wsdl -"
+    "http://127.0.0.1:$port/soap12?wsdl -"
+    "tests/soap/wsdl/dotnet.wsdl BasicHttpBinding_ICustomerService"
+    "tests/soap/wsdl/dotnet.wsdl WSHttpBinding_ICustomerService"
+    "http://127.0.0.1:$port/files/dotnet.wsdl BasicHttpBinding_ICustomerService"
+    "tests/soap/wsdl/java.wsdl -"
+)
+for w in "${wsdls[@]}"; do
+    set -- $w
+    pname=""
+    [ "$2" != - ] && pname=$2
+    timeout -k 5 60 python3 -I tests/soap/wsdl_oracle.py "$1" $pname >"$work/wz" 2>&1
+    timeout -k 5 60 ./gbasic tests/soap/describe.bas "$1" "$2" >"$work/wg" 2>&1
+    n=$(wc -l <"$work/wg")
+    if [ "$n" -lt 20 ]; then
+        head -5 "$work/wg"
+        fail "wsdl $1 $2: only $n lines described"
+    elif diff <(sed 's/ ([^)]*|[^)]*)//' "$work/wz") <(sed 's/ ([^)]*|[^)]*)//' "$work/wg") >"$work/wd"; then
+        pass "wsdl $1 $2: $n lines, as zeep reads it"
+    else
+        head -12 "$work/wd"
+        fail "wsdl $1 $2: not as zeep reads it"
+    fi
+done
+timeout -k 5 120 ./gbasic tests/soap/wsdl_test.bas "$port" >"$work/wout" 2>"$work/werr"
+verdict "wsdl by hand (enumerations, ports, imports, refusals)" "$work/wout" 22
+if [ -s "$work/werr" ]; then
+    head -5 "$work/werr"
+    fail "wsdl: the fixture wrote to stderr"
 fi
 
 printf 'TIER valgrind: the fixture\n'

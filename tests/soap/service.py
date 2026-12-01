@@ -22,7 +22,50 @@ class Quote(ComplexModel):
     price = SDecimal
     tags = Array(Unicode)
 
+# THE TYPED OPERATIONS (increment 2, the WSDL): every built-in type a WSDL
+# commonly names, an enumeration, a nested and a repeated complex type, a
+# required child, and an extension (complexContent), each echoed back so a
+# value goes out by its type and comes back by it.
+from spyne import (Integer32, Integer64, UnsignedInteger32, Double, Float, Boolean, Date, DateTime,
+                   Time, Duration, ByteArray)
+
+Color = Unicode(values=["red", "green", "blue"], type_name="Color")
+
+class Item(ComplexModel):
+    __namespace__ = TNS
+    sku = Unicode(min_occurs=1, nillable=False)
+    qty = Integer32
+    price = SDecimal
+
+class Order(ComplexModel):
+    __namespace__ = TNS
+    id = Integer64
+    count = UnsignedInteger32
+    placed = DateTime
+    due = Date
+    at = Time
+    wait = Duration
+    rush = Boolean
+    weight = Double
+    ratio = Float
+    color = Color
+    blob = ByteArray
+    note = Unicode
+    items = Array(Item)
+
+class SpecialOrder(Order):
+    __namespace__ = TNS
+    reason = Unicode
+
 class Svc(ServiceBase):
+    @rpc(Order, _returns=Order)
+    def order(ctx, o):
+        return o
+
+    @rpc(SpecialOrder, _returns=SpecialOrder)
+    def special(ctx, o):
+        return o
+
     @rpc(Unicode, _returns=Unicode)
     def echo(ctx, s):
         return s
@@ -78,6 +121,17 @@ def main():
             status, ctype, text = CANNED[case]
             start(f"{status} X", [("Content-Type", ctype)])
             return [text.encode("utf-8")]
+        if path.startswith("/files/"):
+            # the WSDL fixtures served by URL, so their relative imports are
+            # resolved against a URL as a vendor's are
+            name = os.path.basename(path)
+            full = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wsdl", name)
+            if not os.path.isfile(full):
+                start("404 Not Found", [("Content-Type", "text/plain")])
+                return [b"no such file"]
+            start("200 OK", [("Content-Type", "text/xml")])
+            with open(full, "rb") as f:
+                return [f.read()]
         a = apps.get(path)
         if not a:
             start("404 Not Found", [("Content-Type", "text/plain")])

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xs:schema elementFormDefault="qualified" targetNamespace="http://schemas.datacontract.org/2004/07/Vendor.Contracts"
+    xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns:tns="http://schemas.datacontract.org/2004/07/Vendor.Contracts"
+    xmlns:q2="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+  <xs:import schemaLocation="dotnet2.xsd" namespace="http://schemas.microsoft.com/2003/10/Serialization/Arrays"/>
+  <xs:complexType name="Customer">
+    <xs:sequence>
+      <xs:element minOccurs="0" name="Balance" type="xs:decimal"/>
+      <xs:element minOccurs="0" name="Created" type="xs:dateTime"/>
+      <xs:element minOccurs="0" name="Id" type="xs:int"/>
+      <xs:element minOccurs="0" name="Name" nillable="true" type="xs:string"/>
+      <xs:element minOccurs="0" name="Orders" nillable="true" type="tns:ArrayOfOrder"/>
+      <xs:element minOccurs="0" name="Referrer" nillable="true" type="tns:Customer"/>
+      <xs:element minOccurs="0" name="Status" type="tns:Status"/>
+      <xs:element minOccurs="0" name="Tags" nillable="true" type="q2:ArrayOfstring"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:element name="Customer" nillable="true" type="tns:Customer"/>
+  <xs:complexType name="ArrayOfOrder">
+    <xs:sequence>
+      <xs:element minOccurs="0" maxOccurs="unbounded" name="Order" nillable="true" type="tns:Order"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Order">
+    <xs:sequence>
+      <xs:element minOccurs="0" name="Number" type="xs:long"/>
+      <xs:element minOccurs="0" name="Placed" type="xs:dateTime"/>
+      <xs:element minOccurs="0" name="Total" type="xs:decimal"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="ArrayOfCustomer">
+    <xs:sequence>
+      <xs:element minOccurs="0" maxOccurs="unbounded" name="Customer" nillable="true" type="tns:Customer"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:simpleType name="Status">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Active"/>
+      <xs:enumeration value="Suspended"/>
+      <xs:enumeration value="Closed"/>
+    </xs:restriction>
+  </xs:simpleType>
+</xs:schema>

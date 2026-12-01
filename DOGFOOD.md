@@ -14555,3 +14555,27 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
 - **Suggestion:** at a `:` inside an index's brackets, say "gBASIC has no
   `[a:b]`; write `slice(xs, a, count)`" (and a `fix` for --check where the
   bounds are literals: count = b - a). Not built; for Matthew's order.
+
+## 2026-11-30 — CC — while: SOAP increment 2's types (stdlib/soap.bas)
+- **Type:** surprise (a message naming the wrong cause)
+- **Severity:** medium
+- **What:** `{datetime}"2027-01-02T03:04:05.250Z"` (and `{time}"03:04:05.5"`)
+  raises "datetime modifier expects an ISO-like date-time string". It IS
+  ISO 8601; what is refused is the fraction of a second, since gBASIC's time
+  stops at seconds on purpose. Every .NET service writes seven fraction
+  digits, so this is the ordinary input from outside. `{date}"2027-01-02Z"`
+  (XML Schema's date with a zone) is refused with the same kind of words.
+- **Workaround:** soap.bas cuts the fraction (and a date's zone) itself
+  before converting, and says once that it did.
+- **Suggestion:** the message names the fraction ("gBASIC's times stop at
+  whole seconds; this one has .250") and the way to drop it.
+
+## 2026-11-30 — CC — while: SOAP increment 2's types (stdlib/soap.bas)
+- **Type:** gap
+- **Severity:** low
+- **What:** there is no way to read an ISO 8601 duration (`P1DT2H`,
+  `PT90M`, `-PT5S`): `{duration}` reads only gBASIC's own words ("1 day 2
+  hours"), and XML Schema, JSON APIs and iCalendar all write ISO's.
+- **Workaround:** soap.bas converts `PnYnMnDTnHnMnS` to the words and back.
+- **Suggestion:** `{duration}` also reads ISO 8601's form, which cannot be
+  mistaken for the words (it starts with P or -P).

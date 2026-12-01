@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A WSDL as WCF publishes one (tests/run_soap.sh tier wsdl): the
+     operations' elements in tempuri.org, imported by schemaLocation from
+     dotnet0.xsd, which imports the data contracts (dotnet1.xsd) and the
+     serialization arrays (dotnet2.xsd); a SOAP 1.1 and a SOAP 1.2 port. -->
+<wsdl:definitions name="CustomerService" targetNamespace="http://tempuri.org/"
+    xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+    xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+    xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+    xmlns:tns="http://tempuri.org/">
+  <wsdl:types>
+    <xsd:schema targetNamespace="http://tempuri.org/Imports">
+      <xsd:import schemaLocation="dotnet0.xsd" namespace="http://tempuri.org/"/>
+    </xsd:schema>
+  </wsdl:types>
+  <wsdl:message name="ICustomerService_GetCustomer_InputMessage">
+    <wsdl:part name="parameters" element="tns:GetCustomer"/>
+  </wsdl:message>
+  <wsdl:message name="ICustomerService_GetCustomer_OutputMessage">
+    <wsdl:part name="parameters" element="tns:GetCustomerResponse"/>
+  </wsdl:message>
+  <wsdl:message name="ICustomerService_FindByStatus_InputMessage">
+    <wsdl:part name="parameters" element="tns:FindByStatus"/>
+  </wsdl:message>
+  <wsdl:message name="ICustomerService_FindByStatus_OutputMessage">
+    <wsdl:part name="parameters" element="tns:FindByStatusResponse"/>
+  </wsdl:message>
+  <wsdl:portType name="ICustomerService">
+    <wsdl:operation name="GetCustomer">
+      <wsdl:input wsaw:Action="http://tempuri.org/ICustomerService/GetCustomer" message="tns:ICustomerService_GetCustomer_InputMessage" xmlns:wsaw="http://www.w3.org/2006/05/addressing/wsdl"/>
+      <wsdl:output message="tns:ICustomerService_GetCustomer_OutputMessage"/>
+    </wsdl:operation>
+    <wsdl:operation name="FindByStatus">
+      <wsdl:input message="tns:ICustomerService_FindByStatus_InputMessage"/>
+      <wsdl:output message="tns:ICustomerService_FindByStatus_OutputMessage"/>
+    </wsdl:operation>
+  </wsdl:portType>
+  <wsdl:binding name="BasicHttpBinding_ICustomerService" type="tns:ICustomerService">
+    <soap:binding transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="GetCustomer">
+      <soap:operation soapAction="http://tempuri.org/ICustomerService/GetCustomer" style="document"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="FindByStatus">
+      <soap:operation soapAction="http://tempuri.org/ICustomerService/FindByStatus" style="document"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+  <wsdl:binding name="WSHttpBinding_ICustomerService" type="tns:ICustomerService">
+    <soap12:binding transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="GetCustomer">
+      <soap12:operation soapAction="http://tempuri.org/ICustomerService/GetCustomer" style="document"/>
+      <wsdl:input><soap12:body use="literal"/></wsdl:input>
+      <wsdl:output><soap12:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="FindByStatus">
+      <soap12:operation soapAction="http://tempuri.org/ICustomerService/FindByStatus" style="document"/>
+      <wsdl:input><soap12:body use="literal"/></wsdl:input>
+      <wsdl:output><soap12:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+  <wsdl:service name="CustomerService">
+    <wsdl:port name="BasicHttpBinding_ICustomerService" binding="tns:BasicHttpBinding_ICustomerService">
+      <soap:address location="http://vendor.example/CustomerService.svc"/>
+    </wsdl:port>
+    <wsdl:port name="WSHttpBinding_ICustomerService" binding="tns:WSHttpBinding_ICustomerService">
+      <soap12:address location="http://vendor.example/CustomerService.svc/ws"/>
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

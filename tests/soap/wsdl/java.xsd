@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema version="1.0" targetNamespace="http://payments.vendor.example/"
+    xmlns:tns="http://payments.vendor.example/" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="submitPayment" type="tns:submitPayment"/>
+  <xs:element name="submitPaymentResponse" type="tns:submitPaymentResponse"/>
+  <xs:element name="memo" type="xs:string"/>
+  <xs:complexType name="submitPayment">
+    <xs:sequence>
+      <xs:element name="request" type="tns:paymentRequest" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="party">
+    <xs:sequence>
+      <xs:element name="name" type="xs:string"/>
+      <xs:group ref="tns:address"/>
+    </xs:sequence>
+    <xs:attributeGroup ref="tns:audit"/>
+  </xs:complexType>
+  <xs:complexType name="payee">
+    <xs:complexContent>
+      <xs:extension base="tns:party">
+        <xs:sequence>
+          <xs:element name="account" type="xs:string"/>
+        </xs:sequence>
+        <xs:attribute name="verified" type="xs:boolean"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:group name="address">
+    <xs:sequence>
+      <xs:element name="street" type="xs:string" minOccurs="0" maxOccurs="2"/>
+      <xs:element name="postcode" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:group>
+  <xs:attributeGroup name="audit">
+    <xs:attribute name="createdBy" type="xs:string"/>
+    <xs:attribute name="revision" type="xs:int" use="required"/>
+  </xs:attributeGroup>
+  <xs:complexType name="money">
+    <xs:simpleContent>
+      <xs:extension base="xs:decimal">
+        <xs:attribute name="currency" type="xs:string" use="required"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+  <xs:simpleType name="codes">
+    <xs:list itemType="xs:string"/>
+  </xs:simpleType>
+  <xs:complexType name="paymentRequest">
+    <xs:sequence>
+      <xs:element name="amount" type="tns:money"/>
+      <xs:element name="payer" type="tns:party"/>
+      <xs:element name="payee" type="tns:payee"/>
+      <xs:choice>
+        <xs:element name="card" type="xs:string"/>
+        <xs:element name="iban" type="xs:string"/>
+      </xs:choice>
+      <xs:element ref="tns:memo" minOccurs="0"/>
+      <xs:element name="due" type="xs:date" minOccurs="0"/>
+      <xs:element name="codes" type="tns:codes" minOccurs="0"/>
+      <xs:element name="schedule" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="every" type="xs:duration"/>
+            <xs:element name="times" type="xs:unsignedShort"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:any namespace="##other" processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="submitPaymentResponse">
+    <xs:sequence>
+      <xs:element name="return" type="tns:receipt" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="receipt">
+    <xs:sequence>
+      <xs:element name="id" type="xs:long"/>
+      <xs:element name="accepted" type="xs:dateTime"/>
+      <xs:element name="fee" type="tns:money" minOccurs="0"/>
+      <xs:element name="warnings" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="status" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="ok"/>
+          <xs:enumeration value="held"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+</xs:schema>
