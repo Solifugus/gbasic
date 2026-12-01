@@ -24,7 +24,8 @@ part of the standard library that reaches into your program's licensing.
 
 ## What is under Apache-2.0
 
-Everything gBASIC wrote, which is everything but one vendored file:
+Everything gBASIC wrote, which is everything but two vendored things (OpenSSH's
+`bcrypt_pbkdf` and Swagger UI, below):
 
 - The interpreter: `src/` (except `src/vendor/bcrypt_pbkdf.c`, below),
   `include/`, `tools/`, `tests/`, `examples/`
@@ -65,6 +66,24 @@ a program or a product: no copyleft, and no obligation beyond keeping the
 notices. That one obligation is real for a **binary**: BSD-3-Clause asks that a
 binary distribution reproduce Blowfish's notice, so `NOTICE`, which
 `make install` and the release tarballs ship, carries both.
+
+## Code from elsewhere: Swagger UI
+
+`stdlib/web/swagger-ui/` holds five files of swagger-ui-dist 5.35.0, unchanged
+(`SOURCE` names the release and its tarball's sha256, `SHA256SUMS` each file's),
+which `load web` serves for a server declaring `openapi: { ui: "/docs" }`. It is
+not compiled into the binary; `make install` copies it beside the standard
+libraries.
+
+- Swagger UI: Copyright 2020-2021 SmartBear Software Inc., **Apache-2.0**
+  (`LICENSE`, `NOTICE`).
+- What its bundle holds, each notice in `swagger-ui-bundle.js.LICENSE.txt`:
+  React and most others under **MIT**, ieee754 under **BSD-3-Clause**, and
+  DOMPurify under **Apache-2.0 or MPL-2.0** (taken under Apache-2.0).
+
+All permissive, and the notices travel with the files wherever they are
+installed, which is what each licence asks. A program serving Swagger UI to
+browsers is distributing those files, under those notices.
 
 ## Why there is only one license
 

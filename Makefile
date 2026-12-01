@@ -725,6 +725,8 @@ install: gbasic
 	install -m 0755 gbasic $(DESTDIR)$(BINDIR)/gbasic
 	install -d $(DESTDIR)$(STDLIBDIR)
 	install -m 0644 stdlib/*.bas $(DESTDIR)$(STDLIBDIR)/
+	install -d $(DESTDIR)$(STDLIBDIR)/web/swagger-ui
+	install -m 0644 stdlib/web/swagger-ui/* $(DESTDIR)$(STDLIBDIR)/web/swagger-ui/
 	install -d $(DESTDIR)$(SYNTAXDIR)/syntax
 	install -m 0644 editors/kate/gbasic.xml $(DESTDIR)$(SYNTAXDIR)/syntax/
 	install -d $(DESTDIR)$(DOCDIR)

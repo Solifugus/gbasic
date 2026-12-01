@@ -15,6 +15,8 @@
 #             routes, and no outside URL in what we write
 #   branded   branding: the header above Swagger's layout, the title escaped,
 #             the accent; the document at a path of its own
+#   installed `make install` into a scratch DESTDIR carries the files, and a
+#             server loading that web.bas serves the bundle from beside it
 #   render    headless Chrome, with every name but 127.0.0.1 unresolvable,
 #             renders the billing document: its title, version, every route
 #             and the summaries; then the branded server's page, which must
@@ -156,6 +158,21 @@ get "$base/api/spec.json"
 grep -qF '"title":"Ledger"' "$scratch/b" || fail "branded (the document: $(head -c 200 "$scratch/b"))"
 stop
 printf 'PASS branded (header escaped, accent, the document and the page at their own paths)\n'
+
+# ---------------------------------------------------------------- installed
+printf 'TIER installed\n'
+make install DESTDIR="$scratch/inst" >/dev/null
+lib="$(find "$scratch/inst" -path '*/share/gbasic/stdlib' -type d | head -1)"
+[ -n "$lib" ] && [ -f "$lib/web.bas" ] || fail "installed (no stdlib under $scratch/inst)"
+(cd "$lib/web/swagger-ui" && sha256sum -c --quiet SHA256SUMS) >"$scratch/isums" 2>&1 \
+    || fail "installed (the files did not arrive intact: $(cat "$scratch/isums"))"
+# a VERSION only the installed copy has, so what is served is read from there
+printf '9.9.9-installed\n' >"$lib/web/swagger-ui/VERSION"
+GBASIC_PATH="$lib" start tests/web_openapi/billing.bas installed
+get "http://127.0.0.1:$port/docs/9.9.9-installed/swagger-ui-bundle.js"
+cmp -s "$scratch/b" "$ui/swagger-ui-bundle.js" || fail "installed (the bundle served from the installed stdlib)"
+stop
+printf 'PASS installed (make install carries the files; served from beside the installed web.bas)\n'
 
 # ---------------------------------------------------------------- render
 printf 'TIER render\n'

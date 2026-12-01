@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Swagger UI, bundled** (2026-12-01, docs/web_openapi_console_design.md
+  §10): `openapi: { ui: "/docs" }` serves Swagger UI (swagger-ui-dist 5.35.0,
+  Apache-2.0, shipped in `stdlib/web/swagger-ui/` and installed beside the
+  standard libraries) pointed at the server's document, with nothing loaded
+  from elsewhere and the online validator off; `branding:` adds a header
+  above Swagger's own layout.
 - **Every server error one RFC 9457 problem, and a page for a browser**
   (2026-12-01, docs/web_openapi_console_design.md §7, §9): no route, the
   wrong verb, a bad request, a handler's raise, a missing file, and the

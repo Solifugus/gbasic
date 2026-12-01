@@ -2,7 +2,8 @@
 
 Status: **Proposal, 2026-11-29; questions 1-8 ruled the same day (§6), and
 error messages, branding and error pages agreed (§7). Increment 1 BUILT
-2026-12-01: handlers and the document (§8), statuses and error pages (§9).** It records what Matthew asked for, the proposal, his
+2026-12-01: handlers and the document (§8), statuses and error pages (§9).
+Increment 2 BUILT the same day: Swagger UI (§10).** It records what Matthew asked for, the proposal, his
 rulings, and what was built. The G-SQL shell (`gbasic --gsql`, built the
 same day) and the SOAP client (a separate increment) are not covered here.
 
@@ -364,3 +365,50 @@ ending the runner without a word (now a named status check), and a raising
 `error_page` falling back to the designer's pages rather than the built-in
 one stayed green because the server with an `error_page` had no designer
 pages; it has, and both are caught.
+
+## 10. Built: Swagger UI (increment 2, 2026-12-01)
+
+As §3.2 and §7.2 said, with these settled while building:
+
+1. **`ui` is a word of `openapi:`**, not a head option of its own
+   (`openapi: { ui: "/docs" }`): it serves only that document, and a bare
+   `ui:` would read as the `ui` module. Refused at load: a path not starting
+   with `/`, `/` alone, one ending in `/`, one with a capture, the
+   document's own path.
+2. **The release is swagger-ui-dist 5.35.0** (2026-11-13, eighteen days old
+   when taken). Five files, unchanged: the bundle, the style sheet, LICENSE,
+   NOTICE and the bundle's notices; `SOURCE` records the tarball's sha256,
+   `SHA256SUMS` each file's, `VERSION` the release. The standalone preset,
+   source maps and Swagger's own page are left out: its top bar loads any
+   URL a visitor types, which a server's documentation does not need.
+3. **The page, start-up script and style are web.bas's**, each served from
+   its own path, so a strict Content-Security-Policy needs no `unsafe-inline`.
+   Swagger's online validator (`validator.swagger.io`, on by default) is off;
+   the bundle names no other host it calls.
+4. **Caching by path**: the bundle and style sheet sit under the release
+   (`/docs/5.35.0/...`) and are `immutable`; the page, `init.js` and
+   `branding.css` are `no-cache`, since they follow the server's options.
+5. **Finding the files.** web.bas asks `_web.home(openapi)`, the directory of
+   the file declaring its own function, and reads `web/swagger-ui/` there, so
+   the tree, `GBASIC_PATH` and an installed stdlib all work; `make install`
+   copies the directory. Files missing refuse the server at start.
+6. **Branding** draws a header above Swagger's layout (logo, title, the
+   accent as its top rule and the document's title colour) only when
+   `branding:` is declared; without it the page is Swagger as it ships.
+
+**Tests** (`tests/run_web_swagger.sh`): the files against their sums; the
+refusals; each file served byte for byte with its type and cache headers;
+the branded page escaped; an installed copy served from beside its own
+`web.bas` (a `VERSION` only the copy has, so serving the tree's fails); and
+headless Chrome, every name but 127.0.0.1 unresolvable, drawing the billing
+document's title, version, eight routes and summaries, and the branded
+server's page drawing its own route and none of billing's.
+
+**Perturbations.** Fifteen planted (a layout needing the preset left out, no
+preset, the page cached for good, the title unescaped, the style sheet's
+path serving the bundle, a header with no branding, any verb answered, the
+version dropped from the path, init.js pointed at the default document,
+nosniff dropped, a `ui` ending in `/` admitted, missing files read as empty,
+the logo dropped, the install rule dropped, the installed tier served from
+the tree): all caught. The two layout faults are seen only by the render
+tier: every byte served is right, and Swagger draws nothing.

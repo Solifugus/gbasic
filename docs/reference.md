@@ -5673,11 +5673,24 @@ written, `required: false`), the body and the answer as their shapes' JSON
 Schemas (`json_schema`'s, each shape once under `components.schemas`), the 400
 where a request converts, and the comment run directly above a handler as its
 `summary` (`description` too when it is several lines). The head option
-`openapi: { title, version, description, path }` serves it at `path`
+`openapi: { title, version, description, path, ui }` serves it at `path`
 (`/openapi.json` by default). `tests/run_web_openapi.sh` holds the document
 to the OpenAPI specification and the server to the document: 2000 bodies made
 from the published schema, half near misses, judged by `jsonschema` and sent
 to a live server, what the schema admits answered and what it refuses a 400.
+
+**Swagger UI** is served with `openapi: { ui: "/docs" }`: the Swagger UI
+`load web` ships (swagger-ui-dist, pinned in `stdlib/web/swagger-ui/` with its
+licence, its sums in `SHA256SUMS`), pointed at the document, read once when
+the server starts and served from memory. Nothing is loaded from elsewhere,
+and Swagger's online validator is off. The bundle's path carries its release
+(`/docs/5.35.0/swagger-ui-bundle.js`), so a browser keeps it; the page itself
+is never cached. `branding:` draws a header above Swagger's own layout, which
+is left as every developer knows it. A `ui` path is refused when it could
+never be served (`/`, ending in `/`, the document's own path), and the server
+refuses to start when the files are not beside `web.bas`.
+`tests/run_web_swagger.sh` holds the files to their sums, each one served
+byte for byte, and headless Chrome drawing the document.
 
 **A `stream` handler must return, like any other.** It is not held open for
 the length of the stream: the connection outlives the handler, so the shape
