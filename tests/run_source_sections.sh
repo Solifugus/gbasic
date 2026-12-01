@@ -21,7 +21,8 @@
 #   generated 600 documents tests/source_sections/generate.py puts together
 #             from pieces whose lines it knows (statements, `if`, functions,
 #             shapes, prose, plain and trailing comments, step breaks, blank
-#             lines, at the top or in one `program`), the sections it expects
+#             lines, a trailing `''`, at the top or in one `program`; some with
+#             a stray `end while`, so prose is read past the error), the sections it expects
 #             worked out by Python from the README's rule, never by gBASIC
 #   refuse    a value that is not text
 #   valgrind  the fixtures
@@ -151,8 +152,8 @@ for w in sorted(glob.glob(sys.argv[1] + "/*.want.json")):
     except ValueError:
         bad.append(f"{base}.bas: source_sections raised")
         continue
-    if not got["ok"]:
-        bad.append(f"{base}.bas: does not parse: {got['diagnostics'][:1]}")
+    if got["ok"] != want["ok"]:
+        bad.append(f"{base}.bas: ok {got['ok']}, want {want['ok']}: {got['diagnostics'][:1]}")
         continue
     gs = [{k: s[k] for k in keys} for s in got["sections"]]
     if gs != want["sections"]:

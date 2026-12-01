@@ -31,6 +31,13 @@ def piece(kind, n, ind):
         return [f"{ind}x{n} = {n}"], ("statement", None)
     if kind == "trail":
         return [f"{ind}y{n} = {n} ' trailing"], ("statement", None)
+    if kind == "trail2":
+        # a `''` after code is a trailing comment, never prose
+        return [f"{ind}w{n} = {n} '' not prose"], ("statement", None)
+    if kind == "broken":
+        # a stray `end while` does not parse; the statement after it keeps
+        # the parser's lookahead off the next comment
+        return [f"{ind}end while", f"{ind}v{n} = {n}"], None
     if kind == "if":
         return [f"{ind}if x0 > {n} then", f"{ind}    z = {n}", f"{ind}end if"], ("if", None)
     if kind == "function":
@@ -48,10 +55,10 @@ def piece(kind, n, ind):
     raise ValueError(kind)
 
 
-BODY = ["stmt"] * 5 + ["trail", "if", "if", "function", "prose", "prose", "break", "break", "comment", "blank"]
+BODY = ["stmt"] * 5 + ["trail", "trail2", "if", "if", "function", "prose", "prose", "break", "break", "comment", "blank"]
 OUTSIDE = ["function", "shape", "stmt", "prose", "break", "blank"]
 
-census = {"sections": 0, "statements": 0, "decls": 0, "prose": 0, "breaks": 0, "programs": 0}
+census = {"broken": 0, "sections": 0, "statements": 0, "decls": 0, "prose": 0, "breaks": 0, "programs": 0}
 for doc in range(count):
     lines, nodes = [], []   # nodes: dict(kind, name, start, end, inside)
     n = 0
@@ -80,6 +87,13 @@ for doc in range(count):
     else:
         for _ in range(rnd.randint(1, 16)):
             add(rnd.choice(BODY + ["shape"]), "", False)
+    broken = rnd.random() < 0.15
+    if broken:
+        # somewhere after the first line: prose past it is read as text
+        at = rnd.randint(1, len(lines))
+        lines[at:at] = piece("broken", n, "")[0]
+        nodes = []
+        census["broken"] += 1
     text = "\n".join(lines) + "\n"
 
     # prose runs: consecutive `''` lines
@@ -131,5 +145,5 @@ for doc in range(count):
     with open(f"{out}/{doc:04d}.bas", "w") as f:
         f.write(text)
     with open(f"{out}/{doc:04d}.want.json", "w") as f:
-        json.dump({"sections": sections, "prose": prose}, f)
+        json.dump({"ok": not broken, "sections": sections, "prose": prose}, f)
 print(" ".join(f"{k} {v}" for k, v in census.items()))
