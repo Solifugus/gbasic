@@ -16,6 +16,19 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Server handlers written with locks, and the OpenAPI document made from
+  them** (2026-12-01, docs/web_openapi_console_design.md, increment 1):
+  `get "/invoices/{id}"( req, id:number, limit:number = 50 ):invoice`. Each
+  parameter after the request comes from the path, the query string, or the
+  JSON body for `body`, converted by its lock as a function's argument is;
+  a body is held to its shape's published schema; what does not convert is a
+  400 RFC 9457 problem naming the field. A declared type's answer is written
+  as its JSON Schema says (a date `"2026-12-01"`, money a decimal string, a
+  datetime in UTC with `Z`), or a 500 with a reference and the reason on
+  stderr. `error web.problem(404, "...")` answers a handler's own error.
+  `web.openapi(sv)` and the head option `openapi: { title, version }` (served
+  at `/openapi.json`) give the OpenAPI 3.1 document, the comment above a
+  handler its summary. A handler `(req)` is unchanged.
 - **`gbasic --kernel`, a live session for a notebook** (2026-11-29,
   docs/kernel_design.md, increment 1): the prompt's session as a protocol,
   newline-delimited JSON on stdin and stdout; output framed by request,

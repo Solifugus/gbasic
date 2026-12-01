@@ -1,9 +1,10 @@
 # OpenAPI, Swagger UI and the G-SQL console on a `server` block
 
 Status: **Proposal, 2026-11-29; questions 1-8 ruled the same day (§6), and
-error messages, branding and error pages agreed (§7).**
-Nothing here is built. It records what Matthew asked for, the proposal, and
-his rulings. The G-SQL shell (`gbasic --gsql`, built the
+error messages, branding and error pages agreed (§7). Increment 1's handlers
+and document BUILT 2026-12-01 (§8); its per-route statuses and §7's error
+pages are not yet.** It records what Matthew asked for, the proposal, his
+rulings, and what was built. The G-SQL shell (`gbasic --gsql`, built the
 same day) and the SOAP client (a separate increment) are not covered here.
 
 ## 1. What was asked
@@ -269,3 +270,61 @@ starts; a 500 page shows its reference only. Tests: each error through each
 level in both forms, a planted `<script>` in a path coming back escaped, a
 raising `error_page` falling back, a missing file refused at start. Built with
 §5's increment 1.
+
+## 8. Built: increment 1, handlers and the document (2026-12-01)
+
+Steps A and B of increment 1; `tests/run_web_openapi.sh` holds both.
+
+**A. Handlers written with locks.** The grammar's one addition is a handler's
+return type, `):invoice` (zero conflicts; a parameter's lock already parsed and
+was refused by the evaluator). Settled while building, each the smallest
+reading of §3.1 and §6:
+
+- **`body` is the name.** A parameter the path captures comes from the path,
+  one named `body` from the JSON body (post, put, patch, delete), any other
+  from the query string. A capture with no parameter stays on `req.params`,
+  so a handler `(req)` is untouched.
+- **The checks are the interpreter's.** `_web.call` (src/modules/web_native.c)
+  gathers each argument and converts it with the same `lock_convert` a
+  function's argument goes through, its refusal in the lock's own words
+  without the lock's line (a client never saw the program). Defaults may stand
+  anywhere among a handler's parameters, since the server fills each by name.
+- **A body is held to its published schema exactly**, not only to the lock:
+  JSON type first, then the lock, then the pattern `json_schema` publishes
+  (the same PCRE2). The lock alone is wider than the schema in measured
+  places -- `"12"` for a number, `"1e3"`, `".5"` and `"12."` for money, a
+  datetime without an offset, durations out of order -- and the ruling that
+  the specification cannot lie means the server refuses what the document
+  refuses. Order matters for the words: a month of 13 is refused by the lock
+  ("a month is 1 to 12"), which says more than "not written as".
+- **A handler's own error is raised**: `error web.problem(404, "...")`,
+  since a returned problem could not convert into `:invoice`. Any other raise
+  is re-raised and stays let-it-crash (plat-web §7b; run_web_handler_errors'
+  crash_pool), so §7.3's "a handler that failed" is read as a refused or
+  unconverted answer, not a raise. To be ruled if Matthew meant raises too.
+- **An answer is written as its schema says** (`_web.encode`): a field left
+  out gets its default, one that is nothing and not required is left out
+  rather than written null, one that is required is a 500.
+
+**B. The document.** `web.openapi(sv)` writes OpenAPI 3.1 from `_web.describe`
+(each parameter's, body's and answer's schema from `lock_json_schema`, split
+out of `json_schema`) and the comment run above each handler
+(`source_comments` of its file). `openapi: { title, version, description,
+path }` is a head option, the first that is a record (its words checked at
+load time; web.configure's table agrees). Only the default site's routes are
+documented. A route answering an untyped response record has a 200 with no
+schema; 404 and other statuses a handler raises are not yet listed (§6 ruling
+3's per-route statuses).
+
+**Perturbations.** Step A: eleven planted, eight caught at first; the two that
+mattered (a 500's reason reaching the client, money written as shown rather
+than exactly) were missed because the fixture printed only a 500's status and
+every amount had two places, and are caught now; converting a default before
+the handler is equivalent, the handler's own lock converting it anyway. Step
+B: eleven planted, ten caught; **taking the pattern check away stayed green**
+because the oracle's only body had no money, datetime or duration, and the
+date lock refuses everything the date pattern does. A body of every kind was
+added and the oracle drives each route with one; it is caught now. A vector
+of the wrong length is refused by `vector(3)`'s own lock, so its check is
+equivalent.
+

@@ -5509,7 +5509,8 @@ the *shape* of the server — routes, hosts — still belongs to
 `webserver.listen` and `web.dispatch`.
 
 Options: `port` (required unless sockets are inherited), `address`,
-`timeout`, `workers`, `cert`/`key` (the default TLS pair), `inherit`.
+`timeout`, `workers`, `cert`/`key` (the default TLS pair), `inherit`,
+`openapi` (below).
 Multi-host sites nest as `web name( host: "...", cert: "..." )` blocks —
 the SNI table is derived from where the certs were written. Bare entries
 form the implicit default site. `root` serves files only when no route
@@ -5533,7 +5534,7 @@ request. `on drain ... end on` runs once when draining begins.
   and throws away the port.
 
 Handlers take `(req)` and **return** the response record; captures are on
-`req.params`. `stream` handlers write with `emit(req, text)` / close with
+`req.params` (or, written with locks, arrive as parameters: below). `stream` handlers write with `emit(req, text)` / close with
 `finish(req)` and are SSE-headed. A raise inside a handler kills the worker
 (let-it-crash, §7b of the design). A handler that returns a **non-record**, or
 a record the response validator refuses (a non-string `body`, an out-of-range
@@ -5544,6 +5545,90 @@ refusals RAISE on the `append(server.responses, {...})` path, where the program
 made the mistake in its own frame and the error can name that line. Handlers
 cannot rebind caller state, so shared state (a broadcast list) lives in
 **fields of a program global** — the one mutation a function makes visible.
+
+#### Handlers written with locks, and the OpenAPI document
+
+A handler takes locks and a return type as a function does, and one
+declaration then both **checks** a request and **documents** it
+(docs/web_openapi_console_design.md):
+
+```basic
+shape invoice_in
+    customer:number
+    due:date
+end shape
+
+shape invoice
+    id:number
+    customer:number
+    total:money(USD)
+    status:text = "open"
+end shape
+
+server billing( port: 8443, openapi: { title: "Billing API", version: "1.4.0" } )
+
+    ' Create an invoice.
+    post "/invoices"( req, body:invoice_in ):invoice
+        return create_invoice(body)
+    end post
+
+    ' One invoice by its number.
+    get "/invoices/{id}"( req, id:number, limit:number = 50 ):invoice
+        found = find_invoice(id)
+        if is_nothing(found) then
+            error web.problem(404, "no invoice " + string(id))
+        end if
+        return found
+    end get
+end server
+```
+
+- **The first parameter is the request**, as always, and takes no lock or
+  default. Each after it is filled by the server: a name the path captures
+  (`{id}`) from the path, **`body`** from the request's JSON body (post, put,
+  patch, delete), any other from the **query string**, where a literal
+  default makes it optional. Each converts by its lock exactly as a
+  function's argument does. A capture with no parameter stays on
+  `req.params`, and a handler written `(req)` is unchanged.
+- **A body is held to its shape's published schema, not only to the lock.**
+  An unknown field, a missing one with no default, a `null`, a JSON value of
+  the wrong type (`"12"` for a number, which the lock alone would convert) and
+  text its pattern refuses (`"1e3"` for money, a datetime with no offset) are
+  refused, so the server refuses exactly what its document says it refuses.
+- **What does not convert is a 400** and the handler never runs. Every error
+  is an RFC 9457 problem (`application/problem+json`): `type`, `title`,
+  `status`, `detail` (the lock's own words, after the field: `body.due:
+  `2026-13-01` is not a real date -- a month is 1 to 12, not 13`), `field`,
+  and `code`, one of `INVALID_FIELD`, `MISSING_FIELD`, `UNKNOWN_FIELD`,
+  `NOT_FOUND`, `UNAUTHORIZED`, `FORBIDDEN`, `CONFLICT`, `INTERNAL`: a client
+  tests `code`, a person reads `detail`.
+- **A declared type's answer is its JSON**, written as its schema says: a
+  date `"2026-12-01"`, money a decimal string with every digit it holds, a
+  datetime RFC 3339 in UTC (`"2026-11-30T14:02:11Z"`), a time `"09:30:00"`, a
+  duration in gBASIC's words, a field the handler left out given its default.
+  An answer that does not convert, or leaves out a field with no default, is
+  the program's fault: a **500** whose detail carries a reference, with the
+  reason on stderr under the same reference. Without a declared type a
+  handler returns a response record, as before.
+- **`error web.problem(status, detail[, { field, code }])`** answers a
+  handler's own error (raised, so a handler declared to answer `invoice` can
+  still answer a 404); the code defaults from the status. Any other raise
+  stays let-it-crash.
+- Refused at load time, all at once: a lock or default on the request, a
+  default on a path capture, a shape from the path or the query string, a
+  `body` on a get, anything but `( req )` on a stream.
+
+**`web.openapi(sv)`** returns the server's OpenAPI 3.1 document, made from the
+headers alone: each path and verb, its path and query parameters (a default
+written, `required: false`), the body and the answer as their shapes' JSON
+Schemas (`json_schema`'s, each shape once under `components.schemas`), the 400
+where a request converts, and the comment run directly above a handler as its
+`summary` (`description` too when it is several lines). The head option
+`openapi: { title, version, description, path }` serves it at `path`
+(`/openapi.json` by default). `tests/run_web_openapi.sh` holds the document
+to the OpenAPI specification and the server to the document: 2000 bodies made
+from the published schema, half near misses, judged by `jsonschema` and sent
+to a live server, what the schema admits answered and what it refuses a 400.
 
 **A `stream` handler must return, like any other.** It is not held open for
 the length of the stream: the connection outlives the handler, so the shape
