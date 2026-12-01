@@ -293,6 +293,13 @@ Signature, which is the order a receiver processes them in (WSS 1.0 §5:
 - **For a test only**, `security` takes `fixed_nonce` and `fixed_created`,
   so a header can be compared with zeep's for the same values; a program
   never gives them (a fixed nonce is a replayable one).
+- Eleven perturbations of the security code, each found in the end. One
+  stayed green at first, and it was the one that mattered most: with the
+  signature VALUE never checked, every answer still read or was refused as
+  expected, because the only bad signature (another key) was refused first
+  for carrying another certificate. Two answers with right digests and a
+  wrong signature were added: another key carrying the pinned certificate,
+  and a flipped byte.
 - Building it needed `xml.canonicalize`'s `id_attribute` to name an
   attribute in a namespace (`{URI}Id`): it found only unprefixed ones, as
   SAML's are, and WS-Security's `wsu:Id` is namespaced.
