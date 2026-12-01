@@ -189,7 +189,7 @@ for _ in $(seq 1 100); do
 done
 port2=$(head -1 "$work/port2")
 timeout -k 5 120 ./gbasic tests/soap/invoke_test.bas "$port2" "$work/rec2" >"$work/iout" 2>"$work/ierr"
-verdict "invoke" "$work/iout" 43
+verdict "invoke" "$work/iout" 44
 if [ -s "$work/ierr" ]; then
     head -5 "$work/ierr"
     fail "invoke: the fixture wrote to stderr"

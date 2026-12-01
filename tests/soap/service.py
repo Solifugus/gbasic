@@ -120,6 +120,7 @@ CANNED.update({
     "enum": order_answer("<t:color>purple</t:color>"),
     "extra": order_answer("<t:id>1</t:id><t:surprise>1</t:surprise>"),
     "derived": order_answer("<t:id>9</t:id><t:reason>sub</t:reason>", " xsi:type='t:SpecialOrder'"),
+    "double": order_answer("<t:weight>0.1</t:weight><t:ratio>0.2</t:ratio>"),
     "months": order_answer("<t:wait>-P1Y2M3DT4H5M6S</t:wait><t:weight>-INF</t:weight><t:ratio>NaN</t:ratio>"),
     "wrongroot": (200, "text/xml", f"<e:Envelope xmlns:e='{S11}'><e:Body><other xmlns='urn:x'/></e:Body></e:Envelope>"),
 })

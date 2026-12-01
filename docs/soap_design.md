@@ -1,7 +1,7 @@
 # SOAP client (`stdlib/soap.bas`)
 
-Status: **increment 1 built 2026-11-29** (tests/run_soap.sh). Increment 2
-(WSDL) designed 2026-11-30 and being built; 3 (WS-Security) is a proposal.
+Status: **increment 1 built 2026-11-29**, **increment 2 (the WSDL) built
+2026-11-30** (tests/run_soap.sh). Increment 3 (WS-Security) is a proposal.
 
 Matthew, 2026-11-29: a SOAP client for outside vendors, or vendors'
 applications run inside an organization; **no SOAP server** (a gBASIC program
@@ -72,13 +72,13 @@ Seven perturbations of the library were each found: values trimmed, the
 action unquoted, a 1.2 fault read as 1.1, `&` unescaped, the version
 unchecked, children unqualified, a fault at 200 answered.
 
-## 2. Increment 2: the WSDL (design 2026-11-30, being built)
+## 2. Increment 2: the WSDL (built 2026-11-30)
 
 ```basic
 load soap
 
 svc = soap.service("https://vendor.example/quote?wsdl", unknown)
-r = svc.call("GetQuote", { symbol: "ACME" })   ' { price: 12.50 (exact), when: a datetime, ... }
+r = svc.call("GetQuote", { symbol: "ACME" })   ' { GetQuoteResult: { price: 12.50 (exact), when: a datetime, ... } }
 print soap.describe(svc)                       ' each operation, its parts and their types
 ```
 
@@ -115,17 +115,31 @@ print soap.describe(svc)                       ' each operation, its parts and t
   `union` (text), `attribute` (read into the type, sent when given, read
   back as fields named `@name`), `any` and `anyType` (text or a node, as
   increment 1's `values`). `group` and `attributeGroup` refs are expanded.
-  Anything else (`redefine`, `key`, substitution groups) is refused naming
-  the construct and where it is, never skipped. Types are a table by
-  `{namespace}name`, so a type that contains itself is read once.
+  Anything else (`redefine`, XML Schema 1.1's `assert`, ...) is refused
+  naming the construct and where it is, never skipped. An element's identity
+  constraints (`key`, `unique`) are passed over: they constrain the data's
+  uniqueness, not its shape, and refusing them would refuse vendors' WSDLs
+  for nothing. Elements and types are two tables by `{namespace}name`
+  (two symbol spaces: spyne names an element and its type alike), each
+  compiled once, so a type that contains itself is no loop.
+- **What a service is**: a record of `endpoint`, `version`, `port`,
+  `client` (soap.client's, for soap.call by hand), `operations` (each
+  `{ name, action, input, output, headers }`, a part `{ name, element }`),
+  `types` (the compiled tables) and `call`. A binding's `soap:header` parts
+  are listed in `headers` and not sent for you: give them as Header blocks.
 
 ### 2.2 A call
 
-- **`svc.call(operation, args)`** (`soap.invoke(svc, operation, args)` the
-  same): `args` is a record whose fields are the input's children by name,
+- **`svc.call(operation, args)`** (`soap.invoke(svc, operation, args,
+  options)` the same, its option `header` adding Header blocks): `args` is a
+  record whose fields are the input's children by name,
   in any order; they are sent in the schema's order, each name qualified as
-  the schema says, nested records for complex children, an array for a
-  repeated one. A field the schema lacks is refused with the near miss and
+  the schema says (each element's namespace a default `xmlns` where it
+  changes, so no prefix is chosen), nested records for complex children, an
+  array for a repeated one; an attribute is the field `"@name"`, a simple
+  content's value `"#value"` (or the record is just the value when no
+  attribute is given), `any`'s elements `"#any"` as XML texts. A choice
+  given twice is refused. A field the schema lacks is refused with the near miss and
   the fields there are; a child with `minOccurs` 1 or more that is absent is
   refused unless it is `nillable` (an `unknown` given is then sent as
   `xsi:nil`). A wrapped operation takes the wrapper's children; a bare one
@@ -135,20 +149,28 @@ print soap.describe(svc)                       ' each operation, its parts and t
   rounded); `decimal` the exact decimal's digits (an inexact number written
   by its shortest text); `float`/`double` the shortest text, `INF`, `-INF`,
   `NaN`; `date`, `time`, `dateTime` from gBASIC's date, time and datetime
-  (a datetime written in UTC with `Z`); `duration` from a duration;
+  (a datetime written in UTC with `Z`); `duration` from a duration, as ISO
+  8601 (one of mixed signs, `1 month -1 day`, refused), or ISO text;
   `base64Binary`/`hexBinary` from text as bytes. A value that cannot be the
   type is refused naming the field and the type, before anything is sent.
   An enumeration's value must be one of its values.
 - **Values back**: the output's children as a record, converted by type (the
-  inverse: `xs:decimal` an exact decimal, the integer types exact integers,
-  `dateTime` a UTC datetime, an offset applied; one written without an offset
-  read as UTC and said once as a warning, since the service did not say),
+  inverse: `xs:decimal` an exact decimal, the integer types exact integers
+  (past 2^63 a double, said), `dateTime` a UTC datetime, an offset applied;
+  one written without an offset read as UTC and a fraction of a second cut,
+  each said once as a warning; a date's and a time's zone dropped; a
+  `duration` from ISO 8601, a fraction of its seconds cut and said),
   `xsi:nil` and an absent optional child `unknown`, a repeated child always an
-  array (even of one, since the schema says it repeats). A wrapped
+  array (even of one, since the schema says it repeats); an `xsi:type`
+  naming a derived type reads that type's fields. A wrapped
   operation's answer is the wrapper's children as a record, never unwrapped
   even when there is one (the shape does not change with the count). A
-  value not of its type is raised naming the field, the type and the text:
-  the service broke its own contract, and a guess would hide it.
+  value not of its type, an element given twice where one is allowed, or
+  another element than the WSDL's is raised naming the field, the type and
+  the text: the service broke its own contract, and a guess would hide it.
+  Two things are kept and said instead (robust by default, Matthew
+  2026-11-25): a value outside an enumeration (vendors add values before
+  they republish) and an element the WSDL does not declare, left out.
 - **Faults** raise as increment 1's do.
 - **`soap.describe(svc)`** is the operations as text: each operation, its
   action, its input and output fields with their types, nesting indented.
@@ -162,6 +184,15 @@ wanted, a WSDL could be turned into shape declarations as source text (a
 generator), which a program then loads like any library.
 
 ### 2.4 How it is tested
+
+As built (tiers `wsdl`, `calls`, `invoke` of tests/run_soap.sh), with two
+departures found on the way: zeep does not read an enumeration's values at
+all, so those are held by hand; and zeep reads an element that is there and
+empty (spyne's `<items/>`, an empty `xs:string`) as None, where ours is the
+record of empty fields or the empty text, the one difference the calls
+differential allows. spyne itself refuses a 32-bit integer whose text is
+past 10 characters (a 10-digit negative one), so the generator stays inside
+that. Eighteen perturbations, each found.
 
 The oracle is **zeep reading the same WSDLs**, never our reading:
 `tests/soap/wsdl_oracle.py` prints each operation's input and output as zeep

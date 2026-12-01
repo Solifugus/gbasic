@@ -24,6 +24,13 @@ reader sees.
   stuck in a call; a server or timer a chunk starts goes on between chunks;
   a server declared again while it serves takes the new declaration, on the
   same port when its options are unchanged (note 2128, at the prompt too).
+- **SOAP from a WSDL** (2026-11-30, increment 2): `soap.service(wsdl)`
+  reads a WSDL 1.1 (a URL, a file or its text, its imports followed) into
+  its operations and their XML Schema types, and `svc.call("GetQuote",
+  { symbol: "ACME" })` builds the request from the schema and answers
+  values of its types: exact decimals and integers, UTC datetimes, dates,
+  durations, bytes. A value that cannot be its type is refused before
+  anything is sent. `soap.describe(svc)` lists the operations and types.
 - **A block's `tone`** (2026-11-30, Studio's ask): `ui.blocks` items take
   `tone: "output"`, `"error"` or `"note"` (`"plain"` the default) to be set
   apart from the code around them. Qt draws a bar down the block's edge in

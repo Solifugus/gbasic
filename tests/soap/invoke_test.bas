@@ -30,6 +30,9 @@ program main(args)
     r = s.call("order", { o: { id: 1 } }).orderResult
     check("a negative duration of years and months", string(r.wait), "-1 year -2 months -3 days -4 hours -5 minutes -6 seconds")
     check("-INF and NaN", [string(r.weight), string(r.ratio)], ["-inf", "nan"])
+    s = raw(wsdl, base, "double")
+    r = s.call("order", { o: { id: 1 } }).orderResult
+    check("an xs:double is a double (an exact decimal would add to 0.3)", string(r.weight + r.ratio), "0.30000000000000004")
     s = raw(wsdl, base, "fraction")
     r = s.call("order", { o: { id: 1 } }).orderResult
     check("a fraction of a second is cut", string(r.placed), "2027-01-02 03:04:05")
