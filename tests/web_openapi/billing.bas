@@ -27,7 +27,8 @@ shape invoice
     memo = nothing
 end shape
 
-server billing( port: 0 )
+server billing( port: 0, openapi: { title: "Billing API", version: "1.4.0",
+                            description: "Invoices, as the tests know them." } )
 
     ' Create an invoice.
     post "/invoices"( req, body:invoice_in ):invoice
@@ -111,6 +112,10 @@ program main( args )
             print "PORT " + string(h.port)
             return
         end if
+        if args[0] = "document" then
+            print json_encode(web.openapi(billing))
+            return
+        end if
     end if
     ask("GET", "/invoices/7", {}, "")
     ask("GET", "/invoices/7", { limit: "3", paid: "true" }, "")
@@ -131,6 +136,9 @@ program main( args )
     ask("GET", "/old/5", {}, "")
     ask("POST", "/invoices", {}, first_line_good("2026-12-01"))
     ask("POST", "/invoices", {}, first_line_good("2026-13-01"))
+    ' what the lock alone would convert, and the published schema refuses
+    ask("POST", "/invoices", {}, first_line_good("2026-12-1"))
+    ask("POST", "/invoices", {}, "{\"customer\": \"88\", \"due\": \"2026-12-01\", \"first\": {\"sku\": \"a\", \"qty\": 2}}")
     ask("POST", "/invoices", {}, "{\"customer\": 88, \"due\": \"2026-12-01\", \"first\": {\"sku\": \"a\", \"qty\": \"z\"}}")
     ask("POST", "/invoices", {}, "{\"customer\": 88, \"due\": \"2026-12-01\", \"extra\": 1, \"first\": {\"sku\": \"a\", \"qty\": 2}}")
     ask("POST", "/invoices", {}, "{\"customer\": 88, \"first\": {\"sku\": \"a\", \"qty\": 2}}")

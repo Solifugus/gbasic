@@ -50186,6 +50186,60 @@ static Value schema_money_pattern(const char *currency) {
 #define SCHEMA_DATE "[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
 #define SCHEMA_HMS "([01][0-9]|2[0-3]):[0-5][0-9]"
 
+/* One typed field's schema, or a lock's anywhere a schema is written (a
+ * server handler's parameter, web_native.c): the mapping above. */
+static Value lock_json_schema(const TypeLock *lock) {
+    Value spec = value_record(NULL, 0);
+    switch (lock->kind) {
+    case LOCK_NUMBER:
+        record_set(&spec, "type", value_string("number"));
+        break;
+    case LOCK_BOOLEAN:
+        record_set(&spec, "type", value_string("boolean"));
+        break;
+    case LOCK_DATE:
+        record_set(&spec, "type", value_string("string"));
+        record_set(&spec, "format", value_string("date"));
+        record_set(&spec, "pattern", value_string("^" SCHEMA_DATE "$"));
+        break;
+    case LOCK_DATETIME:
+        record_set(&spec, "type", value_string("string"));
+        record_set(&spec, "format", value_string("date-time"));
+        record_set(&spec, "pattern", value_string("^" SCHEMA_DATE "T" SCHEMA_HMS ":[0-5][0-9]"
+                                                  "(Z|[+-]" SCHEMA_HMS ")$"));
+        break;
+    case LOCK_TIME:
+        record_set(&spec, "type", value_string("string"));
+        record_set(&spec, "pattern", value_string("^" SCHEMA_HMS "(:[0-5][0-9])?$"));
+        break;
+    case LOCK_DURATION:
+        record_set(&spec, "type", value_string("string"));
+        record_set(&spec, "pattern", schema_duration_pattern());
+        break;
+    case LOCK_MONEY:
+        record_set(&spec, "type", value_string("string"));
+        record_set(&spec, "pattern", schema_money_pattern(lock->currency));
+        break;
+    case LOCK_VECTOR: {
+        /* an array of numbers, exactly N of them when the lock names N */
+        Value items = value_record(NULL, 0);
+        record_set(&items, "type", value_string("number"));
+        record_set(&spec, "type", value_string("array"));
+        record_set(&spec, "items", items);
+        record_set(&spec, "minItems",
+                   value_number_exact(lock->dimension ? (long long)lock->dimension : 1));
+        if (lock->dimension) {
+            record_set(&spec, "maxItems", value_number_exact((long long)lock->dimension));
+        }
+        break;
+    }
+    default:
+        record_set(&spec, "type", value_string("string"));
+        break;
+    }
+    return spec;
+}
+
 static Value shape_json_schema(const struct GbShape *shape, const struct GbShape **seen, size_t depth) {
     seen[depth] = shape;
     Value props = value_record(NULL, 0);
@@ -50235,56 +50289,7 @@ static Value shape_json_schema(const struct GbShape *shape, const struct GbShape
                 return value_null();
             }
         } else {
-            spec = value_record(NULL, 0);
-            if (f->kind == SHAPE_FIELD_TYPED) {
-                switch (f->lock.kind) {
-                case LOCK_NUMBER:
-                    record_set(&spec, "type", value_string("number"));
-                    break;
-                case LOCK_BOOLEAN:
-                    record_set(&spec, "type", value_string("boolean"));
-                    break;
-                case LOCK_DATE:
-                    record_set(&spec, "type", value_string("string"));
-                    record_set(&spec, "format", value_string("date"));
-                    record_set(&spec, "pattern", value_string("^" SCHEMA_DATE "$"));
-                    break;
-                case LOCK_DATETIME:
-                    record_set(&spec, "type", value_string("string"));
-                    record_set(&spec, "format", value_string("date-time"));
-                    record_set(&spec, "pattern", value_string("^" SCHEMA_DATE "T" SCHEMA_HMS ":[0-5][0-9]"
-                                                              "(Z|[+-]" SCHEMA_HMS ")$"));
-                    break;
-                case LOCK_TIME:
-                    record_set(&spec, "type", value_string("string"));
-                    record_set(&spec, "pattern", value_string("^" SCHEMA_HMS "(:[0-5][0-9])?$"));
-                    break;
-                case LOCK_DURATION:
-                    record_set(&spec, "type", value_string("string"));
-                    record_set(&spec, "pattern", schema_duration_pattern());
-                    break;
-                case LOCK_MONEY:
-                    record_set(&spec, "type", value_string("string"));
-                    record_set(&spec, "pattern", schema_money_pattern(f->lock.currency));
-                    break;
-                case LOCK_VECTOR: {
-                    /* an array of numbers, exactly N of them when the lock names N */
-                    Value items = value_record(NULL, 0);
-                    record_set(&items, "type", value_string("number"));
-                    record_set(&spec, "type", value_string("array"));
-                    record_set(&spec, "items", items);
-                    record_set(&spec, "minItems",
-                               value_number_exact(f->lock.dimension ? (long long)f->lock.dimension : 1));
-                    if (f->lock.dimension) {
-                        record_set(&spec, "maxItems", value_number_exact((long long)f->lock.dimension));
-                    }
-                    break;
-                }
-                default:
-                    record_set(&spec, "type", value_string("string"));
-                    break;
-                }
-            }
+            spec = f->kind == SHAPE_FIELD_TYPED ? lock_json_schema(&f->lock) : value_record(NULL, 0);
         }
         record_set(&props, f->name, spec);
         if (!f->has_default) {
@@ -52129,6 +52134,17 @@ static Value server_build_value(AstStmt *stmt) {
     Value options = value_record(NULL, 0);
     for (size_t i = 0; i < stmt->as.server.options.count; i++) {
         AstRecordField *field = &stmt->as.server.options.items[i];
+        if (field->value && field->value->kind == AST_EXPR_RECORD) {
+            /* `openapi: { title: "..." }`, a record of literals (checked at
+               load time, srv_check_server) */
+            Value r = value_record(NULL, 0);
+            for (size_t k = 0; k < field->value->as.record.count; k++) {
+                record_set(&r, field->value->as.record.items[k].name,
+                           server_literal_value(field->value->as.record.items[k].value));
+            }
+            record_set(&options, field->name, r);
+            continue;
+        }
         record_set(&options, field->name, server_literal_value(field->value));
     }
     record_set(&server, "options", options);

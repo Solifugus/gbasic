@@ -70,7 +70,8 @@ c_table="$(sed -n '/static const SrvOption head_options\[\] = {/,/};/p' src/fron
   | grep -o '{"[a-z_]*", *AST_EXPR_[A-Z]*}' \
   | sed 's/{"\([a-z_]*\)", *AST_EXPR_NUMBER}/\1:number/;
          s/{"\([a-z_]*\)", *AST_EXPR_STRING}/\1:string/;
-         s/{"\([a-z_]*\)", *AST_EXPR_BOOL}/\1:boolean/' | sort)"
+         s/{"\([a-z_]*\)", *AST_EXPR_BOOL}/\1:boolean/;
+         s/{"\([a-z_]*\)", *AST_EXPR_RECORD}/\1:record/' | sort)"
 b_table="$(sed -n '/function _head_options()/,/end function/p' stdlib/web.bas \
   | grep -o 'name: *"[a-z_]*", *type: *"[a-z]*"' \
   | sed 's/name: *"\([a-z_]*\)", *type: *"\([a-z]*\)"/\1:\2/' | sort)"

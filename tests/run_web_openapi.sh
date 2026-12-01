@@ -15,8 +15,17 @@
 #   typed     every case through web.dispatch, no socket, against
 #             tests/web_openapi/billing.out (worked by hand)
 #   refusals  what could never take effect refused at load time, all at once
+#   document  web.openapi(billing) against billing.openapi.json (read line
+#             by line), held to the OpenAPI 3.1 specification by
+#             openapi_spec_validator; the `openapi:` option's refusals
 #   live      the same server over curl: headers, bodies, a 500's reference
-#             the same on the wire and on stderr, still serving after it
+#             the same on the wire and on stderr, still serving after it, and
+#             /openapi.json the document byte for byte
+#   oracle    THE SPECIFICATION CANNOT LIE: 2000 bodies generated from the
+#             published schema, half of them near misses, judged by jsonschema
+#             and sent to the live server: what the schema admits answered
+#             (and the answer held to its schema), what it refuses a 400
+#             problem (tests/web_openapi/oracle.py)
 #   valgrind  the typed fixture
 . "$(dirname "$0")/portable.sh"
 set -euo pipefail
@@ -66,6 +75,32 @@ done
     || fail "refusals (want exactly 9: $(cat "$scratch/r.err"))"
 printf 'PASS refusals (9, reported together, nothing run)\n'
 
+# ---------------------------------------------------------------- document
+printf 'TIER document\n'
+./gbasic $dir/billing.bas document >"$scratch/doc.json" 2>"$scratch/doc.err" \
+    || fail "document (exit $?: $(head -3 "$scratch/doc.err"))"
+cmp -s $dir/billing.openapi.json "$scratch/doc.json" \
+    || fail "document (differs from billing.openapi.json: $(diff <(python3 -m json.tool $dir/billing.openapi.json) <(python3 -m json.tool "$scratch/doc.json") | head -20))"
+if python3 -c 'import openapi_spec_validator' 2>/dev/null; then
+    python3 -c 'import json,sys; from openapi_spec_validator import validate; validate(json.load(open(sys.argv[1])))' \
+        "$scratch/doc.json" 2>"$scratch/osv.err" \
+        || fail "document (not valid OpenAPI 3.1: $(tail -3 "$scratch/osv.err"))"
+    said="valid OpenAPI 3.1 by openapi_spec_validator"
+else
+    said="openapi_spec_validator not installed: the specification check was not made"
+fi
+if ./gbasic $dir/refuse_openapi.bas >/dev/null 2>"$scratch/ro.err"; then
+    fail "document (refuse_openapi ran)"
+fi
+for want in \
+    "server 'a': openapi has no option 'colour' (title, version, description, path)" \
+    "server 'b': openapi's version must be a string literal" \
+    "server 'c': openapi's path is where the document is served, such as \"/openapi.json\", not \"docs.json\"" \
+    "server 'd': option 'openapi' must be a record of text literals"; do
+    grep -qF "$want" "$scratch/ro.err" || fail "document (missing: $want; got: $(cat "$scratch/ro.err"))"
+done
+printf 'PASS document (as billing.openapi.json; %s; 4 option refusals)\n' "$said"
+
 # ---------------------------------------------------------------- live
 printf 'TIER live\n'
 . tests/build_has.sh
@@ -93,7 +128,7 @@ else
         || fail "live (GET body: $(cat "$scratch/b"))"
 
     get -X POST -H 'content-type: application/json' \
-        --data '{"customer": "88", "due": "2026-12-01", "note": "rush", "first": {"sku": "z%20", "qty": 1}}' "$base/invoices"
+        --data '{"customer": 88, "due": "2026-12-01", "note": "rush", "first": {"sku": "z%20", "qty": 1}}' "$base/invoices"
     grep -qi '^HTTP/1.1 200' "$scratch/h" || fail "live (POST status: $(head -1 "$scratch/h"))"
     [ "$(cat "$scratch/b")" = '{"id":1042,"customer":88,"total":"12.125","due":"2026-12-01","issued":"2026-11-30T14:02:11Z","term":"30 days","cutoff":"17:00:00","status":"open","memo":{"lines":["z%20"],"note":"rush"}}' ] \
         || fail "live (POST body: $(cat "$scratch/b"))"
@@ -115,9 +150,26 @@ else
 
     get "$base/count/4"
     [ "$(cat "$scratch/b")" = 8 ] || fail "live (still serving after the 500: $(cat "$scratch/b"))"
+
+    get "$base/openapi.json"
+    grep -qi '^content-type: application/json' "$scratch/h" || fail "live (document type: $(cat "$scratch/h"))"
+    [ "$(cat "$scratch/b")" = "$(cat $dir/billing.openapi.json)" ] \
+        || fail "live (the served document is not web.openapi's: $(head -c 200 "$scratch/b"))"
+    printf 'PASS live (200, 400, 404, 500 with its reference on stderr, still serving, /openapi.json)\n'
+
+    printf 'TIER oracle\n'
+    if ! python3 -c 'import jsonschema, openapi_spec_validator' 2>/dev/null; then
+        printf 'SKIP oracle (python3 jsonschema or openapi_spec_validator not installed: nothing was judged)\n'
+    else
+        python3 $dir/oracle.py "$base" 2000 20261201 >"$scratch/oracle.out" 2>&1 \
+            || fail "oracle ($(head -8 "$scratch/oracle.out"))"
+        read -r _ admitted _ refused <"$scratch/oracle.out"
+        [ "$admitted" -ge 600 ] && [ "$refused" -ge 600 ] \
+            || fail "oracle (floors: admitted $admitted, refused $refused, want 600 of each)"
+        printf 'PASS oracle (%s bodies the schema admits answered, %s it refuses refused)\n' "$admitted" "$refused"
+    fi
     kill "$srv" 2>/dev/null || true
     wait "$srv" 2>/dev/null || true
-    printf 'PASS live (200, 400, 404, 500 with its reference on stderr, still serving)\n'
 fi
 
 # ---------------------------------------------------------------- valgrind

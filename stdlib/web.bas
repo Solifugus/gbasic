@@ -666,6 +666,192 @@ library web
                                        body: enc.text })
     end function
 
+    ' ---- the OpenAPI document (docs/web_openapi_console_design.md §3.1) ---
+    '
+    ' The server's OpenAPI 3.1 document, made from its handlers' headers and
+    ' nothing else, so it cannot describe a server other than the one that
+    ' runs: each path and verb, its parameters (the path's, and the query's,
+    ' optional where a default is written), the body and the answer as their
+    ' shapes' JSON Schemas (each shape once, in components.schemas), the 400
+    ' a conversion can answer, and the comment above a handler as its summary.
+    ' Served at `openapi: { path }` ("/openapi.json") when the head declares
+    ' `openapi:`; this returns it as a record, whether or not it is served.
+    function openapi(sv)
+        is_declaration = _is_declaration(sv)
+        if not is_declaration then
+            error "web.openapi expects a server block, such as billing from `server billing(...)`"
+        end if
+        o = {}
+        declares = has(sv.options, "openapi")
+        if declares then
+            o = sv.options.openapi
+        end if
+        info = { title: _option_text(o, "title", sv.name), version: _option_text(o, "version", "0.0.0") }
+        has_description = has(o, "description")
+        if has_description then
+            info.description = o.description
+        end if
+        paths = {}
+        schemas = {}
+        sources = {}
+        needs_problem = false
+        for each r in sv.sites[0].routes
+            d = _web.describe(r.handler, 0)
+            op = {}
+            read_before = has(sources, d.source)
+            if not read_before then
+                sources[d.source] = _comments_of(d.source)
+            end if
+            said = _comment_above(sources[d.source], d.line)
+            if count(said) > 0 then
+                op.summary = said[0]
+                if count(said) > 1 then
+                    op.description = join(said, "\n")
+                end if
+            end if
+            params = []
+            named = []
+            for each p in d.parameters
+                if p.shape != "" then
+                    schemas[p.shape] = p.schema
+                end if
+                append(params, { name: p.name, "in": p["in"], required: p.required,
+                                 schema: _schema_of(p) })
+                append(named, p.name)
+            end for
+            for each c in _captures(r.path)
+                given = contains(named, c)
+                if not given then
+                    append(params, { name: c, "in": "path", required: true, schema: { type: "string" } })
+                end if
+            end for
+            if count(params) > 0 then
+                op.parameters = params
+            end if
+            if not is_nothing(d.body) then
+                if d.body.shape != "" then
+                    schemas[d.body.shape] = d.body.schema
+                end if
+                op.requestBody = { required: true,
+                                   content: { "application/json": { schema: _schema_of(d.body) } } }
+            end if
+            responses = {}
+            if r.stream then
+                responses["200"] = { description: "OK", content: { "text/event-stream": {} } }
+            else if is_nothing(d.answers) then
+                responses["200"] = { description: "OK" }
+            else
+                if d.answers.shape != "" then
+                    schemas[d.answers.shape] = d.answers.schema
+                end if
+                responses["200"] = { description: "OK",
+                                     content: { "application/json": { schema: _schema_of(d.answers) } } }
+            end if
+            converts = count(d.parameters) > 0 or not is_nothing(d.body)
+            if converts then
+                responses["400"] = { description: "Bad Request",
+                                     content: { "application/problem+json": { schema: { "$ref": "#/components/schemas/Problem" } } } }
+                needs_problem = true
+            end if
+            op.responses = responses
+            at = _openapi_path(r.path)
+            known = has(paths, at)
+            if not known then
+                paths[at] = {}
+            end if
+            paths[at][r.method] = op
+        end for
+        doc = { openapi: "3.1.0", info: info, paths: paths }
+        if needs_problem then
+            taken = has(schemas, "Problem")
+            if taken then
+                error "web.openapi: a shape named Problem would be filed where the document's error body is; name the shape otherwise"
+            end if
+            schemas.Problem = _problem_schema()
+        end if
+        if count(keys(schemas)) > 0 then
+            doc.components = { schemas: schemas }
+        end if
+        return doc
+    end function
+
+    function _option_text(o, name, fallback)
+        given = has(o, name)
+        if given then
+            return o[name]
+        end if
+        return fallback
+    end function
+
+    ' A parameter's, body's or answer's schema: a shape's is filed under its
+    ' name (by the caller) and referred to, any other written where it is used.
+    function _schema_of(d)
+        if d.shape = "" then
+            return d.schema
+        end if
+        return { "$ref": "#/components/schemas/" + d.shape }
+    end function
+
+    ' A source file's comment runs, or none when it cannot be read.
+    function _comments_of(path)
+        if path = "" then
+            return []
+        end if
+        on error goto next
+        text = read(path)
+        e = error
+        on error stop
+        if e then
+            return []
+        end if
+        return source_comments(text).comments
+    end function
+
+    ' The comment run that ends on the line above a handler, a line each.
+    function _comment_above(comments, line)
+        for each c in comments
+            if not c.trailing then
+                if c.end_line = line - 1 then
+                    out = []
+                    for each l in split(c.text, "\n")
+                        append(out, trim(l))
+                    end for
+                    return out
+                end if
+            end if
+        end for
+        return []
+    end function
+
+    function _captures(path)
+        out = []
+        for each seg in split(path, "/")
+            if starts_with(seg, "{") then
+                name = mid(seg, 1, len(seg) - 2)
+                if ends_with(name, "...") then
+                    name = left(name, len(name) - 3)
+                end if
+                append(out, name)
+            end if
+        end for
+        return out
+    end function
+
+    ' OpenAPI has no greedy capture: {rest...} is written {rest}.
+    function _openapi_path(path)
+        return replace(path, "...}", "}")
+    end function
+
+    ' RFC 9457's members as this server writes them (§7.1).
+    function _problem_schema()
+        return { type: "object",
+                 properties: { type: { type: "string" }, title: { type: "string" },
+                               status: { type: "integer" }, detail: { type: "string" },
+                               field: { type: "string" },
+                               code: { type: "string", "enum": _problem_codes() } },
+                 required: ["type", "title", "status", "detail"] }
+    end function
+
     ' ---- PLAT-WEB-5: the server block's engine ---------------------------
     '
     ' A `server` declaration binds its name to a plain record (built by the
@@ -698,8 +884,18 @@ library web
             append(sites, { name: site.name, host: site.host, root: site.root,
                             cert: site.cert, key: site.key, routes: prepared })
         end for
-        return { name: sv.name, sites: sites, proxies: sv.trust_proxy,
-                 options: sv.options, hooks: sv.hooks }
+        ctx = { name: sv.name, sites: sites, proxies: sv.trust_proxy,
+                options: sv.options, hooks: sv.hooks, openapi_path: "", openapi_text: "" }
+        declares = has(sv.options, "openapi")
+        if declares then
+            ctx.openapi_path = "/openapi.json"
+            given = has(sv.options.openapi, "path")
+            if given then
+                ctx.openapi_path = sv.options.openapi.path
+            end if
+            ctx.openapi_text = json_encode(openapi(sv))
+        end if
+        return ctx
     end function
 
     ' The site a request lands on: exact host match wins, the default site
@@ -745,6 +941,15 @@ library web
         r = req
         if count(ctx.proxies) > 0 then
             r = trust_proxy(r, ctx.proxies)
+        end if
+        if ctx.openapi_path != "" then
+            if r.path = ctx.openapi_path then
+                if r.method = "GET" or r.method = "HEAD" then
+                    return { id: r.id, status: 200,
+                             headers: { "content-type": "application/json" },
+                             body: ctx.openapi_text }
+                end if
+            end if
         end if
         site = _site_for(ctx, r)
         found = resolve(site.routes, r.method, r.path)
@@ -949,7 +1154,8 @@ library web
             { name: "cert",    type: "string" },
             { name: "key",     type: "string" },
             { name: "client_ca", type: "string" },
-            { name: "require_client_cert", type: "boolean" }
+            { name: "require_client_cert", type: "boolean" },
+            { name: "openapi", type: "record" }
         ]
     end function
 
@@ -964,6 +1170,7 @@ library web
         if want = "number" then return is_number(v)
         if want = "string" then return is_string(v)
         if want = "boolean" then return is_boolean(v)
+        if want = "record" then return is_record(v)
         return false
     end function
 

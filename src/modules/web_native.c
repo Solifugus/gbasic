@@ -27,6 +27,9 @@
  *                              the handler propagates
  *   _web.encode(handler, v)    { ok: true, text } or { ok: false, reason }
  *   _web.title(status, 0)      the status's own name, "Not Found"
+ *   _web.describe(handler, 0)  what the route declares, for the OpenAPI
+ *                              document: { parameters, body, answers, source,
+ *                              line }
  *
  * The `_` says they are not promised. #included by src/eval.c after the
  * shapes, whose fields it reads. */
@@ -92,6 +95,101 @@ static const char *web_kind_phrase(const Value *v) {
     }
 }
 
+/* The schema's patterns, compiled once each: a handful of kinds, so a short
+ * list is the whole cache, and what it holds lives as long as the run. */
+static int web_pattern_matches(const char *pattern, const char *text, size_t len) {
+    static struct { char *pattern; RegexValue *re; } cache[32];
+    static size_t cached = 0;
+    RegexValue *re = NULL;
+    for (size_t i = 0; i < cached; i++) {
+        if (strcmp(cache[i].pattern, pattern) == 0) {
+            re = cache[i].re;
+        }
+    }
+    if (!re) {
+        re = regex_compile(pattern, strlen(pattern), "", 0);
+        if (!re) {
+            return 0;
+        }
+        if (cached < sizeof cache / sizeof cache[0]) {
+            cache[cached].pattern = copy_string(pattern);
+            cache[cached++].re = re;
+        }
+    }
+    int hit = regex_matches_anywhere(re, text, len) > 0;
+    if (cached == sizeof cache / sizeof cache[0] && cache[cached - 1].re != re) {
+        regex_release(re);
+    }
+    return hit;
+}
+
+static const char *web_written_as(const TypeLock *lock) {
+    switch (lock->kind) {
+    case LOCK_DATE: return "a date, written 2026-12-01";
+    case LOCK_DATETIME: return "a date and time, written 2026-12-01T14:02:11Z or with an offset such as +05:00";
+    case LOCK_TIME: return "a time of day, written 14:02 or 14:02:11";
+    case LOCK_DURATION: return "a duration, written as \"2 days 3 hours\" is";
+    case LOCK_MONEY: return "an amount, a decimal such as \"12.50\" within the currency's places";
+    default: return "written as its schema says";
+    }
+}
+
+/* A JSON value held to its lock's schema (lock_json_schema, the one
+ * json_schema publishes): its JSON type (stage 1), then, once the lock has
+ * converted it, its pattern (stage 2). What the schema
+ * admits the lock then converts; what it refuses is refused here, though the
+ * lock alone would convert some of it ("12" into a number). */
+static int web_schema_check(const TypeLock *lock, const Value *v, const char *where, WebProblem *p,
+                            int stage) {
+    Value spec = lock_json_schema(lock);
+    const RecordField *t = record_find_const_n(&spec, "type", 4);
+    const RecordField *pat = record_find_const_n(&spec, "pattern", 7);
+    const char *type = t ? t->value->as.string : "string";
+    int ok = 1;
+    if (stage == 2) {
+        /* the pattern, once the value has converted: a refusal the lock words
+           itself ("a month is 1 to 12") says more than "not written as" */
+    } else if (strcmp(type, "number") == 0) {
+        ok = v->kind == VALUE_NUMBER && isfinite(v->as.num.value);
+    } else if (strcmp(type, "boolean") == 0) {
+        ok = v->kind == VALUE_BOOL;
+    } else if (strcmp(type, "array") == 0) {
+        ok = v->kind == VALUE_ARRAY;
+        for (size_t i = 0; ok && i < v->as.array.store->count; i++) {
+            ok = v->as.array.store->items[i].kind == VALUE_NUMBER;
+        }
+        if (ok) {
+            size_t n = v->as.array.store->count;
+            ok = n >= 1 && (!lock->dimension || n == lock->dimension);
+        }
+    } else {
+        ok = v->kind == VALUE_STRING;
+    }
+    if (!ok) {
+        const char *want = strcmp(type, "array") == 0 ? "an array of numbers" : type;
+        if (strcmp(type, "array") == 0 && lock->dimension) {
+            web_refuse(p, "INVALID_FIELD", where, "%s is %s, and its type is %s, %zu of them",
+                       where, web_kind_phrase(v), want, lock->dimension);
+        } else {
+            web_refuse(p, "INVALID_FIELD", where, "%s is %s, and its type is %s", where,
+                       web_kind_phrase(v), want);
+        }
+        value_free(spec);
+        return 0;
+    }
+    if (stage == 2 && pat && pat->value->kind == VALUE_STRING && v->kind == VALUE_STRING) {
+        size_t len = string_length(v->as.string);
+        if (!web_pattern_matches(pat->value->as.string, v->as.string, len)) {
+            web_refuse(p, "INVALID_FIELD", where, "%s: \"%.60s\" is not %s", where,
+                       v->as.string, web_written_as(lock));
+            value_free(spec);
+            return 0;
+        }
+    }
+    value_free(spec);
+    return 1;
+}
+
 static int web_check_shape(const struct GbShape *shape, const Value *v, const char *where,
                            WebProblem *p, int depth);
 
@@ -108,13 +206,16 @@ static int web_check_field(const GbShapeField *f, const Value *v, const char *wh
     if (f->kind == SHAPE_FIELD_SHAPED) {
         return web_check_shape(f->shape, v, where, p, depth + 1);
     }
+    if (!web_schema_check(&f->lock, v, where, p, 1)) {
+        return 0;
+    }
     char why[600];
     Value out;
     if (!web_convert(&f->lock, value_copy(*v), &out, why, sizeof why)) {
         return web_refuse(p, "INVALID_FIELD", where, "%s: %s", where, why);
     }
     value_free(out);
-    return 1;
+    return web_schema_check(&f->lock, v, where, p, 2);
 }
 
 /* A body is the object its shape's schema describes: no field the shape does
@@ -222,12 +323,23 @@ static int web_argument(const AstServerItem *item, size_t i, Value *req, Value *
         value_free(got);
         return web_refuse(p, "INVALID_FIELD", name, "%s is null, and its type is %s", name,
                           lock_word(&lock));
+    } else if (is_body && !web_schema_check(&lock, &got, "body", p, 1)) {
+        value_free(got);
+        return 0;
     }
+    Value seen = is_body && lock.kind != LOCK_SHAPE ? value_copy(got) : value_null();
     char why[600];
     if (!web_convert(&lock, got, out, why, sizeof why)) {
+        value_free(seen);
         return web_refuse(p, "INVALID_FIELD", is_body ? "body" : name, "%s: %s",
                           is_body ? "body" : name, why);
     }
+    if (is_body && lock.kind != LOCK_SHAPE && !web_schema_check(&lock, &seen, "body", p, 2)) {
+        value_free(seen);
+        value_free(*out);
+        return 0;
+    }
+    value_free(seen);
     return 1;
 }
 
@@ -534,6 +646,111 @@ static Value web_native_encode(Value handler, Value v) {
     return out;
 }
 
+/* --- what a route declares, for the OpenAPI document -------------------------- */
+
+/* A lock's schema, and the shape it names ("" for none): a shape's is
+ * json_schema's, which web.bas files under components.schemas by that name. */
+static Value web_lock_schema(const TypeLock *lock, const char **shape_name) {
+    *shape_name = "";
+    if (lock->kind == LOCK_SHAPE) {
+        const struct GbShape *seen[64];
+        *shape_name = lock->shape->name;
+        return shape_json_schema(lock->shape, seen, 0);
+    }
+    return lock_json_schema(lock);
+}
+
+static Value web_described(Value schema, const char *shape) {
+    Value d = value_record(NULL, 0);
+    record_set(&d, "schema", schema);
+    record_set(&d, "shape", value_string(shape));
+    return d;
+}
+
+/* { parameters: [{ name, in, required, schema, shape }], body, answers,
+ *   source, line }: body and answers { schema, shape } or nothing. */
+static Value web_native_describe(Value handler) {
+    const AstServerItem *item = web_handler_item(&handler, "describe");
+    FunctionDef *fn = item ? function_resolve(handler.as.function.library,
+                                              handler.as.function.name) : NULL;
+    value_free(handler);
+    if (!item) {
+        return value_null();
+    }
+    Value params = value_array(NULL, 0);
+    Value body = value_null();
+    for (size_t i = 1; i < item->params.count; i++) {
+        const char *name = item->params.items[i];
+        TypeLock lock;
+        int locked = item->params.locks && item->params.locks[i].name &&
+                     type_lock_resolve(item->params.locks[i], &lock);
+        const char *shape = "";
+        Value schema;
+        if (locked) {
+            schema = web_lock_schema(&lock, &shape);
+            if (error_action_pending()) {
+                value_free(params);
+                value_free(body);
+                return value_null();
+            }
+        } else {
+            schema = value_record(NULL, 0);
+            record_set(&schema, "type", value_string("string"));
+        }
+        int in_path = 0;
+        size_t n = strlen(name);
+        for (const char *c = item->path ? strchr(item->path, '{') : NULL; c; c = strchr(c + 1, '{')) {
+            if (strncmp(c + 1, name, n) == 0 && (c[1 + n] == '}' || strncmp(c + 1 + n, "...}", 4) == 0)) {
+                in_path = 1;
+            }
+        }
+        if (!in_path && strcmp(name, "body") == 0) {
+            value_free(body);
+            body = web_described(schema, shape);
+            continue;
+        }
+        AstExpr *fallback = item->params.defaults ? item->params.defaults[i] : NULL;
+        if (fallback && schema.kind == VALUE_RECORD) {
+            Value d = eval_expr(fallback);
+            if (d.kind == VALUE_NUMBER || d.kind == VALUE_STRING || d.kind == VALUE_BOOL) {
+                record_set(&schema, "default", d);
+            } else {
+                value_free(d);
+            }
+        }
+        Value p = web_described(schema, shape);
+        record_set(&p, "name", value_string(name));
+        record_set(&p, "in", value_string(in_path ? "path" : "query"));
+        record_set(&p, "required", value_bool(in_path || !fallback));
+        params = append_to_array_value(params, p, 0);
+    }
+    Value answers = value_null();
+    if (item->returns.name) {
+        TypeLock lock;
+        if (type_lock_resolve(item->returns, &lock)) {
+            const char *shape = "";
+            Value schema = web_lock_schema(&lock, &shape);
+            if (error_action_pending()) {
+                value_free(params);
+                value_free(body);
+                return value_null();
+            }
+            answers = web_described(schema, shape);
+        }
+    }
+    Value out = value_record(NULL, 0);
+    record_set(&out, "parameters", params);
+    record_set(&out, "body", body);
+    record_set(&out, "answers", answers);
+    /* a library's handler carries its file; the program's own, none (the
+       root's, as a trace says) */
+    const char *source = fn && fn->stmt->as.function.source_path ? fn->stmt->as.function.source_path
+                       : root_source_path;
+    record_set(&out, "source", value_string(source ? source : ""));
+    record_set(&out, "line", value_number_exact(item->line));
+    return out;
+}
+
 static Value web_native_eval_call(AstExpr *expr) {
     size_t argc = expr->as.call.args.count;
     if (argc != 2) {
@@ -556,6 +773,10 @@ static Value web_native_eval_call(AstExpr *expr) {
     }
     if (CALL_IS(expr, encode)) {
         return web_native_encode(a, b);
+    }
+    if (CALL_IS(expr, describe)) {
+        value_free(b);
+        return web_native_describe(a);
     }
     if (CALL_IS(expr, title)) {
         /* a status's own name, the problem's title (the second argument is

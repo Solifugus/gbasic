@@ -373,6 +373,7 @@ static void srv_check_options(SrvCheck *chk, const AstRecordFieldList *options,
         if (kind != spec->kind) {
             const char *want = spec->kind == AST_EXPR_NUMBER ? "a number literal"
                              : spec->kind == AST_EXPR_STRING ? "a string literal"
+                             : spec->kind == AST_EXPR_RECORD ? "a record of text literals"
                              : "true or false";
             srv_error(chk, line, column,
                       "%s: option '%s' must be %s -- the block is registered "
@@ -510,6 +511,7 @@ static void srv_check_server(SrvCheck *chk, const AstStmt *stmt) {
         {"timeout", AST_EXPR_NUMBER},{"cert", AST_EXPR_STRING},
         {"key", AST_EXPR_STRING},    {"client_ca", AST_EXPR_STRING},
         {"require_client_cert", AST_EXPR_BOOL},
+        {"openapi", AST_EXPR_RECORD},
     };
     static const SrvOption site_options[] = {
         {"host", AST_EXPR_STRING}, {"cert", AST_EXPR_STRING}, {"key", AST_EXPR_STRING},
@@ -538,6 +540,40 @@ static void srv_check_server(SrvCheck *chk, const AstStmt *stmt) {
                       "set it from configuration at serve time with "
                       "web.configure(name, { option: value })",
                       stmt->line, stmt->column);
+
+    /* `openapi: { title, version, description, path }`: the document's own
+     * words, each text (docs/web_openapi_console_design.md §3.1). */
+    for (size_t i = 0; i < stmt->as.server.options.count; i++) {
+        const AstRecordField *opt = &stmt->as.server.options.items[i];
+        if (strcmp(opt->name, "openapi") != 0 || !opt->value ||
+            opt->value->kind != AST_EXPR_RECORD) {
+            continue;
+        }
+        static const char *const words[] = { "title", "version", "description", "path", NULL };
+        const char *path = NULL;
+        for (size_t k = 0; k < opt->value->as.record.count; k++) {
+            const AstRecordField *f = &opt->value->as.record.items[k];
+            int known = 0;
+            for (int w = 0; words[w]; w++) {
+                known |= strcmp(words[w], f->name) == 0;
+            }
+            if (!known) {
+                srv_error(chk, stmt->line, stmt->column,
+                          "%s: openapi has no option '%s' (title, version, description, path)",
+                          where, f->name);
+            } else if (!f->value || f->value->kind != AST_EXPR_STRING) {
+                srv_error(chk, stmt->line, stmt->column,
+                          "%s: openapi's %s must be a string literal", where, f->name);
+            } else if (strcmp(f->name, "path") == 0) {
+                path = f->value->as.string;
+            }
+        }
+        if (path && (path[0] != '/' || strchr(path, '{'))) {
+            srv_error(chk, stmt->line, stmt->column,
+                      "%s: openapi's path is where the document is served, such as "
+                      "\"/openapi.json\", not \"%s\"", where, path);
+        }
+    }
 
     /* Bare entries form the implicit default site; `web` blocks are the named
      * ones. Hosts must be unique across the named ones. */
