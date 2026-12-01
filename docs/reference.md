@@ -9092,8 +9092,9 @@ count({})                      ' 0
   the keys in the order `tools` writes a tool's parameters. A field with no
   default is required. `number` and `boolean` are JSON's own; `text`, `file`
   and `dir` a string; `date` and `datetime` a string with RFC 3339's format
-  AND a pattern, since RFC 3339 also allows fractional seconds and a
-  lowercase `t`, which gBASIC's locks refuse; `time` a pattern only (RFC 3339's
+  AND a pattern, since RFC 3339 also allows a lowercase `t`, which gBASIC's
+  locks refuse (a fraction of a second is admitted, `.` and digits, since
+  2026-12-01: the lock reads it and drops it); `time` a pattern only (RFC 3339's
   time requires an offset, which a time lock refuses); `duration` a pattern of
   its printed text; `money(USD)` a decimal string of at most the digits the
   currency stores (a JSON number would round it); `vector(N)` an array of

@@ -421,7 +421,10 @@ the reason shapes come before the AI-engineering increments in the 1.0 order.
   pattern alone; and the duration lock refused all text, though `{duration}`
   has read it since abbbd3bb, a stale rule now gone (DOGFOOD 2026-11-26). The
   control reads the same schema without its patterns and must find answers
-  the locks refuse; it finds dozens.
+  the locks refuse; it finds dozens. Since 2026-12-01 a lock reads a fraction
+  of a second and drops it (Matthew: robust by default), so the datetime and
+  time patterns admit one; the oracle's own `.5Z` cases moved from refused
+  to answered without a change to it.
 - **"One generator, not two" is not yet true.** `tools.param_schema` writes
   its own schema from a tool's `params` list, which is not a shape; the two
   agree on the keys' order and on JSON Schema's type words (`tools` wrote

@@ -50771,9 +50771,11 @@ static int shape_cell(const struct GbShape *shape, Value *record, int field, con
  * within it, and its answer must then go into the shape with nothing refused.
  * So each kind JSON has no type for is a string held by a pattern no wider
  * than what its lock reads, measured, not assumed: RFC 3339's date-time also
- * allows fractional seconds and a lowercase t, and its time requires an
- * offset, and gBASIC's locks refuse all three, so `format` alone would
- * promise answers the lock refuses. Money is a decimal string (a JSON number
+ * allows a lowercase t, and its time requires an offset, and gBASIC's locks
+ * refuse both, so `format` alone would promise answers the lock refuses. A
+ * fraction of a second the lock now reads, dropping it (Matthew, 2026-12-01),
+ * so the patterns admit one: `.` and digits, RFC 3339's form, though the
+ * lock takes ISO's `,` too. Money is a decimal string (a JSON number
  * would round it) of at most the digits its currency stores. A shape reached
  * again inside itself is refused: the schema is written out in full. */
 static void schema_pattern_unit(char *buf, size_t cap, const char *unit) {
@@ -50840,11 +50842,11 @@ static Value lock_json_schema(const TypeLock *lock) {
         record_set(&spec, "type", value_string("string"));
         record_set(&spec, "format", value_string("date-time"));
         record_set(&spec, "pattern", value_string("^" SCHEMA_DATE "T" SCHEMA_HMS ":[0-5][0-9]"
-                                                  "(Z|[+-]" SCHEMA_HMS ")$"));
+                                                  "(\\.[0-9]+)?(Z|[+-]" SCHEMA_HMS ")$"));
         break;
     case LOCK_TIME:
         record_set(&spec, "type", value_string("string"));
-        record_set(&spec, "pattern", value_string("^" SCHEMA_HMS "(:[0-5][0-9])?$"));
+        record_set(&spec, "pattern", value_string("^" SCHEMA_HMS "(:[0-5][0-9](\\.[0-9]+)?)?$"));
         break;
     case LOCK_DURATION:
         record_set(&spec, "type", value_string("string"));

@@ -20,7 +20,10 @@ reader sees.
   accept a fraction of a second, drop it and warn once (2123), as a
   database timestamp's already was; `{duration}` reads ISO 8601
   (`P1DT2H30M`, `-P1Y`, `PT1.5S`) beside its own words. The earlier refusal
-  ("expects an ISO-like date-time string") is gone for these.
+  ("expects an ISO-like date-time string") is gone for these. **The schema
+  `json_schema` publishes follows**: a datetime's and a time's pattern admit
+  a fraction (`.` and digits), so an API answers such a body rather than a
+  400; `tests/web_openapi/billing.openapi.json` rebaselined for it.
 - **`error error` re-raises what was caught**, code, details and trace kept;
   it raised "explicit error" before. A frame that caught nothing is refused.
 - **`xs[a:b]`** is answered with `slice` and `mid`, and a `fix` where certain.
