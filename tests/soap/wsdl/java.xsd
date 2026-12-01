@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <xs:schema version="1.0" targetNamespace="http://payments.vendor.example/"
-    xmlns:tns="http://payments.vendor.example/" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    xmlns:tns="http://payments.vendor.example/" xmlns:c="urn:vendor:common" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:import namespace="urn:vendor:common" schemaLocation="java_common.xsd"/>
   <xs:element name="submitPayment" type="tns:submitPayment"/>
   <xs:element name="submitPaymentResponse" type="tns:submitPaymentResponse"/>
   <xs:element name="memo" type="xs:string"/>
@@ -56,6 +57,11 @@
         <xs:element name="iban" type="xs:string"/>
       </xs:choice>
       <xs:element ref="tns:memo" minOccurs="0"/>
+      <xs:element ref="c:note" minOccurs="0"/>
+      <xs:sequence minOccurs="0" maxOccurs="unbounded">
+        <xs:element name="splitTo" type="xs:string"/>
+        <xs:element name="splitShare" type="xs:decimal"/>
+      </xs:sequence>
       <xs:element name="due" type="xs:date" minOccurs="0"/>
       <xs:element name="codes" type="tns:codes" minOccurs="0"/>
       <xs:element name="schedule" minOccurs="0">

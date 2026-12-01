@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- imported by java.xsd: a global element in ANOTHER namespace, which an
+     element ref takes its namespace from (not the referring schema's) -->
+<xs:schema targetNamespace="urn:vendor:common" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="note" type="xs:string"/>
+</xs:schema>
