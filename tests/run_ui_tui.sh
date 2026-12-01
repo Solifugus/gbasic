@@ -548,6 +548,44 @@ EOF
             pass "a source with a language needs \`highlighting\`, refused by its group when it is withheld" ;;
         *) fail "highlighting: $got" ;;
     esac
+    # WHAT THE TERMINAL CANNOT HAVE NEVER STOPS THE PROGRAM (Matthew,
+    # 2026-12-01): markdown shown as its text, docks as boxes, a capture
+    # answering unknown, a second window not opened -- each said (2129) and
+    # the program reaching its end. Here and not only in run_ui_vocabulary,
+    # whose withheld Qt can draw markdown anyway: only the terminal lacks it.
+    cat >"$work/degrade.bas" <<'EOF'
+window w( title: "W" )
+    docks left
+        dock tools "Tools"
+            button go( label: "Go" )
+        end dock
+    end docks
+    column
+        markdown notes( label: "# Notes" )
+    end column
+end window
+window other( title: "Other" )
+    column
+        text t( label: "o" )
+    end column
+end window
+program main( args )
+    print "open " + string(ui.open(w))
+    print "notes " + ui.read(w, "notes", "text")
+    print "go " + ui.read(w, "go", "text")
+    print "capture " + string(ui.capture(w, "/nonexistent/x.png"))
+    print "second " + string(ui.open(other))
+    print "END"
+end program
+EOF
+    got=$(GBASIC_UI=tui GBASIC_TUI_SCREEN=60x14 "$GB" "$work/degrade.bas" 2>&1)
+    if [ "$(grep -v '^warning' <<<"$got" | tr '\n' '|')" = "open true|notes # Notes|go Go|capture unknown|second false|END|" ] &&
+       [ "$(grep -c '\[2129\]' <<<"$got")" = 3 ] &&
+       grep -qF -e '(`notebook`)' <<<"$got" && grep -qF -e '(`docking`)' <<<"$got"; then
+        pass "markdown, docks, a capture and a second window: each said, and the program ran to its end"
+    else
+        fail "the terminal stopping for what it cannot have: $got"
+    fi
     printf 'print ui.backend()\n' >"$work/be.bas"
     if [ "$("$GB" --ui=tui "$work/be.bas" 2>&1)" = tui ] && [ "$(GBASIC_UI=tui "$GB" "$work/be.bas" 2>&1)" = tui ]; then
         pass "--ui=tui and GBASIC_UI=tui each choose the terminal by name"
