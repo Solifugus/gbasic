@@ -28,8 +28,11 @@
  *   _web.encode(handler, v)    { ok: true, text } or { ok: false, reason }
  *   _web.title(status, 0)      the status's own name, "Not Found"
  *   _web.describe(handler, 0)  what the route declares, for the OpenAPI
- *                              document: { parameters, body, answers, source,
- *                              line }
+ *                              document: { parameters, body, answers, raises,
+ *                              source, line }
+ *   _web.exists(fn, 0)         whether the function a value names is declared
+ *   _web.raised(handler, n)    whether the document lists status n, said
+ *                              once on stderr when it does not
  *
  * The `_` says they are not promised. #included by src/eval.c after the
  * shapes, whose fields it reads. */
@@ -667,6 +670,104 @@ static Value web_described(Value schema, const char *shape) {
     return d;
 }
 
+/* THE STATUSES A HANDLER ANSWERS OF ITS OWN (§6 ruling 3, as Matthew settled
+ * it 2026-12-01): every `web.problem(N, ...)` written in its body with a
+ * literal N. One raised from a helper, or computed, is not seen here; it is
+ * answered all the same and warned of once (_web.raised). */
+typedef struct {
+    long status[32];
+    size_t n;
+} WebRaised;
+
+static void web_raised_call(const AstExpr *call, void *ctx) {
+    WebRaised *r = ctx;
+    if (!call->as.call.library || strcmp(call->as.call.library, "web") != 0 ||
+        strcmp(call->as.call.name, "problem") != 0 || call->as.call.args.count < 1) {
+        return;
+    }
+    const AstExpr *a = call->as.call.args.items[0];
+    if (a->kind != AST_EXPR_NUMBER || !a->as.num.is_exact || a->as.num.exact < 400 ||
+        a->as.num.exact > 599) {
+        return;
+    }
+    for (size_t i = 0; i < r->n; i++) {
+        if (r->status[i] == a->as.num.exact) {
+            return;
+        }
+    }
+    if (r->n < sizeof r->status / sizeof r->status[0]) {
+        size_t at = r->n++;
+        while (at > 0 && r->status[at - 1] > a->as.num.exact) {
+            r->status[at] = r->status[at - 1];
+            at--;
+        }
+        r->status[at] = a->as.num.exact;
+    }
+}
+
+static void web_raised_of(const AstServerItem *item, WebRaised *r) {
+    r->n = 0;
+    DeadScan scan;
+    memset(&scan, 0, sizeof scan);
+    scan.name = "";
+    scan.on_call = web_raised_call;
+    scan.call_ctx = r;
+    dead_scan_list(item->body, &scan);
+}
+
+/* Does the route's document list this status? 400 where a request converts,
+ * 500 where an answer is declared, and what the body raises literally. */
+static int web_status_listed(const AstServerItem *item, long status) {
+    if (status == 400 && item->params.count > 1) {
+        return 1;
+    }
+    if (status == 500 && item->returns.name) {
+        return 1;
+    }
+    WebRaised r;
+    web_raised_of(item, &r);
+    for (size_t i = 0; i < r.n; i++) {
+        if (r.status[i] == status) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* _web.raised(handler, status): a handler answered `status` by web.problem.
+ * When its document does not list it, say so on stderr, once a route and
+ * status for the run, so the document's drift is seen. Answers whether it
+ * was listed. */
+static Value web_native_raised(Value handler, Value status_v) {
+    const AstServerItem *item = web_handler_item(&handler, "raised");
+    value_free(handler);
+    int status = 0;
+    webserver_integer(status_v, &status);
+    value_free(status_v);
+    if (!item) {
+        return value_null();
+    }
+    if (web_status_listed(item, status)) {
+        return value_bool(1);
+    }
+    static struct { const AstServerItem *item; int status; } said[256];
+    static size_t said_n = 0;
+    for (size_t i = 0; i < said_n; i++) {
+        if (said[i].item == item && said[i].status == status) {
+            return value_bool(0);
+        }
+    }
+    if (said_n < sizeof said / sizeof said[0]) {
+        said[said_n].item = item;
+        said[said_n++].status = status;
+    }
+    fprintf(stderr,
+            "web: %s \"%s\" (line %d) answered %d, which its OpenAPI document does not list: "
+            "a status is listed when the handler itself raises web.problem(%d, ...)\n",
+            item->word, item->path ? item->path : "", item->line, status, status);
+    return value_bool(0);
+}
+
 /* { parameters: [{ name, in, required, schema, shape }], body, answers,
  *   source, line }: body and answers { schema, shape } or nothing. */
 static Value web_native_describe(Value handler) {
@@ -738,10 +839,17 @@ static Value web_native_describe(Value handler) {
             answers = web_described(schema, shape);
         }
     }
+    WebRaised raised;
+    web_raised_of(item, &raised);
+    Value statuses = value_array(NULL, 0);
+    for (size_t i = 0; i < raised.n; i++) {
+        statuses = append_to_array_value(statuses, value_number_exact(raised.status[i]), 0);
+    }
     Value out = value_record(NULL, 0);
     record_set(&out, "parameters", params);
     record_set(&out, "body", body);
     record_set(&out, "answers", answers);
+    record_set(&out, "raises", statuses);
     /* a library's handler carries its file; the program's own, none (the
        root's, as a trace says) */
     const char *source = fn && fn->stmt->as.function.source_path ? fn->stmt->as.function.source_path
@@ -773,6 +881,18 @@ static Value web_native_eval_call(AstExpr *expr) {
     }
     if (CALL_IS(expr, encode)) {
         return web_native_encode(a, b);
+    }
+    if (CALL_IS(expr, exists)) {
+        /* is the function a value names declared? (error_page: fn, checked
+           when the server starts) */
+        int known = a.kind == VALUE_FUNCTION &&
+                    function_resolve(a.as.function.library, a.as.function.name) != NULL;
+        value_free(a);
+        value_free(b);
+        return value_bool(known);
+    }
+    if (CALL_IS(expr, raised)) {
+        return web_native_raised(a, b);
     }
     if (CALL_IS(expr, describe)) {
         value_free(b);

@@ -25480,6 +25480,11 @@ static void webserver_raise(const char *message) {
 static int webserver_deliver_response(WebServer *server, Value response,
                                       const char **err_out);
 static int webserver_call_handler(WebServer *server, Value request);
+/* webserver_call_handler's answer when it has sent the response and then
+ * raised the handler's error again: the connection is gone, so nothing may
+ * answer on it, and the pending error ends the worker as a raise always has */
+#define WEBSERVER_ANSWERED_THEN_RAISED (-1000)
+static void error_raise_record(Value value);
 /* N4: an upgrade response hands the client's socket to `net` (src/modules/net.c). */
 static int net_adopt_upgrade(int fd, void *ssl, const char *head, size_t head_len, const char *rest,
                              size_t rest_len, Value *request, double idle, const char **err);
@@ -26834,6 +26839,31 @@ static int webserver_call_handler(WebServer *server, Value request) {
     }
 
     if (out.kind == VALUE_RECORD) {
+        /* { answer_then_raise: response, error: e } (web.bas, a handler that
+         * raised): the 500 that says so is delivered FIRST, then the error is
+         * raised again, so the worker still dies for its supervisor
+         * (let-it-crash, §7b) and the client still hears why it got nothing
+         * else. */
+        RecordField *then_f = record_find(&out, "answer_then_raise");
+        RecordField *err_f = record_find(&out, "error");
+        if (then_f && err_f && then_f->value->kind == VALUE_RECORD &&
+            err_f->value->kind == VALUE_RECORD) {
+            const char *why = NULL;
+            if (!webserver_deliver_response(server, *then_f->value, &why)) {
+                fprintf(stderr, "webserver: the 500 for a handler that raised was refused: %s\n",
+                        why ? why : "malformed");
+            }
+            Value e = value_copy(*err_f->value);
+            value_free(out);
+            RecordField *msg = record_find(&e, "message");
+            if (!msg || msg->value->kind != VALUE_STRING) {
+                value_free(e);
+                runtime_error_raise("a handler raised", 2000, "explicit error");
+            } else {
+                error_raise_record(e);
+            }
+            return WEBSERVER_ANSWERED_THEN_RAISED;
+        }
         RecordField *open_f = record_find(&out, "stream_open");
         if (open_f && open_f->value->kind == VALUE_RECORD) {
             const char *why = NULL;
@@ -26883,10 +26913,138 @@ static int webserver_call_handler(WebServer *server, Value request) {
     return 1;
 }
 
+/* Where a client's request was going and what it accepts, as far as it
+ * arrived: the path from its request line, its Accept header's value. */
+static void webserver_peek_request(const WebServerClient *c, char *path, size_t pcap,
+                                   char *accept, size_t acap) {
+    path[0] = accept[0] = '\0';
+    if (!c->buffer || !c->length) {
+        return;
+    }
+    const char *text = c->buffer;
+    const char *end = text + c->length;
+    const char *sp = memchr(text, ' ', (size_t)(end - text));
+    if (sp) {
+        const char *p = sp + 1;
+        size_t n = 0;
+        while (p + n < end && p[n] != ' ' && p[n] != '?' && p[n] != '\r' && p[n] != '\n' && n + 1 < pcap) {
+            n++;
+        }
+        memcpy(path, p, n);
+        path[n] = '\0';
+    }
+    for (const char *line = memchr(text, '\n', (size_t)(end - text)); line && line + 1 < end;
+         line = memchr(line + 1, '\n', (size_t)(end - line - 1))) {
+        const char *h = line + 1;
+        if (h < end && (*h == '\r' || *h == '\n')) {
+            break;   /* the end of the headers */
+        }
+        if ((size_t)(end - h) > 7 && strncasecmp(h, "accept:", 7) == 0) {
+            h += 7;
+            while (h < end && (*h == ' ' || *h == '\t')) {
+                h++;
+            }
+            size_t n = 0;
+            while (h + n < end && h[n] != '\r' && h[n] != '\n' && n + 1 < acap) {
+                n++;
+            }
+            memcpy(accept, h, n);
+            accept[n] = '\0';
+            break;
+        }
+    }
+}
+
+/* AN ERROR THE SERVER MAKES ITSELF (413, 408, 504, a request it cannot read,
+ * a response it refused), written by the server block's own error path in
+ * web.bas, so it is the same RFC 9457 problem, or page for a browser, as any
+ * other (docs/web_openapi_console_design.md §7). 0 when there is no server
+ * block behind this listener, a raise is in flight, or the rendering failed;
+ * then the caller writes it itself. */
+static int webserver_rendering_error = 0;
+
+static int webserver_is_block(const WebServer *server) {
+    return server->handler_set && server->handler_fn &&
+           strcmp(server->handler_fn, "_serve_request") == 0;
+}
+
+static int webserver_render_error(WebServer *server, size_t index, int status, Value *out) {
+    if (webserver_rendering_error || !webserver_is_block(server) || error_action_pending()) {
+        return 0;
+    }
+    FunctionDef *fn = function_resolve(server->handler_lib, server->handler_fn);
+    if (!fn || fn->stmt->as.function.params.count != 2) {
+        return 0;
+    }
+    char path[512], accept[512];
+    webserver_peek_request(&server->clients[index], path, sizeof path, accept, sizeof accept);
+    Value request = value_record(NULL, 0);
+    record_set(&request, "id", value_number_exact(0));
+    record_set(&request, "method", value_string(""));
+    record_set(&request, "path", value_string(path));
+    record_set(&request, "query", value_record(NULL, 0));
+    Value headers = value_record(NULL, 0);
+    if (accept[0]) {
+        record_set(&headers, "accept", value_string(accept));
+    }
+    record_set(&request, "headers", headers);
+    record_set(&request, "body", value_string(""));
+    Value err = value_record(NULL, 0);
+    record_set(&err, "status", value_number_exact(status));
+    record_set(&request, "error", err);
+    Value *args = malloc(sizeof(Value) * 2);
+    if (!args) {
+        abort();
+    }
+    args[0] = value_copy(server->handler_ctx);
+    args[1] = request;
+    webserver_rendering_error = 1;
+    Value r = invoke_function(fn->stmt, args, 2, NULL);
+    webserver_rendering_error = 0;
+    if (error_action_pending()) {
+        raise_in_flight = 0;
+        error_clear_state();
+        value_free(r);
+        return 0;
+    }
+    RecordField *body = r.kind == VALUE_RECORD ? record_find(&r, "body") : NULL;
+    if (!body || body->value->kind != VALUE_STRING) {
+        value_free(r);
+        return 0;
+    }
+    *out = r;
+    return 1;
+}
+
 static void webserver_send_error(WebServer *server,
                                  size_t client_index,
                                  int status,
                                  const char *body) {
+    Value out;
+    if (webserver_render_error(server, client_index, status, &out)) {
+        RecordField *b = record_find(&out, "body");
+        RecordField *h = record_find(&out, "headers");
+        webserver_send(&server->clients[client_index], status,
+                       h && h->value->kind == VALUE_RECORD ? h->value : NULL, NULL,
+                       b->value->as.string, string_length(b->value->as.string));
+        value_free(out);
+        webserver_client_close(server, client_index);
+        return;
+    }
+    if (webserver_is_block(server)) {
+        /* the block's renderer could not run (a raise is in flight, or it
+           failed): still a problem, the least one */
+        char json[256];
+        snprintf(json, sizeof json,
+                 "{\"type\":\"about:blank\",\"title\":\"%s\",\"status\":%d,\"detail\":\"%s\"}",
+                 webserver_reason(status), status, webserver_reason(status));
+        Value h = value_record(NULL, 0);
+        record_set(&h, "content-type", value_string("application/problem+json"));
+        webserver_send(&server->clients[client_index], status, &h, NULL, json, strlen(json));
+        value_free(h);
+        webserver_client_close(server, client_index);
+        return;
+    }
     webserver_send(&server->clients[client_index], status, NULL, NULL,
                    body, body ? strlen(body) : 0);
     webserver_client_close(server, client_index);
@@ -27137,6 +27295,9 @@ static void webserver_read_client(WebServer *server, size_t index) {
     client->length += (size_t)count;
     client->buffer[client->length] = '\0';
     int parsed = webserver_parse_request(server, client);
+    if (parsed == WEBSERVER_ANSWERED_THEN_RAISED) {
+        return;
+    }
     if (parsed < 0) {
         int status = -parsed;
         webserver_send_error(server, index, status, webserver_reason(status));
@@ -52134,6 +52295,11 @@ static Value server_build_value(AstStmt *stmt) {
     Value options = value_record(NULL, 0);
     for (size_t i = 0; i < stmt->as.server.options.count; i++) {
         AstRecordField *field = &stmt->as.server.options.items[i];
+        if (field->value && field->value->kind == AST_EXPR_IDENT) {
+            /* `error_page: fn`, the function it names (srv_check_server) */
+            record_set(&options, field->name, value_function(field->value->as.ident, NULL));
+            continue;
+        }
         if (field->value && field->value->kind == AST_EXPR_RECORD) {
             /* `openapi: { title: "..." }`, a record of literals (checked at
                load time, srv_check_server) */
@@ -52904,6 +53070,9 @@ typedef struct {
     int loop_depth;
     int max_whole_line;    /* the latest line using the name AS A WHOLE (not `p.x`, `p[i]`) */
     int write_in_loop;     /* a write inside a loop, where a use above it may run after */
+    /* a reader of every call the walk meets (web_native.c's statuses), or NULL */
+    void (*on_call)(const AstExpr *call, void *ctx);
+    void *call_ctx;
 } DeadScan;
 
 static void dead_scan_expr(const AstExpr *e, DeadScan *s);
@@ -52963,6 +53132,9 @@ static void dead_scan_expr(const AstExpr *e, DeadScan *s) {
         dead_scan_expr(e->as.field.object, s);
         break;
     case AST_EXPR_CALL:
+        if (s->on_call) {
+            s->on_call(e, s->call_ctx);
+        }
         /* A bare identifier that is a library/receiver name is not a read of a
          * variable, but counting it as one only makes this quieter: for 2125
          * `p.verb()` hands the copy to a method, a use as a whole. */
@@ -54198,6 +54370,82 @@ case_done:
     return eval_no_result();
 }
 
+/* RAISE A RECORD: `error { message, ... }` and the re-raise of a snapshot,
+ * `error e` (its trace and place kept). Consumes value, whose message is a
+ * string (the caller checked). Also the server's answer-then-die: web.bas
+ * catches a handler's raise to answer it, and the webserver raises it again
+ * once the answer is sent (webserver_call_handler). */
+static void error_raise_record(Value value) {
+    RecordField *msg = record_find(&value, "message");
+    RecordField *code_f = record_find(&value, "code");
+    RecordField *source_f = record_find(&value, "source");
+    RecordField *details_f = record_find(&value, "details");
+    RecordField *trace_f = record_find(&value, "trace");
+    RecordField *line_f = record_find(&value, "line");
+    RecordField *column_f = record_find(&value, "column");
+    int code = code_f && code_f->value->kind == VALUE_NUMBER
+        ? (int)code_f->value->as.num.value : 2000;
+    const char *source = source_f && source_f->value->kind == VALUE_STRING
+        ? source_f->value->as.string : "explicit error";
+
+    /* Every field that is not part of the error's own shape becomes
+     * `details` -- so a library can ship real error DATA instead of a
+     * string for the caller to match on. An explicit `details` record
+     * wins; a re-raised snapshot carries its details through that way. */
+    Value details;
+    if (details_f && details_f->value->kind == VALUE_RECORD) {
+        details = value_copy(*details_f->value);
+    } else {
+        static const char *shape[] = {"message", "code", "source",
+                                      "details", "trace", "line",
+                                      "column", "path"};
+        RecordField *extra = calloc(value.as.record.count, sizeof(RecordField));
+        size_t extra_count = 0;
+        if (value.as.record.count && !extra) {
+            abort();
+        }
+        for (size_t i = 0; i < value.as.record.count; i++) {
+            RecordField *field = &value.as.record.fields[i];
+            int reserved = 0;
+            for (size_t j = 0; j < sizeof(shape) / sizeof(shape[0]); j++) {
+                if (record_name_is(field, shape[j])) {
+                    reserved = 1;
+                    break;
+                }
+            }
+            if (reserved) {
+                continue;
+            }
+            extra[extra_count].name = field_name_new(field->name);
+            extra[extra_count].value = cell_alloc();
+            if (!extra[extra_count].value) {
+                abort();
+            }
+            *extra[extra_count].value = value_copy(*field->value);
+            extra_count++;
+        }
+        details = value_record(extra, extra_count);
+    }
+    /* A re-raise keeps the ORIGINAL trace and location: the interesting
+     * site is where it first went wrong, not the relay that passed it
+     * on. A fresh structured raise carries neither and gets both here. */
+    Value trace = trace_f && trace_f->value->kind == VALUE_ARRAY
+        ? value_copy(*trace_f->value) : value_null();
+    int line = line_f && line_f->value->kind == VALUE_NUMBER
+        ? (int)line_f->value->as.num.value : 0;
+    int column = column_f && column_f->value->kind == VALUE_NUMBER
+        ? (int)column_f->value->as.num.value : 0;
+    char *message = copy_string(msg->value->as.string);
+    char *source_copy = copy_string(source);
+    value_free(value);
+    error_set_state_full(message, code, source_copy, details, trace,
+                         line, column);
+    free(message);
+    free(source_copy);
+    error_generation++;
+    raise_in_flight = 1;
+}
+
 static GB_NOINLINE EvalResult eval_stmt_case_error(AstStmt *stmt, int previous_line, int previous_column) {
 
         int before_error = error_generation;
@@ -54221,73 +54469,7 @@ static GB_NOINLINE EvalResult eval_stmt_case_error(AstStmt *stmt, int previous_l
                 current_column = previous_column;
                 return eval_error_result();
             }
-            RecordField *code_f = record_find(&value, "code");
-            RecordField *source_f = record_find(&value, "source");
-            RecordField *details_f = record_find(&value, "details");
-            RecordField *trace_f = record_find(&value, "trace");
-            RecordField *line_f = record_find(&value, "line");
-            RecordField *column_f = record_find(&value, "column");
-            int code = code_f && code_f->value->kind == VALUE_NUMBER
-                ? (int)code_f->value->as.num.value : 2000;
-            const char *source = source_f && source_f->value->kind == VALUE_STRING
-                ? source_f->value->as.string : "explicit error";
-
-            /* Every field that is not part of the error's own shape becomes
-             * `details` -- so a library can ship real error DATA instead of a
-             * string for the caller to match on. An explicit `details` record
-             * wins; a re-raised snapshot carries its details through that way. */
-            Value details;
-            if (details_f && details_f->value->kind == VALUE_RECORD) {
-                details = value_copy(*details_f->value);
-            } else {
-                static const char *shape[] = {"message", "code", "source",
-                                              "details", "trace", "line",
-                                              "column", "path"};
-                RecordField *extra = calloc(value.as.record.count, sizeof(RecordField));
-                size_t extra_count = 0;
-                if (value.as.record.count && !extra) {
-                    abort();
-                }
-                for (size_t i = 0; i < value.as.record.count; i++) {
-                    RecordField *field = &value.as.record.fields[i];
-                    int reserved = 0;
-                    for (size_t j = 0; j < sizeof(shape) / sizeof(shape[0]); j++) {
-                        if (record_name_is(field, shape[j])) {
-                            reserved = 1;
-                            break;
-                        }
-                    }
-                    if (reserved) {
-                        continue;
-                    }
-                    extra[extra_count].name = field_name_new(field->name);
-                    extra[extra_count].value = cell_alloc();
-                    if (!extra[extra_count].value) {
-                        abort();
-                    }
-                    *extra[extra_count].value = value_copy(*field->value);
-                    extra_count++;
-                }
-                details = value_record(extra, extra_count);
-            }
-            /* A re-raise keeps the ORIGINAL trace and location: the interesting
-             * site is where it first went wrong, not the relay that passed it
-             * on. A fresh structured raise carries neither and gets both here. */
-            Value trace = trace_f && trace_f->value->kind == VALUE_ARRAY
-                ? value_copy(*trace_f->value) : value_null();
-            int line = line_f && line_f->value->kind == VALUE_NUMBER
-                ? (int)line_f->value->as.num.value : 0;
-            int column = column_f && column_f->value->kind == VALUE_NUMBER
-                ? (int)column_f->value->as.num.value : 0;
-            char *message = copy_string(msg->value->as.string);
-            char *source_copy = copy_string(source);
-            value_free(value);
-            error_set_state_full(message, code, source_copy, details, trace,
-                                 line, column);
-            free(message);
-            free(source_copy);
-            error_generation++;
-            raise_in_flight = 1;
+            error_raise_record(value);
             current_line = previous_line;
             current_column = previous_column;
             return eval_error_result();

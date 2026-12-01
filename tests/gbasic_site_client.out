@@ -7,5 +7,5 @@
 / 200 text/html; charset=utf-8 True
 /static/site.css 200 text/css; charset=utf-8 True
 /static/site.js 200 text/javascript; charset=utf-8 True
-/missing 404 Not Found
+/missing 404 {"type":"about:blank","title":"Not Found","status":404,"detail":"nothing is at /missing","code":"NOT_FOUND"}
 /static/escape 404

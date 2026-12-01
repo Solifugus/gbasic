@@ -5510,7 +5510,7 @@ the *shape* of the server — routes, hosts — still belongs to
 
 Options: `port` (required unless sockets are inherited), `address`,
 `timeout`, `workers`, `cert`/`key` (the default TLS pair), `inherit`,
-`openapi` (below).
+`openapi`, `branding`, `error_pages`, `error_page` (below).
 Multi-host sites nest as `web name( host: "...", cert: "..." )` blocks —
 the SNI table is derived from where the certs were written. Bare entries
 form the implicit default site. `root` serves files only when no route
@@ -5536,7 +5536,8 @@ request. `on drain ... end on` runs once when draining begins.
 Handlers take `(req)` and **return** the response record; captures are on
 `req.params` (or, written with locks, arrive as parameters: below). `stream` handlers write with `emit(req, text)` / close with
 `finish(req)` and are SSE-headed. A raise inside a handler kills the worker
-(let-it-crash, §7b of the design). A handler that returns a **non-record**, or
+(let-it-crash, §7b of the design), **after** answering a 500 problem whose
+reference is printed on stderr with the message and trace (below). A handler that returns a **non-record**, or
 a record the response validator refuses (a non-string `body`, an out-of-range
 `status`, a CRLF in a header value, `body` and `file` together — the full list
 is below), is a 500 with the reason named on stderr, **and serving continues**:
@@ -5617,6 +5618,54 @@ end server
 - Refused at load time, all at once: a lock or default on the request, a
   default on a path capture, a shape from the path or the query string, a
   `body` on a get, anything but `( req )` on a stream.
+
+**The statuses a route answers** are in its document: 400 where a request
+converts, 500 where an answer is declared, and each status its handler raises
+with a **literal** `web.problem(404, ...)` in its own body. A status raised
+another way (from a helper, or computed) is answered all the same, and the
+server says once on stderr that the document does not list it.
+
+#### Error bodies and error pages
+
+**Every error a server block makes is one RFC 9457 problem**: no route (404),
+the wrong verb (405, with `Allow`), a request that does not convert (400), a
+handler's own `web.problem`, a handler that raised or answered something it
+should not (500, its detail a reference only), a file the static root lacks,
+and those the webserver makes before any handler (a request it cannot read,
+400; a `Transfer-Encoding` it does not do, 501; one too large, 413; one too
+slow, 408; an answer too slow, 504). **A browser gets a page instead** -- a
+request whose `Accept` names `text/html` -- with the same status and words:
+
+<!--fragment: head options of a server, not a whole program-->
+```basic
+server shop( port: 443, branding: { title: "Shop", logo: "/logo.png", accent: "#0a7" },
+             error_pages: { "404": "errors/404.html", default: "errors/oops.html" },
+             error_page: render_error )
+```
+
+- **`branding: { title, logo, accent }`** colours the built-in page: inline
+  and self-contained, light or dark as the browser says, a way home. The
+  accent is a colour (`#rgb` or `#rrggbb`), refused otherwise at load time.
+- **`error_pages:`** names a designer's file per status (400 to 599) or
+  `default`, plain HTML with the slots `{{status}}` `{{title}}` `{{detail}}`
+  `{{reference}}` `{{path}}`, each HTML-escaped (a detail can quote what the
+  visitor typed). The files are read when the server starts, and one that
+  cannot be read is refused then.
+- **`error_page: fn`**, the one head option that is a name rather than a
+  literal, draws the page in code: `fn(req, problem)` answers the HTML, the
+  problem a record of `status`, `title`, `detail`, `field`, `code`,
+  `reference`. A name no function has is refused when the server starts.
+- A page that cannot be drawn (a raising `error_page`, one answering
+  something other than text) falls back to the built-in page, said on
+  stderr. The order is `error_page`, else `error_pages`, else the built-in.
+
+**A handler that raises** answers a 500 problem whose detail is
+`the server failed to answer; reference 1f444ec4ab74`, prints
+`web: GET /boom [1f444ec4ab74]: the handler raised: ...` and the trace on
+stderr, and then the worker dies as a raise always has, for its supervisor
+to start another; on the default `workers: 1` the server ends. A pool's
+workers write to the supervisor's stderr. `tests/run_web_errors.sh` holds each
+error in both forms, the escaping, the fallbacks and the refusals.
 
 **`web.openapi(sv)`** returns the server's OpenAPI 3.1 document, made from the
 headers alone: each path and verb, its path and query parameters (a default

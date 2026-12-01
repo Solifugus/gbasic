@@ -374,6 +374,7 @@ static void srv_check_options(SrvCheck *chk, const AstRecordFieldList *options,
             const char *want = spec->kind == AST_EXPR_NUMBER ? "a number literal"
                              : spec->kind == AST_EXPR_STRING ? "a string literal"
                              : spec->kind == AST_EXPR_RECORD ? "a record of text literals"
+                             : spec->kind == AST_EXPR_IDENT ? "the name of a function, such as my_error_page"
                              : "true or false";
             srv_error(chk, line, column,
                       "%s: option '%s' must be %s -- the block is registered "
@@ -512,6 +513,8 @@ static void srv_check_server(SrvCheck *chk, const AstStmt *stmt) {
         {"key", AST_EXPR_STRING},    {"client_ca", AST_EXPR_STRING},
         {"require_client_cert", AST_EXPR_BOOL},
         {"openapi", AST_EXPR_RECORD},
+        {"branding", AST_EXPR_RECORD},  {"error_pages", AST_EXPR_RECORD},
+        {"error_page", AST_EXPR_IDENT},
     };
     static const SrvOption site_options[] = {
         {"host", AST_EXPR_STRING}, {"cert", AST_EXPR_STRING}, {"key", AST_EXPR_STRING},
@@ -572,6 +575,60 @@ static void srv_check_server(SrvCheck *chk, const AstStmt *stmt) {
             srv_error(chk, stmt->line, stmt->column,
                       "%s: openapi's path is where the document is served, such as "
                       "\"/openapi.json\", not \"%s\"", where, path);
+        }
+    }
+
+    /* `branding: { title, logo, accent }` and `error_pages: { 404: "file",
+     * default: "file" }` (§7.2, §7.3): text each; an accent is a colour, so
+     * nothing else reaches the page's style sheet. `error_page: fn` names a
+     * function, the one head option that is not a literal: a function is
+     * declared before anything runs, so naming one evaluates nothing. */
+    for (size_t i = 0; i < stmt->as.server.options.count; i++) {
+        const AstRecordField *opt = &stmt->as.server.options.items[i];
+        int is_brand = strcmp(opt->name, "branding") == 0;
+        int is_pages = strcmp(opt->name, "error_pages") == 0;
+        if ((!is_brand && !is_pages) || !opt->value || opt->value->kind != AST_EXPR_RECORD) {
+            continue;
+        }
+        for (size_t k = 0; k < opt->value->as.record.count; k++) {
+            const AstRecordField *f = &opt->value->as.record.items[k];
+            const char *n = f->name;
+            if (is_brand && strcmp(n, "title") != 0 && strcmp(n, "logo") != 0 &&
+                strcmp(n, "accent") != 0) {
+                srv_error(chk, stmt->line, stmt->column,
+                          "%s: branding has no option '%s' (title, logo, accent)", where, n);
+                continue;
+            }
+            if (is_pages) {
+                int code = 0;
+                for (const char *c = n; *c; c++) {
+                    code = isdigit((unsigned char)*c) && code < 1000 ? code * 10 + (*c - '0') : -1;
+                }
+                if (strcmp(n, "default") != 0 && (code < 400 || code > 599)) {
+                    srv_error(chk, stmt->line, stmt->column,
+                              "%s: error_pages are named by an error status, 400 to 599, or "
+                              "default, not '%s'", where, n);
+                    continue;
+                }
+            }
+            if (!f->value || f->value->kind != AST_EXPR_STRING) {
+                srv_error(chk, stmt->line, stmt->column, "%s: %s%s %s must be a string literal",
+                          where, opt->name, is_pages ? "'" : "'s", n);
+                continue;
+            }
+            if (is_brand && strcmp(n, "accent") == 0) {
+                const char *a = f->value->as.string;
+                size_t len = strlen(a);
+                int ok = a[0] == '#' && (len == 4 || len == 7);
+                for (size_t c = 1; ok && c < len; c++) {
+                    ok = isxdigit((unsigned char)a[c]);
+                }
+                if (!ok) {
+                    srv_error(chk, stmt->line, stmt->column,
+                              "%s: branding's accent is a colour written #rgb or #rrggbb, "
+                              "such as \"#2563eb\", not \"%s\"", where, a);
+                }
+            }
         }
     }
 

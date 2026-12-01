@@ -174,10 +174,19 @@ port="$(wait_port "$log" crash_pool)"
 # identical. Outliving the pool size is what requires a replacement to have
 # been made, and it is exactly where an unsupervised pool runs out of workers
 # and the service goes dark for good.
+# Each crash answers first (Matthew, 2026-12-01: the most informative answer,
+# then the death): a 500 problem whose reference is on stderr with the trace.
+answered=0
 for _ in 1 2 3 4; do
-    curl -s -m 5 -o /dev/null "http://127.0.0.1:$port/crash" 2>/dev/null || true
+    code="$(curl -s -m 5 -o "$scratch/crash.body" -w '%{http_code}' "http://127.0.0.1:$port/crash" 2>/dev/null || true)"
+    if [ "$code" = 500 ] && grep -q '"code":"INTERNAL"' "$scratch/crash.body"; then
+        ref="$(sed -n 's/.*reference \([0-9a-f]\{12\}\).*/\1/p' "$scratch/crash.body")"
+        grep -qF "[$ref]: the handler raised: handler exploded" "$err" && answered=$((answered + 1))
+    fi
     sleep 0.8
 done
+[ "$answered" = 4 ] \
+    || fail "crash_pool (each crash answers a 500 problem with its reference on stderr first: $answered of 4; $(cat "$err"))"
 
 grep -qF "worker died" "$err" \
     || fail "crash_pool (the supervisor never reported a death: $(cat "$err"))"
@@ -194,7 +203,7 @@ for _ in $(seq 1 50); do
 done
 [ -n "$alive" ] \
     || fail "crash_pool (the pool ran out of workers -- nothing was respawned)"
-printf 'PASS crash_pool (let-it-crash %d times, and the pool puts them back)\n' 4
+printf 'PASS crash_pool (let-it-crash %d times, each answered first, and the pool puts them back)\n' 4
 
 kill "$srv" 2>/dev/null || true
 wait "$srv" 2>/dev/null || true

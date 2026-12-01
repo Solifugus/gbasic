@@ -16,6 +16,17 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Every server error one RFC 9457 problem, and a page for a browser**
+  (2026-12-01, docs/web_openapi_console_design.md §7, §9): no route, the
+  wrong verb, a bad request, a handler's raise, a missing file, and the
+  webserver's own 400/408/413/501/504 are `application/problem+json`, or an
+  HTML page when `Accept` names `text/html`: the built-in one in
+  `branding: { title, logo, accent }`, a designer's `error_pages:` files with
+  escaped `{{slots}}`, or `error_page: fn`. **A raising handler now answers a
+  500 with a reference** (message and trace on stderr under it) before its
+  worker dies; a 404's body was the text `Not Found` and is now a problem.
+  The OpenAPI document lists each route's statuses. A pool's workers write
+  to the supervisor's stderr (their errors reached no log before).
 - **Server handlers written with locks, and the OpenAPI document made from
   them** (2026-12-01, docs/web_openapi_console_design.md, increment 1):
   `get "/invoices/{id}"( req, id:number, limit:number = 50 ):invoice`. Each

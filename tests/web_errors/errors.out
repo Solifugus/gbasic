@@ -1,0 +1,57 @@
+plain GET /nope -> 404 application/problem+json
+  {"type":"about:blank","title":"Not Found","status":404,"detail":"nothing is at /nope","code":"NOT_FOUND"}
+plain POST /item/1 -> 405 application/problem+json allow=GET
+  {"type":"about:blank","title":"Method Not Allowed","status":405,"detail":"POST is not answered at /item/1; GET is"}
+plain GET /item/x -> 400 application/problem+json
+  {"type":"about:blank","title":"Bad Request","status":400,"detail":"id: number modifier expects a valid number string","field":"id","code":"INVALID_FIELD"}
+plain GET /item/404 -> 404 application/problem+json
+  {"type":"about:blank","title":"Not Found","status":404,"detail":"no item 404","code":"NOT_FOUND"}
+plain GET /boom -> 500 application/problem+json
+  {"type":"about:blank","title":"Internal Server Error","status":500,"detail":"the server failed to answer; reference REF","code":"INTERNAL"}
+plain GET /nope html -> 404 text/html; charset=utf-8
+  <!doctype html>
+  <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>404 Not Found - gBASIC</title><style>:root{--accent:#2563eb;--bg:#ffffff;--fg:#1f2328;--muted:#59636e}@media (prefers-color-scheme: dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}header{border-top:4px solid var(--accent);padding:16px 24px;display:flex;gap:12px;align-items:center}header img{height:32px}main{max-width:40rem;padding:8px 24px 32px}.status{color:var(--accent);font-weight:600;margin:0}h1{font-size:1.5rem;margin:4px 0 12px}p{color:var(--muted)}a{color:var(--accent)}</style></head><body><header><strong>gBASIC</strong></header><main><p class="status">404</p><h1>Not Found</h1><p>nothing is at /nope</p><p><a href="/">Back to the start</a></p></main></body></html>
+  
+plain POST /item/1 html -> 405 text/html; charset=utf-8 allow=GET
+  <!doctype html>
+  <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>405 Method Not Allowed - gBASIC</title><style>:root{--accent:#2563eb;--bg:#ffffff;--fg:#1f2328;--muted:#59636e}@media (prefers-color-scheme: dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}header{border-top:4px solid var(--accent);padding:16px 24px;display:flex;gap:12px;align-items:center}header img{height:32px}main{max-width:40rem;padding:8px 24px 32px}.status{color:var(--accent);font-weight:600;margin:0}h1{font-size:1.5rem;margin:4px 0 12px}p{color:var(--muted)}a{color:var(--accent)}</style></head><body><header><strong>gBASIC</strong></header><main><p class="status">405</p><h1>Method Not Allowed</h1><p>POST is not answered at /item/1; GET is</p><p><a href="/">Back to the start</a></p></main></body></html>
+  
+plain GET /item/x html -> 400 text/html; charset=utf-8
+  <!doctype html>
+  <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>400 Bad Request - gBASIC</title><style>:root{--accent:#2563eb;--bg:#ffffff;--fg:#1f2328;--muted:#59636e}@media (prefers-color-scheme: dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}header{border-top:4px solid var(--accent);padding:16px 24px;display:flex;gap:12px;align-items:center}header img{height:32px}main{max-width:40rem;padding:8px 24px 32px}.status{color:var(--accent);font-weight:600;margin:0}h1{font-size:1.5rem;margin:4px 0 12px}p{color:var(--muted)}a{color:var(--accent)}</style></head><body><header><strong>gBASIC</strong></header><main><p class="status">400</p><h1>Bad Request</h1><p>id: number modifier expects a valid number string</p><p><a href="/">Back to the start</a></p></main></body></html>
+  
+plain GET /item/404 html -> 404 text/html; charset=utf-8
+  <!doctype html>
+  <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>404 Not Found - gBASIC</title><style>:root{--accent:#2563eb;--bg:#ffffff;--fg:#1f2328;--muted:#59636e}@media (prefers-color-scheme: dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}header{border-top:4px solid var(--accent);padding:16px 24px;display:flex;gap:12px;align-items:center}header img{height:32px}main{max-width:40rem;padding:8px 24px 32px}.status{color:var(--accent);font-weight:600;margin:0}h1{font-size:1.5rem;margin:4px 0 12px}p{color:var(--muted)}a{color:var(--accent)}</style></head><body><header><strong>gBASIC</strong></header><main><p class="status">404</p><h1>Not Found</h1><p>no item 404</p><p><a href="/">Back to the start</a></p></main></body></html>
+  
+plain GET /boom html -> 500 text/html; charset=utf-8
+  <!doctype html>
+  <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>500 Internal Server Error - gBASIC</title><style>:root{--accent:#2563eb;--bg:#ffffff;--fg:#1f2328;--muted:#59636e}@media (prefers-color-scheme: dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}header{border-top:4px solid var(--accent);padding:16px 24px;display:flex;gap:12px;align-items:center}header img{height:32px}main{max-width:40rem;padding:8px 24px 32px}.status{color:var(--accent);font-weight:600;margin:0}h1{font-size:1.5rem;margin:4px 0 12px}p{color:var(--muted)}a{color:var(--accent)}</style></head><body><header><strong>gBASIC</strong></header><main><p class="status">500</p><h1>Internal Server Error</h1><p>the server failed to answer; reference REF</p><p><a href="/">Back to the start</a></p></main></body></html>
+  
+plain GET /item/410 -> 410 application/problem+json
+  {"type":"about:blank","title":"Gone","status":410,"detail":"item 410 was withdrawn"}
+plain GET /item/451 -> 451 application/problem+json
+  {"type":"about:blank","title":"Unavailable For Legal Reasons","status":451,"detail":"item 451 is withheld"}
+plain GET /item/451 -> 451 application/problem+json
+  {"type":"about:blank","title":"Unavailable For Legal Reasons","status":451,"detail":"item 451 is withheld"}
+shop GET /<script>alert(1)</script> html -> 404 text/html; charset=utf-8
+  <!doctype html><html><body><h1>404 Not Found</h1><p>nothing is at /&lt;script&gt;alert(1)&lt;/script&gt;</p><p>You asked for <code>/&lt;script&gt;alert(1)&lt;/script&gt;</code>.</p><p></p></body></html>
+  
+shop GET /item/x html -> 400 text/html; charset=utf-8
+  <html><body>designer default 400: Bad Request ()</body></html>
+  
+shop GET /boom html -> 500 text/html; charset=utf-8
+  <html><body>designer default 500: Internal Server Error (REF)</body></html>
+  
+shop GET /item/x -> 400 application/problem+json
+  {"type":"about:blank","title":"Bad Request","status":400,"detail":"id: number modifier expects a valid number string","field":"id","code":"INVALID_FIELD"}
+branded GET /nope html -> 404 text/html; charset=utf-8
+  <!doctype html>
+  <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>404 Not Found - Shop &lt;Ltd&gt;</title><style>:root{--accent:#0a7;--bg:#ffffff;--fg:#1f2328;--muted:#59636e}@media (prefers-color-scheme: dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}header{border-top:4px solid var(--accent);padding:16px 24px;display:flex;gap:12px;align-items:center}header img{height:32px}main{max-width:40rem;padding:8px 24px 32px}.status{color:var(--accent);font-weight:600;margin:0}h1{font-size:1.5rem;margin:4px 0 12px}p{color:var(--muted)}a{color:var(--accent)}</style></head><body><header><img src="/logo.png?a=1&amp;b=&quot;2&quot;" alt=""><strong>Shop &lt;Ltd&gt;</strong></header><main><p class="status">404</p><h1>Not Found</h1><p>nothing is at /nope</p><p><a href="/">Back to the start</a></p></main></body></html>
+  
+coded GET /nope html -> 404 text/html; charset=utf-8
+  <!doctype html>
+  <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>404 Not Found - gBASIC</title><style>:root{--accent:#2563eb;--bg:#ffffff;--fg:#1f2328;--muted:#59636e}@media (prefers-color-scheme: dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1}}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}header{border-top:4px solid var(--accent);padding:16px 24px;display:flex;gap:12px;align-items:center}header img{height:32px}main{max-width:40rem;padding:8px 24px 32px}.status{color:var(--accent);font-weight:600;margin:0}h1{font-size:1.5rem;margin:4px 0 12px}p{color:var(--muted)}a{color:var(--accent)}</style></head><body><header><strong>gBASIC</strong></header><main><p class="status">404</p><h1>Not Found</h1><p>nothing is at /nope</p><p><a href="/">Back to the start</a></p></main></body></html>
+  
+coded GET /item/x html -> 400 text/html; charset=utf-8
+  <p>coded 400 INVALID_FIELD</p>

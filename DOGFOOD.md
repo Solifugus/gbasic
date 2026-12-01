@@ -14590,3 +14590,16 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
 - **Workaround:** `e = error` / `if e then` / `error e`.
 - **Suggestion:** `error error` re-raises what was caught, as `error e`
   would; or it is refused at parse time naming `e = error` then `error e`.
+
+## 2026-12-01 — CC — while: OpenAPI increment 1, §7 (web.bas printing a raise's trace)
+- **Type:** surprise (a location that does not exist)
+- **Severity:** medium
+- **What:** a trace frame pairs the frame function's OWN file with the line
+  and column of the place it was CALLED from. Called from another file, the
+  pair names a place that is not there: a function in main.bas called by a
+  library prints `in boom  main.bas:5:9`, where 5:9 is the call in lib.bas; a
+  server handler called by web.bas printed `errors.bas:529:13` for a file of
+  110 lines. Within one file the two agree, which is why it went unseen.
+- **Workaround:** none in web.bas; the line is printed as the trace gives it.
+- **Suggestion:** each frame names where it IS (its own file, its current
+  line), or the call site with the CALLER's file, but not one of each.

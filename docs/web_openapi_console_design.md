@@ -1,9 +1,8 @@
 # OpenAPI, Swagger UI and the G-SQL console on a `server` block
 
 Status: **Proposal, 2026-11-29; questions 1-8 ruled the same day (§6), and
-error messages, branding and error pages agreed (§7). Increment 1's handlers
-and document BUILT 2026-12-01 (§8); its per-route statuses and §7's error
-pages are not yet.** It records what Matthew asked for, the proposal, his
+error messages, branding and error pages agreed (§7). Increment 1 BUILT
+2026-12-01: handlers and the document (§8), statuses and error pages (§9).** It records what Matthew asked for, the proposal, his
 rulings, and what was built. The G-SQL shell (`gbasic --gsql`, built the
 same day) and the SOAP client (a separate increment) are not covered here.
 
@@ -327,4 +326,34 @@ date lock refuses everything the date pattern does. A body of every kind was
 added and the oracle drives each route with one; it is caught now. A vector
 of the wrong length is refused by `vector(3)`'s own lock, so its check is
 equivalent.
+
+## 9. Built: statuses and error pages (2026-12-01)
+
+Matthew's rulings that night, on what §6 and §7 left open:
+
+1. **A handler that raises answers first, then dies.** "What is most
+   informative is best so it can be resolved": the 500 problem with a
+   reference goes to the client, the message and trace to stderr under the
+   reference, and then the error is raised again so the worker dies as
+   let-it-crash says. web.bas returns `{ answer_then_raise, error }`;
+   `webserver_call_handler` delivers the answer, then raises the snapshot
+   (`error_raise_record`, split out of the `error` statement). Offline,
+   `web.dispatch` answers the 500 and raises nothing.
+2. **Per-route statuses need no spelling.** The document lists 400 where a
+   request converts, 500 where an answer is declared, and each status a
+   handler raises with a literal `web.problem(N, ...)` in its body (the
+   DeadScan walker, given a call hook). One raised from a helper is answered
+   and warned of once per route and status. An explicit list could be added
+   after 1.0 without breaking anything.
+3. **`error_page: fn`** is the one head option that is not a literal; naming a
+   declared function evaluates nothing.
+
+**Every error the server makes takes one path.** web.bas's `_render` turns a
+problem into JSON or a page; the errors the webserver makes itself (400, 408,
+413, 501, 504, a refused response) reach it through the server's own request
+hook with an `error` field (`webserver_render_error`), so one renderer writes
+them all, with the least problem written in C only when a raise is in
+flight. Found on the way: a pool's workers' stderr was a pipe the supervisor
+pumped into memory and never read, so a pooled worker's errors reached no
+log; workers now write to the supervisor's stderr.
 

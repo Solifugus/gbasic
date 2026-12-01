@@ -469,48 +469,118 @@ library web
             if opens_stream then
                 return out.stream_open
             end if
+            ' A handler that raised: its 500, which a served worker sends
+            ' before it dies. With no socket there is no worker to end.
+            raised = has(out, "answer_then_raise")
+            if raised then
+                return out.answer_then_raise
+            end if
             return out
         end if
-        found = resolve(prepared, req.method, req.path)
-        plain = { "content-type": "text/plain; charset=utf-8" }
+        out = _render({}, req, _dispatch(prepared, req))
+        raised = has(out, "answer_then_raise")
+        if raised then
+            ' a route table's handler raises through dispatch, as it always has
+            error out.error
+        end if
+        return out
+    end function
 
+    ' The route table's half of dispatch: a problem for no route and for the
+    ' wrong verb, else the handler's answer (_run). Problems are left for
+    ' _render, which writes them as JSON or as a page.
+    function _dispatch(prepared, req)
+        found = resolve(prepared, req.method, req.path)
         if not found.ok then
             allowed = count(found.allow)
             if allowed > 0 then
                 ' A wrong verb on a real path is not a missing page, and
                 ' saying 404 here sends the caller looking for the wrong bug.
-                heads = plain
-                heads["allow"] = join(found.allow, ", ")
-                return _response(req, 405, "Method Not Allowed", heads)
+                out = _problem_response(req, { status: 405, title: "Method Not Allowed",
+                    detail: req.method + " is not answered at " + req.path + "; " + join(found.allow, ", ") + " is",
+                    code: "" })
+                out.headers["allow"] = join(found.allow, ", ")
+                return out
             end if
-            return _response(req, 404, "Not Found", plain)
+            return _problem_response(req, { status: 404, title: "Not Found",
+                detail: "nothing is at " + req.path, code: "NOT_FOUND" })
         end if
-
         call_req = req
         call_req.params = found.params
-        typed = has(found.route, "typed")
+        return _run(found.route, call_req)
+    end function
+
+    ' One route's handler, run: its arguments converted (_web.call) when it is
+    ' written with locks, its own problems (web.problem) answered with their
+    ' status, and any other raise answered with a 500 that carries a reference
+    ' -- the message and trace on standard error under it -- and then raised
+    ' again, so a served worker still dies for its supervisor (let-it-crash,
+    ' §7b; Matthew 2026-12-01: the most informative answer, then the death).
+    function _run(route, req)
+        typed = has(route, "typed")
         if typed then
-            typed = found.route.typed
+            typed = route.typed
         end if
+        on error goto next
         if typed then
-            return _call_typed(found.route, call_req)
+            got = _web.call(route.handler, req)
+        else
+            h = route.handler
+            got = { ok: true, value: h(req) }
         end if
-        handler = found.route.handler
-        answer = handler(call_req)
-        return _complete(req, found.route, answer)
+        e = error
+        on error stop
+        if e then
+            if e.source = "web.problem" then
+                d = e.details
+                if typed then
+                    listed = _web.raised(route.handler, d.status)
+                end if
+                return _problem_response(req, { status: d.status, title: _web.title(d.status, 0),
+                                                detail: e.message, field: d.field, code: d.problem })
+            end if
+            return _raised(req, route, e)
+        end if
+        if not got.ok then
+            return _problem_response(req, got.problem)
+        end if
+        answers = ""
+        if typed then
+            answers = route.answers
+        end if
+        if answers = "" then
+            return _complete(req, route, got.value)
+        end if
+        enc = _web.encode(route.handler, got.value)
+        if not enc.ok then
+            return _internal(req, route, enc.reason)
+        end if
+        return _complete(req, route, { status: 200,
+                                       headers: { "content-type": "application/json" },
+                                       body: enc.text })
+    end function
+
+    function _raised(req, route, e)
+        ref = hex_encode(random_bytes(6))
+        print to error "web: " + route.method + " " + route.path + " [" + ref + "]: the handler raised: " + e.message
+        for each f in e.trace
+            print to error "    in " + f.name + "  " + f.path + ":" + string(f.line) + ":" + string(f.column)
+        end for
+        answer = _problem_response(req, { status: 500, title: "Internal Server Error",
+                                          detail: "the server failed to answer; reference " + ref,
+                                          code: "INTERNAL", reference: ref })
+        return { answer_then_raise: answer, error: e }
     end function
 
     ' What a handler answered, made a COMPLETE response record.
     function _complete(req, route, answer)
-        plain = { "content-type": "text/plain; charset=utf-8" }
         if not is_record(answer) then
             ' Report it and keep serving. The design's error model is
             ' let-it-crash under a supervisor (§7b), but there is no worker
             ' pool yet, so a raise here would take the whole listener down
             ' over one bad handler. The 500 is not silent: it names the route
             ' on standard error.
-            print to error "web.dispatch: handler for " + route.method + " " + route.path + " returned a " + type(answer) + ", not a response record"
-            return _response(req, 500, "Internal Server Error", plain)
+            return _internal(req, route, "the handler returned " + _a(type(answer)) + ", not a response record")
         end if
 
         ' Fill in what the handler left out, so the answer is a COMPLETE
@@ -616,12 +686,176 @@ library web
             body.code = p.code
         end if
         h = { "content-type": "application/problem+json" }
-        out = { status: p.status, headers: h, body: json_encode(body) }
+        out = { status: p.status, headers: h, body: json_encode(body), problem: p }
         has_id = has(req, "id")
         if has_id then
             out.id = req.id
         end if
         return out
+    end function
+
+    function _a(word)
+        if contains("aeiou", left(word, 1)) then
+            return "an " + word
+        end if
+        return "a " + word
+    end function
+
+    ' ---- error pages (docs/web_openapi_console_design.md §7) -------------
+    '
+    ' Every error leaves through here: the problem as JSON for a program, or
+    ' as a page for a browser (its Accept names text/html), the status kept.
+    ' The page is the program's own (`error_page: fn`, fn(req, problem)), else
+    ' a designer's file (`error_pages: { "404": "file", default: "file" }`, its
+    ' {{status}} {{title}} {{detail}} {{reference}} {{path}} filled, each
+    ' HTML-escaped), else the built-in one in the server's `branding:`. A page
+    ' that cannot be drawn falls back to the built-in one, and says so.
+    function _render(ctx, req, out)
+        then_raise = has(out, "answer_then_raise")
+        if then_raise then
+            out.answer_then_raise = _render(ctx, req, out.answer_then_raise)
+            return out
+        end if
+        is_problem = has(out, "problem")
+        if not is_problem then
+            return out
+        end if
+        p = out.problem
+        clean = { status: out.status, headers: out.headers, body: out.body }
+        has_id = has(out, "id")
+        if has_id then
+            clean.id = out.id
+        end if
+        html = _wants_html(req)
+        if not html then
+            return clean
+        end if
+        clean.headers["content-type"] = "text/html; charset=utf-8"
+        clean.body = _page(ctx, req, p)
+        return clean
+    end function
+
+    function _wants_html(req)
+        has_headers = has(req, "headers")
+        if not has_headers then
+            return false
+        end if
+        has_accept = has(req.headers, "accept")
+        if not has_accept then
+            return false
+        end if
+        return contains(lower(req.headers["accept"]), "text/html")
+    end function
+
+    function _page(ctx, req, p)
+        errs = {}
+        has_errs = has(ctx, "errors")
+        if has_errs then
+            errs = ctx.errors
+        end if
+        builtin = _builtin_page({})
+        has_builtin = has(errs, "builtin")
+        if has_builtin then
+            builtin = errs.builtin
+        end if
+        has_fn = has(errs, "fn")
+        if has_fn then
+            f = errs.fn
+            on error goto next
+            page = f(req, _problem_record(p))
+            e = error
+            on error stop
+            if e then
+                print to error "web: error_page raised (" + e.message + "); the built-in page answered instead"
+            else if type(page) = "string" then
+                return page
+            else
+                print to error "web: error_page answered " + _a(type(page)) + ", not text; the built-in page answered instead"
+            end if
+            return _fill(builtin, req, p)
+        end if
+        key = string(p.status)
+        has_pages = has(errs, "pages")
+        if has_pages then
+            has_key = has(errs.pages, key)
+            if has_key then
+                return _fill(errs.pages[key], req, p)
+            end if
+            has_default = has(errs.pages, "default")
+            if has_default then
+                return _fill(errs.pages["default"], req, p)
+            end if
+        end if
+        return _fill(builtin, req, p)
+    end function
+
+    ' What error_page is given: the problem as its JSON body says it.
+    function _problem_record(p)
+        out = { status: p.status, title: p.title, detail: p.detail, field: "", code: "", reference: "" }
+        for each k in ["field", "code", "reference"]
+            given = has(p, k)
+            if given then
+                out[k] = p[k]
+            end if
+        end for
+        return out
+    end function
+
+    function _fill(page, req, p)
+        q = _problem_record(p)
+        path = ""
+        has_path = has(req, "path")
+        if has_path then
+            path = req.path
+        end if
+        out = replace(page, "{{status}}", string(q.status))
+        out = replace(out, "{{title}}", _html(q.title))
+        out = replace(out, "{{detail}}", _html(q.detail))
+        out = replace(out, "{{reference}}", _html(q.reference))
+        out = replace(out, "{{path}}", _html(path))
+        return out
+    end function
+
+    function _html(t)
+        out = replace(string(t), "&", "&amp;")
+        out = replace(out, "<", "&lt;")
+        out = replace(out, ">", "&gt;")
+        out = replace(out, "\"", "&quot;")
+        return replace(out, "'", "&#39;")
+    end function
+
+    ' The built-in page, in the server's branding: inline and self-contained,
+    ' so it cannot fail for want of a style sheet; light or dark as the
+    ' browser says. Its slots are filled per error by _fill.
+    function _builtin_page(brand)
+        title = "gBASIC"
+        has_title = has(brand, "title")
+        if has_title then
+            title = brand.title
+        end if
+        accent = "#2563eb"
+        has_accent = has(brand, "accent")
+        if has_accent then
+            accent = brand.accent
+        end if
+        logo = ""
+        has_logo = has(brand, "logo")
+        if has_logo then
+            logo = "<img src=\"" + _html(brand.logo) + "\" alt=\"\">"
+        end if
+        return "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">" +
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+            "<title>{{status}} {{title}} - " + _html(title) + "</title><style>" +
+            ":root{--accent:" + accent + ";--bg:#ffffff;--fg:#1f2328;--muted:#59636e}" +
+            "@media (prefers-color-scheme: dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#9198a1}}" +
+            "body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,\"Segoe UI\",sans-serif}" +
+            "header{border-top:4px solid var(--accent);padding:16px 24px;display:flex;gap:12px;align-items:center}" +
+            "header img{height:32px}main{max-width:40rem;padding:8px 24px 32px}" +
+            ".status{color:var(--accent);font-weight:600;margin:0}h1{font-size:1.5rem;margin:4px 0 12px}" +
+            "p{color:var(--muted)}a{color:var(--accent)}</style></head><body>" +
+            "<header>" + logo + "<strong>" + _html(title) + "</strong></header>" +
+            "<main><p class=\"status\">{{status}}</p><h1>{{title}}</h1><p>{{detail}}</p>" +
+            "<p><a href=\"/\">Back to the start</a></p></main></body></html>\n"
     end function
 
     ' A 500 says nothing of why to the client: a reference it can quote, the
@@ -631,39 +865,7 @@ library web
         print to error "web: " + route.method + " " + route.path + " [" + ref + "]: " + reason
         return _problem_response(req, { status: 500, title: "Internal Server Error",
                                         detail: "the server failed to answer; reference " + ref,
-                                        code: "INTERNAL" })
-    end function
-
-    function _call_typed(route, req)
-        on error goto next
-        got = _web.call(route.handler, req)
-        e = error
-        if e then
-            on error stop
-            if e.source = "web.problem" then
-                d = e.details
-                p = { status: d.status, title: _web.title(d.status, 0), detail: e.message,
-                      field: d.field, code: d.problem }
-                return _problem_response(req, p)
-            end if
-            ' any other raise is the handler's own failure, and stays
-            ' let-it-crash exactly as an untyped handler's does
-            error e
-        end if
-        on error stop
-        if not got.ok then
-            return _problem_response(req, got.problem)
-        end if
-        if route.answers = "" then
-            return _complete(req, route, got.value)
-        end if
-        enc = _web.encode(route.handler, got.value)
-        if not enc.ok then
-            return _internal(req, route, enc.reason)
-        end if
-        return _complete(req, route, { status: 200,
-                                       headers: { "content-type": "application/json" },
-                                       body: enc.text })
+                                        code: "INTERNAL", reference: ref })
     end function
 
     ' ---- the OpenAPI document (docs/web_openapi_console_design.md §3.1) ---
@@ -672,8 +874,8 @@ library web
     ' nothing else, so it cannot describe a server other than the one that
     ' runs: each path and verb, its parameters (the path's, and the query's,
     ' optional where a default is written), the body and the answer as their
-    ' shapes' JSON Schemas (each shape once, in components.schemas), the 400
-    ' a conversion can answer, and the comment above a handler as its summary.
+    ' shapes' JSON Schemas (each shape once, in components.schemas), the
+    ' problems it can answer, and the comment above a handler as its summary.
     ' Served at `openapi: { path }` ("/openapi.json") when the head declares
     ' `openapi:`; this returns it as a record, whether or not it is served.
     function openapi(sv)
@@ -747,12 +949,33 @@ library web
                 responses["200"] = { description: "OK",
                                      content: { "application/json": { schema: _schema_of(d.answers) } } }
             end if
+            ' The statuses beyond 200 (§6 ruling 3, settled 2026-12-01): 400
+            ' where a request converts, 500 where an answer is declared, and
+            ' each status the handler raises with a literal web.problem(N, ...).
+            ' One raised another way is answered all the same, and said on
+            ' standard error once (_web.raised).
+            statuses = []
             converts = count(d.parameters) > 0 or not is_nothing(d.body)
             if converts then
-                responses["400"] = { description: "Bad Request",
-                                     content: { "application/problem+json": { schema: { "$ref": "#/components/schemas/Problem" } } } }
-                needs_problem = true
+                append(statuses, 400)
             end if
+            for each st in d.raises
+                already = contains(statuses, st)
+                if not already then
+                    append(statuses, st)
+                end if
+            end for
+            if not is_nothing(d.answers) then
+                already = contains(statuses, 500)
+                if not already then
+                    append(statuses, 500)
+                end if
+            end if
+            for each st in sort(statuses)
+                responses[string(st)] = { description: _web.title(st, 0),
+                                          content: { "application/problem+json": { schema: { "$ref": "#/components/schemas/Problem" } } } }
+                needs_problem = true
+            end for
             op.responses = responses
             at = _openapi_path(r.path)
             known = has(paths, at)
@@ -895,7 +1118,70 @@ library web
             end if
             ctx.openapi_text = json_encode(openapi(sv))
         end if
+        ctx.errors = _error_settings(sv)
         return ctx
+    end function
+
+    ' What the error pages need, read once when the server starts: a
+    ' designer's file that cannot be read is refused here, not at the first
+    ' error, and an error_page that names no function too.
+    function _error_settings(sv)
+        brand = {}
+        has_brand = has(sv.options, "branding")
+        if has_brand then
+            brand = sv.options.branding
+        end if
+        out = { builtin: _builtin_page(brand) }
+        has_pages = has(sv.options, "error_pages")
+        if has_pages then
+            pages = {}
+            for each k in keys(sv.options.error_pages)
+                path = sv.options.error_pages[k]
+                on error goto next
+                text = read(path)
+                e = error
+                on error stop
+                if e then
+                    error "web.serve: server '" + sv.name + "': error_pages' " + k + " page " + path + " cannot be read: " + e.message
+                end if
+                pages[k] = text
+            end for
+            out.pages = pages
+        end if
+        has_fn = has(sv.options, "error_page")
+        if has_fn then
+            known = _web.exists(sv.options.error_page, 0)
+            if not known then
+                named = replace(replace(string(sv.options.error_page), "<function ", ""), ">", "")
+                error "web.serve: server '" + sv.name + "': error_page names " + named + ", and no function of that name is declared"
+            end if
+            out.fn = sv.options.error_page
+        end if
+        return out
+    end function
+
+    ' An error the webserver made itself (413, 408, 504, a request it could
+    ' not read, a response it refused), as the same problem.
+    function _native_problem(status)
+        detail = _web.title(status, 0)
+        code = ""
+        if status = 400 then
+            detail = "the request could not be read as HTTP"
+        else if status = 408 then
+            detail = "the request did not arrive in time"
+        else if status = 413 then
+            detail = "the request is larger than this server accepts"
+        else if status = 501 then
+            detail = "the request asks for something this server does not do, such as its Transfer-Encoding"
+        else if status = 504 then
+            detail = "the answer took too long"
+        else if status = 500 then
+            ref = hex_encode(random_bytes(6))
+            print to error "web: [" + ref + "]: the handler's response was refused (the line above says why)"
+            return { status: 500, title: "Internal Server Error",
+                     detail: "the server failed to answer; reference " + ref, code: "INTERNAL", reference: ref }
+        end if
+        return { status: status, title: _web.title(status, 0), detail: detail, code: code }
     end function
 
     ' The site a request lands on: exact host match wins, the default site
@@ -938,6 +1224,10 @@ library web
     ' three-part protocol the native side sequences: head first, then the
     ' handler runs with the stream already open.
     function _serve_request(ctx, req)
+        native = has(req, "error")
+        if native then
+            return _render(ctx, req, _problem_response(req, _native_problem(req.error.status)))
+        end if
         r = req
         if count(ctx.proxies) > 0 then
             r = trust_proxy(r, ctx.proxies)
@@ -963,8 +1253,13 @@ library web
                          handler: found.route.handler, req: r }
             end if
         end if
-        out = dispatch(site.routes, r)
-        if out.status = 404 then
+        out = _dispatch(site.routes, r)
+        missing = false
+        has_status = has(out, "status")
+        if has_status then
+            missing = out.status = 404 and has(out, "problem")
+        end if
+        if missing then
             if site.root != "" then
                 serves_files = r.method = "GET" or r.method = "HEAD"
                 if serves_files then
@@ -974,11 +1269,17 @@ library web
                     end if
                     s = static(rel, site.root)
                     s.id = r.id
-                    return s
+                    if s.status >= 400 then
+                        ' a file that is not there (or cannot be read) is the
+                        ' same problem as a route that is not there
+                        s = _problem_response(r, { status: s.status, title: _web.title(s.status, 0),
+                                                   detail: s.body + ": " + r.path, code: _problem_code(s.status) })
+                    end if
+                    out = s
                 end if
             end if
         end if
-        return out
+        return _render(ctx, r, out)
     end function
 
     ' Stream-handler verbs, spelled the way the draft writes them: emit to
@@ -1155,7 +1456,10 @@ library web
             { name: "key",     type: "string" },
             { name: "client_ca", type: "string" },
             { name: "require_client_cert", type: "boolean" },
-            { name: "openapi", type: "record" }
+            { name: "openapi", type: "record" },
+            { name: "branding", type: "record" },
+            { name: "error_pages", type: "record" },
+            { name: "error_page", type: "function" }
         ]
     end function
 
@@ -1171,6 +1475,7 @@ library web
         if want = "string" then return is_string(v)
         if want = "boolean" then return is_boolean(v)
         if want = "record" then return is_record(v)
+        if want = "function" then return type(v) = "function"
         return false
     end function
 
@@ -1585,15 +1890,18 @@ library web
     ' error in freshly deployed source being the canonical case — reports its
     ' stderr, which is where the interpreter put the reason.
     function _spawn(p)
+        ' A worker's standard error is the supervisor's: while it was a pipe,
+        ' what a worker said after it was ready (a 500's reference and trace,
+        ' the raise that ends it) was pumped into the supervisor's memory by
+        ' pool_tick's process.poll and never read, so it reached no log and
+        ' grew for as long as the worker ran (2026-12-01).
         h = process.start({ command: p.command, args: p.args,
-                            listen_fds: [p.listener] })
+                            listen_fds: [p.listener], stderr: "inherit" })
         waited = 0
         seen = ""
-        errs = ""
         while waited < p.ready_timeout
             c = process.read(h)
             seen = seen + c.stdout
-            errs = errs + c.stderr
             if find(seen, p.ready) != nothing then
                 return { ok: true, handle: h, why: "" }
             end if
@@ -1601,7 +1909,7 @@ library web
             if not st.running then
                 process.release(h)
                 return { ok: false, handle: nothing,
-                         why: "worker exited before ready (" + string(st.exit_code) + "): " + trim(errs) }
+                         why: "worker exited before ready (" + string(st.exit_code) + "); what it said is on standard error" }
             end if
             sleep(0.05)
             waited = waited + 0.05

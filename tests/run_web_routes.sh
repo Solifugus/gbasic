@@ -102,7 +102,7 @@ done
 # The 500 path must SAY which route misbehaved. A silent 500 is the failure
 # this branch exists to avoid.
 ./gbasic tests/web_routes_test.bas >"$stdout_file" 2>"$stderr_file" || true
-if command grep -q 'handler for GET /oops returned a string' "$stderr_file"; then
+if command grep -qE 'web: GET \/oops \[[0-9a-f]{12}\]: the handler returned a string, not a response record' "$stderr_file"; then
     pass 'a handler that returns the wrong thing names itself on stderr'
 else
     fail 'a handler that returns the wrong thing names itself on stderr'
