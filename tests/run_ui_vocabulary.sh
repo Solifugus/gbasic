@@ -192,12 +192,15 @@ else
     fail "GBASIC_UI=nonesuch was not refused: $(printf '%s' "$err" | tr '\n' '|')"
 fi
 
-printf 'TIER [C] groups: ui.can, ui.backend, and each group refused by name\n'
-# docs/ui_design.md §6, step 5. A group a backend lacks is refused BY NAME --
-# its verbs, and a window's parts, options and events -- before anything is
-# built. Today's one backend has every group, so GBASIC_UI_WITHHOLD takes one
-# away; the same program with nothing withheld must not meet that refusal,
-# or the refusals below are satisfied by refusing everything.
+printf 'TIER [C] groups: ui.can, ui.backend, and each missing group said, the program going on\n'
+# docs/ui_design.md §6, step 5, and Matthew's ruling of 2026-12-01
+# (docs/ui_widgets_1_0.md §6.3): a group a backend lacks NEVER STOPS THE
+# PROGRAM. Its verbs answer unknown and call nothing; a window's parts,
+# options and events are shown without it (markdown as its text, docks as
+# boxes, a highlighter or a named icon left off), all said in one 2129 for
+# the window. GBASIC_UI_WITHHOLD takes a group away; the same program with
+# nothing withheld must say nothing, or the notices below are satisfied by
+# saying it of everything.
 if [ "$(printf 'program main()\n    print ui.backend()\nend program\n' > "$work/b.bas"; ./gbasic "$work/b.bas" 2>&1)" = "unknown" ]; then
     printf 'SKIP groups (this build has no GUI backend; ui.backend() answered unknown -- NOTHING about groups was measured)\n'
 else
@@ -208,12 +211,15 @@ else
         local held free
         held=$(GBASIC_UI_WITHHOLD="$2" ./gbasic "$work/g.bas" 2>&1)
         free=$(./gbasic "$work/g.bas" 2>&1)
-        if ! grep -qF -- "$6 needs \`$2\`, which the $(./gbasic "$work/b.bas") backend does not have -- ask ui.can(\"$2\") first" <<<"$held"; then
-            fail "$1: withheld, not refused as expected: $(printf '%s' "$held" | grep -v propagateSize | head -2 | tr '\n' '|')"
-        elif grep -q RAN <<<"$held"; then
-            fail "$1: refused, and the program went on"
-        elif grep -qF "needs \`$2\`" <<<"$free"; then
-            fail "$1: refused with nothing withheld: $(printf '%s' "$free" | head -2 | tr '\n' '|')"
+        # the item as said: a window's are listed after its name, a verb's whole
+        local item="${6#window \`w\`: }"
+        if ! grep -q '\[2129\]' <<<"$held" || ! grep -qF -- "$item" <<<"$held" ||
+           ! grep -qF -e "needs \`$2\`" -e "(\`$2\`)" <<<"$held"; then
+            fail "$1: withheld, not said as expected: $(printf '%s' "$held" | grep -v propagateSize | grep -v locale | head -2 | tr '\n' '|')"
+        elif ! grep -q RAN <<<"$held"; then
+            fail "$1: said, and the program did not go on: $(printf '%s' "$held" | grep -v locale | tail -2 | tr '\n' '|')"
+        elif grep -q '\[2129\]' <<<"$free"; then
+            fail "$1: said with nothing withheld: $(printf '%s' "$free" | head -2 | tr '\n' '|')"
         else
             pass "$1"
         fi

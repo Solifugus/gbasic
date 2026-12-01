@@ -6056,11 +6056,18 @@ and a height rows, and the other way round is refused.
 **What one backend can do and another may not** comes in eight capability
 groups, asked with `ui.can("<group>")`, which answers `true` or `false`
 (`false` on a build with no backend) and refuses a name that is not a group,
-naming the nearest. A group is all or nothing, so a program asks once. Using
-a group the backend lacks is refused by name before anything is built --
-``ui.capture needs `figures`, which the qt backend does not have -- ask
-ui.can("figures") first`` -- never by a part that silently does nothing. Qt
-has all eight.
+naming the nearest. A group is all or nothing, so a program asks once.
+**Using a group the backend lacks never stops the program** *(Matthew,
+2026-12-01)*: the user is told, with warning 2129, and the program goes on
+without it. A verb of the group answers `unknown` and does nothing
+(``ui.capture needs `figures`, which the tui backend does not have, so the
+program goes on without it``); a window is shown without what it cannot
+have, all of it said in one notice when it opens -- a `markdown` part as its
+text in a read-only memo, `docks` as a column of titled groups, a source's
+`language:`/`theme:` or an icon by name left off -- and a second window
+asked for at once is not opened, `ui.open` answering `false`. Never a part
+that silently does nothing: each is said. A window's `needs:` (above) still
+refuses, since there the program asked for exactly that. Qt has all eight.
 
 | group | what needs it |
 |---|---|

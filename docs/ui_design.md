@@ -341,7 +341,8 @@ toolkit fact under them once §3 exists:
 `clipboard`, `shortcuts`, `right_click` and the gutter are on this list
 because whisker has since built them (§5s and §5v of whisker's proposal).
 
-**Capability groups**, asked with `ui.can("<group>")` and refused by name,
+**Capability groups**, asked with `ui.can("<group>")` and, since 2026-12-01, said
+(2129) and gone on without rather than refused (Matthew's ruling),
 never silently:
 
 | group | verbs / options | why a group |

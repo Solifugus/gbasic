@@ -153,13 +153,15 @@ ui_tier_qt() {
     return 0
 }
 
-# A PROGRAM REFUSED FOR A GROUP the backend under test lacks: prints the
-# group and answers 0, for a runner of whole programs (the examples, the
-# cookbook) to skip that one by name. Sound because a backend with the group
-# cannot produce the sentence, and the sentence itself is proved in
+# A PROGRAM THAT WENT ON WITHOUT A GROUP the backend under test lacks (the
+# 2129 notice, Matthew's ruling of 2026-12-01: never a stop): prints the first
+# group it names and answers 0, for a runner of whole programs (the examples,
+# the cookbook) to judge that one by it. Sound because a backend with the
+# group cannot produce the notice, and the notice itself is proved in
 # run_ui_vocabulary `groups`.
 ui_group_refused() {   # $1 = a file holding the program's output
-    sed -n 's/.* needs `\([a-z_]*\)`, which the [a-z_]* backend does not have -- ask ui\.can(.*/\1/p' "$1" | head -1 | grep .
+    grep '\[2129\]' "$1" | sed -n -e 's/.*needs `\([a-z_]*\)`, which the [a-z_]* backend does not have.*/\1/p' \
+        -e 's/.*(`\([a-z_]*\)`).*/\1/p' | head -1 | grep .
 }
 
 # A TIER THAT MEASURES NOTHING NEW WITHOUT ITS GROUPS: valgrind over the same

@@ -108,8 +108,13 @@ for f in $examples; do
     # exits 0 with a refusal on stderr RAN, the refusal contained in a handler
     # -- the editor example's Dark item did that on the terminal, and this
     # skipped it as unmeasured (found by perturbing, 2026-11-20)
-    if [ "$rc" != "0" ] && g=$(ui_group_refused "$work/$b.err2"); then
-        printf '  SKIP %s (the backend has not `%s` -- NOT measured)\n' "$b" "$g"
+    # A GROUP THE BACKEND LACKS NEVER STOPS A PROGRAM (2129): one that says
+    # so must still have run to its end, and its output is the backend's own
+    if [ "$rc" = "0" ] && g=$(ui_group_refused "$work/$b.err2"); then
+        pass "$b: ran to its end without \`$g\`, and said so"
+    elif [ "$rc" != "0" ] && g=$(ui_group_refused "$work/$b.err2"); then
+        printf '    %s\n' "$(tail -3 "$work/$b.err2")"
+        fail "$b said it went on without \`$g\` and then exited $rc"
     elif [ "$rc" = "124" ] || [ "$rc" = "137" ]; then
         fail "$b HUNG -- it reached ui.run() with nobody to close it"
     elif [ "$rc" != "0" ]; then
@@ -142,8 +147,8 @@ for f in $examples; do
     rc=$?
     set -e
     dlines=$(grep -vc 'propagateSizeHints' "$work/d_$b.out" || true)
-    if g=$(ui_group_refused "$work/d_$b.out"); then
-        printf '  SKIP %s (the backend has not `%s` -- NOT measured)\n' "$b" "$g"
+    if [ "$rc" = "0" ] && g=$(ui_group_refused "$work/d_$b.out"); then
+        pass "$b degrades, going on without \`$g\`"
     elif [ "$rc" -ge 128 ]; then
         fail "$b died by signal $((rc - 128)) with no display -- the §0.3 abort"
     elif [ "$rc" != "0" ]; then

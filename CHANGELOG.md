@@ -16,6 +16,13 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A GUI feature a backend cannot have never stops the program** (Matthew,
+  2026-12-01): a capability group the backend lacks is said (warning 2129)
+  and gone on without -- its verbs answer `unknown`, a window is shown
+  without what it cannot have (markdown as text, docks as boxes, a
+  highlighter or a named icon left off), a second window at once is not
+  opened (`ui.open` answers `false`). It was a stop, by name. A window's
+  `needs:` still refuses.
 - **A box in a `cells` row is drawn** (Studio, 2026-12-01): a `row` or
   `column` there takes the row's next column, as a part does, so a stretch
   right-justifies a caption or centres buttons under a column; it was

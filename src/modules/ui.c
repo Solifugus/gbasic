@@ -297,14 +297,19 @@ static int ui_has(const char *group) {
            !ui_word_in(ui_withheld, group);
 }
 
-/* THE ONE SENTENCE every group refusal uses, so a reader meets one shape:
- * what needed it, the group, the backend, and the question to ask first. */
-static void ui_group_refusal(char *out, size_t cap, const char *what,
-                             const char *group) {
-    snprintf(out, cap,
-             "%s needs `%s`, which the %s backend does not have -- ask "
-             "ui.can(\"%s\") first", what, group, ui ? ui->name : "",
-             group);
+
+/* A FEATURE THIS BACKEND CANNOT HAVE DOES NOT STOP THE PROGRAM (Matthew,
+ * 2026-12-01: "we don't want to stop the application in such cases but just
+ * let the user know the feature is unavailable"). It is left out -- a part
+ * drawn as the nearest thing the backend has, a verb answering unknown -- and
+ * said once a site (2129). `ui.can` still answers false, for a program that
+ * wants to choose for itself, and a window's `needs:` still refuses, since
+ * there the program asked to be refused. */
+static void ui_group_unavailable(const char *what, const char *group) {
+    warn_fmt(2129, "unavailable",
+             "%s needs `%s`, which the %s backend does not have, so the program "
+             "goes on without it (ui.can(\"%s\") says so beforehand)",
+             what, group, ui ? ui->name : "", group);
 }
 
 /* THE PARTS, OPTIONS AND EVENTS OF A GROUP, over a window's items before any
@@ -312,6 +317,16 @@ static void ui_group_refusal(char *out, size_t cap, const char *what,
  * `ui.refresh` with new children. Answers 1, or 0 with the refusal in `out`.
  * An icon NAMED (Qt's SP_ standard pixmaps, a theme's names) needs `icons`;
  * an icon that is a file every backend can draw. */
+/* what a window's walk gathered, said as one 2129 */
+static void ui_group_said(const char *window, const char *gathered) {
+    if (gathered && *gathered) {
+        warn_fmt(2129, "unavailable",
+                 "window `%s` uses what the %s backend does not have -- %s -- so it "
+                 "is shown without them and the program goes on (ui.can says so "
+                 "beforehand)", window ? window : "", ui ? ui->name : "", gathered);
+    }
+}
+
 static int ui_group_walk(Value *items, const char *window, char *out,
                          size_t cap) {
     if (!items || items->kind != VALUE_ARRAY) {
@@ -367,8 +382,18 @@ static int ui_group_walk(Value *items, const char *window, char *out,
                 snprintf(what, sizeof(what), "window `%s`: a `%s`", window,
                          word ? word : "?");
             }
-            ui_group_refusal(out, cap, what, group);
-            return 0;
+            /* GATHERED, then said once for the window (ui_group_said): a
+               warning is said once a site, and every item here shares the
+               site of the ui.open that walks it */
+            /* each item without the window's name, said once in front */
+            const char *item = what;
+            if (strncmp(item, "window `", 8) == 0 && strstr(item, "`: ")) {
+                item = strstr(item, "`: ") + 3;
+            }
+            size_t used = strlen(out);
+            if (!strstr(out, item) && used + strlen(item) + 32 < cap) {
+                snprintf(out + used, cap - used, "%s%s (`%s`)", used ? ", " : "", item, group);
+            }
         }
         RecordField *sub = record_find(it, "items");
         if (sub && sub->value &&
@@ -1268,6 +1293,10 @@ static int qt_apply_options(void *node, Value *options, const char *word,
         if (strcmp(f->name, "label") == 0) {
             continue;   /* consumed at construction: where it goes is the parent's decision */
         }
+        if (strcmp(f->name, "icon") == 0 && v->kind == VALUE_STRING && *v->as.string &&
+            access(v->as.string, R_OK) != 0 && !ui_has("icons")) {
+            continue;   /* a name, not a file: left out, as ui_group_walk said */
+        }
         if (strcmp(f->name, "show") == 0 || strcmp(f->name, "edit") == 0 ||
             strcmp(f->name, "type") == 0) {
             continue;   /* declared, not acted on -- see the file header */
@@ -1606,10 +1635,13 @@ static int qt_build_item(void *parent, Value *item, void *root) {
         const char *slot = qt_record_text(item, "name");
         int is_docks = strcmp(word, "docks") == 0;
         err[0] = '\0';
-        void *node = ui->container(root, word,
-                                     is_docks ? NULL : slot,
-                                     is_docks ? slot : NULL,
-                                     err, sizeof(err));
+        /* a dock area where there is no docking (2129): a column on the
+           window, each dock in it a group with its title (below) */
+        int plain_docks = is_docks && !ui_has("docking");
+        void *node = plain_docks
+            ? ui->container(root, "column", NULL, NULL, err, sizeof(err))
+            : ui->container(root, word, is_docks ? NULL : slot, is_docks ? slot : NULL,
+                            err, sizeof(err));
         if (!node) {
             snprintf(message, sizeof(message), "window: %s",
                      err[0] ? err : "that furniture could not be built");
@@ -1748,6 +1780,17 @@ static int qt_build_item(void *parent, Value *item, void *root) {
         const char *cword = word ? word : "";
         const char *cname = name;
         const char *clabel = label;
+        /* DOCKS WHERE THERE IS NO DOCKING (2129, said by ui_group_walk): the
+           area a column, each dock a group with its title, so what is in them
+           is still there to use */
+        if (!ui_has("docking")) {
+            if (strcmp(cword, "docks") == 0) {
+                cword = "column";
+                cname = NULL;
+            } else if (strcmp(cword, "dock") == 0) {
+                cword = "group";
+            }
+        }
         if (strcmp(cword, "split") == 0) {
             clabel = name;
             cname = NULL;
@@ -1801,8 +1844,17 @@ static int qt_build_item(void *parent, Value *item, void *root) {
             }
         }
     }
-    void *node = ui->part(parent, radios ? "radios" : (word ? word : ""), name, label, err,
-                            sizeof(err));
+    /* MARKDOWN WHERE THERE IS NO NOTEBOOK (2129, said by ui_group_walk): its
+       text, as written, in a read-only memo */
+    int markdown_stand_in = word && strcmp(word, "markdown") == 0 && !ui_has("notebook");
+    void *node = ui->part(parent, radios ? "radios" : (markdown_stand_in ? "memo" : (word ? word : "")),
+                          name, markdown_stand_in ? NULL : label, err, sizeof(err));
+    if (node && markdown_stand_in) {
+        if (!ui->set_bool(node, "read_only", 1, err, sizeof(err)) ||
+            (label && *label && !ui->set_text(node, "text", label, err, sizeof(err)))) {
+            node = NULL;
+        }
+    }
     if (node && radios && !ui->set_text(node, "radios", radios, err, sizeof(err))) {
         node = NULL;
     }
@@ -1859,7 +1911,8 @@ static int qt_build_item(void *parent, Value *item, void *root) {
      * a button and `setProperty("language", ...)` would have stored a dynamic
      * property that nothing reads -- an option that silently does nothing,
      * which is the failure class this whole backend is tested against. */
-    if (opts && opts->value && opts->value->kind == VALUE_RECORD) {
+    if (opts && opts->value && opts->value->kind == VALUE_RECORD &&
+        (!word || strcmp(word, "source") != 0 || ui_has("highlighting"))) {
         RecordField *lang = record_find(opts->value, "language");
         RecordField *thm = record_find(opts->value, "theme");
         int is_source = word && strcmp(word, "source") == 0;
@@ -3628,18 +3681,17 @@ static int qt_open_declared(AstExpr *expr, size_t argc, const char *verb,
         char what[192];
         snprintf(what, sizeof(what), "ui.%s of `%s` while `%s` is open",
                  verb, name ? name : "", qt_windows[0].name);
-        ui_group_refusal(message, sizeof(message), what, "windows");
-        qt_raise(message);
+        /* not opened: said, and ui.open answers false */
+        ui_group_unavailable(what, "windows");
         value_free(win);
-        return 0;
+        return -1;
     }
     {
         RecordField *wi = record_find(&win, "items");
-        if (wi && !ui_group_walk(wi->value, name ? name : "", message,
-                                 sizeof(message))) {
-            qt_raise(message);
-            value_free(win);
-            return 0;
+        message[0] = '\0';
+        if (wi) {
+            ui_group_walk(wi->value, name ? name : "", message, sizeof(message));
+            ui_group_said(name, message);
         }
         if (!ui_needs_check(&win, 1, message, sizeof(message))) {
             qt_raise(message);
@@ -4130,10 +4182,8 @@ static Value qt_eval_call(AstExpr *expr) {
             !ui_has(ui_group_verbs[i].group)) {
             char what[64];
             snprintf(what, sizeof(what), "ui.%s", verb);
-            ui_group_refusal(message, sizeof(message), what,
-                             ui_group_verbs[i].group);
-            qt_raise(message);
-            return value_null();
+            ui_group_unavailable(what, ui_group_verbs[i].group);
+            return value_unknown();
         }
     }
 
@@ -4265,10 +4315,11 @@ static Value qt_eval_call(AstExpr *expr) {
 
     if (CALL_IS(expr, open)) {
         void *root = NULL;
-        if (!qt_open_declared(expr, argc, "open", 0, &root)) {
+        int opened = qt_open_declared(expr, argc, "open", 0, &root);
+        if (opened == 0) {
             return value_null();
         }
-        return value_bool(1);
+        return value_bool(opened > 0);
     }
 
     /* A WINDOW SHOWN MODALLY (docs/qt_gui_design.md §0.18) -- what §0.15 named
@@ -4819,11 +4870,10 @@ static Value qt_eval_call(AstExpr *expr) {
             snprintf(what, sizeof(what),
                      "ui.set of `%s`'s icon `%.60s`, a name and not a file,",
                      which.as.string, v.as.string);
-            ui_group_refusal(message, sizeof(message), what, "icons");
-            qt_raise(message);
+            ui_group_unavailable(what, "icons");
             value_free(win); value_free(which);
             value_free(prop); value_free(v);
-            return value_null();
+            return value_unknown();
         }
         /* THROUGH THE SAME DOOR THE DECLARATION'S OPTIONS GO THROUGH, so a
          * property the widget does not carry is refused BY NAME here too --
@@ -6016,11 +6066,9 @@ static Value qt_eval_call(AstExpr *expr) {
          * 2026-11-18). */
         if (string_length(v.as.string) > 0 && !ui_has("stylesheet")) {
             value_free(v);
-            ui_group_refusal(message, sizeof(message),
-                             "ui.theme with a stylesheet (a theme record is "
-                             "every backend's)", "stylesheet");
-            qt_raise(message);
-            return value_null();
+            ui_group_unavailable("ui.theme with a stylesheet (a theme record is "
+                                 "every backend's)", "stylesheet");
+            return value_unknown();
         }
         err[0] = '\0';
         int ok = ui->theme_set(v.as.string, err, sizeof(err));
@@ -6147,11 +6195,9 @@ static Value qt_eval_call(AstExpr *expr) {
                 value_free(win); value_free(which); value_free(items);
                 return value_null();
             }
-            if (!ui_group_walk(&items, wname, message, sizeof(message))) {
-                qt_raise(message);
-                value_free(win); value_free(which); value_free(items);
-                return value_null();
-            }
+            message[0] = '\0';
+            ui_group_walk(&items, wname, message, sizeof(message));
+            ui_group_said(wname, message);
             char cerr[QT_ERRBUF];
             cerr[0] = '\0';
             void *container = ui->container_node(root, which.as.string, cerr,

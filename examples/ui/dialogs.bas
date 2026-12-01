@@ -177,6 +177,15 @@ program main(args)
     x = app.write("log", "")
 
     if contains(args, "check") then
+        ' CHECK MODE ANSWERS ITS DIALOGS THROUGH ui.dialog, which a backend
+        ' without `file_dialogs` lacks: there it would wait on the first box
+        ' for an answer nobody gives, so it says so and ends here, as a
+        ' program asks ui.can before leaning on a group.
+        if not ui.can("file_dialogs") then
+            print "this backend cannot answer its dialogs from a program, so check mode ends here"
+            ui.stop()
+            return
+        end if
         ' THE TIMER ANSWERS WHATEVER IS OPEN. It only gets the chance because
         ' each dialog below is raised from `main` rather than from a handler.
         beat = timer.every(0.05)

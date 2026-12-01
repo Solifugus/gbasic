@@ -44,14 +44,13 @@ cookbook_recipe_skip() {
     return 1
 }
 
-# A RECIPE USING A GROUP THE BACKEND UNDER TEST LACKS is refused by name
-# (docs/ui_design.md §6) and skipped here by that sentence, as
-# tests/ui_backend.sh's ui_group_refused does for the examples: a backend
-# with the group cannot produce it.
-COOKBOOK_SKIP_PATTERN='needs `[a-z_]+`, which the [a-z_]+ backend does not have -- ask ui\.can\('
-COOKBOOK_SKIP_REASON='the GUI backend under test lacks a capability group the recipe uses'
-# a refused recipe stops; one that exits 0 with the refusal ran (see the harness)
-COOKBOOK_SKIP_ONLY_ON_FAILURE=1
+# A RECIPE USING A GROUP THE BACKEND UNDER TEST LACKS goes on without it and
+# says so (2129; Matthew, 2026-12-01: never a stop), so what it prints is that
+# backend's own and not the page's: skipped here by that notice, as
+# tests/ui_backend.sh's ui_group_refused reads it for the examples, where
+# running to the end is checked. A backend with the group cannot produce it.
+COOKBOOK_SKIP_PATTERN='\[2129\]'
+COOKBOOK_SKIP_REASON='the GUI backend under test lacks a capability group the recipe uses, and the recipe went on without it'
 
 COOKBOOK=ui
 RECIPE_GLOB='examples/ui_cookbook/*.bas'

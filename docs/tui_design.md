@@ -220,6 +220,13 @@ Of the eight groups in `docs/ui_design.md` §6:
 | `highlighting` | **yes**, with libxml2 | the KSyntaxHighlighting definitions are XML, read here in C (§3.9); a build without libxml2 lacks the group |
 | `file_dialogs` | **yes**, our own chooser | a terminal has no native dialog to defer to |
 
+**Since 2026-12-01 a group the terminal lacks never stops a program**
+(Matthew; docs/ui_widgets_1_0.md §6.3): what needs it is said with warning
+2129 and gone on without (a verb answering `unknown`, a window shown without
+it, markdown as text, docks as boxes), where it was refused by name. The
+passages below that say an example "is refused for its group" record how it
+was; those examples now run to their end and say what they lacked.
+
 So the **common core is every verb and word no group holds**, plus
 `file_dialogs` once the TUI has its chooser. That is what a program written
 "within the limits" uses, and the test machinery for it already exists: every
