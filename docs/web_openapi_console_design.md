@@ -357,3 +357,10 @@ flight. Found on the way: a pool's workers' stderr was a pipe the supervisor
 pumped into memory and never read, so a pooled worker's errors reached no
 log; workers now write to the supervisor's stderr.
 
+
+**Perturbations.** Twelve planted across web.bas and the C half; ten caught
+at once. A 500 never delivered before the raise was caught only by `set -e`
+ending the runner without a word (now a named status check), and a raising
+`error_page` falling back to the designer's pages rather than the built-in
+one stayed green because the server with an `error_page` had no designer
+pages; it has, and both are caught.
