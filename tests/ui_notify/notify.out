@@ -4,6 +4,7 @@ replaced, rendered as print: [42]
 past the first one's time: [42]
 another: [Brief]
 after its time: []
+the default time: [For the default time]
 refused:
   ui.notify: how long it shows is a number of seconds, above 0 and at most 3600
   ui.notify: how long it shows is a number of seconds, above 0 and at most 3600

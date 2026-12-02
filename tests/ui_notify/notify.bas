@@ -29,6 +29,8 @@ program main( args )
             end if
             if g.ticks = 12 then
                 print "after its time: [" + ui.read(w, "w", "notice") + "]"
+                ok = ui.notify(w, "For the default time")
+                print "the default time: [" + ui.read(w, "w", "notice") + "]"
                 x = ui.close(w)
             end if
         end while
