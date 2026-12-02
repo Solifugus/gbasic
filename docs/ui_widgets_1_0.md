@@ -5,7 +5,8 @@ Status: **Proposal, 2026-12-01; Matthew's answers the same day in §6.
 datetime entry the same day (tests/run_ui_dates.sh), the terminal's calendar
 opened by F4 (a press on a ▾ to open it is still to do); #3 the calendar
 the same day (tests/run_ui_calendar.sh); #6 progress the same day
-(tests/run_ui_progress.sh).** What the `ui` vocabulary lacks against what
+(tests/run_ui_progress.sh); #4 number stepping and #5 the slider the same day
+(tests/run_ui_steps.sh; a stepped money field is still to do).** What the `ui` vocabulary lacks against what
 a GUI toolkit is expected to give, and how each is to be spelled and drawn.
 
 ## 1. What was asked

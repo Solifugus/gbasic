@@ -59,6 +59,8 @@
 #include <QDateTimeEdit>
 #include <QCalendarWidget>
 #include <QProgressBar>
+#include <QDoubleSpinBox>
+#include <QSlider>
 #include <QTimeZone>
 #include <QButtonGroup>
 #include <QRadioButton>
@@ -1032,6 +1034,57 @@ private:
             abort();
         }
         log.push_back(e);
+    }
+};
+
+/* A NUMBER STEPPED OR SLID (docs/ui_widgets_1_0.md §3 #4, #5). A spin box
+ * is a QDoubleSpinBox, with no decimals where the declaration wrote none. A
+ * QSlider moves by whole places, so the slider keeps what makes a place a
+ * number: min + place * step, to the declared decimals, as the terminal's. */
+static double step_round(int decimals, double v) {
+    return QString::number(v, 'f', decimals).toDouble();
+}
+
+/* as gBASIC writes the number: no trailing zeros, no "-0" */
+static QString step_text(int decimals, double v) {
+    QString t = QString::number(v, 'f', decimals);
+    if (t.contains('.')) {
+        while (t.endsWith('0')) {
+            t.chop(1);
+        }
+        if (t.endsWith('.')) {
+            t.chop(1);
+        }
+    }
+    return t == QStringLiteral("-0") ? QStringLiteral("0") : t;
+}
+
+class GbQtSlider : public QSlider {
+public:
+    double vmin = 0, vmax = 100, vstep = 1;
+    int decimals = 0;
+    explicit GbQtSlider(QWidget *parent) : QSlider(Qt::Horizontal, parent) {
+        setPageStep(10);
+        reshape(0);
+    }
+    long places() const { return (long)std::floor((vmax - vmin) / vstep + 1e-9); }
+    double number() const { return step_round(decimals, vmin + (double)value() * vstep); }
+    void put(double v) {
+        long at = std::lround((v - vmin) / vstep);
+        setValue((int)(at < 0 ? 0 : at > places() ? places() : at));
+    }
+    /* the bounds or the step moved: the number kept, on the new places, and
+       `changed` said when that made it another number -- which the place
+       alone does not show: 40 by 5 from -50 is place 18, by 20 it is 50,
+       place 5, and setRange's clamp to 5 says nothing */
+    void reshape(double keep) {
+        bool quiet = blockSignals(true);
+        setRange(0, (int)places());
+        put(keep);
+        blockSignals(quiet);
+        if (number() != keep) {
+            emit valueChanged(value());
+        }
     }
 };
 
@@ -2542,7 +2595,8 @@ static bool label_placed_by_parent(const char *word, bool in_form) {
     if (strcmp(word, "field") == 0 || strcmp(word, "choice") == 0 ||
         strcmp(word, "date") == 0 || strcmp(word, "time") == 0 ||
         strcmp(word, "datetime") == 0 || strcmp(word, "radios") == 0 ||
-        strcmp(word, "calendar") == 0 || strcmp(word, "progress") == 0) {
+        strcmp(word, "calendar") == 0 || strcmp(word, "progress") == 0 ||
+        strcmp(word, "spin") == 0 || strcmp(word, "slider") == 0) {
         return true;
     }
     /* IN A FORM, A `memo` OR A `source` IS A ROW TOO, and its label is the
@@ -2802,6 +2856,15 @@ extern "C" void *gb_qt_part(void *parent, const char *word, const char *name,
            machine's: the two backends start on the same day */
         cal->setSelectedDate(QDateTime::currentDateTimeUtc().date());
         w = cal;
+    } else if (strcmp(word, "spin") == 0) {
+        /* any number until told, as the terminal's: Qt's own is 0 to 99.99 */
+        QDoubleSpinBox *sb = new QDoubleSpinBox(host_of(p));
+        sb->setDecimals(0);
+        sb->setRange(-2147483647.0, 2147483647.0);
+        sb->setValue(0);
+        w = sb;
+    } else if (strcmp(word, "slider") == 0) {
+        w = new GbQtSlider(host_of(p));
     } else if (strcmp(word, "progress") == 0) {
         /* HOW FAR A PIECE OF WORK HAS GONE (docs/ui_widgets_1_0.md §3 #6):
            a number of steps out of `max`; no `max` (or 0) is work of a
@@ -3061,6 +3124,8 @@ static const char *word_of(const QObject *o) {
     if (o->inherits("QPlainTextEdit")) { return "memo"; }
     if (o->inherits("QLineEdit"))      { return "field"; }
     if (o->inherits("QDateTimeEdit"))  { return "field"; }   /* a typed date, time or datetime */
+    if (o->inherits("QDoubleSpinBox")) { return "field"; }   /* a field stepped */
+    if (o->inherits("QSlider"))        { return "field"; }   /* a field slid */
     if (o->inherits("QCalendarWidget")) { return "calendar"; }
     if (o->inherits("QProgressBar"))   { return "progress"; }
     if (o->inherits("QCheckBox"))      { return "check"; }
@@ -3214,6 +3279,8 @@ static const UiName ui_property_names[] = {
     {"hint", "*", "placeholderText"},
     {"max_length", "*", "maxLength"},
     {"max", "*", "maximum"},
+    {"min", "*", "minimum"},
+    {"step", "*", "singleStep"},
     {"tab_width", "*", "tabStopDistance"},
     {"min_width", "*", "minimumWidth"},
     {"max_width", "*", "maximumWidth"},
@@ -3268,6 +3335,8 @@ static const UiName ui_event_names[] = {
     {"changed", "QComboBox", "currentIndexChanged"},
     {"changed", "QDateTimeEdit", "dateTimeChanged"},
     {"changed", "QCalendarWidget", "selectionChanged"},
+    {"changed", "QDoubleSpinBox", "valueChanged"},
+    {"changed", "QAbstractSlider", "valueChanged"},
     {"changed", "QTabWidget", "currentChanged"},
     {"changed", "*", "toggled"},
     {"chosen", "*", "itemSelectionChanged"},
@@ -3358,6 +3427,43 @@ static int whitespace_of(QObject *o, const char *name, int *on, char *err,
 static int set_converted(QObject *o, const char *word, const QVariant &v,
                          char *err, size_t err_size) {
     QWidget *w = qobject_cast<QWidget *>(o);
+    QDoubleSpinBox *sb = qobject_cast<QDoubleSpinBox *>(o);
+    GbQtSlider *sl = dynamic_cast<GbQtSlider *>(o);
+    if ((sb || sl) && (strcmp(word, "min") == 0 || strcmp(word, "max") == 0 ||
+                       strcmp(word, "step") == 0 || strcmp(word, "decimals") == 0)) {
+        bool number = v.typeId() == QMetaType::Double || v.typeId() == QMetaType::Int;
+        double x = v.toDouble();
+        if (!number || !std::isfinite(x)) {
+            say(err, err_size, QByteArray("`") + word + "` is a number");
+            return 0;
+        }
+        if (strcmp(word, "step") == 0 && !(x > 0)) {
+            say(err, err_size, "`step` is a number above 0");
+            return 0;
+        }
+        if (sb) {
+            if (word[0] == 'd') sb->setDecimals((int)x);
+            else if (word[0] == 's') sb->setSingleStep(x);
+            else if (word[1] == 'i') sb->setMinimum(x);
+            else sb->setMaximum(x);
+            return 1;
+        }
+        double keep = sl->number();
+        if (word[0] == 'd') {
+            sl->decimals = (int)x;
+        } else if (word[0] == 's') {
+            sl->vstep = step_round(sl->decimals, x);
+        } else if (word[1] == 'i') {
+            /* as QDoubleSpinBox's setMinimum: a max below moves up to it */
+            sl->vmin = step_round(sl->decimals, x);
+            sl->vmax = sl->vmax < sl->vmin ? sl->vmin : sl->vmax;
+        } else {
+            sl->vmax = step_round(sl->decimals, x);
+            sl->vmin = sl->vmin > sl->vmax ? sl->vmax : sl->vmin;
+        }
+        sl->reshape(keep);
+        return 1;
+    }
     if (strcmp(word, "max") == 0) {
         if (QProgressBar *b = qobject_cast<QProgressBar *>(o)) {
             /* a number, never text read as one: "ten" was 0, a busy bar */
@@ -4077,7 +4183,11 @@ extern "C" char *gb_qt_read(void *window, const char *name) {
         return nullptr;
     }
     QVariant v;
-    if (QProgressBar *b = qobject_cast<QProgressBar *>(w)) {
+    if (QDoubleSpinBox *sb = qobject_cast<QDoubleSpinBox *>(w)) {
+        v = step_text(sb->decimals(), sb->value());
+    } else if (GbQtSlider *sl = dynamic_cast<GbQtSlider *>(w)) {
+        v = step_text(sl->decimals, sl->number());
+    } else if (QProgressBar *b = qobject_cast<QProgressBar *>(w)) {
         /* how far, as gBASIC writes a number; nothing while busy */
         v = b->maximum() > 0 ? QString::number(b->value()) : QString();
     } else if (QCalendarWidget *cal = qobject_cast<QCalendarWidget *>(w)) {
@@ -4130,6 +4240,24 @@ extern "C" int gb_qt_write(void *window, const char *name, const char *text,
     }
     if (QDateTimeEdit *de = qobject_cast<QDateTimeEdit *>(w)) {
         return date_text_set(de, name, text, err, err_size);
+    }
+    if (qobject_cast<QDoubleSpinBox *>(w) || dynamic_cast<GbQtSlider *>(w)) {
+        /* a number, held within min and max (a slider's on its places) */
+        char *end = nullptr;
+        double v = strtod(text, &end);
+        while (end && *end == ' ') {
+            end++;
+        }
+        if (!*text || !end || *end || !std::isfinite(v)) {
+            say(err, err_size, QByteArray("`") + name + "` takes a number, not `" + text + "`");
+            return 0;
+        }
+        if (QDoubleSpinBox *sb = qobject_cast<QDoubleSpinBox *>(w)) {
+            sb->setValue(v);
+        } else {
+            dynamic_cast<GbQtSlider *>(w)->put(v);
+        }
+        return 1;
     }
     if (QProgressBar *b = qobject_cast<QProgressBar *>(w)) {
         /* a number of steps done: a fraction dropped towards zero, and
@@ -4439,6 +4567,16 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
     if (!w) {
         say(err, err_size, QByteArray("this window has no `") + name + "`");
         return 0;
+    }
+    if (GbQtSlider *sl = dynamic_cast<GbQtSlider *>(w)) {
+        /* a slider's bounds and step as numbers, not its places; its max
+           the last place it reaches */
+        if (strcmp(prop, "min") == 0 || strcmp(prop, "max") == 0 || strcmp(prop, "step") == 0) {
+            *kind = 'n';
+            *num = prop[0] == 's' ? sl->vstep : prop[1] == 'i' ? sl->vmin
+                 : step_round(sl->decimals, sl->vmin + (double)sl->places() * sl->vstep);
+            return 1;
+        }
     }
     if (strcmp(prop, "whitespace") == 0) {
         int on = 0;

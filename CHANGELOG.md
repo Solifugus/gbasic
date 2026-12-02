@@ -23,6 +23,10 @@ reader sees.
   steps out of `max`, or busy with no `max` (Qt's QProgressBar, the
   terminal's `[█████░░░░░]  52%`). A negative number in a window option
   (`-5`) is a number now; it reached the part as nothing.
+- **Spin boxes and sliders**: a `field` with `step:` (and `min:`/`max:`) is
+  a spin box, one with `slider: true` a slider, holding a number (Qt's
+  QDoubleSpinBox and QSlider; the terminal's field with ▲▼ and
+  `├───●───┤ 42`), bound as a number.
 - **Edit events**: a `source` or `memo` declared `edits: true` logs each
   edit, and `ui.edits(win, part)` answers them (`{ line, column, line2,
   column2, removed, inserted }`, plus `lost` on overflow), so a program keeps

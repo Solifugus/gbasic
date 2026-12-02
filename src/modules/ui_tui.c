@@ -48,6 +48,9 @@ struct TuiNode {
     int datekind;           /* a field typed {date} 1, {time} 2, {datetime} 3, else 0 */
     int current_col;        /* a table's or tree's column the cursor is on */
     int pmax, pvalue;       /* a progress: its steps (0: the length unknown) and how far */
+    int stepper;            /* a field stepped: 1 a spin box, 2 a slider; else 0 */
+    int decimals;           /* a stepped field's, as declared */
+    double smin, smax, sstep, svalue;
     long grow;
     int grow_set;
     int margin, spacing;    /* cells; -1 unset */
@@ -112,6 +115,13 @@ static int tuip_focusable(const TuiNode *n);
 static char *tuip_progress_read(const TuiNode *n);
 static int tuip_progress_write(TuiNode *n, const char *text, char *err, size_t err_size);
 static void tuip_progress_draw(const TuiNode *n);
+static char *tuip_step_read(const TuiNode *n);
+static int tuip_step_write(TuiNode *n, const char *text, char *err, size_t err_size);
+static void tuip_slider_draw(const TuiNode *n, int x, int w, int focused);
+static int tuip_step_key(TuiNode *f, const TermEvent *ev);
+static void tuip_step_set(TuiNode *n, double v, int keep_text);
+static long tuip_slider_places(const TuiNode *n);
+static void tuip_slider_track(const TuiNode *n, int x, int w, int *tx, int *tw, int *vw);
 static int tuip_key(TuiNode *f, const TermEvent *ev);
 static int tuip_mouse(TuiNode *hit, const TermEvent *ev);
 static void tuip_content(TuiNode *root, int *top, int *bottom);
@@ -964,9 +974,17 @@ static void tui_draw(TuiNode *n) {
             x += lw;
             w -= lw;
         }
+        if (n->stepper == 2) {
+            tuip_slider_draw(n, x, w, focused);
+            return;
+        }
         unsigned attrs = dim | (tui_base == TERM_DEFAULT ? TERM_UNDERLINE : 0) | (focused ? TERM_BOLD : 0);
         TermStyle box = tui_style(tui_fg, tui_base, attrs);
         tui_fill(x, n->y, w, 1, box);
+        if (n->stepper == 1 && w > 3) {
+            w -= 2;   /* ▲▼ at the end, pressed to step */
+            tui_put_clipped(x + w, n->y, 2, "\xE2\x96\xB2\xE2\x96\xBC", box);
+        }
         char *shown = tui_field_shown(n);
         int caret = tui_caret_cells(n);
         if (caret < n->scroll) {
@@ -1867,6 +1885,12 @@ static void *tui_part(void *parent, const char *word, const char *name, const ch
     if (datekind) {
         word = "field";
     }
+    /* a `field` declaring `step:` or `slider:` (docs/ui_widgets_1_0.md §3
+       #4, #5): a field holding a number, stepped by keys or slid */
+    int stepper = strcmp(word, "spin") == 0 ? 1 : strcmp(word, "slider") == 0 ? 2 : 0;
+    if (stepper) {
+        word = "field";
+    }
     if (!(strcmp(word, "field") == 0 || strcmp(word, "button") == 0 || strcmp(word, "check") == 0 ||
           strcmp(word, "text") == 0 || strcmp(word, "stretch") == 0 || strcmp(word, "separator") == 0 ||
           strcmp(word, "choice") == 0 || strcmp(word, "memo") == 0 || strcmp(word, "source") == 0 ||
@@ -1898,6 +1922,15 @@ static void *tui_part(void *parent, const char *word, const char *name, const ch
     }
     n->radios = radios;
     n->datekind = strcmp(word, "calendar") == 0 ? 1 : datekind;   /* a calendar holds a date */
+    n->stepper = stepper;
+    if (stepper) {
+        /* as Qt's are made: a spin box any number, a slider 0 to 100 */
+        n->smin = stepper == 2 ? 0 : -2147483647.0;
+        n->smax = stepper == 2 ? 100 : 2147483647.0;
+        n->sstep = 1;
+        n->svalue = 0;
+        n->text = copy_string("0");
+    }
     return n;
 }
 
@@ -2109,6 +2142,9 @@ static char *tui_read(void *window, const char *name) {
     if (tui_is(n, "progress")) {
         return tuip_progress_read(n);
     }
+    if (n->stepper) {
+        return tuip_step_read(n);
+    }
     return copy_string(n->text ? n->text : "");
 }
 
@@ -2131,6 +2167,9 @@ static int tui_write(void *window, const char *name, const char *text, char *err
     }
     if (tui_is(n, "progress")) {
         return tuip_progress_write(n, text, err, err_size);
+    }
+    if (n->stepper) {
+        return tuip_step_write(n, text, err, err_size);
     }
     if (tui_box(n) || tuip_is_grid(n)) {
         return tui_say_no(n, "text", err, err_size);

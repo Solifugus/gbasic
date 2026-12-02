@@ -207,7 +207,7 @@ const char *gb_window_word_nearest(const char *word) {
 static const char *ui_property_words[] = {
     "text", "visible", "enabled", "checked", "checkable", "icon", "shortcut",
     "whitespace", "index", "count", "columns", "title", "read_only", "hint",
-    "max_length", "max", "secret", "wrap", "tab_width", "font_size", "bold", "x", "y",
+    "max_length", "max", "min", "step", "secret", "wrap", "tab_width", "font_size", "bold", "x", "y",
     "width", "height", "min_width", "max_width", "min_height", "max_height",
     "tip", "headings", "striped", "sortable", "indent", "expanders",
     "tab_side", "movable", "closable", "toolbar_shows", "floating", "colors",
@@ -223,7 +223,7 @@ static const char *ui_event_words[] = {
  * backend sets them on a widget. Was `qt_structural_option` in ui.c. */
 static const char *ui_structural_options[] = {
     "label", "margin", "spacing", "grow", "show", "edit", "type", "across",
-    "down", "options", "language", "theme", "line_numbers", "marks", "radios", "edits", NULL};
+    "down", "options", "language", "theme", "line_numbers", "marks", "radios", "edits", "slider", NULL};
 
 /* WHAT A PROGRAM WROTE BEFORE 0.12.0, when these were Qt's own names passed
  * through by name. Kept only to answer "did you mean" with the right word --

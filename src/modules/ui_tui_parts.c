@@ -1179,6 +1179,9 @@ static int tuip_key(TuiNode *f, const TermEvent *ev) {
     if (tuie_is(f)) {
         return tuie_key(f, ev);
     }
+    if (tui_is(f, "field") && f->stepper) {
+        return tuip_step_key(f, ev);
+    }
     const char *k = ev->key;
     if (tui_is(f, "field") && (f->datekind == 1 || f->datekind == 3) && strcmp(k, "f4") == 0 &&
         f->enabled && !f->read_only) {
@@ -1375,6 +1378,29 @@ static int tuip_mouse(TuiNode *hit, const TermEvent *ev) {
                 tuip_fire_tab(p->on_context, -1);
                 return 1;
             }
+        }
+        if (tui_is(p, "field") && p->stepper && ev->button == 1 && p->enabled && hit == p) {
+            /* a press on ▲ or ▼ steps a spin box; one on a slider's track
+               puts the knob there */
+            int x = p->x + (tui_has_caption(p) ? tui_text_cells(p->label) + 1 : 0);
+            int w = p->x + p->w - x, c = ev->column - 1;
+            tui_focus = p;
+            if (p->stepper == 1 && w > 3 && !p->read_only && (c == x + w - 2 || c == x + w - 1)) {
+                tuip_step_set(p, p->svalue + (c == x + w - 2 ? 1 : -1) * p->sstep, 0);
+            } else if (p->stepper == 1) {
+                return 0;   /* in the text: a field's own press puts the caret */
+            } else if (!p->read_only) {
+                int tx, tw, vw;
+                tuip_slider_track(p, x, w, &tx, &tw, &vw);
+                int inner = tw - 2, at = c - (tx + 1);
+                if (at >= 0 && at < inner) {
+                    long last = tuip_slider_places(p);
+                    double place = inner > 1 ? (double)at * last / (inner - 1) : 0;
+                    tuip_step_set(p, p->smin + (double)lround(place) * p->sstep, 0);
+                }
+            }
+            tui_dirty = 1;
+            return 1;
         }
         if (tui_is(p, "calendar") && ev->button == 1 && p->enabled) {
             tui_focus = p;
@@ -1725,6 +1751,250 @@ static void tuip_place_in_grid(TuiNode *row, TuiNode *n) {
 }
 
 /* the leaves this file adds: `choice`, and a status bar's `text`/`stretch` */
+/* ---- a number stepped or slid (docs/ui_widgets_1_0.md §3 #4, #5) --------------- */
+
+/* to the declared decimals, as Qt's QDoubleSpinBox rounds (its text, read
+   back): the same libc both ways */
+static double tuip_step_round(const TuiNode *n, double v) {
+    char t[64];
+    snprintf(t, sizeof t, "%.*f", n->decimals, v);
+    return strtod(t, NULL);
+}
+
+/* a slider's places: min, min + step, ... up to max */
+static long tuip_slider_places(const TuiNode *n) {
+    return (long)floor((n->smax - n->smin) / n->sstep + 1e-9);
+}
+
+static long tuip_slider_place(const TuiNode *n, double v) {
+    long last = tuip_slider_places(n);
+    long at = lround((v - n->smin) / n->sstep);
+    return at < 0 ? 0 : at > last ? last : at;
+}
+
+/* a value as the part holds it: within min and max, a slider's on its
+   places, to the decimals */
+static double tuip_step_normal(const TuiNode *n, double v) {
+    if (n->stepper == 2) {
+        return tuip_step_round(n, n->smin + (double)tuip_slider_place(n, v) * n->sstep);
+    }
+    v = v < n->smin ? n->smin : v > n->smax ? n->smax : v;
+    return tuip_step_round(n, v);
+}
+
+/* as gBASIC writes the number: no trailing zeros, no "-0" */
+static void tuip_step_text(const TuiNode *n, double v, char *t, size_t size) {
+    snprintf(t, size, "%.*f", n->decimals, v);
+    if (strchr(t, '.')) {
+        size_t len = strlen(t);
+        while (len > 0 && t[len - 1] == '0') {
+            t[--len] = '\0';
+        }
+        if (len > 0 && t[len - 1] == '.') {
+            t[--len] = '\0';
+        }
+    }
+    if (strcmp(t, "-0") == 0) {
+        snprintf(t, size, "0");
+    }
+}
+
+/* the value moved: shown, and `changed` said when it is another number, as
+   Qt's valueChanged is, a program's move too */
+static void tuip_step_set(TuiNode *n, double v, int keep_text) {
+    v = tuip_step_normal(n, v);
+    int moved = v != n->svalue;
+    n->svalue = v;
+    if (!keep_text) {
+        char t[64];
+        tuip_step_text(n, v, t, sizeof t);
+        tui_set(&n->text, t);
+        n->caret = strlen(t);
+        n->scroll = 0;
+    }
+    tui_dirty = 1;
+    if (moved) {
+        tui_field_changed(n);
+    }
+}
+
+static char *tuip_step_read(const TuiNode *n) {
+    char t[64];
+    tuip_step_text(n, n->svalue, t, sizeof t);
+    return copy_string(t);
+}
+
+static int tuip_step_write(TuiNode *n, const char *text, char *err, size_t err_size) {
+    char *end = NULL;
+    double v = strtod(text, &end);
+    while (end && *end == ' ') {
+        end++;
+    }
+    if (!*text || !end || *end || !isfinite(v)) {
+        return TUI_ERR("`%s` takes a number, not `%s`", n->name ? n->name : "field", text);
+    }
+    tuip_step_set(n, v, 0);
+    return 1;
+}
+
+/* a bound moved, as Qt's setMinimum/setMaximum move the other past it */
+static int tuip_step_bound(TuiNode *n, const char *prop, double value, char *err, size_t err_size) {
+    if (!isfinite(value)) {
+        return TUI_ERR("`%s` is a number", prop);
+    }
+    if (strcmp(prop, "decimals") == 0) {
+        n->decimals = (int)value;
+    } else if (strcmp(prop, "step") == 0) {
+        if (!(value > 0)) {
+            return TUI_ERR("`step` is a number above 0");
+        }
+        n->sstep = tuip_step_round(n, value);
+    } else if (strcmp(prop, "min") == 0) {
+        n->smin = tuip_step_round(n, value);
+        if (n->smax < n->smin) {
+            n->smax = n->smin;
+        }
+    } else {
+        n->smax = tuip_step_round(n, value);
+        if (n->smin > n->smax) {
+            n->smin = n->smax;
+        }
+    }
+    tuip_step_set(n, n->svalue, 0);
+    return 1;
+}
+
+/* where a slider's track is: its first cell and how many, the value shown
+   after it in as many cells as the widest bound takes */
+static void tuip_slider_track(const TuiNode *n, int x, int w, int *tx, int *tw, int *vw) {
+    char a[64], b[64];
+    tuip_step_text(n, n->smin, a, sizeof a);
+    tuip_step_text(n, n->smax, b, sizeof b);
+    *vw = (int)(strlen(a) > strlen(b) ? strlen(a) : strlen(b));
+    *tx = x;
+    *tw = w - *vw - 1;
+    if (*tw < 3) {
+        *tw = 3;
+    }
+}
+
+/* `├────●────┤ 42` */
+static void tuip_slider_draw(const TuiNode *n, int x, int w, int focused) {
+    int tx, tw, vw;
+    tuip_slider_track(n, x, w, &tx, &tw, &vw);
+    TermStyle plain = tui_style(tui_fg, tui_bg, n->enabled ? 0 : TERM_DIM);
+    TermStyle knob = focused ? tui_style(tui_on_sel, tui_sel, tui_sel == TERM_DEFAULT ? TERM_REVERSE : 0) : plain;
+    int inner = tw - 2;
+    long last = tuip_slider_places(n), at = tuip_slider_place(n, n->svalue);
+    int k = last > 0 ? (int)((double)at * (inner - 1) / last + 0.5) : 0;
+    tui_put_clipped(tx, n->y, 1, "\xE2\x94\x9C", plain);
+    for (int i = 0; i < inner; i++) {
+        tui_put_clipped(tx + 1 + i, n->y, 1, i == k ? "\xE2\x97\x8F" : "\xE2\x94\x80", i == k ? knob : plain);
+    }
+    tui_put_clipped(tx + tw - 1, n->y, 1, "\xE2\x94\xA4", plain);
+    char t[64], shown[80];
+    tuip_step_text(n, n->svalue, t, sizeof t);
+    snprintf(shown, sizeof shown, "%*s", vw, t);
+    tui_put_clipped(tx + tw + 1, n->y, vw, shown, plain);
+}
+
+/* typed into a spin box: kept while it can still become a number in range
+   (a sign only where min is below 0, a point only with decimals), the value
+   moving when it is one -- a key that would pass max is not taken, as Qt's
+   validator refuses it */
+static int tuip_spin_typed(TuiNode *f, const char *now) {
+    const char *p = now;
+    if (*p == '-') {
+        if (f->smin >= 0) {
+            return 0;
+        }
+        p++;
+    }
+    int digits = 0, after = -1;
+    for (; *p; p++) {
+        if (*p >= '0' && *p <= '9') {
+            digits++;
+            after += after >= 0;
+        } else if (*p == '.' && after < 0 && f->decimals > 0) {
+            after = 0;
+        } else {
+            return 0;
+        }
+    }
+    if (after > f->decimals) {
+        return 0;
+    }
+    if (!digits) {
+        return 1;   /* "", "-", "." on the way to a number */
+    }
+    double v = strtod(now, NULL);
+    if (v > f->smax && f->smax >= 0) {
+        return 0;
+    }
+    if (v >= f->smin && v <= f->smax) {
+        tuip_step_set(f, v, 1);
+    }
+    return 1;
+}
+
+/* the keys a stepped field takes: ↑/↓ a step and PgUp/PgDn ten on both; on
+   a slider ←/→ too and Home/End its ends, and nothing typed */
+static int tuip_step_key(TuiNode *f, const TermEvent *ev) {
+    const char *k = ev->key;
+    if (!f->enabled || f->read_only) {
+        return 0;
+    }
+    int up = strcmp(k, "up") == 0 || (f->stepper == 2 && strcmp(k, "right") == 0);
+    int down = strcmp(k, "down") == 0 || (f->stepper == 2 && strcmp(k, "left") == 0);
+    int pg = strcmp(k, "page_up") == 0 ? 1 : strcmp(k, "page_down") == 0 ? -1 : 0;
+    if (up || down || pg) {
+        double by = (pg ? 10.0 * pg : up ? 1.0 : -1.0) * f->sstep;
+        tuip_step_set(f, f->svalue + by, 0);
+        return 1;
+    }
+    if (f->stepper == 2) {
+        if (strcmp(k, "home") == 0 || strcmp(k, "end") == 0) {
+            tuip_step_set(f, k[0] == 'h' ? f->smin : f->smax, 0);
+        }
+        /* typing into a slider does nothing; every other key (Tab, Enter,
+           Ctrl-Q) is the window's */
+        return strcmp(k, "home") == 0 || strcmp(k, "end") == 0 ||
+               (ev->text[0] && !(ev->mods & (TERM_MOD_CTRL | TERM_MOD_ALT)));
+    }
+    /* a spin box's text: typed, rubbed out or emptied, kept only while it
+       can be a number */
+    unsigned m = ev->mods;
+    const char *t = f->text ? f->text : "";
+    size_t len = strlen(t), caret = f->caret > len ? len : f->caret;
+    char now[128];
+    if (strcmp(k, "backspace") == 0 || strcmp(k, "delete") == 0) {
+        size_t from = caret, to = caret;
+        if (k[0] == 'b' ? from == 0 : to >= len) {
+            return 1;
+        }
+        if (k[0] == 'b') from--; else to++;
+        snprintf(now, sizeof now, "%.*s%s", (int)from, t, t + to);
+        caret = from;
+    } else if (strcmp(k, "u") == 0 && (m & TERM_MOD_CTRL)) {
+        now[0] = '\0';
+        caret = 0;
+    } else if (ev->text[0] && !(m & (TERM_MOD_CTRL | TERM_MOD_ALT))) {
+        if (len + strlen(ev->text) + 1 > sizeof now) {
+            return 1;
+        }
+        snprintf(now, sizeof now, "%.*s%s%s", (int)caret, t, ev->text, t + caret);
+        caret += strlen(ev->text);
+    } else {
+        return 0;   /* the caret's keys and the rest are a field's */
+    }
+    if (tuip_spin_typed(f, now)) {
+        tui_set(&f->text, now);
+        f->caret = caret;
+        tui_dirty = 1;
+    }
+    return 1;
+}
+
 /* ---- progress (docs/ui_widgets_1_0.md §3 #6) ---------------------------------- */
 
 /* how far, as gBASIC writes a number; nothing while the length is unknown */
@@ -2564,6 +2834,9 @@ static int tui_cell_of(void *window, const char *name, int *row, int *col, int *
 /* Each answers -1 when the part or word is not this file's, so the core's
  * own answer stands. */
 static int tuip_set_text(TuiNode *n, const char *prop, const char *value, char *err, size_t err_size) {
+    if (n->stepper && (strcmp(prop, "min") == 0 || strcmp(prop, "max") == 0 || strcmp(prop, "step") == 0)) {
+        return TUI_ERR("`%s` is a number", prop);
+    }
     if (tui_is(n, "progress") && strcmp(prop, "max") == 0) {
         return TUI_ERR("`max` is a whole number of steps, 0 or more (0: the length is unknown)");
     }
@@ -2660,6 +2933,10 @@ static int tuip_set_bool(TuiNode *n, const char *prop, int value, char *err, siz
 }
 
 static int tuip_set_number(TuiNode *n, const char *prop, double value, char *err, size_t err_size) {
+    if (n->stepper && (strcmp(prop, "min") == 0 || strcmp(prop, "max") == 0 || strcmp(prop, "step") == 0 ||
+                       strcmp(prop, "decimals") == 0)) {
+        return tuip_step_bound(n, prop, value, err, err_size);
+    }
     if (tui_is(n, "progress") && strcmp(prop, "max") == 0) {
         if (!(value >= 0) || value != floor(value) || value > 2147483647.0) {
             return TUI_ERR("`max` is a whole number of steps, 0 or more (0: the length is unknown)");
@@ -2720,6 +2997,15 @@ static int tuip_get(TuiNode *n, const char *prop, char *kind, double *num, char 
 #define TUIP_N(v) do { *kind = 'n'; *num = (v); return 1; } while (0)
     if (tui_is(n, "progress") && strcmp(prop, "max") == 0) {
         TUIP_N(n->pmax);
+    }
+    if (n->stepper && strcmp(prop, "min") == 0) {
+        TUIP_N(n->smin);
+    }
+    if (n->stepper && strcmp(prop, "max") == 0) {
+        TUIP_N(n->stepper == 2 ? tuip_step_normal(n, n->smax) : n->smax);
+    }
+    if (n->stepper && strcmp(prop, "step") == 0) {
+        TUIP_N(n->sstep);
     }
     if (tui_is(n, "progress") && strcmp(prop, "text") == 0) {
         /* what the bar says, as Qt's QProgressBar text: the share done,

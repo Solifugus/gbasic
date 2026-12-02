@@ -1857,6 +1857,74 @@ static int qt_build_item(void *parent, Value *item, void *root) {
             typed_word = declared;
         }
     }
+    /* A NUMBER STEPPED OR SLID (docs/ui_widgets_1_0.md §3 #4, #5): a `field`
+     * declaring `step:` is asked of the backend as `spin`, one declaring
+     * `slider: true` as `slider`, each holding a number between `min` and
+     * `max` (a slider 0 to 100 and a spin box any number until told), shown
+     * to as many decimals as the step, `min` or `max` was written with. */
+    const char *stepper = NULL;
+    int stepper_decimals = 0;
+    if (opts && opts->value && opts->value->kind == VALUE_RECORD) {
+        RecordField *sf = record_find(opts->value, "slider");
+        RecordField *pf = record_find(opts->value, "step");
+        if (sf && sf->value && (sf->value->kind != VALUE_BOOL)) {
+            snprintf(message, sizeof(message), "window: `%s`'s slider: is true or false", name ? name : "");
+            qt_raise(message);
+            return 0;
+        }
+        int sliding = sf && sf->value && sf->value->as.boolean;
+        if ((sliding || pf) && (!word || strcmp(word, "field") != 0)) {
+            snprintf(message, sizeof(message),
+                     "window: `%s:` steps a `field` holding a number, and `%s` is a %s",
+                     sliding ? "slider" : "step", name ? name : "this", word ? word : "part");
+            qt_raise(message);
+            return 0;
+        }
+        if (sliding || pf) {
+            const char *declared = qt_record_text(opts->value, "type");
+            if (declared && strcmp(declared, "number") != 0) {
+                snprintf(message, sizeof(message),
+                         "window: field `%s` steps a number, and is typed {%s}", name ? name : "", declared);
+                qt_raise(message);
+                return 0;
+            }
+            static const char *const bounds[] = { "step", "min", "max" };
+            double at[3] = { 1, 0, 0 };
+            int given[3] = { 0, 0, 0 };
+            for (int b = 0; b < 3; b++) {
+                RecordField *bf = record_find(opts->value, bounds[b]);
+                if (!bf || !bf->value) {
+                    continue;
+                }
+                if (bf->value->kind != VALUE_NUMBER || !isfinite(bf->value->as.num.value)) {
+                    snprintf(message, sizeof(message), "window: field `%s`'s %s: is a number",
+                             name ? name : "", bounds[b]);
+                    qt_raise(message);
+                    return 0;
+                }
+                given[b] = 1;
+                at[b] = bf->value->as.num.value;
+                Value shown = builtin_string_value(value_copy(*bf->value));
+                const char *dot = shown.kind == VALUE_STRING ? strchr(shown.as.string, '.') : NULL;
+                int d = dot ? (int)strlen(dot + 1) : 0;
+                if (d > stepper_decimals) {
+                    stepper_decimals = d > 6 ? 6 : d;
+                }
+                value_free(shown);
+            }
+            if (given[0] && !(at[0] > 0)) {
+                snprintf(message, sizeof(message), "window: field `%s`'s step: is a number above 0", name ? name : "");
+                qt_raise(message);
+                return 0;
+            }
+            if (given[1] && given[2] && at[1] > at[2]) {
+                snprintf(message, sizeof(message), "window: field `%s`'s min: is above its max:", name ? name : "");
+                qt_raise(message);
+                return 0;
+            }
+            stepper = sliding ? "slider" : "spin";
+        }
+    }
     /* `edits: true` (Studio, 2026-12-01): a source or memo keeps a log of
      * its edits for ui.edits. Off by default, since the removed text needs a
      * copy of the buffer. Checked here, where `radios:` is. */
@@ -1882,7 +1950,7 @@ static int qt_build_item(void *parent, Value *item, void *root) {
     /* MARKDOWN WHERE THERE IS NO NOTEBOOK (2129, said by ui_group_walk): its
        text, as written, in a read-only memo */
     int markdown_stand_in = word && strcmp(word, "markdown") == 0 && !ui_has("notebook");
-    void *node = ui->part(parent, radios ? "radios" : typed_word ? typed_word
+    void *node = ui->part(parent, radios ? "radios" : stepper ? stepper : typed_word ? typed_word
                                   : (markdown_stand_in ? "memo" : (word ? word : "")),
                           name, markdown_stand_in ? NULL : label, err, sizeof(err));
     if (node && markdown_stand_in) {
@@ -1892,6 +1960,11 @@ static int qt_build_item(void *parent, Value *item, void *root) {
         }
     }
     if (node && radios && !ui->set_text(node, "radios", radios, err, sizeof(err))) {
+        node = NULL;
+    }
+    /* the decimals before `min`, `max` and `step` are set, so none is
+       rounded to a whole number on its way in */
+    if (node && stepper && !ui->set_number(node, "decimals", stepper_decimals, err, sizeof(err))) {
         node = NULL;
     }
     if (node && keeps_edits && !ui->set_bool(node, "edits", 1, err, sizeof(err))) {
@@ -2902,6 +2975,10 @@ static int qt_fold_form(void *root, Value *form, Value *out,
         }
         if (strcmp(word, "calendar") == 0) {
             declared = "date";   /* a calendar holds a date, typed or not */
+        }
+        if (strcmp(word, "field") == 0 && opts && opts->value && opts->value->kind == VALUE_RECORD &&
+            (record_find(opts->value, "step") || record_find(opts->value, "slider"))) {
+            declared = "number";   /* a field stepped or slid holds a number */
         }
         RecordField *was = record_find(out, name);
         Value folded;
