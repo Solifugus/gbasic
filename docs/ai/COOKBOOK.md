@@ -443,11 +443,16 @@ for error handling, `ERRORS.md`.
   `market.offline(m, dir)` in tests — never the network. → `tests/market_test.bas`
 - **Language models (`load llm`)** — `llm.anthropic(model, key)` /
   `llm.openai(...)` / `llm.local(base_url, model)` build a handle, and
-  `llm.ask(m, prompt)` returns `{ok, text, message}` — failure is a VALUE, not
-  a raise, because a rate limit and a bad key are ordinary outcomes. `base_url`
+  `llm.ask(m, system, prompt)` answers the assistant's TEXT (`unknown` for an
+  empty completion), and `llm.chat(m, system, messages)` the record `{ text,
+  usage, stop_reason, model, raw }`. A transport or provider failure (refused,
+  timed out, a bad key, a 429 or 5xx after the retries) RAISES, source `llm`,
+  for `on error`; a problem with the model's OUTPUT answers `unknown`
+  (docs/llm_design.md §4). (This line said `llm.ask(m, prompt)` returned
+  `{ok, text, message}` until 2026-12-02: never true of the library.) `base_url`
   is an ORIGIN with no path (Ollama is `http://localhost:11434`, not
   `.../v1` — the adapter appends the path, and the doubled form was in the
-  design doc until 2026-09-19). `llm.ask_json(m, prompt, shape)` is the one to
+  design doc until 2026-09-19). `llm.ask_json(m, system, prompt)` is the one to
   reach for when you want a RECORD back: it asks for JSON, parses it, and
   reports a parse failure rather than handing you prose.
   NEVER the network in a test — `llm.offline(m, file)` replays one fixed

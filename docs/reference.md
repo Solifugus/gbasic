@@ -9636,7 +9636,7 @@ message transport is built on.
 - `join_from(array, start_index, separator)` — join from `start_index` to the end; returns `""` when the start is out of range.
 - `chr(code)` / `code(text)` — codepoint ↔ character.
 - `byte_count(text)` / `byte_at(text, index)` / `from_bytes(numbers)` — byte-level access to a string's UTF-8 bytes.
-- `find(value, target)` — index of a substring in a string, or of an element in an array; `-1` / `nothing` when absent.
+- `find(value, target)` — index of a substring in a string, or of an element in an array; `nothing` when absent (never `-1`, which would read as an index).
 
 ### Arrays
 
