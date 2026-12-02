@@ -2391,7 +2391,10 @@ it is loaded, at its own line, before the program runs. That includes an
 assignment, a `print`, a `watch`, and a `function obj.f()` attached to a
 value. They used to be skipped in silence, so `counter = 5` there left a
 function reading `counter` with "undefined variable". State a library needs
-comes from a function that returns it.
+comes from a function that returns it. A `server` or a `window` in a library
+is refused too, when it is loaded and by `--check` (a window used to pass and
+then could be reached by nothing, *2026-12-02*): declare it in the program and
+keep the work its handlers call in the library's functions.
 
 **`load` is a declaration, and either position works** (*since 0.1.0*). Write it
 at the top level or inside the `program` block; both are registered before

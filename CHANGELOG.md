@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A `window` in a library is refused** (2026-12-02, scifi-writer's
+  findings), when the library is loaded and by `--check`, as a `server` is: it
+  passed both and then nothing, inside the library or out, could reach it.
+- **A raise inside a `ui` handler is documented**: printed, that handler
+  ended, the window still answering and the exit status not recording it,
+  where a raise in a `watch` body ends the program.
 - **`gbasic --doc` answers for every builtin, and for a reserved word**
   (2026-12-02, scifi-writer's findings): eighteen builtins had no entry it
   could find, among them `copy`, `floor`, `ceil`, `exp`, `log10`,

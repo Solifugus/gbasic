@@ -1416,6 +1416,24 @@ static void srv_walk(SrvCheck *chk, const AstStmtList *list, int top_level,
              * refused as before. */
             for (size_t j = 0; j < stmt->as.library.body.count; j++) {
                 AstStmt *inner = stmt->as.library.body.items[j];
+                if (inner->kind == AST_STMT_WINDOW) {
+                    /* It passed, and nothing could reach it: inside the
+                     * library `ui.open(about)` was "undefined variable", from
+                     * its loader `panes.about` "no function" (scifi-writer's
+                     * findings, 2026-11-28). Refused, as a server is, which
+                     * leaves the form free to mean something later. */
+                    char message[512];
+                    snprintf(message, sizeof message,
+                             "a window cannot be declared inside a library: neither the "
+                             "library's functions nor the file that loads it can reach "
+                             "`%s`. Declare it in the program, and keep the work its "
+                             "handlers call in the library's functions",
+                             inner->as.window.name);
+                    gb_span span = {inner->line, inner->column, inner->line, inner->column};
+                    gb_report_to(chk->diags, GB_DIAG_WINDOW_BLOCK, 0, chk->path, span, message);
+                    chk->errors++;
+                    continue;
+                }
                 if (inner->kind != AST_STMT_DATABASE && inner->kind != AST_STMT_SQL) {
                     AstStmtList one = { &stmt->as.library.body.items[j], 1 };
                     srv_refuse_nested(chk, &one, "a library");

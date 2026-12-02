@@ -241,6 +241,20 @@ top_case "a print" 'print "LIBRARY TOP"' 5 'Put it in a function the program cal
 top_case "a watch" 'watch counter\n        print "LIBRARY TOP"\n    end watch' 5 'a watch belongs in the function'
 top_case "a dotted function" 'function o.f()\n        return 2\n    end function' 5 'attach it inside a function'
 top_case "an if" 'if true then\n        print "LIBRARY TOP"\n    end if' 5 'Put it in a function the program calls'
+# A window there passed --check and nothing could reach it (scifi-writer's
+# findings, 2026-11-28): refused at load as a server is, and by --check, which
+# ran nothing to find it before.
+printf 'library tl\n    function get()\n        return 1\n    end function\n    window about( title: "About" )\n        column\n        end column\n    end window\nend library\n' >"$scratch/top/tl.bas"
+out=$( (cd "$scratch/top" && "$OLDPWD/gbasic" m.bas 2>&1); echo "exit=$?")
+chk=$( (cd "$scratch/top" && "$OLDPWD/gbasic" --check m.bas 2>&1); echo "exit=$?")
+if grep -q '^syntax error at \./tl\.bas:5:5: a window cannot be declared inside a library: .*`about`' <<<"$out" &&
+   ! grep -q 'PROGRAM RAN' <<<"$out" && grep -q 'exit=1$' <<<"$out" &&
+   grep -q '"code":"GB_DIAG_WINDOW_BLOCK".*"path":"\./tl\.bas","start":{"line":5,"column":5}' <<<"$chk" &&
+   grep -q 'exit=1$' <<<"$chk"; then
+    pass "a window is refused at tl.bas:5:5, by a run and by --check, and the program does not run"
+else
+    fail "a window in a library"; printf '%s\n%s\n' "$out" "$chk" | head -4
+fi
 # the neighbour: a library of declarations only loads and answers
 printf 'library tl\n    load xml\n    function get()\n        return 1\n    end function\n    export modifier halved for assign\n        return value / 2\n    end modifier\nend library\n' >"$scratch/top/tl.bas"
 out=$( (cd "$scratch/top" && "$OLDPWD/gbasic" m.bas 2>&1) )
