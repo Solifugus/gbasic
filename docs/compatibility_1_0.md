@@ -166,6 +166,10 @@ append (703fcb7f), the progress bar (13f5aee6).
 
 1. **The inventory.** Is §3 the right list, and is "codes promised, wording
    not" the right line for diagnostics? (proposed: yes)
+   **Ruled 2026-12-02: yes, as written.** Matthew: "I agree. If you can, do
+   wording too. it's very helpful" -- message wording goes on being improved
+   (it is not promised, so it can be), and programs are pointed at
+   `error.code` and `gbasic --explain`.
 2. **The libraries.** The three tiers of §4, and which library sits where.
    (proposed: as listed; your call on each)
 3. **Deprecation.** One warning code, 2130, for anything due to go in 2.0.
