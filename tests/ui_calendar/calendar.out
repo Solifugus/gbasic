@@ -1,0 +1,11 @@
+  changed: 2026-12-01
+bound: 2026-12-01, caption Due
+  changed: 2027-02-28
+  wrote 2027-02-28, reads 2027-02-28
+  refused: ui.write: `due` takes a date, written 2026-12-01, not `2027-02-30`
+  refused: ui.write: `due` takes a date, written 2026-12-01, not `2027-02-28 10:00:00`
+  changed: 2027-03-01
+  changed: 2027-03-08
+  changed: 2027-04-08
+by keys: 2027-04-08
+subject: 2027-04-08 (datetime)

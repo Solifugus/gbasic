@@ -999,7 +999,7 @@ static void qt_window_closed(void *node) {
 static int qt_bindable_word(const char *word) {
     return word && (strcmp(word, "field") == 0 || strcmp(word, "check") == 0 ||
                     strcmp(word, "memo") == 0 || strcmp(word, "choice") == 0 ||
-                    strcmp(word, "source") == 0);
+                    strcmp(word, "source") == 0 || strcmp(word, "calendar") == 0);
 }
 
 /* THE SUBJECT, WITHOUT RAISING. `env_get` raises `undefined variable: cust`,
@@ -2899,6 +2899,9 @@ static int qt_fold_form(void *root, Value *form, Value *out,
         const char *declared = NULL;
         if (opts && opts->value && opts->value->kind == VALUE_RECORD) {
             declared = qt_record_text(opts->value, "type");
+        }
+        if (strcmp(word, "calendar") == 0) {
+            declared = "date";   /* a calendar holds a date, typed or not */
         }
         RecordField *was = record_find(out, name);
         Value folded;

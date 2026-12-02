@@ -57,6 +57,7 @@
 #include <QDialog>
 #include <QComboBox>
 #include <QDateTimeEdit>
+#include <QCalendarWidget>
 #include <QTimeZone>
 #include <QButtonGroup>
 #include <QRadioButton>
@@ -2539,7 +2540,8 @@ static bool label_placed_by_parent(const char *word, bool in_form) {
        a choice, which ui.c asks for by their own words */
     if (strcmp(word, "field") == 0 || strcmp(word, "choice") == 0 ||
         strcmp(word, "date") == 0 || strcmp(word, "time") == 0 ||
-        strcmp(word, "datetime") == 0 || strcmp(word, "radios") == 0) {
+        strcmp(word, "datetime") == 0 || strcmp(word, "radios") == 0 ||
+        strcmp(word, "calendar") == 0) {
         return true;
     }
     /* IN A FORM, A `memo` OR A `source` IS A ROW TOO, and its label is the
@@ -2788,6 +2790,17 @@ extern "C" void *gb_qt_part(void *parent, const char *word, const char *name,
             e->setTime(e->minimumTime());
         }
         w = e;
+    } else if (strcmp(word, "calendar") == 0) {
+        /* A MONTH ALWAYS SHOWN (docs/ui_widgets_1_0.md §3 #3), holding a date
+           as a date field does: `2026-12-01` read and written, `changed`
+           when it moves, bound by a form as a date */
+        QCalendarWidget *cal = new QCalendarWidget(host_of(p));
+        cal->setGridVisible(true);
+        cal->setFirstDayOfWeek(Qt::Monday);
+        /* today as gBASIC's today is, in UTC (Matthew, 2026-11-10), not the
+           machine's: the two backends start on the same day */
+        cal->setSelectedDate(QDateTime::currentDateTimeUtc().date());
+        w = cal;
     } else if (strcmp(word, "radios") == 0) {
         /* a `choice` declaring `radios:` (ui.c asks for this word, then
            sets its direction with set_text "radios") */
@@ -3038,6 +3051,7 @@ static const char *word_of(const QObject *o) {
     if (o->inherits("QPlainTextEdit")) { return "memo"; }
     if (o->inherits("QLineEdit"))      { return "field"; }
     if (o->inherits("QDateTimeEdit"))  { return "field"; }   /* a typed date, time or datetime */
+    if (o->inherits("QCalendarWidget")) { return "calendar"; }
     if (o->inherits("QCheckBox"))      { return "check"; }
     if (o->inherits("QPushButton"))    { return "button"; }
     if (o->inherits("QComboBox"))      { return "choice"; }
@@ -3241,6 +3255,7 @@ static const UiName ui_event_names[] = {
     {"changed", "QPlainTextEdit", "textChanged"},
     {"changed", "QComboBox", "currentIndexChanged"},
     {"changed", "QDateTimeEdit", "dateTimeChanged"},
+    {"changed", "QCalendarWidget", "selectionChanged"},
     {"changed", "QTabWidget", "currentChanged"},
     {"changed", "*", "toggled"},
     {"chosen", "*", "itemSelectionChanged"},
@@ -4033,7 +4048,9 @@ extern "C" char *gb_qt_read(void *window, const char *name) {
         return nullptr;
     }
     QVariant v;
-    if (QDateTimeEdit *de = qobject_cast<QDateTimeEdit *>(w)) {
+    if (QCalendarWidget *cal = qobject_cast<QCalendarWidget *>(w)) {
+        v = cal->selectedDate().toString(QStringLiteral("yyyy-MM-dd"));
+    } else if (QDateTimeEdit *de = qobject_cast<QDateTimeEdit *>(w)) {
         v = date_text_of(de);
     } else if (qobject_cast<QLineEdit *>(w)) {
         v = w->property("text");
@@ -4081,6 +4098,21 @@ extern "C" int gb_qt_write(void *window, const char *name, const char *text,
     }
     if (QDateTimeEdit *de = qobject_cast<QDateTimeEdit *>(w)) {
         return date_text_set(de, name, text, err, err_size);
+    }
+    if (QCalendarWidget *cal = qobject_cast<QCalendarWidget *>(w)) {
+        /* a date, as gBASIC writes one; "" leaves today's, a calendar
+           always showing one */
+        QString t = QString::fromUtf8(text).trimmed();
+        if (t.isEmpty()) {
+            return 1;
+        }
+        QDate d = QDate::fromString(t, QStringLiteral("yyyy-MM-dd"));
+        if (!d.isValid() || t.size() != 10) {
+            say(err, err_size, QByteArray("`") + name + "` takes a date, written 2026-12-01, not `" + text + "`");
+            return 0;
+        }
+        cal->setSelectedDate(d);
+        return 1;
     }
     if (qobject_cast<QCheckBox *>(w)) {
         QString s = QString::fromUtf8(text);
@@ -4259,6 +4291,11 @@ extern "C" int gb_qt_key(void *window, const char *name, const char *keys,
         QT_WARNING_POP
     }
     w->setFocus(Qt::OtherFocusReason);
+    /* A CALENDAR'S KEYS ARE ITS MONTH VIEW'S, its focus proxy: sent to the
+       QCalendarWidget itself, an arrow moved nothing */
+    if (qobject_cast<QCalendarWidget *>(w) && w->focusProxy()) {
+        w = w->focusProxy();
+    }
     QPointer<QWidget> guard(w);
     QKeyEvent press(QEvent::KeyPress, key, mods, typed);
     QApplication::sendEvent(w, &press);

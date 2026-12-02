@@ -530,7 +530,8 @@ static void tui_clamp(const TuiNode *n, int *w, int *h) {
  * run_ui_find's captions tier first ran here: a choice in a form showed no
  * caption at all, the defect Qt once had. */
 static int tui_form_captioned(const TuiNode *k) {
-    return tui_is(k, "field") || tui_is(k, "choice") || tui_is(k, "memo") || tui_is(k, "source");
+    return tui_is(k, "field") || tui_is(k, "choice") || tui_is(k, "memo") || tui_is(k, "source") ||
+           tui_is(k, "calendar");
 }
 
 static int tui_form_label_width(const TuiNode *n) {
@@ -1864,7 +1865,8 @@ static void *tui_part(void *parent, const char *word, const char *name, const ch
     }
     if (!(strcmp(word, "field") == 0 || strcmp(word, "button") == 0 || strcmp(word, "check") == 0 ||
           strcmp(word, "text") == 0 || strcmp(word, "stretch") == 0 || strcmp(word, "separator") == 0 ||
-          strcmp(word, "choice") == 0 || strcmp(word, "memo") == 0 || strcmp(word, "source") == 0)) {
+          strcmp(word, "choice") == 0 || strcmp(word, "memo") == 0 || strcmp(word, "source") == 0 ||
+          strcmp(word, "calendar") == 0)) {
         tui_not_yet(word, err, err_size);
         return NULL;
     }
@@ -1891,7 +1893,7 @@ static void *tui_part(void *parent, const char *word, const char *name, const ch
         return NULL;
     }
     n->radios = radios;
-    n->datekind = datekind;
+    n->datekind = strcmp(word, "calendar") == 0 ? 1 : datekind;   /* a calendar holds a date */
     return n;
 }
 
@@ -2128,9 +2130,13 @@ static int tui_write(void *window, const char *name, const char *text, char *err
         return 1;
     }
     /* a typed date, time or datetime takes only that kind, written as
-       gBASIC writes it, and refuses the rest in Qt's own words */
+       gBASIC writes it, and refuses the rest in Qt's own words; a calendar
+       takes a date, and "" leaves the one it shows */
     char normal[64];
-    if (tui_is(n, "field") && n->datekind) {
+    if (tui_is(n, "calendar") && !*text) {
+        return 1;
+    }
+    if ((tui_is(n, "field") || tui_is(n, "calendar")) && n->datekind) {
         if (!tuip_date_normal(n, text, normal, sizeof normal)) {
             return TUI_ERR("`%s` takes %s, not `%s`", n->name ? n->name : "field",
                            n->datekind == 1 ? "a date, written 2026-12-01"
@@ -2147,6 +2153,9 @@ static int tui_write(void *window, const char *name, const char *text, char *err
         if (differs) {
             tui_field_changed(n);   /* as Qt's textChanged, for a program's text too */
         }
+    }
+    if (tui_is(n, "calendar") && differs) {
+        tui_field_changed(n);       /* as Qt's selectionChanged, for a program's date too */
     }
     return 1;
 }
@@ -2281,7 +2290,7 @@ static int tui_connect(void *window, const char *target, const char *signal, con
         slot = &n->on_closed;
     } else if (strcmp(signal, "pressed") == 0 && (tui_is(n, "button") || tui_is(n, "check"))) {
         slot = &n->on_pressed;
-    } else if (strcmp(signal, "changed") == 0 && (tui_is(n, "field") || tui_is(n, "check"))) {
+    } else if (strcmp(signal, "changed") == 0 && (tui_is(n, "field") || tui_is(n, "check") || tui_is(n, "calendar"))) {
         slot = &n->on_changed;
     } else if (strcmp(signal, "entered") == 0 && tui_is(n, "field")) {
         slot = &n->on_entered;
@@ -2391,13 +2400,14 @@ static int tui_parse_keys(const char *keys, TermEvent *ev, char *err, size_t err
     }
     static const char *const names[] = { "enter", "return", "tab", "backspace", "escape", "esc",
         "space", "up", "down", "left", "right", "home", "end", "page_up", "pageup", "page_down",
-        "pagedown", "insert", "delete", "del", NULL };
+        "pagedown", "pgup", "pgdown", "insert", "delete", "del", NULL };
     for (size_t i = 0; names[i]; i++) {
         if (strcasecmp(part, names[i]) == 0) {
             const char *k = names[i];
             if (strcmp(k, "return") == 0) k = "enter";
             else if (strcmp(k, "esc") == 0) k = "escape";
-            else if (strcmp(k, "pageup") == 0) k = "page_up";
+            else if (strcmp(k, "pageup") == 0 || strcmp(k, "pgup") == 0) k = "page_up";   /* Qt's spelling too */
+            else if (strcmp(k, "pgdown") == 0) k = "page_down";
             else if (strcmp(k, "pagedown") == 0) k = "page_down";
             else if (strcmp(k, "del") == 0) k = "delete";
             snprintf(ev->key, sizeof ev->key, "%s", k);
@@ -2523,7 +2533,7 @@ static int tui_label(void *window, const char *name, char **text, char *err, siz
      * button or a text shows its label as its own text, and has none, as on
      * Qt, where the caption is the label whose buddy the part is */
     int in_form = n->parent && tui_is(n->parent, "form");
-    int placed = tui_is(n, "field") || tui_is(n, "choice") ||
+    int placed = tui_is(n, "field") || tui_is(n, "choice") || tui_is(n, "calendar") ||
                  (in_form && (tui_is(n, "memo") || tui_is(n, "source")));
     if (!n->label || !*n->label || !placed) {
         return 0;

@@ -62,7 +62,7 @@ static const char *win_container_words[] = {"row", "column", "form", "group",
                                             "tree", "docks", "dock", "toolbar",
                                             "status", NULL};
 static const char *win_leaf_words[] = {"field", "button", "check", "text",
-                                       "memo", "choice", "source", "stretch",
+                                       "memo", "choice", "source", "stretch", "calendar",
                                        "item", "separator", "markdown", NULL};
 
 static int win_in(const char *const *set, const char *word) {

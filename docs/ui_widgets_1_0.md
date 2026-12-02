@@ -3,7 +3,8 @@
 Status: **Proposal, 2026-12-01; Matthew's answers the same day in §6.
 #1 radio buttons BUILT the same day (tests/run_ui_radios.sh); #2 date, time and
 datetime entry the same day (tests/run_ui_dates.sh), the terminal's calendar
-opened by F4 (a press on a ▾ to open it is still to do).** What the `ui` vocabulary lacks against what
+opened by F4 (a press on a ▾ to open it is still to do); #3 the calendar
+the same day (tests/run_ui_calendar.sh).** What the `ui` vocabulary lacks against what
 a GUI toolkit is expected to give, and how each is to be spelled and drawn.
 Nothing here is built.
 

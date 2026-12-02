@@ -90,6 +90,13 @@ static void tuip_select(TuiNode *t, long row, int announce) {
     }
 }
 
+/* the `calendar` part's own (below, with the date popup's) */
+static void tuip_calendar_ymd(const TuiNode *n, int *y, int *m, int *d);
+static void tuip_calendar_set(TuiNode *n, int y, int m, int d);
+static int tuip_calendar_key(TuiNode *n, const char *k);
+static void tuip_month_cell(int x, int y, int year, int month, int day, int *cx, int *cy);
+static void tuip_month_draw(int x, int y, int year, int month, int day, TermStyle box, TermStyle sel);
+
 /* ---- the overlay ------------------------------------------------------------------ */
 
 typedef struct {
@@ -600,6 +607,12 @@ static int tuip_measure(TuiNode *n, int *w, int *h) {
         *h = (n->headings ? 1 : 0) + (int)(rows < 3 ? 3 : (rows > 8 ? 8 : rows));
         return 1;
     }
+    if (tui_is(n, "calendar")) {
+        *w = 22 + (n->label && *n->label && n->parent && !tui_is(n->parent, "form")
+                   ? tui_text_cells(n->label) + 1 : 0);
+        *h = 8;
+        return 1;
+    }
     if (tui_is(n, "choice") && n->radios) {
         /* `(•) item` each, two cells between across; a line each down */
         int lw = n->label && *n->label && n->parent && !tui_is(n->parent, "form")
@@ -965,6 +978,21 @@ static int tuip_draw(TuiNode *n) {
         tuip_draw_grid(n);
         return 1;
     }
+    if (tui_is(n, "calendar")) {
+        int x = n->x, focused = tui_focus == n;
+        TermStyle plain = tui_style(tui_fg, tui_bg, n->enabled ? 0 : TERM_DIM);
+        if (n->label && *n->label && n->parent && !tui_is(n->parent, "form")) {
+            int lw = tui_text_cells(n->label) + 1;
+            tui_put_clipped(x, n->y, lw, n->label, plain);
+            x += lw;
+        }
+        TermStyle sel = focused ? tui_style(tui_on_sel, tui_sel, tui_sel == TERM_DEFAULT ? TERM_REVERSE : 0)
+                                : tui_style(tui_fg, tui_bg, TERM_BOLD | TERM_UNDERLINE);
+        int y, m, d;
+        tuip_calendar_ymd(n, &y, &m, &d);
+        tuip_month_draw(x, n->y, y, m, d, plain, sel);
+        return 1;
+    }
     if (tui_is(n, "choice") && n->radios) {
         int x = n->x, focused = tui_focus == n;
         TermStyle plain = tui_style(tui_fg, tui_bg, n->enabled ? 0 : TERM_DIM);
@@ -1132,7 +1160,8 @@ static void tuip_reveal(TuiNode *n) {
 /* ---- keys and the mouse on these parts ---------------------------------------------- */
 
 static int tuip_focusable(const TuiNode *n) {
-    return tuie_is(n) || tuip_is_grid(n) || tui_is(n, "choice") || (tui_is(n, "tabs") && n->nkids > 0);
+    return tuie_is(n) || tuip_is_grid(n) || tui_is(n, "choice") || tui_is(n, "calendar") ||
+           (tui_is(n, "tabs") && n->nkids > 0);
 }
 
 static int tuip_key(TuiNode *f, const TermEvent *ev) {
@@ -1181,6 +1210,9 @@ static int tuip_key(TuiNode *f, const TermEvent *ev) {
         if (to >= rows) to = rows - 1;
         tuip_select(f, to, 1);
         return 1;
+    }
+    if (tui_is(f, "calendar") && f->enabled) {
+        return tuip_calendar_key(f, k);
     }
     if (tui_is(f, "choice") && f->radios) {
         /* the arrows along the radios move the pick, as a radio group's do */
@@ -1333,6 +1365,23 @@ static int tuip_mouse(TuiNode *hit, const TermEvent *ev) {
                 return 1;
             }
         }
+        if (tui_is(p, "calendar") && ev->button == 1 && p->enabled) {
+            tui_focus = p;
+            int x = p->x + (p->label && *p->label && p->parent && !tui_is(p->parent, "form")
+                            ? tui_text_cells(p->label) + 1 : 0);
+            int y, m, d;
+            tuip_calendar_ymd(p, &y, &m, &d);
+            for (int day = 1; day <= days_in_month(y, m); day++) {
+                int cx, cy;
+                tuip_month_cell(x, p->y, y, m, day, &cx, &cy);
+                if (ev->row - 1 == cy && ev->column - 1 >= cx && ev->column - 1 < cx + 2) {
+                    tuip_calendar_set(p, y, m, day);
+                    break;
+                }
+            }
+            tui_dirty = 1;
+            return 1;
+        }
         if (tui_is(p, "choice") && p->radios && ev->button == 1) {
             /* the radio under the press */
             tui_focus = p;
@@ -1484,10 +1533,7 @@ static int tuip_cal_key(const TermEvent *ev) {
 
 /* the column and row a day is drawn at, Monday first */
 static void tuip_cal_cell(int day, int *cx, int *cy) {
-    int first = datetime_weekday_iso(tuip_cal.year, tuip_cal.month, 1) - 1;
-    int at = first + day - 1;
-    *cx = tuip_cal.x + 1 + (at % 7) * 3;
-    *cy = tuip_cal.y + 2 + at / 7;
+    tuip_month_cell(tuip_cal.x, tuip_cal.y, tuip_cal.year, tuip_cal.month, day, cx, cy);
 }
 
 static void tuip_cal_mouse(const TermEvent *ev) {
@@ -1511,27 +1557,87 @@ static void tuip_cal_mouse(const TermEvent *ev) {
     }
 }
 
+/* A MONTH, Monday first, at (x, y), 22 cells wide and 8 high: its name,
+   the days' heads, then six weeks; `day` drawn chosen. The popup and the
+   `calendar` part both draw this. */
+static void tuip_month_cell(int x, int y, int year, int month, int day, int *cx, int *cy) {
+    int at = datetime_weekday_iso(year, month, 1) - 1 + day - 1;
+    *cx = x + 1 + (at % 7) * 3;
+    *cy = y + 2 + at / 7;
+}
+
+static void tuip_month_draw(int x, int y, int year, int month, int day, TermStyle box, TermStyle sel) {
+    static const char *const months[] = { "January", "February", "March", "April", "May", "June", "July",
+                                          "August", "September", "October", "November", "December" };
+    char head[32];
+    snprintf(head, sizeof head, "%s %d", months[month - 1], year);
+    int hw = tui_text_cells(head);
+    tui_put_clipped(x + (22 - hw) / 2, y, hw, head, box);
+    tui_put_clipped(x + 1, y + 1, 20, "Mo Tu We Th Fr Sa Su", box);
+    for (int d = 1; d <= days_in_month(year, month); d++) {
+        int cx, cy;
+        char num[12];
+        tuip_month_cell(x, y, year, month, d, &cx, &cy);
+        snprintf(num, sizeof num, "%2d", d);
+        tui_put_clipped(cx, cy, 2, num, d == day ? sel : box);
+    }
+}
+
 static void tuip_cal_draw(void) {
     if (!tuip_cal.owner) {
         return;
     }
-    static const char *const months[] = { "January", "February", "March", "April", "May", "June", "July",
-                                          "August", "September", "October", "November", "December" };
     TermStyle box = tui_style(tui_fg, tui_ctl, tui_ctl == TERM_DEFAULT ? TERM_REVERSE : 0);
     TermStyle sel = tui_style(tui_on_sel, tui_sel, tui_sel == TERM_DEFAULT ? TERM_BOLD : 0);
     tui_fill(tuip_cal.x, tuip_cal.y, 22, 9, box);
-    char head[32];
-    snprintf(head, sizeof head, "%s %d", months[tuip_cal.month - 1], tuip_cal.year);
-    int hw = tui_text_cells(head);
-    tui_put_clipped(tuip_cal.x + (22 - hw) / 2, tuip_cal.y, hw, head, box);
-    tui_put_clipped(tuip_cal.x + 1, tuip_cal.y + 1, 20, "Mo Tu We Th Fr Sa Su", box);
-    for (int d = 1; d <= days_in_month(tuip_cal.year, tuip_cal.month); d++) {
-        int cx, cy;
-        char num[12];
-        tuip_cal_cell(d, &cx, &cy);
-        snprintf(num, sizeof num, "%2d", d);
-        tui_put_clipped(cx, cy, 2, num, d == tuip_cal.day ? sel : box);
+    tuip_month_draw(tuip_cal.x, tuip_cal.y, tuip_cal.year, tuip_cal.month, tuip_cal.day, box, sel);
+}
+
+/* ---- the `calendar` part (docs/ui_widgets_1_0.md §3 #3): a month always
+ * shown, holding a date as text; the arrows move a day and a week,
+ * PgUp/PgDn a month, a press picks a day, and each move says `changed` ---- */
+
+static void tuip_calendar_ymd(const TuiNode *n, int *y, int *m, int *d) {
+    DateTime dt;
+    if (n->text && *n->text && parse_date_value(n->text, &dt) && !dt.time_only) {
+        *y = dt.year; *m = dt.month; *d = dt.day;
+        return;
     }
+    time_t now = time(NULL);
+    struct tm t;
+    gmtime_r(&now, &t);
+    *y = t.tm_year + 1900; *m = t.tm_mon + 1; *d = t.tm_mday;
+}
+
+static void tuip_calendar_set(TuiNode *n, int y, int m, int d) {
+    char text[16];
+    snprintf(text, sizeof text, "%04d-%02d-%02d", y, m, d);
+    if (!n->text || strcmp(n->text, text) != 0) {
+        tui_set(&n->text, text);
+        tui_dirty = 1;
+        tui_field_changed(n);
+    }
+}
+
+static int tuip_calendar_key(TuiNode *n, const char *k) {
+    int y, m, d;
+    tuip_calendar_ymd(n, &y, &m, &d);
+    int step = strcmp(k, "left") == 0 ? -1 : strcmp(k, "right") == 0 ? 1
+             : strcmp(k, "up") == 0 ? -7 : strcmp(k, "down") == 0 ? 7 : 0;
+    if (step) {
+        d += step;
+        while (d < 1) { if (--m < 1) { m = 12; y--; } d += days_in_month(y, m); }
+        while (d > days_in_month(y, m)) { d -= days_in_month(y, m); if (++m > 12) { m = 1; y++; } }
+    } else if (strcmp(k, "page_up") == 0 || strcmp(k, "page_down") == 0) {
+        m += strcmp(k, "page_up") == 0 ? -1 : 1;
+        if (m < 1) { m = 12; y--; }
+        if (m > 12) { m = 1; y++; }
+        if (d > days_in_month(y, m)) d = days_in_month(y, m);
+    } else {
+        return 0;
+    }
+    tuip_calendar_set(n, y, m, d);
+    return 1;
 }
 
 /* ---- building ------------------------------------------------------------------------ */
