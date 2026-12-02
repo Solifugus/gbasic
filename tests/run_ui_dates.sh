@@ -17,6 +17,9 @@
 #                 midnight, before the edits held UTC)
 #   [T] calendar  the terminal's month by keys against calendar.out, and
 #                 drawn, against calendar.txt
+#   [T] press     tests/ui_dates/press.py in a pty: a press on the field's ▾
+#                 opens the month (it found the press's own release, landing
+#                 outside the month, closing it at once)
 #   [C] valgrind  the fixture
 . "$(dirname "$0")/portable.sh"
 . "$(dirname "$0")/premise.sh"
@@ -75,6 +78,22 @@ if ui_tier_tui && [ "$(ui_backend_now)" = tui ]; then
         pass "calendar.txt: the month drawn, Monday first"
     else
         fail "calendar.txt: $(diff $dir/calendar.txt "$work/cal.txt" | head -12)"
+    fi
+elif [ "$(ui_backend_now)" != tui ]; then
+    printf '  SKIP (the terminal'"'"'s own tier, and the backend is %s -- NOT measured)\n' "$(ui_backend_now)"
+fi
+
+printf 'TIER [T] press: a press on the ▾ opens the month\n'
+if ui_tier_tui && [ "$(ui_backend_now)" = tui ]; then
+    if ! command -v python3 >/dev/null; then
+        printf '  SKIP (no python3 -- NOT measured)\n'
+    else
+        out=$(timeout 60 python3 -B $dir/press.py "$PWD/gbasic" "$PWD/$dir/press.bas" 2>&1)
+        if grep -q FAIL <<<"$out" || ! grep -q "PASS Ctrl-Q" <<<"$out"; then
+            fail "press: $(printf '%s\n' "$out" | grep -v '^PASS' | head -6)"
+        else
+            pass "press: ▾ opened the month, Right and Enter picked (it found the press's own release closing the month)"
+        fi
     fi
 elif [ "$(ui_backend_now)" != tui ]; then
     printf '  SKIP (the terminal'"'"'s own tier, and the backend is %s -- NOT measured)\n' "$(ui_backend_now)"

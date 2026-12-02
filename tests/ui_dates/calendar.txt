@@ -1,5 +1,5 @@
  Calendar
-Due  2027-01-10
+Due  2027-01-10                        ▾
 Sent 2026-11-24 14     January 2027
                    Mo Tu We Th Fr Sa Su
                                 1  2  3

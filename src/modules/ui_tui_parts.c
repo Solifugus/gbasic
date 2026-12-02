@@ -1844,6 +1844,13 @@ static int tuip_mouse(TuiNode *hit, const TermEvent *ev) {
         return 0;
     }
     int x = ev->column - 1, y = ev->row - 1;
+    if (tui_is(hit, "field") && (hit->datekind == 1 || hit->datekind == 3) && ev->button == 1 &&
+        x == hit->x + hit->w - 1 && y == hit->y && hit->enabled && !hit->read_only) {
+        /* a press on a date field's ▾ opens its month, as F4 does */
+        tui_focus = hit;
+        tuip_cal_open(hit);
+        return 1;
+    }
     if (tui_is(hit, "field") && hit->clearable && ev->button == 1 && x == hit->x + hit->w - 1 &&
         y == hit->y && hit->text && *hit->text && !hit->read_only && hit->enabled) {
         tui_focus = hit;
@@ -2108,7 +2115,9 @@ static void tuip_cal_cell(int day, int *cx, int *cy) {
 }
 
 static void tuip_cal_mouse(const TermEvent *ev) {
-    if (ev->button != 1) {
+    /* a press only: the release of the press on ▾ that opened it lands
+       outside it, and closed it at once */
+    if (ev->button != 1 || strcmp(ev->action, "press") != 0) {
         return;
     }
     int x = ev->column - 1, y = ev->row - 1;

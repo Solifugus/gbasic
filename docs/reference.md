@@ -6613,7 +6613,8 @@ program setting an absent value would read back the old one with nothing said.
 
 **A field typed `{date}`, `{time}` or `{datetime}` is a date entry**
 *(2026-12-01)*: Qt's own (a calendar drops from a date's), and on the
-terminal a field that takes only that kind, whose calendar F4 opens (the
+terminal a field that takes only that kind, whose calendar F4 or a press on
+its `▾` opens *(the ▾ 2026-12-02)* (the
 arrows move a day and a week, PgUp/PgDn a month, Enter picks, Escape
 leaves it). It reads and writes gBASIC's text for the kind -- `2026-12-01`,
 `09:30:00`, `2026-12-01 09:30:00` -- so a form binds it as it binds any typed

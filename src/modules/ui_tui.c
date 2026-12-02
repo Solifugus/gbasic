@@ -1021,6 +1021,10 @@ static void tui_draw(TuiNode *n) {
             w -= 2;   /* ▲▼ at the end, pressed to step */
             tui_put_clipped(x + w, n->y, 2, "\xE2\x96\xB2\xE2\x96\xBC", box);
         }
+        if ((n->datekind == 1 || n->datekind == 3) && w > 2) {
+            w -= 1;   /* ▾ at the end, pressed to open the month (F4 too) */
+            tui_put_clipped(x + w, n->y, 1, "\xE2\x96\xBE", box);
+        }
         if (n->clearable && w > 2) {
             w -= 1;   /* × at the end while it holds text, pressed to empty it */
             if (n->text && *n->text) {
