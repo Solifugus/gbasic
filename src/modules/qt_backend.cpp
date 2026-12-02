@@ -1194,6 +1194,52 @@ private:
     QButtonGroup *group_;
 };
 
+/* A SWITCH (docs/ui_widgets_1_0.md §3 #13): a QCheckBox drawn as a track
+ * and a knob, the knob at the right and the track in the highlight colour
+ * when on. Every path a check takes -- `checked`, `changed`, `pressed`, a
+ * form's binding, Space -- is the check box's own; only the drawing is not,
+ * and a press anywhere on it toggles it, as on its own box. */
+class GbQtSwitch : public QCheckBox {
+public:
+    explicit GbQtSwitch(QWidget *parent) : QCheckBox(parent) {}
+    QSize sizeHint() const override {
+        QFontMetrics fm(font());
+        int h = fm.height();
+        int text = this->text().isEmpty() ? 0 : fm.horizontalAdvance(this->text()) + h / 2;
+        return QSize(2 * h + 4 + text, h + 4);
+    }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+
+protected:
+    bool hitButton(const QPoint &pos) const override { return rect().contains(pos); }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QPalette &pal = palette();
+        int h = fontMetrics().height();
+        QRectF track(2, (height() - h) / 2.0, 2.0 * h, h);
+        QColor on = pal.color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::Highlight);
+        QColor off = pal.color(QPalette::Mid);
+        p.setPen(Qt::NoPen);
+        p.setBrush(isChecked() ? on : off);
+        p.drawRoundedRect(track, h / 2.0, h / 2.0);
+        qreal d = h - 4;
+        qreal x = isChecked() ? track.right() - 2 - d : track.left() + 2;
+        p.setBrush(pal.color(QPalette::Base));
+        p.drawEllipse(QRectF(x, track.top() + 2, d, d));
+        if (hasFocus()) {
+            p.setPen(QPen(on, 1, Qt::DotLine));
+            p.setBrush(Qt::NoBrush);
+            p.drawRoundedRect(track.adjusted(-1.5, -1.5, 1.5, 1.5), h / 2.0 + 1, h / 2.0 + 1);
+        }
+        if (!text().isEmpty()) {
+            p.setPen(pal.color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::WindowText));
+            p.drawText(QRectF(track.right() + h / 2.0, 0, width() - track.right() - h / 2.0, height()),
+                       Qt::AlignVCenter | Qt::AlignLeft, text());
+        }
+    }
+};
+
 class GbQtWheeler : public QObject {
 public:
     QByteArray handler;
@@ -2783,8 +2829,10 @@ extern "C" void *gb_qt_part(void *parent, const char *word, const char *name,
             b->setText(QString::fromUtf8(label));
         }
         w = b;
-    } else if (strcmp(word, "check") == 0) {
-        QCheckBox *c = new QCheckBox(host_of(p));
+    } else if (strcmp(word, "check") == 0 || strcmp(word, "switch") == 0) {
+        /* a `switch` is a `check` declaring `switch: true` (§3 #13) */
+        QCheckBox *c = strcmp(word, "switch") == 0 ? new GbQtSwitch(host_of(p))
+                                                   : new QCheckBox(host_of(p));
         if (label && *label) {
             c->setText(QString::fromUtf8(label));
         }

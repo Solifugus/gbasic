@@ -27,6 +27,8 @@ reader sees.
   a spin box, one with `slider: true` a slider, holding a number (Qt's
   QDoubleSpinBox and QSlider; the terminal's field with ▲▼ and
   `├───●───┤ 42`), bound as a number.
+- **A switch**: `check c( label: "...", switch: true )`, a check drawn as an
+  on/off switch (Qt's track and knob, the terminal's `[ ON]`/`[OFF]`).
 - **An editable choice**: `choice c( options: [...], editable: true )` takes
   typing as well as a pick; its text is kept whether or not the list holds
   it (index -1 when not), and `changed` follows the text.

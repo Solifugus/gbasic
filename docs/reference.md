@@ -6639,6 +6639,13 @@ window find( title: "Find" )
 end window
 ```
 
+**A switch is a `check` drawn differently** *(2026-12-02)*: `check wifi(
+label: "Wi-Fi", switch: true )` is an on/off switch — a track whose knob sits
+at the right when on (Qt), `[ ON]` and `[OFF]` on the terminal — and a check
+in every other way: read and written as true or false, `changed` when it
+turns, Space and a press turn it, a form binds it as a boolean. `switch:` on
+anything but a check is refused.
+
 **A choice can take typing as well as a pick** *(2026-12-01)*: `choice city(
 options: [...], editable: true )`. Its text is what is typed or picked, kept
 whether or not the list holds it — an item of the list makes that item the

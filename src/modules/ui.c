@@ -1898,6 +1898,29 @@ static int qt_build_item(void *parent, Value *item, void *root) {
             }
         }
     }
+    /* A SWITCH (docs/ui_widgets_1_0.md §3 #13): a `check` declaring
+     * `switch: true` is drawn as an on/off switch, a check in every other
+     * way, and asked of the backend as the part `switch`. */
+    int switched = 0;
+    if (opts && opts->value && opts->value->kind == VALUE_RECORD) {
+        RecordField *sf = record_find(opts->value, "switch");
+        if (sf && sf->value) {
+            if (!word || strcmp(word, "check") != 0) {
+                snprintf(message, sizeof(message),
+                         "window: `switch:` draws a check as a switch, and `%s` is a %s",
+                         name ? name : "this", word ? word : "part");
+                qt_raise(message);
+                return 0;
+            }
+            if (sf->value->kind != VALUE_BOOL) {
+                snprintf(message, sizeof(message),
+                         "window: check `%s`: switch is true or false", name ? name : "");
+                qt_raise(message);
+                return 0;
+            }
+            switched = sf->value->as.boolean;
+        }
+    }
     /* A DATE, TIME OR DATETIME FIELD (docs/ui_widgets_1_0.md §3 #2): a `field`
      * whose `type:` is one of those is asked of the backend as that word,
      * the toolkit's own entry with a calendar; it reads and writes gBASIC's
@@ -2004,7 +2027,7 @@ static int qt_build_item(void *parent, Value *item, void *root) {
     /* MARKDOWN WHERE THERE IS NO NOTEBOOK (2129, said by ui_group_walk): its
        text, as written, in a read-only memo */
     int markdown_stand_in = word && strcmp(word, "markdown") == 0 && !ui_has("notebook");
-    void *node = ui->part(parent, radios ? "radios" : combo ? "combo" : stepper ? stepper : typed_word ? typed_word
+    void *node = ui->part(parent, radios ? "radios" : combo ? "combo" : switched ? "switch" : stepper ? stepper : typed_word ? typed_word
                                   : (markdown_stand_in ? "memo" : (word ? word : "")),
                           name, markdown_stand_in ? NULL : label, err, sizeof(err));
     if (node && markdown_stand_in) {

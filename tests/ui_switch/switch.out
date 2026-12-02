@@ -1,0 +1,18 @@
+    wifi changed: true
+opened: true, caption unknown
+written:
+    wifi changed: false
+  false: false, checked false
+  false: false, checked false
+    wifi changed: true
+  true: true, checked true
+turned:
+    wifi changed: false
+  Space: false
+    wifi changed: true
+  pressed: true
+    wifi changed: false
+  set: false
+  disabled: false
+bound:
+  r.wifi false boolean, r.plain false

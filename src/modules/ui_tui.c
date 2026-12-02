@@ -46,6 +46,7 @@ struct TuiNode {
     int display_only, bold, wrap, font_size;
     int radios;             /* a choice drawn as radios: 0 no, 1 across, 2 down */
     int editable;           /* a choice taking typing (§3 #8): its text is `text` */
+    int switched;           /* a check drawn as a switch (§3 #13) */
     int datekind;           /* a field typed {date} 1, {time} 2, {datetime} 3, else 0 */
     int current_col;        /* a table's or tree's column the cursor is on */
     int pmax, pvalue;       /* a progress: its steps (0: the length unknown) and how far */
@@ -600,7 +601,7 @@ static void tui_measure(TuiNode *n, int *w, int *h) {
         *w = tui_text_cells(n->text ? n->text : n->label) + 4;
         *h = 1;
     } else if (tui_is(n, "check")) {
-        *w = tui_text_cells(n->text ? n->text : n->label) + 4;
+        *w = tui_text_cells(n->text ? n->text : n->label) + (n->switched ? 7 : 4);
         *h = 1;
     } else if (tui_is(n, "separator")) {
         *w = *h = 1;
@@ -967,12 +968,17 @@ static void tui_draw(TuiNode *n) {
     } else if (tui_is(n, "check")) {
         TermStyle st = focused ? tui_style(tui_on_sel, tui_sel, TERM_REVERSE * (tui_sel == TERM_DEFAULT)) : plain;
         const char *t = n->text ? n->text : (n->label ? n->label : "");
-        size_t len = strlen(t) + 5;
+        size_t len = strlen(t) + 8;
         char *s = malloc(len);
         if (!s) {
             abort();
         }
-        snprintf(s, len, "[%s] %s", n->checked ? "x" : " ", t);
+        if (n->switched) {
+            /* a switch: which way it is, where a check shows a mark */
+            snprintf(s, len, "[%s] %s", n->checked ? " ON" : "OFF", t);
+        } else {
+            snprintf(s, len, "[%s] %s", n->checked ? "x" : " ", t);
+        }
         tui_put_clipped(n->x, n->y, n->w, s, st);
         free(s);
     } else if (tui_is(n, "field")) {
@@ -1893,6 +1899,11 @@ static void *tui_part(void *parent, const char *word, const char *name, const ch
     if (combo) {
         word = "choice";
     }
+    /* a `check` declaring `switch: true` (§3 #13): a check drawn `[ ON]` */
+    int switched = strcmp(word, "switch") == 0;
+    if (switched) {
+        word = "check";
+    }
     /* a `field` typed {date}, {time} or {datetime} (docs/ui_widgets_1_0.md
        §3 #2): a field that takes only that kind, a date's with a calendar */
     int datekind = strcmp(word, "date") == 0 ? 1 : strcmp(word, "time") == 0 ? 2
@@ -1937,6 +1948,7 @@ static void *tui_part(void *parent, const char *word, const char *name, const ch
     }
     n->radios = radios;
     n->editable = combo;
+    n->switched = switched;
     n->datekind = strcmp(word, "calendar") == 0 ? 1 : datekind;   /* a calendar holds a date */
     n->stepper = stepper;
     if (stepper) {

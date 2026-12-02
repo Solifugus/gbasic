@@ -1,0 +1,2 @@
+not_bool.bas:4:1: window: check `c`: switch is true or false
+on_button.bas:4:1: window: `switch:` draws a check as a switch, and `b` is a button
