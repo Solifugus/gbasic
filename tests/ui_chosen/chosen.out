@@ -50,6 +50,7 @@ subject:
   false boolean draft 2 number
   false boolean rewrite 30 number
   by its subject: 3
+  shown first, edited after: edited
 refreshed:
   checks[0].done: false
     picks chosen: [0,3]

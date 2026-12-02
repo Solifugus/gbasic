@@ -23,6 +23,13 @@ window w( title: "Chosen" )
         field done( label: "Done" )
         field what( label: "What" )
     end table
+    ' the `to show` table declared FIRST: the subject is still edited
+    table tview to show tasks
+        field what( label: "What" )
+    end table
+    table tedit to edit tasks
+        field what( label: "What" )
+    end table
     on picks.chosen
         print "    picks chosen: " + string(ui.selected(w, "picks"))
     end on
@@ -62,6 +69,7 @@ end function
 program main( args )
     people = [{ name: "Ada", age: 36 }, { name: "Brian", age: 41 }, { name: "Cleo", age: 29 }, { name: "Dev", age: 50 }]
     items = [{ done: false, what: "outline", n: 1 }, { done: true, what: "draft", n: 2 }, { done: false, what: "revise", n: 3 }]
+    tasks = [{ what: "plan" }]
     ui.open(w)
     print "many:"
     print "  multi: " + string(ui.read(w, "picks", "multi")) + ", one's: " + string(ui.read(w, "one", "multi"))
@@ -113,6 +121,8 @@ program main( args )
         print "  " + string(r.done) + " " + type(r.done) + " " + r.what + " " + string(r.n) + " " + type(r.n)
     end for
     print "  by its subject: " + string(len(ui.subject(w, "items")))
+    tasks_now = ui.cell(w, "tedit", 0, "what", "edited")
+    print "  shown first, edited after: " + ui.subject(w, "tasks")[0].what
     print "refreshed:"
     items[0].done = false
     ui.refresh(w, "checks")
