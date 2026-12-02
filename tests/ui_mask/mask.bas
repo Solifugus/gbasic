@@ -9,6 +9,7 @@ window w( title: "Mask" )
     form to edit r
         field ssn( label: "SSN", mask: "999-99-9999" )
         field code( label: "Code", mask: ">AA-0000;_" )
+        field tag( label: "Tag", mask: "XX-XX" )
         field free( label: "Free" )
     end form
     on ssn.changed
@@ -39,7 +40,7 @@ function press(part, ks)
 end function
 
 program main( args )
-    r = { ssn: "", code: "", free: "x" }
+    r = { ssn: "", code: "", tag: "", free: "x" }
     ui.open(w)
     print "opened: " + shown("ssn") + ", mask " + ui.read(w, "ssn", "mask") + ", free " + shown("free")
     print "written:"
@@ -51,6 +52,8 @@ program main( args )
     wrote("code", "ab12")
     wrote("code", "ab-1")
     wrote("code", "a")
+    ' a separator its places would take, met where it belongs, is its own
+    wrote("tag", "ab-cd")
     print "typed:"
     ui.write(w, "ssn", "")
     press("ssn", ["Home", "1", "a", "2", "3", "4"])
