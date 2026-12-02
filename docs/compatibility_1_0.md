@@ -98,9 +98,9 @@ sweep's own record is a list in this file, item by item.
   a copy, so `for each w in unique(words)` silently empties `words` of its
   repeats -- scifi-writer's "repeated words" measure said "none" on every
   draft until a test caught it (high). Measured: all three change it (the
-  finding thought `sort` did not). Options: (a) keep, and warn (2107-like)
-  when the answer is used AND the argument is a variable; (b) make the
-  answering verbs (`sort`, `reverse`, `unique`) pure and leave the
+  finding thought `sort` did not). Options: 
+  (a) keep, and warn (2107-like) when the answer is used AND the argument is a variable; 
+  (b) make the answering verbs (`sort`, `reverse`, `unique`) pure and leave the
   statement-shaped ones (`append`, `insert`, `remove`, `take_*`) mutating;
   (c) keep as is. Proposed: (b) -- one rule to remember, "a verb you use for
   its answer does not touch its argument".
