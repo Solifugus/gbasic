@@ -9,6 +9,7 @@ window w( title: "Steps" )
         field rate( label: "Rate", step: 0.25, min: -1, max: 2 )
         field vol( label: "Volume", slider: true )
         field pan( label: "Pan", slider: true, step: 5, min: -50, max: 52 )
+        field big( label: "Any", step: 1 )
     end form
     on qty.changed
         print "    qty changed: " + ui.read(w, "qty")
@@ -40,7 +41,8 @@ function press(part, ks)
 end function
 
 program main( args )
-    r = { qty: 3, rate: 0.5, vol: 40, pan: -12 }
+    ' `big` held as nothing: the form reads it back as the number it shows
+    r = { qty: 3, rate: 0.5, vol: 40, pan: -12, big: nothing }
     ui.open(w)
     print "opened:"
     for each p in ["qty", "rate", "vol", "pan"]
@@ -58,6 +60,8 @@ program main( args )
     tried("vol", 33.3)
     tried("pan", 13)
     tried("pan", 99)
+    tried("big", 5000)
+    tried("big", -3)
     print "keys:"
     press("qty", ["Up", "Up"])
     press("qty", ["PgDown"])
@@ -76,5 +80,5 @@ program main( args )
     ui.set(w, "pan", "step", 20)
     print "  " + shown("pan")
     s = ui.subject(w, "r")
-    print "subject: qty " + string(s.qty) + " (" + type(s.qty) + "), rate " + string(s.rate) + ", vol " + string(s.vol) + ", pan " + string(s.pan)
+    print "subject: qty " + string(s.qty) + " (" + type(s.qty) + "), rate " + string(s.rate) + ", vol " + string(s.vol) + ", pan " + string(s.pan) + ", big " + string(s.big) + " (" + type(s.big) + ")"
 end program

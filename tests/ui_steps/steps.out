@@ -23,6 +23,8 @@ written:
   pan 13: 15
     pan changed: 50
   pan 99: 50
+  big 5000: 5000
+  big -3: -3
 keys:
     qty changed: 4
     qty changed: 5
@@ -46,4 +48,4 @@ bounds moved:
   qty 5 in 0..5 by 1
     pan changed: 50
   pan 50 in -50..50 by 20
-subject: qty 5 (number), rate 2, vol 1, pan 50
+subject: qty 5 (number), rate 2, vol 1, pan 50, big -3 (number)

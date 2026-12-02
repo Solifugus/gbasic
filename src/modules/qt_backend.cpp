@@ -4242,7 +4242,12 @@ extern "C" int gb_qt_write(void *window, const char *name, const char *text,
         return date_text_set(de, name, text, err, err_size);
     }
     if (qobject_cast<QDoubleSpinBox *>(w) || dynamic_cast<GbQtSlider *>(w)) {
-        /* a number, held within min and max (a slider's on its places) */
+        /* a number, held within min and max (a slider's on its places);
+           nothing, as a form shows it, leaves the number shown, as a
+           calendar's date */
+        if (!*text) {
+            return 1;
+        }
         char *end = nullptr;
         double v = strtod(text, &end);
         while (end && *end == ' ') {

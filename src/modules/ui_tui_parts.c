@@ -1825,6 +1825,9 @@ static char *tuip_step_read(const TuiNode *n) {
 }
 
 static int tuip_step_write(TuiNode *n, const char *text, char *err, size_t err_size) {
+    if (!*text) {
+        return 1;   /* nothing, as a form shows it: the number shown stays, as a calendar's date does */
+    }
     char *end = NULL;
     double v = strtod(text, &end);
     while (end && *end == ' ') {
