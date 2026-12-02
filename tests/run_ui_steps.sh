@@ -81,7 +81,7 @@ if ui_tier_tui && [ "$(ui_backend_now)" = tui ]; then
         printf '  SKIP (no python3 -- NOT measured)\n'
     else
         out=$(timeout 60 python3 -B $dir/mouse.py "$PWD/gbasic" "$PWD/$dir/mouse.bas" 2>&1)
-        if printf '%s\n' "$out" | grep -q FAIL || ! printf '%s\n' "$out" | grep -q "PASS Ctrl-Q"; then
+        if grep -q FAIL <<<"$out" || ! grep -q "PASS Ctrl-Q" <<<"$out"; then
             fail "mouse: $(printf '%s\n' "$out" | grep -v '^PASS' | head -6)"
         else
             pass "mouse: $(printf '%s\n' "$out" | grep -c '^PASS') checks: ▲/▼ stepped, the track pressed at three places, Ctrl-Q closed"
