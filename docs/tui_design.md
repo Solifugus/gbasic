@@ -207,7 +207,7 @@ terminal, mouse included.
 
 ### 3.2 Its groups, and so the common core
 
-Of the eight groups in `docs/ui_design.md` §6:
+Of the nine groups in `docs/ui_design.md` §6 (`pickers` added 2026-12-02, which a terminal has not):
 
 | group | `tui` | why |
 |---|---|---|

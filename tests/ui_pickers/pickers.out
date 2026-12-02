@@ -1,0 +1,16 @@
+colour:
+  as it started: #336699
+  answered: #ff8000
+  cancelled: unknown
+  refused: ui.answer: `nope` is not a colour -- a colour chooser is answered with #rrggbb
+  a word that is no colour: unknown
+font:
+  as it started: size 14
+  answered: size 20, bold true, italic true, family Serif
+  cancelled: unknown
+  refused: ui.answer: the open dialog is a font chooser, answered with a font record ({ family, size, bold, italic }) rather than a text
+  a text: unknown
+open were: color color color color font font font font
+refused:
+  ui.choose_color starts at a colour written #rrggbb
+  ui.choose_font: a font is { family: text, size: points above 0, bold: true or false, italic: true or false }

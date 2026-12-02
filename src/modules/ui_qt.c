@@ -15,7 +15,7 @@
 static const GbUiBackend ui_qt_backend = {
     .name = "qt",
     .groups = "highlighting docking stylesheet figures file_dialogs notebook "
-              "icons windows",
+              "icons windows pickers",
     .can_display        = gb_qt_can_display,
     .set_callbacks      = gb_qt_set_callbacks,
     .theme_set          = gb_qt_theme_set,
@@ -87,6 +87,9 @@ static const GbUiBackend ui_qt_backend = {
     .append_text        = gb_qt_append_text,
     .ask                = gb_qt_ask,
     .notify             = gb_qt_notify,
+    .choose_color       = gb_qt_choose_color,
+    .choose_font        = gb_qt_choose_font,
+    .answer_font        = gb_qt_answer_font,
     .table              = gb_qt_table,
     .choice_clear       = gb_qt_choice_clear,
     .choice_add         = gb_qt_choice_add,

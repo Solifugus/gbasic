@@ -1260,6 +1260,36 @@ static void tui_notice_draw(TuiNode *root, int y, int x, int w) {
     free(s);
 }
 
+/* THE PICKERS ARE NOT A TERMINAL'S (§6.3): it has one font and its own
+ * colours, so it is without the `pickers` group and the front answers
+ * unknown, saying so (2129), before these are reached. */
+static char *tui_choose_color(void *window, const char *start, int *cancelled, char *err,
+                              size_t err_size) {
+    (void)window; (void)start;
+    if (cancelled) {
+        *cancelled = 0;
+    }
+    TUI_ERR("a terminal shows its own colours, so it has no colour to choose");
+    return NULL;
+}
+
+static int tui_choose_font(void *window, const char *family, double size, int bold, int italic,
+                           char **family_out, double *size_out, int *bold_out, int *italic_out,
+                           int *cancelled, char *err, size_t err_size) {
+    (void)window; (void)family; (void)size; (void)bold; (void)italic;
+    (void)family_out; (void)size_out; (void)bold_out; (void)italic_out;
+    if (cancelled) {
+        *cancelled = 0;
+    }
+    return TUI_ERR("a terminal has one font, so it has none to choose");
+}
+
+static int tui_answer_font(const char *family, double size, int bold, int italic, char *err,
+                           size_t err_size) {
+    (void)family; (void)size; (void)bold; (void)italic;
+    return TUI_ERR("the open dialog is not a font chooser");
+}
+
 static int tui_notify(void *window, const char *text, double seconds, char *err, size_t err_size) {
     TuiNode *root = window;
     if (!root || !root->shown) {
@@ -4438,6 +4468,9 @@ static const GbUiBackend ui_tui_backend = {
     .append_text        = tui_append_text,
     .ask                = tui_ask,
     .notify             = tui_notify,
+    .choose_color       = tui_choose_color,
+    .choose_font        = tui_choose_font,
+    .answer_font        = tui_answer_font,
     .table              = tui_table,
     .choice_clear       = tui_choice_clear,
     .choice_add         = tui_choice_add,

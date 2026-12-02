@@ -618,6 +618,14 @@ int gb_qt_block_press(void *window, const char *name, const char *id,
 
 int gb_qt_scrolled(void *window, const char *name, double *at, char *err,
                    size_t err_size);
+char *gb_qt_choose_color(void *window, const char *start, int *cancelled,
+                         char *err, size_t err_size);
+int gb_qt_choose_font(void *window, const char *family, double size, int bold,
+                      int italic, char **family_out, double *size_out,
+                      int *bold_out, int *italic_out, int *cancelled,
+                      char *err, size_t err_size);
+int gb_qt_answer_font(const char *family, double size, int bold, int italic,
+                      char *err, size_t err_size);
 int gb_qt_notify(void *window, const char *text, double seconds, char *err,
                  size_t err_size);
 char *gb_qt_ask(void *window, const char *prompt, const char *value,

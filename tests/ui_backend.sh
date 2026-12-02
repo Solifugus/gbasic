@@ -104,7 +104,7 @@ ui_each_backend() {
         be=$(printf '%s\n' "$list" | head -1)
         printf '== backend %s, every capability group withheld\n' "$be"
         UI_SUITE_PASS=1 UI_WITHHELD_PASS=1 GBASIC_UI="$be" \
-            GBASIC_UI_WITHHOLD="highlighting docking stylesheet figures file_dialogs notebook icons windows" \
+            GBASIC_UI_WITHHOLD="highlighting docking stylesheet figures file_dialogs notebook icons windows pickers" \
             bash "$suite" "$@"
         rc=$?
         [ "$rc" -gt "$worst" ] && worst=$rc

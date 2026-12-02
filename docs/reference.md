@@ -6053,7 +6053,7 @@ and the terminal turns pixels into cells at 8 by 16. `40 columns` is written
 like a duration and is the record `{ columns: 40 }`; a width takes columns
 and a height rows, and the other way round is refused.
 
-**What one backend can do and another may not** comes in eight capability
+**What one backend can do and another may not** comes in nine capability
 groups, asked with `ui.can("<group>")`, which answers `true` or `false`
 (`false` on a build with no backend) and refuses a name that is not a group,
 naming the nearest. A group is all or nothing, so a program asks once.
@@ -6067,7 +6067,7 @@ text in a read-only memo, `docks` as a column of titled groups, a source's
 `language:`/`theme:` or an icon by name left off -- and a second window
 asked for at once is not opened, `ui.open` answering `false`. Never a part
 that silently does nothing: each is said. A window's `needs:` (above) still
-refuses, since there the program asked for exactly that. Qt has all eight.
+refuses, since there the program asked for exactly that. Qt has all nine.
 
 | group | what needs it |
 |---|---|
@@ -6079,6 +6079,7 @@ refuses, since there the program asked for exactly that. Qt has all eight.
 | `notebook` | `ui.blocks`, `ui.fold`, `ui.block_press`, `ui.block_event`, `ui.link_press`, `ui.link`; the `markdown` part; the `block` and `link` events |
 | `icons` | `ui.has_icon`; an `icon:` given by name (`"SP_DialogOkButton"`, a theme's name) -- an icon that is a file is every backend's |
 | `windows` | a second window open at the same time |
+| `pickers` | `ui.choose_color`, `ui.choose_font` |
 
 `ui.can_display()` and `ui.can_highlight()` are not groups: they ask about
 the machine. To try a program against a smaller backend, `GBASIC_UI_WITHHOLD`
@@ -6198,13 +6199,15 @@ end program
 | `ui.clipboard()` | what is on it, or **`unknown`** when there is no text there — a different claim from `""`, which is what somebody copying an empty string put there. Qt distinguishes the two, so neither answer is a guess |
 | `win.inform(text)` (`ui.inform`) | a message box with one button, parented to `win` so Qt centres it there and makes it modal to that window |
 | `win.confirm(question)` (`ui.confirm`) | a message box with two, answering **`true` or `false`** rather than a button code — two buttons is the whole of what it offers, and anything richer is a window shown modally. **No is the default**, because a question answered by pressing Return without reading should not be the destructive one |
+| `win.choose_color()`, `win.choose_color(start)` (`ui.choose_color`) | **a colour**, chosen in a dialog starting at `start` (`"#rrggbb"`), answered as `"#rrggbb"` in lower case, or **`unknown`** when cancelled *(2026-12-02; the `pickers` group: a terminal, with its own colours, answers unknown and says so once)* |
+| `win.choose_font()`, `win.choose_font(start)` (`ui.choose_font`) | **a font**, chosen in a dialog starting at `start` (a record, each field optional), answered as `{ family, size, bold, italic }` (size in points), or **`unknown`** when cancelled. Whether a family has a bold or italic style is its font's business: a person picks from the styles it has *(2026-12-02; `pickers`: a terminal has one font)* |
 | `win.notify(text)`, `win.notify(text, seconds)` (`ui.notify`) | **a notice**: the text, rendered as `print` renders it, over the window's foot for that many seconds (3 when not said; above 0, at most 3600), nothing stopped for it and nothing to answer *(2026-12-02)*. A second replaces the first, and the first one's time does not take it. `ui.read(win, its name, "notice")` answers the one showing, `""` once it has gone |
 | `win.ask(prompt)`, `win.ask(prompt, start)` (`ui.ask`) | **ask for a text**: a box with the prompt and a line (holding `start`, rendered as `print` renders it), OK and Cancel. Answers the text — `""` when the line is left empty — or **`unknown`** when cancelled *(2026-12-02)*. Qt's input dialog; on the terminal a box with a line, Enter OK and Escape Cancel |
-| `ui.answer(value)` | answer the dialog that is open, from the program rather than a person — a timeout, an unattended run, a suite. `true`/`false` for a message box; **a path** for a file chooser, and `false` there is a *cancel*; **a text** for `ui.ask`'s box, which puts it in the line and accepts, `true` accepting what is there and `false` cancelling. `true` on a chooser is **refused**, because it would have to mean "accept *what?*", and a path on a message box likewise — each refusal names the dialog that is actually open. **Refuses when nothing is open**, rather than being a silent no-op that would leave a program waiting for somebody who is not there |
+| `ui.answer(value)` | answer the dialog that is open, from the program rather than a person — a timeout, an unattended run, a suite. `true`/`false` for a message box; **a path** for a file chooser, and `false` there is a *cancel*; **a text** for `ui.ask`'s box, which puts it in the line and accepts, `true` accepting what is there and `false` cancelling; a colour's text (`"#ff8000"`) for a colour chooser and **a font record** for a font chooser, which is then the font answered exactly (a field left out keeps what it shows). `true` on a chooser is **refused**, because it would have to mean "accept *what?*", and a path on a message box likewise — each refusal names the dialog that is actually open. **Refuses when nothing is open**, rather than being a silent no-op that would leave a program waiting for somebody who is not there |
 | `win.choose_file([opts])` (`ui.choose_file`) | *which existing file?* Answers the path as **text**, or **`unknown`** if they cancelled |
 | `win.choose_save([opts])` (`ui.choose_save`) | *what shall I call it?* — a name to write to, which need not exist yet |
 | `win.choose_folder([opts])` (`ui.choose_folder`) | *which folder?* |
-| `ui.dialog()` | the innermost open dialog as a record — `kind` (`"message"`, `"chooser"` or `"ask"`), `title`, and `text` (an ask's prompt) or `folder`/`filter` — or **`unknown`** when none is open, which is a different claim from a dialog carrying no fields |
+| `ui.dialog()` | the innermost open dialog as a record — `kind` (`"message"`, `"chooser"`, `"ask"`, `"color"` or `"font"`), `title`, and `text` (an ask's prompt) or `folder`/`filter` — or **`unknown`** when none is open, which is a different claim from a dialog carrying no fields |
 | `ui.theme(record)` / `ui.theme()` | set or read the **theme** for the whole application: a record of plain colours `{ bg, base, ctl, hi, fg, faint, line, sel, on_sel }`, optionally `accent`, `error` (the colour a block's `error` tone is drawn in) and the icon files `arrow`, `tick`, `dock_close`, `dock_float`. Every backend draws it its own way. Needs no display, and is remembered until the first window opens, so a program themes first and opens second. `ui.theme(text)` takes a **Qt stylesheet** instead, Qt's alone (a part is `#name` in it). `ui.theme("")` clears either kind, on every backend |
 | `win.subject(name)` (`ui.subject`) | the record a form is working on. For `form to edit` the widgets are read **at the moment you ask** and folded into the record the form captured when the window opened; for `form to show` the captured record comes back untouched |
 | `win.invoke(name, method)` (`ui.invoke`) | do one **method word** to a part — `press`, `clear`, `focus`, `select_all`, or `close` on the **window itself** |
@@ -7207,7 +7210,7 @@ input and output are a terminal, or by `GBASIC_UI=tui` / `--ui=tui`.
   allows it.
 
 **A part in no increment is refused by name.** `markdown` needs the
-`notebook` group. **Of the eight groups it has `file_dialogs`**, with a
+`notebook` group. **Of the nine groups it has `file_dialogs`**, with a
 chooser of its own, **and `highlighting`** where the build has libxml2. It lacks `windows`, so a second window cannot be opened
 beside the first, but `ui.open_modal` over a window needs no group: a modal
 window is a dialog, on every backend.

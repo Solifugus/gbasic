@@ -211,7 +211,7 @@ static const GbUiBackend *ui_be_find(void) {
  * machine, not the backend. */
 static const char *const ui_groups[] = {
     "highlighting", "docking", "stylesheet", "figures", "file_dialogs",
-    "notebook", "icons", "windows", NULL
+    "notebook", "icons", "windows", "pickers", NULL
 };
 static const struct { const char *verb, *group; } ui_group_verbs[] = {
     {"highlighting", "highlighting"},
@@ -223,6 +223,7 @@ static const struct { const char *verb, *group; } ui_group_verbs[] = {
     {"block_event", "notebook"}, {"link_press", "notebook"},
     {"link", "notebook"},
     {"has_icon", "icons"},
+    {"choose_color", "pickers"}, {"choose_font", "pickers"},
     {NULL, NULL}
 };
 
@@ -6935,6 +6936,113 @@ static Value qt_eval_call(AstExpr *expr) {
         return asking ? value_bool(answered) : value_bool(1);
     }
 
+    /* THE PICKERS (docs/ui_widgets_1_0.md §3 #15, #16; the `pickers`
+     * group): `ui.choose_color(win[, start])` answers a colour as
+     * "#rrggbb", `ui.choose_font(win[, start])` a font as
+     * `{ family, size, bold, italic }` (size in points), or `unknown` when
+     * cancelled. A start is a colour's text, or a font record whose fields
+     * are each optional. A backend without the group (a terminal) answers
+     * unknown and says so once, before here. */
+    if (CALL_IS(expr, choose_color) || CALL_IS(expr, choose_font)) {
+        int font = CALL_IS(expr, choose_font);
+        if (argc != 1 && argc != 2) {
+            snprintf(message, sizeof(message), "ui.%s expects a window and optionally the %s to start at",
+                     verb, font ? "font" : "colour");
+            qt_raise(message);
+            return value_null();
+        }
+        Value win = eval_expr(expr->as.call.args.items[0]);
+        Value start = argc == 2 ? eval_expr(expr->as.call.args.items[1]) : value_null();
+        if (error_action_pending()) {
+            value_free(win); value_free(start);
+            return value_null();
+        }
+        const char *wname = qt_window_record(&win, verb) ? qt_record_text(&win, "name") : NULL;
+        void *root = wname ? qt_window_find(wname) : NULL;
+        if (!root) {
+            if (!error_action_pending()) {
+                snprintf(message, sizeof(message), "window `%s` is not open", wname ? wname : "");
+                qt_raise(message);
+            }
+            value_free(win); value_free(start);
+            return value_null();
+        }
+        const char *why = NULL;
+        const char *family = NULL;
+        double size = 0;
+        int bold = 0, italic = 0;
+        if (!font && start.kind != VALUE_NULL) {
+            const char *c = start.kind == VALUE_STRING ? start.as.string : NULL;
+            int ok = c && strlen(c) == 7 && c[0] == '#';
+            for (int i = 1; ok && i < 7; i++) {
+                ok = isxdigit((unsigned char)c[i]) != 0;
+            }
+            if (!ok) {
+                why = "ui.choose_color starts at a colour written #rrggbb";
+            }
+        } else if (font && start.kind != VALUE_NULL) {
+            if (start.kind != VALUE_RECORD) {
+                why = "ui.choose_font starts at a font record, { family, size, bold, italic }";
+            } else {
+                for (size_t i = 0; i < start.as.record.count && !why; i++) {
+                    RecordField *f = &start.as.record.fields[i];
+                    if (strcmp(f->name, "family") == 0 && f->value->kind == VALUE_STRING) {
+                        family = f->value->as.string;
+                    } else if (strcmp(f->name, "size") == 0 && f->value->kind == VALUE_NUMBER &&
+                               f->value->as.num.value > 0) {
+                        size = f->value->as.num.value;
+                    } else if (strcmp(f->name, "bold") == 0 && f->value->kind == VALUE_BOOL) {
+                        bold = f->value->as.boolean;
+                    } else if (strcmp(f->name, "italic") == 0 && f->value->kind == VALUE_BOOL) {
+                        italic = f->value->as.boolean;
+                    } else {
+                        why = "ui.choose_font: a font is { family: text, size: points above 0, "
+                              "bold: true or false, italic: true or false }";
+                    }
+                }
+            }
+        }
+        if (why) {
+            qt_raise(why);
+            value_free(win); value_free(start);
+            return value_null();
+        }
+        err[0] = '\0';
+        int cancelled = 0;
+        Value out = value_null();
+        if (!font) {
+            char *got = ui->choose_color(root, start.kind == VALUE_STRING ? start.as.string : NULL,
+                                         &cancelled, err, sizeof(err));
+            if (got) {
+                out = value_string(got);
+                free(got);
+            }
+        } else {
+            char *fam = NULL;
+            double sz = 0;
+            int b = 0, it = 0;
+            if (ui->choose_font(root, family, size, bold, italic, &fam, &sz, &b, &it, &cancelled,
+                                err, sizeof(err))) {
+                out = value_record(NULL, 0);
+                record_set(&out, "family", value_string(fam ? fam : ""));
+                record_set(&out, "size", value_number(sz));
+                record_set(&out, "bold", value_bool(b));
+                record_set(&out, "italic", value_bool(it));
+            }
+            free(fam);
+        }
+        value_free(win); value_free(start);
+        if (out.kind != VALUE_NULL) {
+            return out;
+        }
+        if (cancelled || error_action_pending()) {
+            return value_unknown();
+        }
+        snprintf(message, sizeof(message), "ui.%s: %s", verb, err[0] ? err : "the dialog could not be shown");
+        qt_raise(message);
+        return value_null();
+    }
+
     /* A NOTICE (docs/ui_widgets_1_0.md §3 #17): `text` at the window's foot
      * for `seconds` (3 when not said), nothing stopped for it and nothing to
      * answer; a second replaces the first. `ui.read(win, its name, "notice")`
@@ -7068,6 +7176,35 @@ static Value qt_eval_call(AstExpr *expr) {
          * chooser's own options do: `{dir}` is what `temp_dir()` answers and
          * `{file}` is what an author holds after choosing one, so refusing
          * them would make the obvious spelling the wrong one. */
+        /* A FONT RECORD ANSWERS A FONT CHOOSER (§3 #16); a field left out
+           keeps what it shows */
+        if (v.kind == VALUE_RECORD) {
+            const char *family = NULL;
+            double size = 0;
+            int bold = -1, italic = -1;
+            for (size_t i = 0; i < v.as.record.count; i++) {
+                RecordField *f = &v.as.record.fields[i];
+                if (strcmp(f->name, "family") == 0 && f->value->kind == VALUE_STRING) {
+                    family = f->value->as.string;
+                } else if (strcmp(f->name, "size") == 0 && f->value->kind == VALUE_NUMBER) {
+                    size = f->value->as.num.value;
+                } else if (strcmp(f->name, "bold") == 0 && f->value->kind == VALUE_BOOL) {
+                    bold = f->value->as.boolean;
+                } else if (strcmp(f->name, "italic") == 0 && f->value->kind == VALUE_BOOL) {
+                    italic = f->value->as.boolean;
+                }
+            }
+            err[0] = '\0';
+            int fok = ui->answer_font(family, size, bold, italic, err, sizeof(err));
+            value_free(v);
+            if (!fok) {
+                snprintf(message, sizeof(message), "ui.answer: %s",
+                         err[0] ? err : "the dialog could not be answered");
+                qt_raise(message);
+                return value_null();
+            }
+            return value_bool(1);
+        }
         const char *given = NULL;
         if (v.kind == VALUE_STRING)    { given = v.as.string; }
         else if (v.kind == VALUE_FILE) { given = v.as.file_path; }

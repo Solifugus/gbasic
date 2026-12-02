@@ -467,7 +467,7 @@ migrates the same day):
 5. **`ui.can` and the capability groups (§6).**
 
    **As built (2026-11-16).** Each table says its groups in one string
-   (`groups`, space-separated; Qt's names all eight), and the front asks
+   (`groups`, space-separated; Qt's names all nine, `pickers` added 2026-12-02), and the front asks
    it: `ui.can(group)` answers, `ui.backend()` answers the name (`unknown`
    with none), and a group the backend lacks is refused by name, in one
    sentence shape, before any member is called -- a verb at dispatch; a

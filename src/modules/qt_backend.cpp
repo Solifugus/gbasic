@@ -58,6 +58,8 @@
 #include <QDialog>
 #include <QComboBox>
 #include <QInputDialog>
+#include <QFontDialog>
+#include <QColorDialog>
 #include <QDateTimeEdit>
 #include <QCalendarWidget>
 #include <QProgressBar>
@@ -9107,6 +9109,119 @@ extern "C" int gb_qt_notify(void *window, const char *text, double seconds, char
     return 1;
 }
 
+/* THE PICKERS (§3 #15, #16): Qt's own colour and font dialogs, not the
+ * platform's (which cannot be driven, §0.16), on the dialog stack so
+ * `ui.answer` reaches them, the result code deciding. */
+extern "C" char *gb_qt_choose_color(void *window, const char *start, int *cancelled, char *err,
+                                    size_t err_size) {
+    if (cancelled) {
+        *cancelled = 0;
+    }
+    QWidget *parent = dialog_parent(window, err, err_size);
+    if (!parent) {
+        return nullptr;
+    }
+    QPointer<QColorDialog> dlg = new QColorDialog(parent);
+    dlg->setOption(QColorDialog::DontUseNativeDialog, true);
+    dlg->setWindowTitle(parent->windowTitle());
+    if (start && *start) {
+        dlg->setCurrentColor(QColor(QString::fromUtf8(start)));
+    }
+    g_dialogs.append(dlg.data());
+    pump_arm(50);
+    int rc = dlg->exec();                   /* NESTED EVENT LOOP */
+    pump_disarm();
+    g_dialogs.removeAll(dlg.data());
+    char *out = nullptr;
+    if (rc == QDialog::Accepted && dlg) {
+        out = strdup(dlg->selectedColor().name().toUtf8().constData());
+    } else if (cancelled) {
+        *cancelled = 1;
+    }
+    if (dlg) {
+        delete dlg;
+    }
+    return out;
+}
+
+extern "C" int gb_qt_choose_font(void *window, const char *family, double size, int bold,
+                                 int italic, char **family_out, double *size_out,
+                                 int *bold_out, int *italic_out, int *cancelled,
+                                 char *err, size_t err_size) {
+    if (cancelled) {
+        *cancelled = 0;
+    }
+    QWidget *parent = dialog_parent(window, err, err_size);
+    if (!parent) {
+        return 0;
+    }
+    QPointer<QFontDialog> dlg = new QFontDialog(parent);
+    dlg->setOption(QFontDialog::DontUseNativeDialog, true);
+    dlg->setWindowTitle(parent->windowTitle());
+    QFont f = parent->font();
+    if (family && *family) {
+        f.setFamily(QString::fromUtf8(family));
+    }
+    if (size > 0) {
+        f.setPointSizeF(size);
+    }
+    f.setBold(bold > 0);
+    f.setItalic(italic > 0);
+    dlg->setCurrentFont(f);
+    g_dialogs.append(dlg.data());
+    pump_arm(50);
+    int rc = dlg->exec();                   /* NESTED EVENT LOOP */
+    pump_disarm();
+    g_dialogs.removeAll(dlg.data());
+    int got = 0;
+    if (rc == QDialog::Accepted && dlg) {
+        /* A PROGRAM'S ANSWER IS THE FONT IT GAVE. The dialog reads a font
+         * back through its style list, by the style's name, so a bold italic
+         * DejaVu Sans ("Bold Oblique") came back plain -- measured. A
+         * person's choice is the dialog's own. */
+        QVariant given = dlg->property("_gb_answer");
+        QFont s = given.isValid() ? given.value<QFont>() : dlg->selectedFont();
+        *family_out = strdup(s.family().toUtf8().constData());
+        *size_out = s.pointSizeF();
+        *bold_out = s.bold();
+        *italic_out = s.italic();
+        got = 1;
+    } else if (cancelled) {
+        *cancelled = 1;
+    }
+    if (dlg) {
+        delete dlg;
+    }
+    return got;
+}
+
+extern "C" int gb_qt_answer_font(const char *family, double size, int bold, int italic,
+                                 char *err, size_t err_size) {
+    QFontDialog *fd = g_dialogs.isEmpty() ? nullptr : qobject_cast<QFontDialog *>(g_dialogs.last());
+    if (!fd) {
+        say(err, err_size, g_dialogs.isEmpty() ? "no dialog is open"
+                                               : "the open dialog is not a font chooser, so a font does not answer it");
+        return 0;
+    }
+    QFont f = fd->currentFont();
+    if (family && *family) {
+        f.setFamily(QString::fromUtf8(family));
+    }
+    if (size > 0) {
+        f.setPointSizeF(size);
+    }
+    if (bold >= 0) {
+        f.setBold(bold);
+    }
+    if (italic >= 0) {
+        f.setItalic(italic);
+    }
+    fd->setCurrentFont(f);
+    fd->setProperty("_gb_answer", QVariant::fromValue(f));
+    fd->accept();
+    return 1;
+}
+
 /* ASK FOR A TEXT (§3 #14): Qt's own input dialog, on the dialog stack so
  * `ui.answer` reaches it, the result code deciding as a chooser's does */
 extern "C" char *gb_qt_ask(void *window, const char *prompt, const char *value,
@@ -9144,6 +9259,15 @@ extern "C" int gb_qt_answer(int value, char *err, size_t err_size) {
     if (g_dialogs.isEmpty()) {
         say(err, err_size, "no dialog is open");
         return 0;
+    }
+    /* A PICKER: true takes what it shows, false cancels */
+    if (qobject_cast<QColorDialog *>(g_dialogs.last()) || qobject_cast<QFontDialog *>(g_dialogs.last())) {
+        if (value) {
+            g_dialogs.last()->accept();
+        } else {
+            g_dialogs.last()->reject();
+        }
+        return 1;
     }
     /* AN ASKED TEXT: true takes what is in its line, false cancels */
     if (QInputDialog *in = qobject_cast<QInputDialog *>(g_dialogs.last())) {
@@ -9232,6 +9356,23 @@ extern "C" int gb_qt_answer_path(const char *path, char *err,
                                  size_t err_size) {
     if (g_dialogs.isEmpty()) {
         say(err, err_size, "no dialog is open");
+        return 0;
+    }
+    /* A COLOUR PICKER is answered with a colour's text, `#rrggbb` */
+    if (QColorDialog *cd = qobject_cast<QColorDialog *>(g_dialogs.last())) {
+        QColor c(QString::fromUtf8(path ? path : ""));
+        if (!c.isValid()) {
+            say(err, err_size, QByteArray("`") + (path ? path : "") +
+                               "` is not a colour -- a colour chooser is answered with #rrggbb");
+            return 0;
+        }
+        cd->setCurrentColor(c);
+        cd->accept();
+        return 1;
+    }
+    if (qobject_cast<QFontDialog *>(g_dialogs.last())) {
+        say(err, err_size, "the open dialog is a font chooser, answered with a font record "
+                           "({ family, size, bold, italic }) rather than a text");
         return 0;
     }
     /* AN ASKED TEXT is answered with the text, put in its line and accepted */
@@ -9397,6 +9538,12 @@ extern "C" int gb_qt_dialog_info(char **kind, char **title, char **text,
         if (filter) {
             *filter = strdup(ch->nameFilters().join(QStringLiteral(";;"))
                                  .toUtf8().constData());
+        }
+        return 1;
+    }
+    if (qobject_cast<QColorDialog *>(d) || qobject_cast<QFontDialog *>(d)) {
+        if (kind) {
+            *kind = strdup(qobject_cast<QColorDialog *>(d) ? "color" : "font");
         }
         return 1;
     }

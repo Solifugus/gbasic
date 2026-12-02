@@ -436,6 +436,19 @@ typedef struct GbUiBackend {
      * the window answers the one showing, "" when none is. */
     int (*notify)(void *window, const char *text, double seconds, char *err,
                   size_t err_size);
+    /* THE PICKERS (§3 #15, #16; the `pickers` group): a colour as "#rrggbb"
+     * and a font as its family, points, bold and italic, from a dialog
+     * starting at the one given; NULL / 0 with *cancelled when cancelled.
+     * `ui.answer` answers either: a colour's text (answer_path), a font
+     * (answer_font), true to take what it shows, false to cancel. */
+    char *(*choose_color)(void *window, const char *start, int *cancelled,
+                          char *err, size_t err_size);
+    int (*choose_font)(void *window, const char *family, double size, int bold,
+                       int italic, char **family_out, double *size_out,
+                       int *bold_out, int *italic_out, int *cancelled,
+                       char *err, size_t err_size);
+    int (*answer_font)(const char *family, double size, int bold, int italic,
+                       char *err, size_t err_size);
     int (*dialog_info)(char **kind, char **title, char **text, char **folder,
                        char **filter);
     char *(*choose)(void *window, int kind, const char *title,
