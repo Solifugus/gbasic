@@ -48,6 +48,7 @@ struct TuiNode {
     int editable;           /* a choice taking typing (§3 #8): its text is `text` */
     int switched;           /* a check drawn as a switch (§3 #13) */
     int collapsible, collapsed;   /* a group that opens and shuts (§3 #10) */
+    int clearable;          /* a field with × at its end (§3 #12) */
     int datekind;           /* a field typed {date} 1, {time} 2, {datetime} 3, else 0 */
     int current_col;        /* a table's or tree's column the cursor is on */
     int pmax, pvalue;       /* a progress: its steps (0: the length unknown) and how far */
@@ -1005,6 +1006,12 @@ static void tui_draw(TuiNode *n) {
         if (n->stepper == 1 && w > 3) {
             w -= 2;   /* ▲▼ at the end, pressed to step */
             tui_put_clipped(x + w, n->y, 2, "\xE2\x96\xB2\xE2\x96\xBC", box);
+        }
+        if (n->clearable && w > 2) {
+            w -= 1;   /* × at the end while it holds text, pressed to empty it */
+            if (n->text && *n->text) {
+                tui_put_clipped(x + w, n->y, 1, "\xC3\x97", box);
+            }
         }
         char *shown = tui_field_shown(n);
         int caret = tui_caret_cells(n);

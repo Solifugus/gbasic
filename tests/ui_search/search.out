@@ -1,0 +1,16 @@
+    q changed: [moon]
+opened: [moon], clearable true, plain's false
+escape:
+    q changed: []
+  q now []
+  empty, Escape again: []
+  plain keeps [x]
+set:
+  plain true: clearable true
+  plain now []
+  plain false: clearable false
+  plain keeps [z]
+bound:
+    q changed: [sun]
+    q changed: []
+  r.q []

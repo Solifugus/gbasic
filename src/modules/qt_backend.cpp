@@ -1240,6 +1240,25 @@ protected:
     }
 };
 
+/* ESCAPE EMPTIES A CLEARABLE FIELD (docs/ui_widgets_1_0.md §3 #12), as the
+ * terminal's does, and only one holding text: an empty one leaves Escape to
+ * the window (a modal one is rejected by it). */
+class GbQtEscapeClears : public QObject {
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject *obj, QEvent *event) override {
+        if (event->type() == QEvent::KeyPress &&
+            static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
+            QLineEdit *e = qobject_cast<QLineEdit *>(obj);
+            if (e && e->isClearButtonEnabled() && !e->text().isEmpty() && !e->isReadOnly()) {
+                e->clear();
+                return true;
+            }
+        }
+        return QObject::eventFilter(obj, event);
+    }
+};
+
 class GbQtWheeler : public QObject {
 public:
     QByteArray handler;
@@ -3333,6 +3352,7 @@ static const UiName ui_property_names[] = {
     {"read_only", "*", "readOnly"},
     {"hint", "*", "placeholderText"},
     {"max_length", "*", "maxLength"},
+    {"clearable", "QLineEdit", "clearButtonEnabled"},
     {"max", "*", "maximum"},
     {"min", "*", "minimum"},
     {"step", "*", "singleStep"},
@@ -3627,6 +3647,25 @@ static int set_converted(QObject *o, const char *word, const QVariant &v,
             return 1;
         }
         return -1;   /* a field, memo or source: the table's `readOnly` */
+    }
+    /* A SEARCH FIELD (§3 #12): Qt's clear button, and Escape emptying it */
+    if (strcmp(word, "clearable") == 0) {
+        QLineEdit *e = qobject_cast<QLineEdit *>(o);
+        if (!e && (qobject_cast<QAbstractSpinBox *>(o) || qobject_cast<QAbstractSlider *>(o))) {
+            say(err, err_size, "`clearable` gives a text field a clear button, and a stepped, slid "
+                               "or dated field is not one");
+            return 0;
+        }
+        if (!e) {
+            say_no_word(err, err_size, o, word, "");
+            return 0;
+        }
+        e->setClearButtonEnabled(v.toBool());
+        if (v.toBool() && !e->property("_gb_escape_clears").toBool()) {
+            e->installEventFilter(new GbQtEscapeClears(e));
+            e->setProperty("_gb_escape_clears", true);
+        }
+        return 1;
     }
     /* A COLLAPSIBLE GROUP (§3 #10): a checkable group box, checked while open;
      * shut, the parts it shows are hidden (and only those, so a part hidden

@@ -87,6 +87,14 @@ static void tuip_group_turn(TuiNode *g, int shut) {
     tuip_fire_copy(g->on_changed);
 }
 
+/* a clearable field emptied by Escape or its × (§3 #12) */
+static void tuip_field_clear(TuiNode *f) {
+    tui_set(&f->text, "");
+    f->caret = 0;
+    f->scroll = 0;
+    tui_field_changed(f);
+}
+
 static void tuip_select(TuiNode *t, long row, int announce) {
     long rows = tuip_rows(t);
     if (row >= rows) {
@@ -1332,6 +1340,12 @@ static int tuip_key(TuiNode *f, const TermEvent *ev) {
     if (tui_is(f, "field") && f->stepper) {
         return tuip_step_key(f, ev);
     }
+    if (tui_is(f, "field") && f->clearable && strcmp(ev->key, "escape") == 0 && !ev->mods &&
+        f->text && *f->text && !f->read_only && f->enabled) {
+        /* Escape empties a clearable field holding text, as its × does */
+        tuip_field_clear(f);
+        return 1;
+    }
     const char *k = ev->key;
     if (tui_is(f, "field") && (f->datekind == 1 || f->datekind == 3) && strcmp(k, "f4") == 0 &&
         f->enabled && !f->read_only) {
@@ -1524,6 +1538,12 @@ static int tuip_mouse(TuiNode *hit, const TermEvent *ev) {
         return 0;
     }
     int x = ev->column - 1, y = ev->row - 1;
+    if (tui_is(hit, "field") && hit->clearable && ev->button == 1 && x == hit->x + hit->w - 1 &&
+        y == hit->y && hit->text && *hit->text && !hit->read_only && hit->enabled) {
+        tui_focus = hit;
+        tuip_field_clear(hit);
+        return 1;
+    }
     for (TuiNode *p = hit; p; p = p->parent) {
         if (tui_is(p, "group") && p->collapsible && y == p->y && p->enabled) {
             /* a press on a collapsible group's title opens or shuts it */
@@ -3306,6 +3326,14 @@ static int tuip_set_bool(TuiNode *n, const char *prop, int value, char *err, siz
     } else if (tui_is(n, "item")) {
         if (strcmp(prop, "checkable") == 0) slot = &n->checkable;
         else if (strcmp(prop, "checked") == 0) slot = &n->checked;
+    } else if (tui_is(n, "field") && strcmp(prop, "clearable") == 0) {
+        if (n->stepper || n->datekind) {
+            return TUI_ERR("`clearable` gives a text field a clear button, and a stepped, slid or dated field "
+                           "is not one");
+        }
+        n->clearable = value != 0;
+        tui_dirty = 1;
+        return 1;
     } else if (tui_is(n, "group") && strcmp(prop, "collapsible") == 0) {
         n->collapsible = value != 0;
         tui_dirty = 1;
@@ -3450,6 +3478,7 @@ static int tuip_get(TuiNode *n, const char *prop, char *kind, double *num, char 
         if (n->is_tree && strcmp(prop, "indent") == 0) TUIP_N(n->indent * 8);
     }
     if (tui_is(n, "group") && strcmp(prop, "collapsed") == 0) TUIP_B(n->collapsed);
+    if (tui_is(n, "field") && !n->stepper && !n->datekind && strcmp(prop, "clearable") == 0) TUIP_B(n->clearable);
     if (tui_is(n, "choice")) {
         if (strcmp(prop, "index") == 0) TUIP_N(n->index);
         if (strcmp(prop, "count") == 0) TUIP_N(n->nitems);

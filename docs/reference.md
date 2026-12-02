@@ -6639,6 +6639,13 @@ window find( title: "Find" )
 end window
 ```
 
+**A search field** *(2026-12-02)*: `field q( label: "Find", clearable: true
+)` has a clear button at its end while it holds text (Qt's own; `×` on the
+terminal), and Escape empties it too — an empty one leaves Escape to the
+window, so a modal one is still rejected by it. Emptying it is a `changed`.
+`clearable` is read and set; on a stepped, slid or dated field, or anything
+but a field, it is refused.
+
 **A group can open and shut** *(2026-12-02)*: `group extra "Advanced"(
 collapsible: true ) ... end group` — `collapsed: true` starts it shut. A
 group that is to be read or turned by the program needs its name, and its
@@ -7327,6 +7334,7 @@ program before it runs; a word a part does not carry is refused naming the part
 | `read_only` | a field, memo, source or table that cannot be edited |
 | `hint`, `max_length`, `secret` | a field's placeholder, length limit, and masked entry |
 | `max` | a `progress`'s steps, a whole number; 0 is work of a length not known. A stepped field's highest number |
+| `clearable` | whether a text field has a clear button (and Escape empties it) |
 | `collapsed` | whether a group declared `collapsible: true` is shut |
 | `multi` | a table choosing **many** rows rather than one: a press or Space toggles a row, `ui.selected` answers a list. Turned off, the first row chosen stays chosen. Not a tree's |
 | `min`, `step` | a stepped field's lowest number, and how far one step moves it |

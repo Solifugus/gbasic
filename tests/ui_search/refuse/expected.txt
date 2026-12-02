@@ -1,0 +1,3 @@
+on_button.bas:4:1: window: on `b`, a `button` has no `clearable`
+on_date.bas:7:1: window: on `d`, `clearable` gives a text field a clear button, and a stepped, slid or dated field is not one
+on_spin.bas:4:1: window: on `n`, `clearable` gives a text field a clear button, and a stepped, slid or dated field is not one
