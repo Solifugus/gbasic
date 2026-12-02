@@ -6639,6 +6639,23 @@ window find( title: "Find" )
 end window
 ```
 
+**A masked field** *(2026-12-02)*: `field ssn( label: "SSN", mask:
+"999-99-9999" )` takes typing only where the mask allows, in Qt's input-mask
+letters: `9` a digit and `0` one permitted, `D`/`d` 1-9, `#` a digit or sign,
+`H`/`h` hex, `B`/`b` binary, `A`/`a` a letter, `N`/`n` a letter or digit,
+`X`/`x` any character (capital required, small permitted); `>` upper case
+and `<` lower case from there, `!` neither; `\` makes the next character a
+literal, and anything else is one; `;_` after the mask is the blank shown in
+an empty place (a space otherwise). It reads as every place filled and
+every literal, the empty places left out — `12--` with two digits typed —
+and `ui.read(win, part, "complete")` says whether every place the mask
+needs is filled. A write puts each character in the next place it fits (a
+literal it meets is consumed, a character fitting nowhere skipped:
+`"12a34"` gives `123-4-`); a key typed goes in the next place from the caret
+that takes it, or nowhere, and says nothing then. `mask` is read and set (`""`
+takes it away); on a stepped, slid or dated field, or anything but a field,
+it is refused.
+
 **A search field** *(2026-12-02)*: `field q( label: "Find", clearable: true
 )` has a clear button at its end while it holds text (Qt's own; `×` on the
 terminal), and Escape empties it too — an empty one leaves Escape to the
@@ -7335,6 +7352,7 @@ program before it runs; a word a part does not carry is refused naming the part
 | `hint`, `max_length`, `secret` | a field's placeholder, length limit, and masked entry |
 | `max` | a `progress`'s steps, a whole number; 0 is work of a length not known. A stepped field's highest number |
 | `clearable` | whether a text field has a clear button (and Escape empties it) |
+| `mask`, `complete` | a field's input mask, in Qt's letters (`"999-99-9999"`), and whether every place it needs is filled (read only) |
 | `collapsed` | whether a group declared `collapsible: true` is shut |
 | `multi` | a table choosing **many** rows rather than one: a press or Space toggles a row, `ui.selected` answers a list. Turned off, the first row chosen stays chosen. Not a tree's |
 | `min`, `step` | a stepped field's lowest number, and how far one step moves it |

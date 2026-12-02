@@ -27,6 +27,10 @@ reader sees.
   a spin box, one with `slider: true` a slider, holding a number (Qt's
   QDoubleSpinBox and QSlider; the terminal's field with ▲▼ and
   `├───●───┤ 42`), bound as a number.
+- **A masked field**: `field f( mask: "999-99-9999" )` in Qt's input-mask
+  letters, `complete` saying every place it needs is filled. A field's
+  `changed` on Qt now follows its text: with a mask, Qt said it for a key it
+  refused.
 - **A search field**: `field q( clearable: true )`, a clear button at its
   end while it holds text, and Escape empties it.
 - **A collapsible group**: `group extra "Extra"( collapsible: true )` (a

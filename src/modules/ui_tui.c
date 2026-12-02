@@ -39,6 +39,7 @@ static int tui_say(char *err, size_t err_size, const char *fmt, ...) {
 #include "ksyntax.h"
 
 typedef struct TuiNode TuiNode;
+struct TuiMask;
 struct TuiNode {
     char word[16];          /* the part word, or "window" for a root */
     char *name, *label, *text, *hint, *tip, *title;
@@ -49,6 +50,8 @@ struct TuiNode {
     int switched;           /* a check drawn as a switch (§3 #13) */
     int collapsible, collapsed;   /* a group that opens and shuts (§3 #10) */
     int clearable;          /* a field with × at its end (§3 #12) */
+    struct TuiMask *mask;   /* a field's input mask (§3 #11); its text is then shown */
+    char *mask_src;
     int datekind;           /* a field typed {date} 1, {time} 2, {datetime} 3, else 0 */
     int current_col;        /* a table's or tree's column the cursor is on */
     int pmax, pvalue;       /* a progress: its steps (0: the length unknown) and how far */
@@ -119,6 +122,10 @@ struct TuiNode {
 /* ---- increment 4 (src/modules/ui_tui_parts.c, included at the end) ------------ */
 
 static int tuip_measure(TuiNode *n, int *w, int *h);
+static void tuim_free(TuiNode *n);
+static char *tuim_text(const TuiNode *n);
+static int tuim_write(TuiNode *n, const char *text);
+static int tuim_type(TuiNode *n, const char *cp);
 static int tuip_arrange(TuiNode *n, int x, int y, int w, int h);
 static int tuip_draw(TuiNode *n);
 static int tuip_focusable(const TuiNode *n);
@@ -330,6 +337,8 @@ static void tui_node_free(TuiNode *n) {
     free(n->cells);
     free(n->marks);
     free(n->checks);
+    tuim_free(n);
+    free(n->mask_src);
     free(n->depths);
     free(n->cell_fn);
     for (int i = 0; i < n->nitems; i++) {
@@ -2218,6 +2227,9 @@ static char *tui_read(void *window, const char *name) {
     if (n->stepper) {
         return tuip_step_read(n);
     }
+    if (n->mask) {
+        return tuim_text(n);
+    }
     return copy_string(n->text ? n->text : "");
 }
 
@@ -2266,6 +2278,9 @@ static int tui_write(void *window, const char *name, const char *text, char *err
                                               : "a datetime, written 2026-12-01 09:30:00", text);
         }
         text = normal;
+    }
+    if (n->mask) {
+        return tuim_write(n, text);
     }
     int differs = strcmp(n->text ? n->text : "", text) != 0;
     tui_set(&n->text, text);
@@ -2484,6 +2499,9 @@ static int tui_invoke(void *window, const char *target, const char *method, char
         tui_focus = n;
         tui_dirty = 1;
         return 1;
+    }
+    if (strcmp(method, "clear") == 0 && tui_is(n, "field") && n->mask) {
+        return tuim_write(n, "");
     }
     if (strcmp(method, "clear") == 0 && tui_is(n, "field")) {
         tui_set(&n->text, "");

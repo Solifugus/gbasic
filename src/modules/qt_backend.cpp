@@ -49,6 +49,7 @@
 #include <QApplication>
 #include <cmath>
 #include <algorithm>
+#include <memory>
 #include <vector>
 #include <QCheckBox>
 #include <QEvent>
@@ -3353,6 +3354,7 @@ static const UiName ui_property_names[] = {
     {"hint", "*", "placeholderText"},
     {"max_length", "*", "maxLength"},
     {"clearable", "QLineEdit", "clearButtonEnabled"},
+    {"mask", "QLineEdit", "inputMask"},
     {"max", "*", "maximum"},
     {"min", "*", "minimum"},
     {"step", "*", "singleStep"},
@@ -3647,6 +3649,17 @@ static int set_converted(QObject *o, const char *word, const QVariant &v,
             return 1;
         }
         return -1;   /* a field, memo or source: the table's `readOnly` */
+    }
+    /* A MASKED FIELD (§3 #11): QLineEdit's own inputMask, by the map; a
+     * stepped, slid or dated field says why it has none */
+    if (strcmp(word, "mask") == 0 && !qobject_cast<QLineEdit *>(o) &&
+        (qobject_cast<QAbstractSpinBox *>(o) || qobject_cast<QAbstractSlider *>(o))) {
+        say(err, err_size, "`mask` shapes a text field's typing, and a stepped, slid or dated field is not one");
+        return 0;
+    }
+    if (strcmp(word, "complete") == 0) {
+        say(err, err_size, "`complete` is read only: it says whether every place a mask needs is filled");
+        return 0;
     }
     /* A SEARCH FIELD (§3 #12): Qt's clear button, and Escape emptying it */
     if (strcmp(word, "clearable") == 0) {
@@ -4264,6 +4277,27 @@ extern "C" int gb_qt_connect(void *window, const char *target,
             cw->setContextMenuPolicy(Qt::CustomContextMenu);
         }
     }
+    /* A LINE EDIT IS CHANGED WHEN ITS TEXT MOVES. With an input mask (§3 #11)
+     * Qt says textChanged for a key it refused and for a separator typed over
+     * its own, the text the same before and after; the terminal says nothing
+     * then, and neither does this. */
+    if (strcmp(word, "changed") == 0) {
+        if (QLineEdit *le = qobject_cast<QLineEdit *>(w)) {
+            QByteArray h(handler);
+            /* kept per handler: two handlers on one field each say it */
+            auto said = std::make_shared<QString>(le->text());
+            QObject::connect(le, &QLineEdit::textChanged, le, [h, said](const QString &now) {
+                if (now == *said) {
+                    return;
+                }
+                *said = now;
+                if (g_invoke) {
+                    invoke_handler(h.constData());
+                }
+            });
+            return 1;
+        }
+    }
     /* AN EDITABLE CHOICE IS CHANGED BY TYPING TOO (§3 #8), which moves no
      * index: its text is what it holds, so `changed` follows the text. */
     if (strcmp(word, "changed") == 0) {
@@ -4875,6 +4909,11 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
                 return yes(t->editTriggers() == QAbstractItemView::NoEditTriggers);
             }
         }
+        if (strcmp(prop, "complete") == 0) {
+            if (QLineEdit *e = qobject_cast<QLineEdit *>(w)) {
+                return yes(e->hasAcceptableInput());
+            }
+        }
         if (strcmp(prop, "collapsed") == 0) {
             if (QGroupBox *box = qobject_cast<QGroupBox *>(w)) {
                 return yes(box->isCheckable() && !box->isChecked());
@@ -4948,7 +4987,8 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
             strcmp(prop, "tab_side") == 0 || strcmp(prop, "toolbar_shows") == 0 ||
             strcmp(prop, "emphasis") == 0 || strcmp(prop, "colors") == 0 ||
             strcmp(prop, "direction") == 0 || strcmp(prop, "fixed_width") == 0 ||
-            strcmp(prop, "multi") == 0 || strcmp(prop, "collapsed") == 0) {
+            strcmp(prop, "multi") == 0 || strcmp(prop, "collapsed") == 0 ||
+            strcmp(prop, "complete") == 0) {
             say_no_word(err, err_size, w, prop, "");
             return 0;
         }

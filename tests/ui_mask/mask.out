@@ -1,0 +1,40 @@
+    free changed (one): [x]
+    free changed (two): [x]
+opened: [--] complete false, mask 999-99-9999, free [x] complete true
+written:
+    ssn changed: [123-45-6789]
+  ssn <- 123456789: [123-45-6789] complete true
+  ssn <- 123-45-6789: [123-45-6789] complete true
+    ssn changed: [12--]
+  ssn <- 12: [12--] complete false
+    ssn changed: [123-4-]
+  ssn <- 12a34: [123-4-] complete false
+    ssn changed: [123-45-6789]
+  ssn <- 1234567890123: [123-45-6789] complete true
+  code <- ab12: [AB-12] complete true
+  code <- ab-1: [AB-1] complete true
+  code <- a: [A-] complete false
+typed:
+    ssn changed: [--]
+    ssn changed: [1--]
+    ssn changed: [12--]
+    ssn changed: [123--]
+    ssn changed: [123-4-]
+  ssn after Home 1 a 2 3 4: [123-4-] complete false
+    ssn changed: [123--]
+  ssn after Backspace: [123--] complete false
+    ssn changed: [123-5-]
+    ssn changed: [123-56-]
+    ssn changed: [123-56-7]
+    ssn changed: [123-56-78]
+    ssn changed: [123-56-789]
+  ssn after - 5 6 7 8 9: [123-56-789] complete false
+mask changed:
+    free changed (one): []
+    free changed (two): []
+  free with 999: [] complete false
+    free changed (one): [anything]
+    free changed (two): [anything]
+  free without: [anything] complete true
+bound:
+  r.ssn [123-56-789], r.code [ZZ-9]

@@ -687,6 +687,277 @@ static int tuip_window_mouse(TuiNode *root, const TermEvent *ev) {
     return 0;
 }
 
+/* ---- masked input (docs/ui_widgets_1_0.md §3 #11) ------------------------------------
+ *
+ * A field declaring `mask:` takes Qt's input-mask language, and reads and
+ * writes as Qt's QLineEdit does with one (measured, scratchpad maskprobe):
+ * the text is every place filled and every literal, the unfilled places left
+ * out (`12--` of `999-99-9999` with two digits); a write puts each character
+ * in the next place it fits, a literal it meets consumed and a character
+ * fitting nowhere skipped; a key typed goes in the next place from the caret
+ * that takes it, or nowhere. The field's shown text is the mask with blanks,
+ * kept in `text` so drawing and the caret are a field's own. */
+
+typedef struct {
+    char cls;       /* 0 a literal; else 9 0 D d # H h B b A a N n X x */
+    char cs;        /* '>' upper, '<' lower, 0 as typed */
+    char lit[5];    /* a literal's codepoint */
+    char val[5];    /* a place's codepoint, "" while empty */
+} TuiMaskSlot;
+
+struct TuiMask {
+    TuiMaskSlot *slots;
+    int n;
+    char blank[5];
+};
+
+static size_t tuim_cp_len(const char *s) {
+    size_t k = 1;
+    while (s[k] && ((unsigned char)s[k] & 0xC0) == 0x80) {
+        k++;
+    }
+    return k;
+}
+
+static int tuim_required(char c) {
+    return c == '9' || c == 'D' || c == 'H' || c == 'B' || c == 'A' || c == 'N' || c == 'X';
+}
+
+static void tuim_free(TuiNode *n) {
+    if (n->mask) {
+        free(n->mask->slots);
+        free(n->mask);
+        n->mask = NULL;
+    }
+}
+
+/* Qt's mask letters; anything else is a literal, `\` makes the next one so */
+static struct TuiMask *tuim_parse(const char *mask) {
+    struct TuiMask *m = calloc(1, sizeof *m);
+    if (!m) {
+        abort();
+    }
+    strcpy(m->blank, " ");
+    const char *semi = NULL;
+    for (const char *p = mask; *p; p += tuim_cp_len(p)) {
+        if (*p == '\\' && p[1]) {
+            p++;
+            continue;
+        }
+        if (*p == ';') {
+            semi = p;
+            break;
+        }
+    }
+    size_t end = semi ? (size_t)(semi - mask) : strlen(mask);
+    if (semi && semi[1]) {
+        size_t k = tuim_cp_len(semi + 1);
+        memcpy(m->blank, semi + 1, k < 4 ? k : 4);
+        m->blank[k < 4 ? k : 4] = 0;
+    }
+    m->slots = calloc(end + 1, sizeof *m->slots);
+    if (!m->slots) {
+        abort();
+    }
+    char cs = 0;
+    for (size_t i = 0; i < end;) {
+        char c = mask[i];
+        if (c == '>' || c == '<') { cs = c; i++; continue; }
+        if (c == '!') { cs = 0; i++; continue; }
+        TuiMaskSlot *s = &m->slots[m->n++];
+        s->cs = cs;
+        if (c == '\\' && i + 1 < end) {
+            i++;
+            size_t k = tuim_cp_len(mask + i);
+            memcpy(s->lit, mask + i, k < 4 ? k : 4);
+            i += k;
+        } else if (strchr("90Dd#HhBbAaNnXx", c)) {
+            s->cls = c;
+            i++;
+        } else {
+            size_t k = tuim_cp_len(mask + i);
+            memcpy(s->lit, mask + i, k < 4 ? k : 4);
+            i += k;
+        }
+    }
+    return m;
+}
+
+/* whether a place takes this codepoint (ASCII classes, as Qt's are) */
+static int tuim_takes(const TuiMaskSlot *s, const char *cp) {
+    unsigned char c = (unsigned char)cp[0];
+    int ascii = c < 0x80 && cp[1] == 0;
+    switch (s->cls) {
+    case '9': case '0': return ascii && isdigit(c);
+    case 'D': case 'd': return ascii && c >= '1' && c <= '9';
+    case '#': return ascii && (isdigit(c) || c == '+' || c == '-');
+    case 'H': case 'h': return ascii && isxdigit(c);
+    case 'B': case 'b': return ascii && (c == '0' || c == '1');
+    case 'A': case 'a': return ascii && isalpha(c);
+    case 'N': case 'n': return ascii && isalnum(c);
+    case 'X': case 'x': return !(ascii && isspace(c));
+    }
+    return 0;
+}
+
+static void tuim_set(TuiMaskSlot *s, const char *cp, size_t k) {
+    memcpy(s->val, cp, k < 4 ? k : 4);
+    s->val[k < 4 ? k : 4] = 0;
+    if (s->cs && k == 1) {
+        s->val[0] = (char)(s->cs == '>' ? toupper((unsigned char)s->val[0])
+                                        : tolower((unsigned char)s->val[0]));
+    }
+}
+
+/* what a program reads: places filled and literals, empty places left out */
+static char *tuim_text(const TuiNode *n) {
+    size_t cap = 1;
+    for (int i = 0; i < n->mask->n; i++) cap += 4;
+    char *out = calloc(cap, 1);
+    if (!out) abort();
+    for (int i = 0; i < n->mask->n; i++) {
+        const TuiMaskSlot *s = &n->mask->slots[i];
+        strcat(out, s->cls ? s->val : s->lit);
+    }
+    return out;
+}
+
+/* the shown text, kept in `text`, the caret a byte offset into it */
+static void tuim_show(TuiNode *n, int caret_slot) {
+    struct TuiMask *m = n->mask;
+    size_t cap = 1 + (size_t)m->n * 4;
+    char *shown = calloc(cap, 1);
+    if (!shown) abort();
+    size_t caret = 0;
+    for (int i = 0; i < m->n; i++) {
+        if (i == caret_slot) caret = strlen(shown);
+        const TuiMaskSlot *s = &m->slots[i];
+        strcat(shown, s->cls ? (*s->val ? s->val : m->blank) : s->lit);
+    }
+    if (caret_slot >= m->n) caret = strlen(shown);
+    free(n->text);
+    n->text = shown;
+    n->caret = caret;
+    tui_dirty = 1;
+}
+
+static int tuim_slot_of(const TuiNode *n) {
+    int at = 0;
+    size_t b = 0;
+    while (at < n->mask->n && b < n->caret) {
+        b += tuim_cp_len(n->text + b);
+        at++;
+    }
+    return at;
+}
+
+/* a write: each character in the next place it fits (Qt's setText) */
+static void tuim_put(TuiNode *n, const char *text) {
+    struct TuiMask *m = n->mask;
+    for (int i = 0; i < m->n; i++) m->slots[i].val[0] = 0;
+    int pos = 0;
+    for (const char *p = text; *p && pos < m->n;) {
+        size_t k = tuim_cp_len(p);
+        if (!m->slots[pos].cls) {
+            if (strncmp(m->slots[pos].lit, p, k) == 0 && m->slots[pos].lit[k] == 0) {
+                pos++;
+                p += k;
+                continue;
+            }
+            while (pos < m->n && !m->slots[pos].cls) pos++;
+            if (pos >= m->n) break;
+        }
+        char cp[5] = {0};
+        memcpy(cp, p, k < 4 ? k : 4);
+        if (tuim_takes(&m->slots[pos], cp)) {
+            tuim_set(&m->slots[pos], p, k);
+            pos++;
+        }
+        p += k;
+    }
+    tuim_show(n, m->n);
+}
+
+/* a key typed at the caret: the next place from it that takes the key */
+static int tuim_type(TuiNode *n, const char *cp) {
+    struct TuiMask *m = n->mask;
+    int at = tuim_slot_of(n);
+    size_t k = strlen(cp);
+    if (at < m->n && !m->slots[at].cls && strcmp(m->slots[at].lit, cp) == 0) {
+        tuim_show(n, at + 1);   /* a separator typed steps over its own */
+        return 0;
+    }
+    while (at < m->n && !m->slots[at].cls) at++;
+    if (at >= m->n || !tuim_takes(&m->slots[at], cp)) {
+        return 0;
+    }
+    tuim_set(&m->slots[at], cp, k);
+    tuim_show(n, at + 1);
+    return 1;
+}
+
+static int tuim_erase(TuiNode *n, int backwards) {
+    struct TuiMask *m = n->mask;
+    int at = tuim_slot_of(n);
+    if (backwards) {
+        if (at == 0) return 0;
+        at--;
+        while (at > 0 && !m->slots[at].cls) at--;
+        if (!m->slots[at].cls) { tuim_show(n, at); return 0; }
+    } else if (at >= m->n || !m->slots[at].cls) {
+        return 0;
+    }
+    int had = m->slots[at].val[0] != 0;
+    m->slots[at].val[0] = 0;
+    tuim_show(n, at);
+    return had;
+}
+
+static int tuim_complete(const TuiNode *n) {
+    for (int i = 0; i < n->mask->n; i++) {
+        const TuiMaskSlot *s = &n->mask->slots[i];
+        if (s->cls && tuim_required(s->cls) && !s->val[0]) return 0;
+    }
+    return 1;
+}
+
+/* a program's write: changed when the text a program reads moved */
+static int tuim_write(TuiNode *n, const char *text) {
+    char *before = tuim_text(n);
+    tuim_put(n, text);
+    char *after = tuim_text(n);
+    int moved = strcmp(before, after) != 0;
+    free(before);
+    free(after);
+    if (moved) {
+        tui_field_changed(n);
+    }
+    return 1;
+}
+
+/* a key on a masked field that may change it; moves are the field's own */
+static int tuim_key(TuiNode *f, const TermEvent *ev) {
+    const char *k = ev->key;
+    char *before = tuim_text(f);
+    int used = 1;
+    if (strcmp(k, "backspace") == 0 || strcmp(k, "delete") == 0) {
+        tuim_erase(f, strcmp(k, "backspace") == 0);
+    } else if (strcmp(k, "u") == 0 && (ev->mods & TERM_MOD_CTRL)) {
+        tuim_put(f, "");
+    } else if (ev->text[0] && !(ev->mods & (TERM_MOD_CTRL | TERM_MOD_ALT))) {
+        tuim_type(f, ev->text);
+    } else {
+        used = 0;
+    }
+    char *after = tuim_text(f);
+    if (strcmp(before, after) != 0) {
+        tui_field_changed(f);
+    }
+    free(before);
+    free(after);
+    return used;
+}
+
 /* ---- tables and trees: layout and drawing ------------------------------------------ */
 
 /* Column widths from the headings and the rows shown; for an asking table
@@ -1339,6 +1610,9 @@ static int tuip_key(TuiNode *f, const TermEvent *ev) {
     }
     if (tui_is(f, "field") && f->stepper) {
         return tuip_step_key(f, ev);
+    }
+    if (tui_is(f, "field") && f->mask && !f->read_only && f->enabled && tuim_key(f, ev)) {
+        return 1;
     }
     if (tui_is(f, "field") && f->clearable && strcmp(ev->key, "escape") == 0 && !ev->mods &&
         f->text && *f->text && !f->read_only && f->enabled) {
@@ -3212,6 +3486,38 @@ static int tuip_set_text(TuiNode *n, const char *prop, const char *value, char *
     if (tui_is(n, "progress") && strcmp(prop, "max") == 0) {
         return TUI_ERR("`max` is a whole number of steps, 0 or more (0: the length is unknown)");
     }
+    if (tui_is(n, "field") && strcmp(prop, "mask") == 0) {
+        /* an input mask (§3 #11), Qt's language; "" takes it away. The text
+           it held is put back through it, as Qt's setInputMask does. */
+        if (n->stepper || n->datekind) {
+            return TUI_ERR("`mask` shapes a text field's typing, and a stepped, slid or dated field is not one");
+        }
+        char *had = n->mask ? tuim_text(n) : copy_string(n->text ? n->text : "");
+        tuim_free(n);
+        free(n->mask_src);
+        n->mask_src = NULL;
+        int moved = 0;
+        if (*value) {
+            n->mask = tuim_parse(value);
+            n->mask_src = copy_string(value);
+            tuim_put(n, had);
+            char *now = tuim_text(n);
+            moved = strcmp(now, had) != 0;   /* what it held, refused by the mask */
+            free(now);
+        } else {
+            tui_set(&n->text, had);
+            n->caret = strlen(had);
+        }
+        free(had);
+        tui_dirty = 1;
+        if (moved) {
+            tui_field_changed(n);
+        }
+        return 1;
+    }
+    if (tui_is(n, "field") && n->mask && strcmp(prop, "text") == 0) {
+        return tuim_write(n, value);
+    }
     if (strcmp(prop, "radios") == 0) {
         if (!tui_is(n, "choice") || !n->radios) {
             return TUI_ERR("`radios` belongs to a choice drawn as radios");
@@ -3326,6 +3632,8 @@ static int tuip_set_bool(TuiNode *n, const char *prop, int value, char *err, siz
     } else if (tui_is(n, "item")) {
         if (strcmp(prop, "checkable") == 0) slot = &n->checkable;
         else if (strcmp(prop, "checked") == 0) slot = &n->checked;
+    } else if (tui_is(n, "field") && strcmp(prop, "complete") == 0) {
+        return TUI_ERR("`complete` is read only: it says whether every place a mask needs is filled");
     } else if (tui_is(n, "field") && strcmp(prop, "clearable") == 0) {
         if (n->stepper || n->datekind) {
             return TUI_ERR("`clearable` gives a text field a clear button, and a stepped, slid or dated field "
@@ -3479,6 +3787,8 @@ static int tuip_get(TuiNode *n, const char *prop, char *kind, double *num, char 
     }
     if (tui_is(n, "group") && strcmp(prop, "collapsed") == 0) TUIP_B(n->collapsed);
     if (tui_is(n, "field") && !n->stepper && !n->datekind && strcmp(prop, "clearable") == 0) TUIP_B(n->clearable);
+    if (tui_is(n, "field") && !n->stepper && !n->datekind && strcmp(prop, "mask") == 0) TUIP_T(n->mask_src ? n->mask_src : "");
+    if (tui_is(n, "field") && !n->stepper && !n->datekind && strcmp(prop, "complete") == 0) TUIP_B(n->mask ? tuim_complete(n) : 1);
     if (tui_is(n, "choice")) {
         if (strcmp(prop, "index") == 0) TUIP_N(n->index);
         if (strcmp(prop, "count") == 0) TUIP_N(n->nitems);

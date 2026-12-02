@@ -1,0 +1,3 @@
+on_button.bas:4:1: window: on `b`, a `button` has no `mask`
+on_spin.bas:4:1: window: on `n`, `mask` shapes a text field's typing, and a stepped, slid or dated field is not one
+set_complete.bas:5:1: ui.set: `complete` is read only: it says whether every place a mask needs is filled

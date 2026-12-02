@@ -1,0 +1,5 @@
+ Mask
+SSN  123-4 -
+Code AB-1___
+
+cursor 17,2

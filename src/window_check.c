@@ -211,7 +211,7 @@ static const char *ui_property_words[] = {
     "width", "height", "min_width", "max_width", "min_height", "max_height",
     "tip", "headings", "striped", "sortable", "indent", "expanders",
     "tab_side", "movable", "closable", "toolbar_shows", "floating", "colors",
-    "emphasis", "default", "direction", "focused", "fixed_width", "shown_text", "multi", "collapsed", "clearable", NULL};
+    "emphasis", "default", "direction", "focused", "fixed_width", "shown_text", "multi", "collapsed", "clearable", "mask", "complete", NULL};
 static const char *ui_method_words[] = {
     "press", "focus", "undo", "redo", "hide", "raise", "close", "select_all",
     "fit_columns", "clear", NULL};

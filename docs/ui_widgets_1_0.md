@@ -14,7 +14,9 @@ checklist: check cells, typed cells, a program's put, a table's `changed`
 2026-12-02 (tests/run_ui_switch.sh; the terminal draws `[ ON]`/`[OFF]`); #10
 the collapsible group the same day (tests/run_ui_collapse.sh; its head
 `group extra "Extra"( collapsible: true )`); #12 the search field the same day
-(tests/run_ui_search.sh; Escape empties one holding text on both).** What the `ui` vocabulary lacks against what
+(tests/run_ui_search.sh; Escape empties one holding text on both); #11 the
+masked field the same day (tests/run_ui_mask.sh; the terminal reads Qt's mask
+language as a probe of Qt 6 measured it).** What the `ui` vocabulary lacks against what
 a GUI toolkit is expected to give, and how each is to be spelled and drawn.
 
 ## 1. What was asked
