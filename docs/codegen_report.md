@@ -81,6 +81,10 @@ last:
   it runs once. Measured alongside, since the gate's second lane exists to
   compile everything.
 
+**Ruled (Matthew, 2026-12-01):** the last step before 1.0 does the compiler
+fixes above first, then full ahead-of-time compiling; the widgets and the
+compatibility sweep still come before both.
+
 ## 4. Reproducing it
 
     ./tools/bench_codegen.sh            # REPS=5 for steadier numbers
