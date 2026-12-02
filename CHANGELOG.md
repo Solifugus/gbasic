@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A `markdown` part takes `write`, and its `text` is what was written**
+  (scifi-writer's findings): `win.write` was refused as "has no `text`
+  option", and `text` read back Qt's re-serialisation (`* * *` as `- - -`,
+  blank lines dropped).
 - **A part written with a name and no parentheses is named at its line**:
   `memo draft` in a window is read as a container, and the error used to land
   lines later on whatever came next; it now says `a memo is a part, written

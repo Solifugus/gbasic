@@ -134,7 +134,7 @@ fi
 printf 'TIER [C] blocks, folds and the block event\n'
 mkdir -p "$work/blocks"
 blocks_ran=0
-run_fixture blocks_test 55 "$work/blocks" && blocks_ran=1
+run_fixture blocks_test 63 "$work/blocks" && blocks_ran=1
 
 # THE HARD REQUIREMENT, which gBASIC cannot see: the undo stack, the modified
 # flag, the revision, the caret, copying across a block, a click below a gap,

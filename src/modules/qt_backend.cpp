@@ -3586,9 +3586,32 @@ static int combo_put(QComboBox *box, const QString &text) {
     return 1;
 }
 
+/* A `markdown` PART'S TEXT IS WHAT WAS WRITTEN. Qt's own `markdown`
+ * property answers its re-serialisation of the document (scifi-writer's
+ * findings, 2026-11-28: `* * *` came back `- - -`, a blank line after it
+ * dropped, two newlines added), so the text given is kept beside it and
+ * answered; ui.write, ui.set and the declaration's `text:` all come here. */
+static void markdown_put(QTextBrowser *tb, const QString &text) {
+    tb->setProperty("_gb_markdown", text);
+    tb->setMarkdown(text);
+}
+
+static QString markdown_held(QTextBrowser *tb) {
+    QVariant held = tb->property("_gb_markdown");
+    return held.isValid() ? held.toString() : tb->toMarkdown();
+}
+
 static int set_converted(QObject *o, const char *word, const QVariant &v,
                          char *err, size_t err_size) {
     QWidget *w = qobject_cast<QWidget *>(o);
+    if (QTextBrowser *tb = qobject_cast<QTextBrowser *>(o); tb && strcmp(word, "text") == 0) {
+        if (v.typeId() != QMetaType::QString) {
+            say(err, err_size, "a `markdown` part's `text` is text");
+            return 0;
+        }
+        markdown_put(tb, v.toString());
+        return 1;
+    }
     QDoubleSpinBox *sb = qobject_cast<QDoubleSpinBox *>(o);
     GbQtSlider *sl = dynamic_cast<GbQtSlider *>(o);
     if ((sb || sl) && (strcmp(word, "min") == 0 || strcmp(word, "max") == 0 ||
@@ -4521,6 +4544,8 @@ extern "C" char *gb_qt_read(void *window, const char *name) {
          * `memo` had, one widget along. The INDEX is reachable through the
          * by-name route as `currentIndex`. */
         v = w->property("currentText");
+    } else if (QTextBrowser *tb = qobject_cast<QTextBrowser *>(w)) {
+        v = markdown_held(tb);   /* a `markdown` part: what was written */
     } else if (qobject_cast<QPlainTextEdit *>(w)) {
         /* A QPlainTextEdit HAS NO `text` PROPERTY -- it is `plainText` -- and
          * the fallthrough below would have answered an INVALID QVariant,
@@ -4556,6 +4581,12 @@ extern "C" int gb_qt_write(void *window, const char *name, const char *text,
     }
     if (QDateTimeEdit *de = qobject_cast<QDateTimeEdit *>(w)) {
         return date_text_set(de, name, text, err, err_size);
+    }
+    if (QTextBrowser *tb = qobject_cast<QTextBrowser *>(w)) {
+        /* `write`, the verb every other text part takes: it was refused as
+           "has no `text` option", the option `set` takes */
+        markdown_put(tb, QString::fromUtf8(text));
+        return 1;
     }
     if (qobject_cast<QDoubleSpinBox *>(w) || dynamic_cast<GbQtSlider *>(w)) {
         /* a number, held within min and max (a slider's on its places);
@@ -4935,6 +4966,11 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
             *text = strdup(t.toUtf8().constData());
             return *text ? 1 : 0;
         };
+        if (strcmp(prop, "text") == 0) {
+            if (QTextBrowser *tb = qobject_cast<QTextBrowser *>(w)) {
+                return says(markdown_held(tb));
+            }
+        }
         /* WHERE A PART IS, from the window's own corner, on every backend
            (the terminal's reading): Qt's own `x` is from its parent, a box a
            program cannot name, so two backends answered two different

@@ -196,6 +196,16 @@ program main(args)
     check("each link pressed is reported, with its target", g.links, ["notes.md", "https://example.com/feed"])
     check("and none is followed: the part still shows the same prose", ui.read(nb, "preview", "shown_text"), shown)
     check("outside a handler there is no link", is_unknown(ui.link()), true)
+    ' its text is what was written (scifi-writer's findings): Qt's own
+    ' markdown property answered `- - -` for `* * *` and dropped a blank line;
+    ' and `write`, refused as "has no `text` option", takes it as `set` does
+    src = "# One\n\n* * *\n\nafter the rule\n"
+    ui.write(nb, "preview", src)
+    check("write puts markdown in, and ui.read answers it as written", ui.read(nb, "preview"), src)
+    check("and so does its text", ui.read(nb, "preview", "text"), src)
+    check("written, it is rendered", contains(ui.read(nb, "preview", "shown_text"), "after the rule") and not contains(ui.read(nb, "preview", "shown_text"), "* * *"), true)
+    ui.set(nb, "preview", "text", "a\n\n\n\nb")
+    check("set keeps every blank line it was given", ui.read(nb, "preview", "text"), "a\n\n\n\nb")
 
     print ""
     print "-- refused by name"
