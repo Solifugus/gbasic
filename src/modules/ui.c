@@ -9412,6 +9412,51 @@ static Value qt_eval_call(AstExpr *expr) {
         return ok == 2 ? value_number(at) : value_unknown();
     }
 
+    /* TEXT ADDED TO THE END of a `memo` or `source`, the view kept
+     * (scifi-writer, 2026-12-01: a draft streamed in by writing the whole
+     * text again, and every write put the view back at the top). A view
+     * showing the end follows it; one a person scrolled away stays. The value
+     * is rendered as `print` renders it, as `ui.write` does. */
+    if (CALL_IS(expr, append)) {
+        if (argc != 3) {
+            qt_raise("ui.append expects a window, a memo's or source's name and the text to add");
+            return value_null();
+        }
+        Value win = eval_expr(expr->as.call.args.items[0]);
+        Value which = eval_expr(expr->as.call.args.items[1]);
+        Value more = eval_expr(expr->as.call.args.items[2]);
+        if (error_action_pending()) {
+            value_free(win); value_free(which); value_free(more);
+            return value_null();
+        }
+        const char *wname = qt_window_record(&win, "append") ? qt_record_text(&win, "name") : NULL;
+        void *root = wname ? qt_window_find(wname) : NULL;
+        if (!root || which.kind != VALUE_STRING) {
+            if (!error_action_pending()) {
+                qt_raise(root ? "ui.append expects the part's name as text"
+                              : "ui.append: that window is not open");
+            }
+            value_free(win); value_free(which); value_free(more);
+            return value_null();
+        }
+        Value text = builtin_string_value(more);
+        err[0] = '\0';
+        int ok = !error_action_pending() &&
+                 ui->append_text(root, which.as.string,
+                                 text.kind == VALUE_STRING ? text.as.string : "", err, sizeof(err));
+        value_free(text);
+        value_free(win); value_free(which);
+        if (!ok) {
+            if (!error_action_pending()) {
+                snprintf(message, sizeof(message), "ui.append: %s",
+                         err[0] ? err : "that part could not be added to");
+                qt_raise(message);
+            }
+            return value_null();
+        }
+        return value_bool(1);
+    }
+
     /* TURN THE WHEEL, for a program driving itself -- and it answers whether
      * anything CLAIMED the event, which is the only thing that makes
      * `ui.swallow` observable: a QPlainTextEdit has no scroll position a

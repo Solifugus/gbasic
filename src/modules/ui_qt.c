@@ -84,6 +84,7 @@ static const GbUiBackend ui_qt_backend = {
     .block_press        = gb_qt_block_press,
     .scrolled           = gb_qt_scrolled,
     .scroll_to          = gb_qt_scroll_to,
+    .append_text        = gb_qt_append_text,
     .table              = gb_qt_table,
     .choice_clear       = gb_qt_choice_clear,
     .choice_add         = gb_qt_choice_add,

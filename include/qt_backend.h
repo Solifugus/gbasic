@@ -618,6 +618,8 @@ int gb_qt_block_press(void *window, const char *name, const char *id,
 
 int gb_qt_scrolled(void *window, const char *name, double *at, char *err,
                    size_t err_size);
+int gb_qt_append_text(void *window, const char *name, const char *text,
+                      char *err, size_t err_size);
 int gb_qt_scroll_to(void *window, const char *name, double at, char *err,
                     size_t err_size);
 

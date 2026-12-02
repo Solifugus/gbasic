@@ -5626,6 +5626,40 @@ extern "C" int gb_qt_scroll_to(void *window, const char *name, double at,
     return 1;
 }
 
+/* TEXT ADDED TO THE END, the view kept: at the end it follows, scrolled away
+ * it stays (ui_backend.h's append_text). The insert is the document's own,
+ * through a cursor of its own, so the caret and selection are left where the
+ * person put them and the step is one undo. */
+extern "C" int gb_qt_append_text(void *window, const char *name, const char *text,
+                                 char *err, size_t err_size) {
+    GbQtNode *root = (GbQtNode *)window;
+    QString key = QString::fromUtf8(name ? name : "");
+    QObject *o = root ? root->parts.value(key, nullptr) : nullptr;
+    if (!o) {
+        say(err, err_size, QByteArray("this window has no `") + (name ? name : "") + "`");
+        return 0;
+    }
+    QPlainTextEdit *e = qobject_cast<QPlainTextEdit *>(o);
+    if (!e) {
+        say(err, err_size, a_word(o) + " has no `append` -- write its whole text");
+        return 0;
+    }
+    QScrollBar *b = e->verticalScrollBar();
+    const bool following = b->value() >= b->maximum();
+    const int was = b->value();
+    QTextCursor c(e->document());
+    c.movePosition(QTextCursor::End);
+    c.insertText(QString::fromUtf8(text ? text : ""));
+    /* RE-ENTRY: `changed` ran inside the insert, and its handler may have
+     * rebuilt this window's children, so the editor is found again by name */
+    e = qobject_cast<QPlainTextEdit *>(root->parts.value(key, nullptr));
+    if (e) {
+        b = e->verticalScrollBar();
+        b->setValue(following ? b->maximum() : was);
+    }
+    return 1;
+}
+
 /* `notches` IS FRACTIONAL, because a trackpad is real: Qt's convention is 120
  * units to a notch and a high-resolution device sends less, which is exactly
  * the case the filter's round-away-from-zero exists for -- and with a whole

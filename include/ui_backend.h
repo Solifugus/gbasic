@@ -308,6 +308,12 @@ typedef struct GbUiBackend {
                     size_t err_size);
     int (*scroll_to)(void *window, const char *name, double at, char *err,
                      size_t err_size);
+    /* TEXT ADDED TO THE END of a `memo` or `source` (scifi-writer, 2026-12-01:
+     * a draft streaming in), keeping the view: one that showed the end
+     * follows it, one a person scrolled away stays put. One undo step, and
+     * `changed` as any edit. A part with no such text is refused. */
+    int (*append_text)(void *window, const char *name, const char *text,
+                       char *err, size_t err_size);
     void *(*table)(void *parent, const char *name, const char *const *headers,
                    int columns, char *err, size_t err_size);
     int (*choice_clear)(void *window, const char *name, char *err,

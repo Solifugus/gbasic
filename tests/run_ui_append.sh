@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Text added to the end of a memo or source, the view kept (scifi-writer's
+# findings, 2026-12-01: a draft streamed in by writing the whole text again,
+# and every write put the view back at the top). `win.append(part, text)`
+# (`ui.append`): a view showing the end follows it, one a person scrolled away
+# stays where it was; one `changed` and one edit (ui.edits) each; one undo
+# step. Qt inserts through a QTextCursor of its own and sets the scrollbar
+# after; the terminal splices at the end and moves its first row.
+#
+# Tiers:
+#   [C] same      tests/ui_append/append.bas against append.out on every
+#                 backend: following and staying, measured against where the
+#                 end is (a position past it is held at it), the text, undo,
+#                 refusals
+#   [C] valgrind  the fixture
+. "$(dirname "$0")/portable.sh"
+. "$(dirname "$0")/premise.sh"
+set -uo pipefail
+cd "$(dirname "$0")/.."
+source tests/build_has.sh
+source tests/ui_backend.sh
+ui_each_backend "$0" "$@"
+source tests/valgrind_tier.sh
+make >/dev/null
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+status=0
+pass() { printf '  ok   %s\n' "$1"; }
+fail() { printf '  FAIL %s\n' "$1"; status=1; }
+dir=tests/ui_append
+
+if [ -z "$(ui_backends)" ]; then
+    printf 'SKIP (this build has no GUI backend -- NOT measured)\n'
+    exit 0
+fi
+printf 'TIER [C] same: one program, every backend, one answer\n'
+QT_QPA_PLATFORM=offscreen GBASIC_TUI_SCREEN=80x30 GBASIC_PATH=stdlib timeout -k 5 60 \
+    ./gbasic $dir/append.bas >"$work/a.out" 2>"$work/a.err"
+if diff -u $dir/append.out "$work/a.out" >"$work/a.diff"; then
+    pass "append.out on $(ui_backend_now): followed, stayed, the text, one changed and one edit, undone, refused"
+else
+    fail "append.out on $(ui_backend_now): $(head -16 "$work/a.diff") $(head -3 "$work/a.err")"
+fi
+
+printf 'TIER [C] valgrind\n'
+if ui_tier_once && vg_available; then
+    if [ "$(ui_backend_now)" = qt ]; then
+        QT_ENABLE_REGEXP_JIT=0 QT_QPA_PLATFORM=offscreen GBASIC_PATH=stdlib \
+            vg_run_access_only ./gbasic $dir/append.bas >"$work/vg.out" 2>"$work/vg.err"
+    else
+        GBASIC_TUI_SCREEN=80x30 GBASIC_PATH=stdlib vg_run ./gbasic $dir/append.bas >"$work/vg.out" 2>"$work/vg.err"
+    fi
+    rc=$?
+    if [ "$rc" = "$VG_EXIT" ]; then
+        fail "valgrind: $(grep -E 'definitely|Invalid' "$work/vg.err" | head -5)"
+    elif diff -q $dir/append.out "$work/vg.out" >/dev/null; then
+        pass "valgrind: no definite leak, no invalid access, the same answers"
+    else
+        fail "valgrind: the answers differ under valgrind"
+    fi
+else
+    printf '  SKIP (valgrind absent, or measured in the backend'"'"'s own pass)\n'
+fi
+
+exit $status

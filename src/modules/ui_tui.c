@@ -4207,6 +4207,7 @@ static const GbUiBackend ui_tui_backend = {
     .block_press        = tui_block_press,
     .scrolled           = tui_scrolled,
     .scroll_to          = tui_scroll_to,
+    .append_text        = tui_append_text,
     .table              = tui_table,
     .choice_clear       = tui_choice_clear,
     .choice_add         = tui_choice_add,

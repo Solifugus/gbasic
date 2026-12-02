@@ -2953,6 +2953,19 @@ static int tui_scrolled(void *window, const char *name, double *at, char *err, s
     return 1;
 }
 
+static int tui_append_text(void *window, const char *name, const char *text, char *err,
+                           size_t err_size) {
+    TuiNode *n = tui_named(window, name, err, err_size);
+    if (!n) {
+        return 0;
+    }
+    if (!tuie_is(n)) {
+        return TUI_ERR("a `%s` has no `append` -- write its whole text", n->word);
+    }
+    tuie_append(n, text ? text : "");
+    return 1;
+}
+
 static int tui_scroll_to(void *window, const char *name, double at, char *err, size_t err_size) {
     TuiNode *n = tui_named(window, name, err, err_size);
     if (!n) {

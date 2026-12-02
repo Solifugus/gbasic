@@ -550,6 +550,31 @@ static void tuie_set_text(TuiNode *n, const char *text) {
     tui_field_changed(n);
 }
 
+/* Text added to the end (ui.append), the view kept: one that showed the last
+ * row follows the end, one scrolled away stays. One undo step; the caret and
+ * selection move only as the text before them does (they do not). */
+static void tuie_append(TuiNode *n, const char *ins) {
+    TuiEdit *e = n->ed;
+    int following = 1, nr = 0;
+    if (e->th > 0) {
+        free(tuie_rows(n, e->tw, &nr));
+        following = e->top + e->th >= nr;
+    }
+    tuie_stack_push(&e->undo, &e->nundo, &e->capundo, n);
+    for (int i = 0; i < e->nredo; i++) {
+        free(e->redo[i].text);
+    }
+    e->nredo = 0;
+    e->typing = 0;
+    size_t end = strlen(tuie_text(n));
+    tuie_splice(n, end, end, ins, strlen(ins));
+    if (following && e->th > 0) {
+        free(tuie_rows(n, e->tw, &nr));
+        e->top = nr - e->th > 0 ? nr - e->th : 0;
+    }
+    tui_field_changed(n);
+}
+
 /* ---- building, measuring, properties ------------------------------------------------ */
 
 static void tuie_part(TuiNode *p, const char *word, TuiNode *n) {

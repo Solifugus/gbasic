@@ -1,0 +1,18 @@
+following:
+  m: moved down true, at the new end true
+  s: moved down true, at the new end true
+  m changed 1 time(s)
+  m's edits: 1, the text added at line 101 column 1, 50 lines
+staying:
+  m: still at 7
+  s: still at 7
+the text:
+  200 lines, the last line 200
+  rendered as print: true
+  the last line now 42
+undone:
+  the last line now line 200
+  150 lines
+refused:
+  f: refused: ui.append: a `field` has no `append` -- write its whole text
+  nonesuch: refused: ui.append: this window has no `nonesuch`
