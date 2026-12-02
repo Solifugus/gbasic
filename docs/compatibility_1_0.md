@@ -107,26 +107,37 @@ sweep's own record is a list in this file, item by item.
 
 **Bugs, to fix:**
 
-- `ui.select(win, tree, unknown)` raises "that tree has no such row" where
-  the reference says `unknown` chooses nothing (measured).
-- A `window` declared inside a `library` passes `--check` and cannot be
-  reached at run time; either refuse it at check time or make it reachable
-  as `lib.win`.
+- ~~`ui.select(win, tree, unknown)` raises "that tree has no such row" where
+  the reference says `unknown` chooses nothing.~~ Fixed 2026-12-02
+  (eec3f82a).
+- ~~A `window` declared inside a `library` passes `--check` and cannot be
+  reached at run time.~~ Refused 2026-12-02, at load and by `--check`, as a
+  `server` already was (4586d6b5). Refusing keeps the form free: making a
+  library's window reachable (`lib.win`) can come later without breaking a
+  1.0 program.
 
-**Documentation that is wrong or missing:**
+**Documentation that is wrong or missing** (all done 2026-12-02):
 
-- docs/ai/COOKBOOK.md: `llm.ask(m, prompt)` returning `{ok, text,
-  message}` is wrong; it is `llm.ask(m, system, prompt)` answering text.
-- docs/ai/UNLEARN.md: "length counts bytes" is wrong (codepoints).
-- `gbasic --doc find`: "`-1` / `nothing`" contradicts RULES.md #12.
-- The Process section's stale "no per-call environment override".
-- `--doc` has no entries for `copy`, `floor`, `zip`, `sha256`'s raw bytes,
-  `insert`'s answer, and no `--doc reserved`.
-- `ui.dialog()` already says whether a dialog is open (the finding asked
-  for it); `ui.capture` already saves a window's image (another asked for
-  `win.grab`); `wait until` in a self-test deserves a cookbook recipe.
-- A raise inside a `ui` handler is reported and the program goes on, where
-  a raise in a `watch` body stops it: say so in the reference.
+- ~~docs/ai/COOKBOOK.md's `llm.ask`~~, ~~UNLEARN's "length counts bytes"~~,
+  ~~`--doc find`'s `-1`~~ (2c84d9ff).
+- ~~The Process section's stale "no per-call environment override"~~: already
+  gone from the reference when looked for.
+- ~~`--doc` entries for `copy`, `floor`, `zip`, `insert`, and `--doc
+  reserved`~~ (72fbea65): every builtin now has an entry (eighteen had none it
+  could find; run_self_doc's UNDOCUMENTED list is empty), a reserved word is
+  answered as one (`--doc for` had suggested `bor`), and `--doc reserved`
+  prints the list. `zip.members` and `insert` already had entries.
+- `ui.dialog()` and `ui.capture` already did what two findings asked for.
+- ~~`wait until` in a self-test deserves a recipe~~: ui cookbook recipe 27,
+  a window that tests itself (f8789b6c). Writing it found a diagnostic
+  nineteen lines from its cause (`memo draft` with no parentheses), now named
+  at its line with a fix.
+- ~~A raise inside a `ui` handler~~: documented (0668aba8) and held by
+  run_ui_lifecycle's raise tier. Measured: printed, that handler ended, the
+  window still answering, **and the exit status not recording it** (exit 0),
+  where a raise in a `watch` body ends the program (exit 1). Whether a
+  program whose handler raised should exit nonzero is a question for the
+  sweep (below).
 
 **Asks to weigh (features):**
 
@@ -142,6 +153,11 @@ sweep's own record is a list in this file, item by item.
 - `gpdf` book layout (`gpdf.flow`), hyphenation; YAML frontmatter.
 - The `markdown` part: `win.write` refused where `win.set(..., "text")`
   works, and `text` read back is Qt's re-serialisation, not what was written.
+- (Found doing the sweep, 2026-12-02.) A program whose `ui` handler raised
+  exits 0 when it ends normally. A test runner reading only the exit status
+  passes a program that printed a runtime error. Options: keep; or remember
+  that a handler raised and exit 1 at the end, the error having been shown
+  where it happened. Changing it after 1.0 would be a break.
 
 **Already built from it:** the checklist (2026-12-01, 33ad3de7), the memo
 append (703fcb7f), the progress bar (13f5aee6).
