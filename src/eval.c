@@ -52802,6 +52802,14 @@ static Value window_literal_value(AstExpr *expr) {
                    server_literal_value(expr->as.record.items[0].value));
         return r;
     }
+    /* A NEGATIVE NUMBER is written `-5`, which the grammar holds as a minus
+     * over the literal 5: as much a literal as 5 is, and it reached the part
+     * as nothing, refused as "must be text, a number, ..." -- the wrong cause
+     * (found by `progress p( max: -5 )`, 2026-12-01). */
+    if (expr->kind == AST_EXPR_UNARY && op_code(expr->as.unary.op) == OP_SUB &&
+        expr->as.unary.expr->kind == AST_EXPR_NUMBER) {
+        return negate(expr, server_literal_value(expr->as.unary.expr));
+    }
     return server_literal_value(expr);
 }
 

@@ -607,6 +607,13 @@ static int tuip_measure(TuiNode *n, int *w, int *h) {
         *h = (n->headings ? 1 : 0) + (int)(rows < 3 ? 3 : (rows > 8 ? 8 : rows));
         return 1;
     }
+    if (tui_is(n, "progress")) {
+        /* `[` twenty cells `] 100%` */
+        *w = 27 + (n->label && *n->label && n->parent && !tui_is(n->parent, "form")
+                   ? tui_text_cells(n->label) + 1 : 0);
+        *h = 1;
+        return 1;
+    }
     if (tui_is(n, "calendar")) {
         *w = 22 + (n->label && *n->label && n->parent && !tui_is(n->parent, "form")
                    ? tui_text_cells(n->label) + 1 : 0);
@@ -976,6 +983,10 @@ static int tuip_draw(TuiNode *n) {
     }
     if (tuip_is_grid(n)) {
         tuip_draw_grid(n);
+        return 1;
+    }
+    if (tui_is(n, "progress")) {
+        tuip_progress_draw(n);
         return 1;
     }
     if (tui_is(n, "calendar")) {
@@ -1714,6 +1725,77 @@ static void tuip_place_in_grid(TuiNode *row, TuiNode *n) {
 }
 
 /* the leaves this file adds: `choice`, and a status bar's `text`/`stretch` */
+/* ---- progress (docs/ui_widgets_1_0.md §3 #6) ---------------------------------- */
+
+/* how far, as gBASIC writes a number; nothing while the length is unknown */
+static char *tuip_progress_read(const TuiNode *n) {
+    char t[16] = "";
+    if (n->pmax > 0) {
+        snprintf(t, sizeof t, "%d", n->pvalue);
+    }
+    return copy_string(t);
+}
+
+/* a number of steps done: a fraction dropped towards zero, and below 0 or
+   past `max` the bar's end, as a count that overshoots is shown full; while
+   the length is unknown there is nothing to move */
+static int tuip_progress_write(TuiNode *n, const char *text, char *err, size_t err_size) {
+    char *end = NULL;
+    double v = strtod(text, &end);
+    while (end && *end == ' ') {
+        end++;
+    }
+    if (!*text || !end || *end || !isfinite(v)) {
+        return TUI_ERR("`%s` takes a number of steps done, not `%s`", n->name ? n->name : "progress", text);
+    }
+    v = trunc(v);
+    n->pvalue = v < 0 ? 0 : v > n->pmax ? n->pmax : (int)v;
+    tui_dirty = 1;
+    return 1;
+}
+
+/* `[█████░░░░░]  52%`, the bar as wide as the part is laid out; while the
+   length is unknown, `[░░ working ░░]` and no share */
+static void tuip_progress_draw(const TuiNode *n) {
+    int x = n->x, w = n->w;
+    TermStyle plain = tui_style(tui_fg, tui_bg, n->enabled ? 0 : TERM_DIM);
+    if (n->label && *n->label && n->parent && !tui_is(n->parent, "form")) {
+        int lw = tui_text_cells(n->label) + 1;
+        tui_put_clipped(x, n->y, lw, n->label, plain);
+        x += lw;
+        w -= lw;
+    }
+    int inner = w - 7;
+    if (inner < 1) {
+        inner = 1;
+    }
+    char bar[512];
+    size_t at = 0;
+    bar[at++] = '[';
+    int filled = n->pmax > 0 ? (int)((double)n->pvalue * inner / n->pmax) : 0;
+    const char *word = " working ";
+    int wl = (int)strlen(word), from = (inner - wl) / 2;
+    for (int i = 0; i < inner && at + 4 < sizeof bar; i++) {
+        if (n->pmax == 0 && inner >= wl && i >= from && i < from + wl) {
+            bar[at++] = word[i - from];
+        } else {
+            const char *cell = n->pmax > 0 && i < filled ? "\xE2\x96\x88" : "\xE2\x96\x91";
+            memcpy(bar + at, cell, 3);
+            at += 3;
+        }
+    }
+    bar[at++] = ']';
+    bar[at] = '\0';
+    tui_put_clipped(x, n->y, inner + 2, bar, plain);
+    char pct[16] = "";
+    if (n->pmax > 0) {
+        snprintf(pct, sizeof pct, "%4d%%", (int)((double)n->pvalue * 100.0 / n->pmax));
+    }
+    if (*pct && w >= inner + 2 + 5) {
+        tui_put_clipped(x + inner + 2, n->y, 5, pct, plain);
+    }
+}
+
 static int tuip_part(TuiNode *p, const char *word, TuiNode *n, char *err, size_t err_size) {
     if (strcmp(word, "memo") == 0 || strcmp(word, "source") == 0) {
         if (tui_is(p, "status")) {
@@ -2482,6 +2564,9 @@ static int tui_cell_of(void *window, const char *name, int *row, int *col, int *
 /* Each answers -1 when the part or word is not this file's, so the core's
  * own answer stands. */
 static int tuip_set_text(TuiNode *n, const char *prop, const char *value, char *err, size_t err_size) {
+    if (tui_is(n, "progress") && strcmp(prop, "max") == 0) {
+        return TUI_ERR("`max` is a whole number of steps, 0 or more (0: the length is unknown)");
+    }
     if (strcmp(prop, "radios") == 0) {
         if (!tui_is(n, "choice") || !n->radios) {
             return TUI_ERR("`radios` belongs to a choice drawn as radios");
@@ -2575,6 +2660,17 @@ static int tuip_set_bool(TuiNode *n, const char *prop, int value, char *err, siz
 }
 
 static int tuip_set_number(TuiNode *n, const char *prop, double value, char *err, size_t err_size) {
+    if (tui_is(n, "progress") && strcmp(prop, "max") == 0) {
+        if (!(value >= 0) || value != floor(value) || value > 2147483647.0) {
+            return TUI_ERR("`max` is a whole number of steps, 0 or more (0: the length is unknown)");
+        }
+        n->pmax = (int)value;
+        if (n->pvalue > n->pmax) {
+            n->pvalue = n->pmax;   /* a value past the new end shows the bar full */
+        }
+        tui_dirty = 1;
+        return 1;
+    }
     if (tuie_is(n)) {
         int own = tuie_set_number(n, prop, value);
         if (own != -1) {
@@ -2622,6 +2718,20 @@ static int tuip_get(TuiNode *n, const char *prop, char *kind, double *num, char 
     }
 #define TUIP_B(v) do { *kind = 'b'; *num = (v); return 1; } while (0)
 #define TUIP_N(v) do { *kind = 'n'; *num = (v); return 1; } while (0)
+    if (tui_is(n, "progress") && strcmp(prop, "max") == 0) {
+        TUIP_N(n->pmax);
+    }
+    if (tui_is(n, "progress") && strcmp(prop, "text") == 0) {
+        /* what the bar says, as Qt's QProgressBar text: the share done,
+           truncated, or nothing while the length is unknown */
+        char t[16] = "";
+        if (n->pmax > 0) {
+            snprintf(t, sizeof t, "%d%%", (int)((double)n->pvalue * 100.0 / n->pmax));
+        }
+        *kind = 't';
+        *text = copy_string(t);
+        return 1;
+    }
     if (tui_is(n, "choice") && n->radios && strcmp(prop, "checked") == 0) {
         *kind = 't';
         *text = copy_string(n->index >= 0 && n->index < n->nitems ? n->items[n->index] : "");

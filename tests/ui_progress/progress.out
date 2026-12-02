@@ -1,0 +1,20 @@
+opened: files reads [0] says [0%] of 200, busy reads [] says [] of 0, caption Loading
+files:
+  50: reads [50] says [25%] of 200
+  99.9: reads [99] says [49%] of 200
+  1: reads [1] says [0%] of 200
+  -3: reads [0] says [0%] of 200
+  250: reads [200] says [100%] of 200
+  120: reads [120] says [60%] of 200
+  half: refused: ui.write: `files` takes a number of steps done, not `half`
+  : refused: ui.write: `files` takes a number of steps done, not ``
+  max 100: reads [100] says [100%] of 100
+  max 400: reads [100] says [25%] of 400
+  max 2.5: refused: ui.set: `max` is a whole number of steps, 0 or more (0: the length is unknown)
+  max -1: refused: ui.set: `max` is a whole number of steps, 0 or more (0: the length is unknown)
+busy:
+  5: reads [] says [] of 0
+  max 10: reads [0] says [0%] of 10
+  7: reads [7] says [70%] of 10
+  max 0: reads [] says [] of 0
+  hint: refused: ui.set: a `progress` has no `hint`

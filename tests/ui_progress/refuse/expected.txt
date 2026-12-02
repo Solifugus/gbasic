@@ -1,0 +1,4 @@
+changed.bas:8:5: window: a `progress` has no `changed` event
+max_button.bas:5:5: window: on `b`, a `button` has no `max`
+neg_max.bas:5:5: window: on `p`, `max` is a whole number of steps, 0 or more (0: the length is unknown)
+text_max.bas:5:5: window: on `p`, `max` is a whole number of steps, 0 or more (0: the length is unknown)

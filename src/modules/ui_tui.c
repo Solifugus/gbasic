@@ -47,6 +47,7 @@ struct TuiNode {
     int radios;             /* a choice drawn as radios: 0 no, 1 across, 2 down */
     int datekind;           /* a field typed {date} 1, {time} 2, {datetime} 3, else 0 */
     int current_col;        /* a table's or tree's column the cursor is on */
+    int pmax, pvalue;       /* a progress: its steps (0: the length unknown) and how far */
     long grow;
     int grow_set;
     int margin, spacing;    /* cells; -1 unset */
@@ -108,6 +109,9 @@ static int tuip_measure(TuiNode *n, int *w, int *h);
 static int tuip_arrange(TuiNode *n, int x, int y, int w, int h);
 static int tuip_draw(TuiNode *n);
 static int tuip_focusable(const TuiNode *n);
+static char *tuip_progress_read(const TuiNode *n);
+static int tuip_progress_write(TuiNode *n, const char *text, char *err, size_t err_size);
+static void tuip_progress_draw(const TuiNode *n);
 static int tuip_key(TuiNode *f, const TermEvent *ev);
 static int tuip_mouse(TuiNode *hit, const TermEvent *ev);
 static void tuip_content(TuiNode *root, int *top, int *bottom);
@@ -531,7 +535,7 @@ static void tui_clamp(const TuiNode *n, int *w, int *h) {
  * caption at all, the defect Qt once had. */
 static int tui_form_captioned(const TuiNode *k) {
     return tui_is(k, "field") || tui_is(k, "choice") || tui_is(k, "memo") || tui_is(k, "source") ||
-           tui_is(k, "calendar");
+           tui_is(k, "calendar") || tui_is(k, "progress");
 }
 
 static int tui_form_label_width(const TuiNode *n) {
@@ -1866,7 +1870,7 @@ static void *tui_part(void *parent, const char *word, const char *name, const ch
     if (!(strcmp(word, "field") == 0 || strcmp(word, "button") == 0 || strcmp(word, "check") == 0 ||
           strcmp(word, "text") == 0 || strcmp(word, "stretch") == 0 || strcmp(word, "separator") == 0 ||
           strcmp(word, "choice") == 0 || strcmp(word, "memo") == 0 || strcmp(word, "source") == 0 ||
-          strcmp(word, "calendar") == 0)) {
+          strcmp(word, "calendar") == 0 || strcmp(word, "progress") == 0)) {
         tui_not_yet(word, err, err_size);
         return NULL;
     }
@@ -2102,6 +2106,9 @@ static char *tui_read(void *window, const char *name) {
     if (tui_is(n, "window")) {
         return copy_string(n->title ? n->title : "");
     }
+    if (tui_is(n, "progress")) {
+        return tuip_progress_read(n);
+    }
     return copy_string(n->text ? n->text : "");
 }
 
@@ -2121,6 +2128,9 @@ static int tui_write(void *window, const char *name, const char *text, char *err
     }
     if (tui_is(n, "choice")) {
         return tuip_set_text(n, "text", text, err, err_size);
+    }
+    if (tui_is(n, "progress")) {
+        return tuip_progress_write(n, text, err, err_size);
     }
     if (tui_box(n) || tuip_is_grid(n)) {
         return tui_say_no(n, "text", err, err_size);
@@ -2533,7 +2543,7 @@ static int tui_label(void *window, const char *name, char **text, char *err, siz
      * button or a text shows its label as its own text, and has none, as on
      * Qt, where the caption is the label whose buddy the part is */
     int in_form = n->parent && tui_is(n->parent, "form");
-    int placed = tui_is(n, "field") || tui_is(n, "choice") || tui_is(n, "calendar") ||
+    int placed = tui_is(n, "field") || tui_is(n, "choice") || tui_is(n, "calendar") || tui_is(n, "progress") ||
                  (in_form && (tui_is(n, "memo") || tui_is(n, "source")));
     if (!n->label || !*n->label || !placed) {
         return 0;

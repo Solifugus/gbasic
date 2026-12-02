@@ -62,7 +62,7 @@ static const char *win_container_words[] = {"row", "column", "form", "group",
                                             "tree", "docks", "dock", "toolbar",
                                             "status", NULL};
 static const char *win_leaf_words[] = {"field", "button", "check", "text",
-                                       "memo", "choice", "source", "stretch", "calendar",
+                                       "memo", "choice", "source", "stretch", "calendar", "progress",
                                        "item", "separator", "markdown", NULL};
 
 static int win_in(const char *const *set, const char *word) {
@@ -207,7 +207,7 @@ const char *gb_window_word_nearest(const char *word) {
 static const char *ui_property_words[] = {
     "text", "visible", "enabled", "checked", "checkable", "icon", "shortcut",
     "whitespace", "index", "count", "columns", "title", "read_only", "hint",
-    "max_length", "secret", "wrap", "tab_width", "font_size", "bold", "x", "y",
+    "max_length", "max", "secret", "wrap", "tab_width", "font_size", "bold", "x", "y",
     "width", "height", "min_width", "max_width", "min_height", "max_height",
     "tip", "headings", "striped", "sortable", "indent", "expanders",
     "tab_side", "movable", "closable", "toolbar_shows", "floating", "colors",

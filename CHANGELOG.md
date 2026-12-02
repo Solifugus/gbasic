@@ -19,6 +19,10 @@ reader sees.
 - **The `calendar` part**: a month always shown, holding a date (Qt's
   QCalendarWidget, the terminal's drawn month), bound as a date. `ui.key`
   takes `PgUp`/`PgDown` on the terminal too.
+- **The `progress` part**: how far a piece of work has gone, a number of
+  steps out of `max`, or busy with no `max` (Qt's QProgressBar, the
+  terminal's `[█████░░░░░]  52%`). A negative number in a window option
+  (`-5`) is a number now; it reached the part as nothing.
 - **Edit events**: a `source` or `memo` declared `edits: true` logs each
   edit, and `ui.edits(win, part)` answers them (`{ line, column, line2,
   column2, removed, inserted }`, plus `lost` on overflow), so a program keeps
