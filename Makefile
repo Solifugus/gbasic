@@ -641,7 +641,7 @@ GBASIC_REVISION := $(shell \
 
 src/main.o: CPPFLAGS += -DGBASIC_REVISION='"$(GBASIC_REVISION)"'
 src/main.o: src/main.c include/ast.h include/eval.h include/lexer.h include/lineedit.h include/builtins.h include/gbasic.h include/diagnostics.h include/repl.h include/kernel.h include/platform.h include/docindex.h .stdlibdir-stamp .buildswitch-stamp .revision-stamp
-src/docindex.o: src/docindex.c include/docindex.h include/builtins.h include/eval.h include/platform.h src/doc_index.h .stdlibdir-stamp .buildswitch-stamp
+src/docindex.o: src/docindex.c include/docindex.h include/builtins.h include/eval.h include/lexer.h include/platform.h src/doc_index.h .stdlibdir-stamp .buildswitch-stamp
 
 src/repl.o: src/repl.c include/ast.h include/eval.h include/gbasic.h include/diagnostics.h include/repl.h include/lineedit.h include/platform.h .buildswitch-stamp
 src/kernel.o: src/kernel.c include/kernel.h include/ast.h include/eval.h include/gbasic.h include/diagnostics.h include/platform.h .buildswitch-stamp

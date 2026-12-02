@@ -130,7 +130,7 @@ named either (the only three matches were in prose comments), and the infix form
 costs **zero** grammar conflicts, which is what decided it over a function form —
 this project rejected `IDENT expression` as a statement form over four.
 
-The other two of the 48 — **`end` and `next`** — are recovered as identifiers by
+The other two of the 49 — **`end` and `next`** — are recovered as identifiers by
 the grammar where a *name being read or assigned* is expected, so they may be
 used as **variables**. That is why closing a `for` with `next` costs no reserved
 word (see Statements).
@@ -678,6 +678,8 @@ zip.write({file}"report2.xlsx", parts)
 
 The suite is `tests/run_zip.sh`, whose answers come from Python's `zipfile`.
 
+#### Writing back from a `for each`
+
 **`for each item, i in list` gives you the index**, and it is what makes a
 write-back expressible. gBASIC has no references, so the loop variable is a
 **copy**: `item.x = 1` mutates that copy and is silently discarded. `list[i]`
@@ -711,6 +713,8 @@ had at loop entry, and **appending inside the loop does not extend it** — a
 single pass that rewrites or grows what it walks terminates and skips nothing.
 That is a stronger guarantee than Python (where mutating during iteration skips
 elements) or JavaScript (where it can loop forever).
+
+#### Functions, watchers and blocks
 
 Function:
 
@@ -803,8 +807,8 @@ takes any expression yielding a watcher value and turns that registration
 off; unwatching an already-off handle is a quiet no-op. Re-declaring
 `watch name(...)` while `name` is bound to a live watcher **replaces** it —
 setup code is safe to re-run without stacking duplicate watchers.
-`watchers()` returns the live handles, so a watcher is recoverable even when
-no variable holds it any more. Watcher values cannot be encoded or sent to
+**`watchers()`** returns the live handles as an array, so a watcher is
+recoverable even when no variable holds it any more. Watcher values cannot be encoded or sent to
 another actor.
 
 **A watch belongs to the scope that declares it** (*since 0.11.0*;
@@ -2985,7 +2989,7 @@ so a caught escalation can say what it started as. There is **no
 `on warning goto <label>`**: a warning fires from a statement that succeeded, so
 there would be nothing to jump away from.
 
-**Raising one** is a builtin call, `warning("message")` or
+**`warning(message)` raises one**: `warning("message")` or
 `warning({ message: "…", extra: x })` — message required, extras become
 `details`. (A call rather than a statement form because `IDENT expression` costs
 four grammar conflicts, and this design adds no reserved word.)
@@ -4221,8 +4225,8 @@ with principal({ user: "alice", groups: ["staff"], tenant: "acme" })
 end with
 ```
 
-`principal()` answers `nothing` when no block is open — **never an empty
-record**. "Nobody said" and "acting for a principal that happens to carry no
+**`principal()`** answers the record the innermost open block was given, and
+`nothing` when no block is open — **never an empty record**. "Nobody said" and "acting for a principal that happens to carry no
 fields" are different claims, and the point of an enforcement layer is to be
 able to refuse the first.
 
@@ -7752,8 +7756,8 @@ Hashing and HMAC:
   someone else produced, or a legacy format that specifies it. MD5 is broken
   for collision resistance, so never use it for signatures, password storage or
   deduplicating untrusted input; reach for `sha256`.
-- `hmac_sha256(key, message)`, `hmac_sha384(key, message)`,
-  `hmac_sha512(key, message)` — keyed MACs.
+- `hmac_sha256(key, message)` / `hmac_sha384(key, message)` / `hmac_sha512(key, message)`
+  — keyed MACs.
 - `hmac_sha1(key, message)` — **exists for TOTP and for nothing else worth
   doing.** RFC 6238 permits SHA256 and SHA512, and authenticator apps in
   practice ignore the algorithm parameter and compute SHA1 anyway, so
@@ -7763,8 +7767,8 @@ Hashing and HMAC:
 
 Password-based key derivation — turning a **passphrase** into key bytes:
 
-- `pbkdf2_sha256(password, salt, iterations, length)` /
-  `pbkdf2_sha512(...)` — PBKDF2-HMAC (RFC 8018). Returns exactly `length` raw
+- `pbkdf2_sha256(password, salt, iterations, length)` / `pbkdf2_sha512(password, salt, iterations, length)`
+  — PBKDF2-HMAC (RFC 8018). Returns exactly `length` raw
   bytes, ready for `aes_gcm_encrypt`.
 - `scrypt(password, salt, n, r, p, length)` — scrypt (RFC 7914). `n` is the CPU
   and memory cost and must be a **power of two greater than 1**; `r` is the block
@@ -8761,9 +8765,10 @@ holds whole seconds, so a scaling that lands between two is refused as well:
 `(1 hour) / 3` is 20 minutes. `-d` negates each field, so `-(90 minutes)` is
 `-90 minutes`, equal to `0 seconds - d`.
 
-**Timezone edges** — `to_zone(dt, zone)`, `from_zone(dt, zone)`,
-`zone_offset(dt, zone)`, `zone_offset(dt)`, `zone_resolve(dt, zone)`, with IANA names
-(`"America/Chicago"`, `"UTC"`). The doctrine (design §9): UTC for the
+**`to_zone(dt, zone)`, `from_zone(dt, zone)`, `zone_offset(dt[, zone])`, `zone_resolve(dt, zone)`**
+— the timezone edges, with IANA names (`"America/Chicago"`, `"UTC"`).
+`to_zone` gives an instant's civil time in that zone; `from_zone` reads a civil
+time as that zone's and gives the instant. The doctrine (design §9): UTC for the
 timeline, civil time for the calendar, zone names at the edges — store future
 intentions as a rule plus a zone name, never as UTC instants. `from_zone`
 resolves DST edges by the "compatible" default (the repeated fall-back hour →
@@ -9401,6 +9406,22 @@ The **wire** parser is unaffected and stays strict: a JSON request or response
 body cannot carry `inf`, `nan`, `nothing` or `unknown`, because RFC 8259 has no
 syntax for them. `json_encode` refuses non-finite values for the same reason,
 and `json_encodable` answers `false` for them.
+
+**`source_outline(text)` — a source text's structure, without running it.**
+*(Studio's outline, docs/source_outline_design.md)* Answers
+`{ schema_version, ok, nodes, diagnostics }`. `nodes` is flat and in source
+order, each `{ id, parent_id, kind, name, start_offset, end_offset,
+start_line, start_column, end_line, end_column, flags }`: `parent_id` is the
+enclosing node's `id` or `nothing` at the top, `name` is `nothing` where a kind
+has none, offsets are bytes, lines and columns 1-based, and `flags` is
+`{ block, exported, attached }` (`attached`: a method written `function
+obj.name()`). The kinds are `program`, `library`, `function`, `modifier`,
+`shape`, `window`, `server`, `database`, `sql`, `if`, `while`, `for_each`,
+`consider`, `watch`, `without_watchers`, `with_principal`, `with_lock`, and
+`statement` for everything else — a `for ... to` or `do` loop is one
+`statement`, its body not walked. A text that does not parse answers `ok:
+false`, no nodes, and the diagnostics, each `{ severity, message, ... }` with
+the same positions. `tests/run_outline.sh` holds it.
 
 **`source_comments(text)` — the comments the parser read.** *(after 0.10.0;
 Qt design §0.38 B1)* Every comment run in a source text, as
@@ -10414,10 +10435,11 @@ Rounding and sign:
   integer is already its own floor — so the digits survive; on an inexact one they
   answer as they always did. `abs` of int64's minimum has no exact magnitude,
   int64 being asymmetric, so that one value degrades and warns (2112).
-- `abs(x)` — magnitude. `floor(x)` — largest integer **not greater** than `x`,
-  so `floor(-2.1)` is `-3`. `ceil(x)` — smallest integer not less than `x`, so
-  `ceil(-2.1)` is `-2`. Note `floor` rounds toward negative infinity while
-  `int`-style truncation would round toward zero; they differ on negatives.
+- `abs(x)` — magnitude.
+- `floor(x)` — largest integer **not greater** than `x`, so `floor(-2.1)` is
+  `-3`. Note `floor` rounds toward negative infinity while `int`-style
+  truncation would round toward zero; they differ on negatives.
+- `ceil(x)` — smallest integer not less than `x`, so `ceil(-2.1)` is `-2`.
 - `sign(x)` — `-1`, `0` or `1`.
 
 **WHAT RAISES AND WHAT REACHES `inf` IS A LINE WORTH KNOWING, because the two
@@ -10446,10 +10468,14 @@ Powers, roots and logarithms. Each raises rather than returning `nan` or
   exponent give an exact answer, by repeated multiplication *(0.8.1)*, so
   `pow(2, 53) + 1` is `9007199254740993`; a negative exponent is a fraction and
   is not exact.
-- `log(x)` — **natural** logarithm; `log10(x)` — base 10. Both raise
+- `log(x)` / `log10(x)` — the **natural** logarithm, and base 10. Both raise
   `log of a non-positive number` for `x <= 0`.
+- `exp(x)` — *e* to the power `x`, so `exp(1)` is `2.718281828459045` and
+  `exp(0)` is `1`. The one function here that does not raise: an answer too
+  large for a double is `inf` (`exp(1000)`), as an overflow is (above), and one
+  too small is `0` (`exp(-1000)`).
 - `erf(x)` / `erfc(x)` — the error function and its complement.
-  `lgamma(x)` — the natural log of the absolute value of the gamma function.
+- `lgamma(x)` — the natural log of the absolute value of the gamma function.
 
 Randomness — not cryptographic. For anything security-bearing use
 `random_bytes` from the crypto builtins:
@@ -10471,8 +10497,8 @@ produces a plausible number rather than an error:
 - `variance(a)` / `stdev(a)` — **sample** (divide by *n−1*).
 - `pvariance(a)` / `pstdev(a)` — **population** (divide by *n*).
 - `range(a)` — largest minus smallest. Takes an **array**, not two bounds.
-- `quantile(a, p)` — `p` from **0 to 1**; `percentile(a, p)` — `p` from **0 to
-  100**. Both interpolate linearly between the two neighbouring values, using
+- `quantile(a, p)` / `percentile(a, p)` — `quantile`'s `p` from **0 to 1**,
+  `percentile`'s from **0 to 100**. Both interpolate linearly between the two neighbouring values, using
   position `p × (n−1)` in the sorted data, which is the common default (numpy's
   `linear`). `quantile(a, 0.5)` is the median.
 - `iqr(a)` — the interquartile range, `quantile(a, 0.75) - quantile(a, 0.25)`.
@@ -10686,8 +10712,15 @@ and the other two were taken for the array verb and refused.
   what makes a very small chunk size wasteful: measured over 32 MB, 8,192 calls
   of 4 KB cost 46 ms against 20 ms for 512 calls of 64 KB. 64 KB or more is the
   advice. A directory is refused, like the whole-file readers.
-- `delete(f)` — remove a file. `remove_dir(d)` — remove a directory;
-  `make_dir(d)` creates one.
+- `delete(f)` — remove a file.
+- `copy(source, target)` — copy a file's bytes to `target`, replacing a file
+  already there, and answer `true`; the source is left as it was. Either may be
+  a path string or a `{file}`. A source that is not there, or a target that
+  cannot be written, raises `could not copy file: SOURCE -> TARGET`. (`move`
+  renames instead; see below.)
+- `remove_dir(d)` — remove an **empty** directory and answer `true`; one that
+  holds anything is refused (`could not remove directory: d`). To remove a tree,
+  `remove_tree`. `make_dir(d)` creates one.
 - `make_dir(d, { parents: true })` *(since 0.2.3)* — create `d` **and any
   missing parents**, treating a directory that already exists as success. A
   component of the path that is taken by something that is **not** a directory

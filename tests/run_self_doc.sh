@@ -22,6 +22,12 @@
 #             a GBASIC_PATH directory ahead of it, as `load` would; a function
 #             the library does not define named with its nearest, and pointed
 #             at the builtin of that name.
+#   reserved  (2026-12-02, scifi-writer's findings) every word src/lexer.c
+#             takes, in any case, is answered by an entry of its own or as a
+#             reserved word, never with the nearest builtin (`for` was `did you mean: bor`), and
+#             `--doc reserved` prints the reference's list, which must name
+#             each of them but `end` and `next` (the two the grammar gives
+#             back as names); a builtin's name is the control.
 #   explain   every code src/eval.c raises or warns with answers, each
 #             warning with the way to silence or escalate it; a code in two
 #             tables gives both; an unknown code exits 1.
@@ -40,7 +46,9 @@ trap 'rm -rf "$work"' EXIT
 # THE BUILTINS THE REFERENCE DOES NOT DESCRIBE YET, measured 2026-11-25. Each
 # is a gap in docs/reference.md, not in this suite: document one and take it
 # off the list.
-UNDOCUMENTED="ceil copy exp floor from_zone hmac_sha512 lgamma log10 pbkdf2_sha512 percentile principal remove_dir source_outline to_zone warning watchers zone_offset zone_resolve"
+# Emptied 2026-12-02: the eighteen were described in prose under a head
+# naming something else (`abs(x)` heading floor and ceil), or not at all.
+UNDOCUMENTED=""
 
 # the builtins this build has: the registry, asked name by name
 names=$(sed -n '/builtins\[\] = {/,/^    };/p; /dispatch_only\[\] = {/,/^    };/p' src/builtins.c \
@@ -216,6 +224,34 @@ case "$out" in
     *) fail "stats.zscor: $out" ;;
 esac
 want "a builtin asked for under a library" stats.mean 'mean is a builtin, called without a qualifier'
+
+echo "--- TIER reserved ---"
+words=$(grep -oE 'keyword_equals\(start, length, "[a-z_]+"\)' src/lexer.c | grep -oE '"[a-z_]+"' | tr -d '"' | sort -u)
+listed=$(./gbasic --doc reserved)
+notanswered=""; notlisted=""
+for w in $words; do
+    upper=$(printf '%s' "$w" | tr a-z A-Z)
+    for spelt in "$w" "$upper"; do
+        case "$(./gbasic --doc "$spelt" 2>&1)" in
+            "$spelt is a reserved word, not a builtin"*) ;;
+            "$spelt  (docs/reference.md: "*) ;;   # watch, watchers: an entry of their own
+            *) notanswered="$notanswered $spelt" ;;
+        esac
+    done
+    case "$w" in end|next) continue ;; esac
+    grep -qE "(^| )$w( |\$)" <<<"$listed" || notlisted="$notlisted $w"
+done
+if [ -z "$notanswered" ] && [ -z "$notlisted" ] && [ "$(echo $words | wc -w)" -ge 45 ]; then
+    pass "$(echo $words | wc -w | tr -d ' ') words the lexer takes, each answered as reserved in either case and listed by --doc reserved"
+else
+    [ -n "$notanswered" ] && fail "not answered as reserved:$notanswered"
+    [ -n "$notlisted" ] && fail "--doc reserved does not list:$notlisted"
+fi
+case "$(./gbasic --doc len 2>&1)" in
+    *"reserved word"*) fail "len, a builtin, answered as a reserved word" ;;
+    "len  (docs/reference.md"*) pass "a builtin's name is still its entry (the control)" ;;
+    *) fail "len: $(./gbasic --doc len 2>&1 | head -1)" ;;
+esac
 
 echo "--- TIER explain ---"
 codes=$( { grep -oE '(runtime_error_raise|raise_fmt|warn_fmt|warn_fmt_at)\([^;]*' src/eval.c | grep -oE '[, (]([12][0-9]{3}|5[0-9]{3})[,)]' | grep -oE '[0-9]{4}'; } | sort -u)

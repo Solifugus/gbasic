@@ -578,6 +578,26 @@ static void emit_builtins(FILE *out) {
     fprintf(out, "};\nstatic const size_t gb_doc_registry_count = %zu;\n", count);
 }
 
+/* the reference's "Reserved words" section, whole, for `gbasic --doc
+ * reserved`: from its heading to the next heading of any level */
+static void emit_reserved(FILE *out) {
+    fputs("static const char *const gb_doc_reserved[] = {\n", out);
+    size_t count = 0;
+    for (size_t i = 0; i < line_count; i++) {
+        if (strcmp(lines[i], "### Reserved words") != 0) {
+            continue;
+        }
+        for (size_t k = i + 1; k < line_count && lines[k][0] != '#'; k++) {
+            fputs("    ", out);
+            emit_string(out, lines[k]);
+            fputs(",\n", out);
+            count++;
+        }
+        break;
+    }
+    fprintf(out, "    NULL\n};\nstatic const size_t gb_doc_reserved_count = %zu;\n\n", count);
+}
+
 /* the rules card (docs/ai/RULES.md), whole, for `gbasic --rules` */
 static void emit_rules(FILE *out) {
     fputs("static const char *const gb_doc_rules[] = {\n", out);
@@ -605,6 +625,7 @@ int main(int argc, char **argv) {
     emit_builtins(out);
     load(argv[1]);
     emit_reference(out);
+    emit_reserved(out);
     load(argv[2]);
     emit_errors(out);
     load(argv[4]);

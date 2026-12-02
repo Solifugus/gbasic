@@ -9,6 +9,7 @@
 
 #include "builtins.h"
 #include "eval.h"
+#include "lexer.h"
 #include "platform.h"
 
 #include <ctype.h>
@@ -272,6 +273,21 @@ int gb_doc_main(const char *name, FILE *out) {
     if (shown && !dot && doc_in_registry(name) && !gbasic_has_builtin(name)) {
         fprintf(out, "\nnot in this build: has_builtin(\"%s\") is false here (gbasic --modules says what each part needs)\n",
                 name);
+    }
+    if (!shown && strcmp(name, "reserved") == 0 && gb_doc_reserved_count > 0) {
+        fprintf(out, "reserved words  (docs/reference.md: Reserved words)\n");
+        for (size_t i = 0; i < gb_doc_reserved_count; i++) {
+            fprintf(out, "%s\n", gb_doc_reserved[i]);
+        }
+        return 0;
+    }
+    /* a keyword is no builtin, and the nearest builtin's name (`for` ->
+     * `bor`) would send the reader the wrong way: say what it is */
+    if (!shown && !dot && strlen(name) < 64 &&
+        lexer_identifier_type(name, (int)strlen(name)) != TOKEN_IDENT) {
+        fprintf(out, "%s is a reserved word, not a builtin: the statement or expression it begins is in docs/reference.md's Statements and Expressions, and gbasic --doc reserved lists them all\n",
+                name);
+        return 0;
     }
     if (!shown) {
         fprintf(out, "no entry for %s%s\n", name,
