@@ -9,7 +9,8 @@ the same day (tests/run_ui_calendar.sh); #6 progress the same day
 (tests/run_ui_steps.sh; a stepped money field 2026-12-02); #7 the list
 choosing many the same day (tests/run_ui_chosen.sh), with scifi-writer's
 checklist: check cells, typed cells, a program's put, a table's `changed`
-(on the terminal a text cell of a `to edit` table still takes no typing);
+(and on the terminal a text cell of a `to edit` table typed into,
+2026-12-02);
 #8 the editable choice the same day (tests/run_ui_combo.sh); #13 the switch
 2026-12-02 (tests/run_ui_switch.sh; the terminal draws `[ ON]`/`[OFF]`); #10
 the collapsible group the same day (tests/run_ui_collapse.sh; its head

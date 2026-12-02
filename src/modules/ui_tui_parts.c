@@ -178,6 +178,88 @@ static int tuip_grid_editable(const TuiNode *t) {
     return !t->display_only && !t->is_virtual && !t->is_tree && t->enabled;
 }
 
+/* TYPING INTO A CELL of a held `to edit` table, as Qt's: F2, or a key that
+ * types (it replaces the cell, Qt's AnyKeyPressed), starts it; Enter puts
+ * it in the cell, `changed` when it moved; Escape leaves the cell as it
+ * was; Up and Down put it in and move. */
+static void tuip_cell_begin(TuiNode *t, const char *with) {
+    char *now = tuip_cell(t, t->selected, t->current_col);
+    free(t->etext);
+    t->etext = with ? copy_string(with) : (now ? now : copy_string(""));
+    if (with) {
+        free(now);
+    }
+    t->ecaret = strlen(t->etext);
+    t->editing = 1;
+    tui_dirty = 1;
+}
+
+static void tuip_cell_end(TuiNode *t, int keep) {
+    if (!t->editing) {
+        return;
+    }
+    t->editing = 0;
+    tui_dirty = 1;
+    if (!keep || t->selected < 0 || t->selected >= t->nrows) {
+        return;
+    }
+    char **c = &t->cells[(size_t)t->selected * t->ncols + t->current_col];
+    int moved = strcmp(*c ? *c : "", t->etext ? t->etext : "") != 0;
+    tui_set(c, t->etext ? t->etext : "");
+    if (moved) {
+        tuip_fire_copy(t->on_changed);
+    }
+}
+
+static int tuip_cell_key(TuiNode *t, const TermEvent *ev) {
+    const char *k = ev->key;
+    char *s = t->etext;
+    size_t len = strlen(s);
+    if (strcmp(k, "enter") == 0) {
+        tuip_cell_end(t, 1);
+        return 1;
+    }
+    if (strcmp(k, "escape") == 0) {
+        tuip_cell_end(t, 0);
+        return 1;
+    }
+    if (strcmp(k, "up") == 0 || strcmp(k, "down") == 0) {
+        tuip_cell_end(t, 1);
+        return 0;   /* and the grid moves */
+    }
+    if (strcmp(k, "left") == 0 && t->ecaret > 0) {
+        do { t->ecaret--; } while (t->ecaret > 0 && ((unsigned char)s[t->ecaret] & 0xC0) == 0x80);
+    } else if (strcmp(k, "right") == 0 && t->ecaret < len) {
+        do { t->ecaret++; } while (t->ecaret < len && ((unsigned char)s[t->ecaret] & 0xC0) == 0x80);
+    } else if (strcmp(k, "home") == 0) {
+        t->ecaret = 0;
+    } else if (strcmp(k, "end") == 0) {
+        t->ecaret = len;
+    } else if (strcmp(k, "backspace") == 0 && t->ecaret > 0) {
+        size_t from = t->ecaret;
+        do { from--; } while (from > 0 && ((unsigned char)s[from] & 0xC0) == 0x80);
+        memmove(s + from, s + t->ecaret, len - t->ecaret + 1);
+        t->ecaret = from;
+    } else if (ev->text[0] && !(ev->mods & (TERM_MOD_CTRL | TERM_MOD_ALT))) {
+        size_t add = strlen(ev->text);
+        char *grown = realloc(s, len + add + 1);
+        if (!grown) {
+            abort();
+        }
+        memmove(grown + t->ecaret + add, grown + t->ecaret, len - t->ecaret + 1);
+        memcpy(grown + t->ecaret, ev->text, add);
+        t->etext = grown;
+        t->ecaret += add;
+    } else if (!((ev->mods & TERM_MOD_CTRL) && strcmp(k, "q") == 0)) {
+        return 1;   /* held by the cell, as an editor holds the keys */
+    } else {
+        tuip_cell_end(t, 1);
+        return 0;
+    }
+    tui_dirty = 1;
+    return 1;
+}
+
 static void tuip_check_toggle(TuiNode *t, long row, int col) {
     char **c = &t->cells[(size_t)row * t->ncols + col];
     tui_set(c, *c && strcmp(*c, "true") == 0 ? "false" : "true");
@@ -1392,7 +1474,30 @@ static void tuip_draw_grid(TuiNode *t) {
                 /* the current cell, within its row */
                 cs = tui_style(tui_on_sel, tui_sel, TERM_BOLD | TERM_UNDERLINE | (focused ? TERM_REVERSE : 0));
             }
-            tuip_put_aligned(cx, y, cw, text, t->aligns[c], cs);
+            if (t->editing && row == t->selected && c == t->current_col) {
+                /* the cell being typed into: its text so far, the caret in it */
+                TermStyle es = tui_style(tui_fg, tui_base, tui_base == TERM_DEFAULT ? TERM_UNDERLINE : 0);
+                const char *et = t->etext ? t->etext : "";
+                int caret = (int)term_text_width(et, t->ecaret, NULL);
+                int skip = caret >= cw ? caret - cw + 1 : 0;
+                const char *p = et;
+                for (int sk = 0; *p && sk < skip;) {
+                    size_t k = 1;
+                    while (p[k] && ((unsigned char)p[k] & 0xC0) == 0x80) k++;
+                    long kw = term_text_width(p, k, NULL);
+                    sk += kw < 0 ? 1 : (int)kw;
+                    p += k;
+                }
+                tui_fill(cx, y, cw, 1, es);
+                tui_put_clipped(cx, y, cw, p, es);
+                if (focused) {
+                    tui_screen.cursor_column = cx + 1 + caret - skip;
+                    tui_screen.cursor_row = y + 1;
+                    tui_screen.cursor_visible = 1;
+                }
+            } else {
+                tuip_put_aligned(cx, y, cw, text, t->aligns[c], cs);
+            }
             x += widths[c] + 1;
         }
         y++;
@@ -1656,6 +1761,17 @@ static int tuip_key(TuiNode *f, const TermEvent *ev) {
     if (tui_is(f, "field") && (f->datekind == 1 || f->datekind == 3) && strcmp(k, "f4") == 0 &&
         f->enabled && !f->read_only) {
         tuip_cal_open(f);
+        return 1;
+    }
+    if (tuip_is_grid(f) && f->editing) {
+        if (tuip_cell_key(f, ev)) {
+            return 1;
+        }
+    } else if (tuip_is_grid(f) && tuip_grid_editable(f) && f->selected >= 0 && f->selected < f->nrows &&
+               !tuip_is_check(f, f->selected, f->current_col) &&
+               (strcmp(ev->key, "f2") == 0 ||
+                (ev->text[0] && strcmp(ev->text, " ") != 0 && !(ev->mods & (TERM_MOD_CTRL | TERM_MOD_ALT))))) {
+        tuip_cell_begin(f, strcmp(ev->key, "f2") == 0 ? NULL : ev->text);
         return 1;
     }
     if (tuip_is_grid(f)) {
@@ -2726,6 +2842,7 @@ static int tui_table_size(void *window, const char *name, int rows, char *err, s
     if (rows < 0) {
         return TUI_ERR("a table cannot have fewer than no rows");
     }
+    t->editing = 0;   /* a refresh ends a cell being typed into, its rows moved */
     size_t old = (size_t)t->nrows * (size_t)t->ncols, now = (size_t)rows * (size_t)t->ncols;
     for (size_t i = now; i < old; i++) {
         free(t->cells[i]);

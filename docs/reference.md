@@ -6402,7 +6402,10 @@ end on
 
 A held table says `changed` when a cell moves — a person's edit, or a
 program's `ui.cell(win, table, row, column, value)` — and `ui.subject` takes
-the table's name as well as its subject's.
+the table's name as well as its subject's. On the terminal a `to edit`
+table's text cell is typed into as a toolkit's is *(2026-12-02)*: a key that
+types starts the cell over with it, F2 starts with what is there, Enter puts
+it in, Escape leaves the cell as it was, and Up or Down put it in and move.
 
 **The fold keeps each field's kind.** A widget holds text, so folding back
 blindly would turn `{ id: 42 }` into `{ id: "42" }`. The kind comes from

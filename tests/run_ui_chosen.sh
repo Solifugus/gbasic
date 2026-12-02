@@ -22,6 +22,10 @@
 #   [T] mouse     tests/ui_chosen/mouse.py in a real pty: presses toggle rows
 #                 and tick boxes, Space too, Ctrl-Q still closes; skips
 #                 without python3
+#   [T] cells     tests/ui_chosen/cells.py in a real pty: a held `to edit`
+#                 table's text cells typed into (2026-12-02; they took no
+#                 typing on the terminal before): a key starts the cell over,
+#                 F2 starts with it, Enter puts it in, Escape leaves it
 #   [C] valgrind  the fixture
 . "$(dirname "$0")/portable.sh"
 . "$(dirname "$0")/premise.sh"
@@ -87,6 +91,22 @@ if ui_tier_tui && [ "$(ui_backend_now)" = tui ]; then
             fail "mouse: $(printf '%s\n' "$out" | grep -v '^PASS' | head -6)"
         else
             pass "mouse: $(printf '%s\n' "$out" | grep -c '^PASS') checks: presses toggled rows and ticked a box, Space both, Ctrl-Q closed"
+        fi
+    fi
+elif [ "$(ui_backend_now)" != tui ]; then
+    printf '  SKIP (the terminal'"'"'s own tier, and the backend is %s -- NOT measured)\n' "$(ui_backend_now)"
+fi
+
+printf 'TIER [T] cells: typing into a cell in a real terminal\n'
+if ui_tier_tui && [ "$(ui_backend_now)" = tui ]; then
+    if ! command -v python3 >/dev/null; then
+        printf '  SKIP (no python3 -- NOT measured)\n'
+    else
+        out=$(timeout 60 python3 -B $dir/cells.py "$PWD/gbasic" "$PWD/$dir/cells.bas" 2>&1)
+        if grep -q FAIL <<<"$out" || ! grep -q "PASS Ctrl-Q" <<<"$out"; then
+            fail "cells: $(printf '%s\n' "$out" | grep -v '^PASS' | head -6)"
+        else
+            pass "cells: typed over and put in, F2 and Backspace, a number column, Escape"
         fi
     fi
 elif [ "$(ui_backend_now)" != tui ]; then

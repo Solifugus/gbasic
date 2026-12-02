@@ -100,6 +100,10 @@ struct TuiNode {
     unsigned char *marks;
     long marks_cap;
     unsigned char *checks;
+    /* a held `to edit` table's cell being typed into: its text and caret */
+    int editing;
+    char *etext;
+    size_t ecaret;
     char *on_chosen, *on_activated, *on_wheel;
     /* a choice's list */
     char **items;
@@ -340,6 +344,7 @@ static void tui_node_free(TuiNode *n) {
     free(n->cells);
     free(n->marks);
     free(n->checks);
+    free(n->etext);
     tuim_free(n);
     free(n->mask_src);
     free(n->notice);
