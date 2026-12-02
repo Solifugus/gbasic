@@ -7,7 +7,10 @@ pgvector's operators and functions and exact search, built the same day
 (docs/gsql_vector_design.md, run_gsql_vector), question 2 ruled "both"; part B,
 the HNSW index, built the same day (§9 there: about 110x the exact search at
 20 000 x 1536 on embedding-like data, recall 1.0, beside pgvector 0.7.2 on the same
-rows). The rest is not built. Written for the 1.0
+rows). The rest is not built. **Moved after 1.0 (Matthew, 2026-12-01):** the
+remaining items are built as the AI Engineers' tool -- Steward grown, the
+reference application of §3 -- needs them, likely as 1.1, since none touches
+the core grammar (shapes, the one that did, is built). Written for the 1.0
 order agreed with Matthew on 2026-11-26: the AI-engineering capabilities are
 built FULLY before 1.0 ("It will be important and i have not given it enough
 weight"), because building them is how the needs that touch the frozen core
