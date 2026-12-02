@@ -1,0 +1,6 @@
+ Combo
+City Boston                            ▾
+Town Waco, typed                       ▾
+
+
+cursor 12,2

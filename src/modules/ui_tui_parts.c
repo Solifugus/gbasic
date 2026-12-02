@@ -326,8 +326,37 @@ static void tuip_item_press(TuiNode *item) {
     }
 }
 
+/* An editable choice's text put (§3 #8): an item of its list becomes the
+ * one chosen, anything else is shown with none; `changed` when the text
+ * moved, as Qt's currentTextChanged says it. */
+static void tuip_combo_put(TuiNode *c, const char *text, int index) {
+    int moved = strcmp(c->text ? c->text : "", text) != 0;
+    tui_set(&c->text, text);
+    c->caret = strlen(text);
+    c->scroll = 0;
+    c->index = index;
+    tui_dirty = 1;
+    if (moved) {
+        tuip_fire_copy(c->on_changed);
+    }
+}
+
+static int tuip_combo_find(const TuiNode *c, const char *text) {
+    for (int i = 0; i < c->nitems; i++) {
+        if (strcmp(c->items[i], text) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 static void tuip_choice_pick(TuiNode *c, int index) {
     if (index < 0 || index >= c->nitems) {
+        return;
+    }
+    if (c->editable) {
+        tuip_combo_put(c, c->items[index], index);
+        tuip_fire_copy(c->on_activated);
         return;
     }
     int changed = c->index != index;
@@ -1129,8 +1158,34 @@ static int tuip_draw(TuiNode *n) {
         TermStyle box = focused ? tui_style(tui_on_sel, tui_sel, tui_sel == TERM_DEFAULT ? TERM_REVERSE : 0)
                                 : tui_style(tui_fg, tui_base, (tui_base == TERM_DEFAULT ? TERM_UNDERLINE : 0) |
                                                                (n->enabled ? 0 : TERM_DIM));
+        if (n->editable) {
+            /* typed into as a field is, its ▾ at the end */
+            unsigned attrs = (n->enabled ? 0 : TERM_DIM) | (tui_base == TERM_DEFAULT ? TERM_UNDERLINE : 0) |
+                             (focused ? TERM_BOLD : 0);
+            box = tui_style(tui_fg, tui_base, attrs);
+        }
         tui_fill(x, n->y, w, 1, box);
-        if (n->index >= 0 && n->index < n->nitems) {
+        if (n->editable) {
+            const char *t = n->text ? n->text : "";
+            int tw = w - 2, caret = (int)term_text_width(t, n->caret <= strlen(t) ? n->caret : strlen(t), NULL);
+            if (caret < n->scroll) n->scroll = caret;
+            if (tw > 0 && caret - n->scroll >= tw) n->scroll = caret - tw + 1;
+            const char *p = t;
+            int skipped = 0;
+            while (*p && skipped < n->scroll) {
+                size_t k = 1;
+                while (p[k] && ((unsigned char)p[k] & 0xC0) == 0x80) k++;
+                long cw = term_text_width(p, k, NULL);
+                skipped += cw < 0 ? 1 : (int)cw;
+                p += k;
+            }
+            tui_put_clipped(x, n->y, tw, p, box);
+            if (focused) {
+                tui_screen.cursor_column = x + 1 + caret - n->scroll;
+                tui_screen.cursor_row = n->y + 1;
+                tui_screen.cursor_visible = 1;
+            }
+        } else if (n->index >= 0 && n->index < n->nitems) {
             tui_put_clipped(x, n->y, w - 2, n->items[n->index], box);
         }
         tui_put_clipped(x + w - 1, n->y, 1, "\xE2\x96\xBE", box);
@@ -1331,6 +1386,28 @@ static int tuip_key(TuiNode *f, const TermEvent *ev) {
         }
         if (strcmp(k, prev) == 0 && f->index > 0) {
             tuip_choice_pick(f, f->index - 1);
+            return 1;
+        }
+        return 0;
+    }
+    if (tui_is(f, "choice") && f->editable) {
+        /* F4 or Alt+Down opens the list and Down/Up move along it, as Qt's
+           editable combo box; every other key is the field's typing */
+        if (strcmp(k, "down") == 0 && !(ev->mods & TERM_MOD_ALT) && f->enabled) {
+            if (f->index + 1 < f->nitems) {
+                tuip_choice_pick(f, f->index + 1);
+            }
+            return 1;
+        }
+        if (strcmp(k, "up") == 0 && f->enabled) {
+            if (f->index > 0) {
+                tuip_choice_pick(f, f->index - 1);
+            }
+            return 1;
+        }
+        if ((strcmp(k, "down") == 0 || strcmp(k, "f4") == 0) && f->enabled) {
+            int lw = f->label && *f->label && f->parent && !tui_is(f->parent, "form") ? tui_text_cells(f->label) + 1 : 0;
+            tuip_overlay_push(f, f->x + lw, f->y + 1, -1);
             return 1;
         }
         return 0;
@@ -2624,6 +2701,11 @@ static int tui_choice_clear(void *window, const char *name, char *err, size_t er
     int had = c->index >= 0;
     c->index = -1;
     tui_dirty = 1;
+    if (c->editable) {
+        /* a combo box's clear() empties what it shows, typed or picked */
+        tuip_combo_put(c, "", -1);
+        return 1;
+    }
     if (had) {
         tuip_fire_copy(c->on_changed);   /* as a combo box's clear() says it */
     }
@@ -2642,6 +2724,17 @@ static int tui_choice_add(void *window, const char *name, const char *item, char
     c->items = items;
     c->items[c->nitems++] = copy_string(item);
     int first = c->index < 0;
+    if (c->editable && c->nitems == 1) {
+        /* an empty editable box takes its first item as Qt's does; one
+           holding typed text keeps it */
+        if (!c->text || !*c->text) {
+            tuip_combo_put(c, item, 0);
+        }
+        return 1;
+    }
+    if (c->editable) {
+        return 1;
+    }
     if (first) {
         c->index = 0;    /* the first item shows, as a combo box shows it */
     }
@@ -3094,6 +3187,10 @@ static int tuip_set_text(TuiNode *n, const char *prop, const char *value, char *
     if (tui_is(n, "item") && strcmp(prop, "icon") == 0) {
         return 1;
     }
+    if (tui_is(n, "choice") && n->editable && strcmp(prop, "text") == 0) {
+        tuip_combo_put(n, value, tuip_combo_find(n, value));
+        return 1;
+    }
     if (tui_is(n, "choice") && strcmp(prop, "text") == 0) {
         for (int i = 0; i < n->nitems; i++) {
             if (strcmp(n->items[i], value) == 0) {
@@ -3238,6 +3335,10 @@ static int tuip_set_number(TuiNode *n, const char *prop, double value, char *err
         if (to < 0 || to >= n->nitems) {
             return TUI_ERR("that `choice` has no item %d", to);
         }
+        if (n->editable) {
+            tuip_combo_put(n, n->items[to], to);
+            return 1;
+        }
         int changed = to != n->index;
         n->index = to;
         tui_dirty = 1;
@@ -3312,6 +3413,7 @@ static int tuip_get(TuiNode *n, const char *prop, char *kind, double *num, char 
     if (tui_is(n, "choice")) {
         if (strcmp(prop, "index") == 0) TUIP_N(n->index);
         if (strcmp(prop, "count") == 0) TUIP_N(n->nitems);
+        if (strcmp(prop, "text") == 0 && n->editable) TUIP_T(n->text);
         if (strcmp(prop, "text") == 0) TUIP_T(n->index >= 0 && n->index < n->nitems ? n->items[n->index] : "");
     }
     if (tui_is(n, "item")) {

@@ -2594,7 +2594,7 @@ static bool label_placed_by_parent(const char *word, bool in_form) {
        a choice, which ui.c asks for by their own words */
     if (strcmp(word, "field") == 0 || strcmp(word, "choice") == 0 ||
         strcmp(word, "date") == 0 || strcmp(word, "time") == 0 ||
-        strcmp(word, "datetime") == 0 || strcmp(word, "radios") == 0 ||
+        strcmp(word, "datetime") == 0 || strcmp(word, "radios") == 0 || strcmp(word, "combo") == 0 ||
         strcmp(word, "calendar") == 0 || strcmp(word, "progress") == 0 ||
         strcmp(word, "spin") == 0 || strcmp(word, "slider") == 0) {
         return true;
@@ -2878,6 +2878,13 @@ extern "C" void *gb_qt_part(void *parent, const char *word, const char *name,
         /* a `choice` declaring `radios:` (ui.c asks for this word, then
            sets its direction with set_text "radios") */
         w = new GbQtRadioChoice(host_of(p));
+    } else if (strcmp(word, "combo") == 0) {
+        /* a `choice` declaring `editable: true` (§3 #8): typed into as well
+           as picked from; Enter adds nothing to the list, which is data */
+        QComboBox *cb = new QComboBox(host_of(p));
+        cb->setEditable(true);
+        cb->setInsertPolicy(QComboBox::NoInsert);
+        w = cb;
     } else if (strcmp(word, "markdown") == 0) {
         /* RENDERED PROSE, read-only (§0.38 B4): Studio's preview pane. A
          * QTextBrowser so `ui.set(win, part, "markdown", text)` reaches
@@ -3428,6 +3435,30 @@ static int whitespace_of(QObject *o, const char *name, int *on, char *err,
 static QList<int> chosen_rows(QAbstractItemView *v);
 static void table_checks_follow(QTableWidget *t);
 
+/* AN EDITABLE CHOICE TAKES ANY TEXT (§3 #8): an item of its list becomes
+ * the one chosen, anything else is shown with none chosen. Said once, and
+ * not at all when the text is what it already shows. */
+static int combo_put(QComboBox *box, const QString &text) {
+    if (box->currentText() == text) {
+        return 1;
+    }
+    int at = box->findText(text);
+    if (at >= 0) {
+        box->setCurrentIndex(at);
+        return 1;
+    }
+    const QString was = box->currentText();
+    {
+        QSignalBlocker quiet(box);
+        box->setCurrentIndex(-1);
+        box->setEditText(text);
+    }
+    if (box->currentText() != was) {
+        emit box->currentTextChanged(box->currentText());
+    }
+    return 1;
+}
+
 static int set_converted(QObject *o, const char *word, const QVariant &v,
                          char *err, size_t err_size) {
     QWidget *w = qobject_cast<QWidget *>(o);
@@ -3646,6 +3677,9 @@ static int set_converted(QObject *o, const char *word, const QVariant &v,
     }
     if (strcmp(word, "text") == 0) {
         if (QComboBox *box = qobject_cast<QComboBox *>(o)) {
+            if (box->isEditable()) {
+                return combo_put(box, v.toString());
+            }
             int at = box->findText(v.toString());
             if (at < 0) {
                 say(err, err_size,
@@ -4098,6 +4132,21 @@ extern "C" int gb_qt_connect(void *window, const char *target,
             cw->setContextMenuPolicy(Qt::CustomContextMenu);
         }
     }
+    /* AN EDITABLE CHOICE IS CHANGED BY TYPING TOO (§3 #8), which moves no
+     * index: its text is what it holds, so `changed` follows the text. */
+    if (strcmp(word, "changed") == 0) {
+        if (QComboBox *cb = qobject_cast<QComboBox *>(w)) {
+            if (cb->isEditable()) {
+                QByteArray h(handler);
+                QObject::connect(cb, &QComboBox::currentTextChanged, cb, [h](const QString &) {
+                    if (g_invoke) {
+                        invoke_handler(h.constData());
+                    }
+                });
+                return 1;
+            }
+        }
+    }
     /* THE CURRENT CELL MOVING ALONG ITS ROW is a `chosen` too (Studio's data
      * view, 2026-12-01: "deep down in the rows, I cannot easily tell what
      * column my cursor is on"): a table selects whole rows, so a move to
@@ -4332,6 +4381,9 @@ extern "C" int gb_qt_write(void *window, const char *name, const char *text,
                             QVariant(s == "true" || s == "1"), err, err_size);
     }
     if (QComboBox *box = qobject_cast<QComboBox *>(w)) {
+        if (box->isEditable()) {
+            return combo_put(box, QString::fromUtf8(text));
+        }
         /* CHOOSE AN EXISTING ITEM BY ITS TEXT, and REFUSE one that is not
          * there. `setCurrentText` on an uneditable box silently does NOTHING
          * in Qt, so a program setting a value that is not in the list would

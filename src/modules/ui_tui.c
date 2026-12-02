@@ -45,6 +45,7 @@ struct TuiNode {
     int secret, read_only, enabled, visible, checked, max_length, is_default;
     int display_only, bold, wrap, font_size;
     int radios;             /* a choice drawn as radios: 0 no, 1 across, 2 down */
+    int editable;           /* a choice taking typing (§3 #8): its text is `text` */
     int datekind;           /* a field typed {date} 1, {time} 2, {datetime} 3, else 0 */
     int current_col;        /* a table's or tree's column the cursor is on */
     int pmax, pvalue;       /* a progress: its steps (0: the length unknown) and how far */
@@ -1886,6 +1887,12 @@ static void *tui_part(void *parent, const char *word, const char *name, const ch
     if (radios) {
         word = "choice";
     }
+    /* a `choice` declaring `editable: true` (§3 #8): a choice whose text is
+       typed, as a field's is, or picked from its list */
+    int combo = strcmp(word, "combo") == 0;
+    if (combo) {
+        word = "choice";
+    }
     /* a `field` typed {date}, {time} or {datetime} (docs/ui_widgets_1_0.md
        §3 #2): a field that takes only that kind, a date's with a calendar */
     int datekind = strcmp(word, "date") == 0 ? 1 : strcmp(word, "time") == 0 ? 2
@@ -1929,6 +1936,7 @@ static void *tui_part(void *parent, const char *word, const char *name, const ch
         return NULL;
     }
     n->radios = radios;
+    n->editable = combo;
     n->datekind = strcmp(word, "calendar") == 0 ? 1 : datekind;   /* a calendar holds a date */
     n->stepper = stepper;
     if (stepper) {
@@ -2140,6 +2148,9 @@ static char *tui_read(void *window, const char *name) {
     }
     if (tuip_is_grid(n) || tui_is(n, "tabs")) {
         return NULL;    /* read by row, column or index, not as one text */
+    }
+    if (tui_is(n, "choice") && n->editable) {
+        return copy_string(n->text ? n->text : "");
     }
     if (tui_is(n, "choice")) {
         return copy_string(n->index >= 0 && n->index < n->nitems ? n->items[n->index] : "");

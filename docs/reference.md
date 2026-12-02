@@ -6639,6 +6639,16 @@ window find( title: "Find" )
 end window
 ```
 
+**A choice can take typing as well as a pick** *(2026-12-01)*: `choice city(
+options: [...], editable: true )`. Its text is what is typed or picked, kept
+whether or not the list holds it — an item of the list makes that item the
+one chosen (`index`), anything else none (`-1`) — so `ui.write` takes any
+text rather than refusing one not in the list, and a form binds it as text.
+`changed` follows the text, typing included. Down and Up move along the list
+and F4 (or Alt+Down) opens it, as a toolkit's editable combo box; Enter adds
+nothing to the list, which is the program's data. `editable:` with `radios:`
+is refused, radios taking no typing.
+
 A `choice` and a `memo` are both **bound** by a form, the rule being *it holds a
 value a person can change*: a description and a chosen value are data. A `text`
 is not bound — it carries no such value, so folding it would be meaningless. A

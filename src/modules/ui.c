@@ -1867,6 +1867,37 @@ static int qt_build_item(void *parent, Value *item, void *root) {
             }
         }
     }
+    /* AN EDITABLE CHOICE (docs/ui_widgets_1_0.md §3 #8): a `choice` declaring
+     * `editable: true` takes typing as well as a pick from its list, and is
+     * asked of the backend as the part `combo`; its text is what is typed
+     * or picked, whether or not the list holds it. */
+    int combo = 0;
+    if (opts && opts->value && opts->value->kind == VALUE_RECORD) {
+        RecordField *ef = record_find(opts->value, "editable");
+        if (ef && ef->value) {
+            if (!word || strcmp(word, "choice") != 0) {
+                snprintf(message, sizeof(message),
+                         "window: `editable:` lets a choice take typing, and `%s` is a %s",
+                         name ? name : "this", word ? word : "part");
+                qt_raise(message);
+                return 0;
+            }
+            if (ef->value->kind != VALUE_BOOL) {
+                snprintf(message, sizeof(message),
+                         "window: choice `%s`: editable is true or false", name ? name : "");
+                qt_raise(message);
+                return 0;
+            }
+            combo = ef->value->as.boolean;
+            if (combo && radios) {
+                snprintf(message, sizeof(message),
+                         "window: choice `%s` is drawn as radios, which take no typing -- "
+                         "drop `radios:` or `editable:`", name ? name : "");
+                qt_raise(message);
+                return 0;
+            }
+        }
+    }
     /* A DATE, TIME OR DATETIME FIELD (docs/ui_widgets_1_0.md §3 #2): a `field`
      * whose `type:` is one of those is asked of the backend as that word,
      * the toolkit's own entry with a calendar; it reads and writes gBASIC's
@@ -1973,7 +2004,7 @@ static int qt_build_item(void *parent, Value *item, void *root) {
     /* MARKDOWN WHERE THERE IS NO NOTEBOOK (2129, said by ui_group_walk): its
        text, as written, in a read-only memo */
     int markdown_stand_in = word && strcmp(word, "markdown") == 0 && !ui_has("notebook");
-    void *node = ui->part(parent, radios ? "radios" : stepper ? stepper : typed_word ? typed_word
+    void *node = ui->part(parent, radios ? "radios" : combo ? "combo" : stepper ? stepper : typed_word ? typed_word
                                   : (markdown_stand_in ? "memo" : (word ? word : "")),
                           name, markdown_stand_in ? NULL : label, err, sizeof(err));
     if (node && markdown_stand_in) {

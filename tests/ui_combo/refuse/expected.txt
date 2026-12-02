@@ -1,0 +1,3 @@
+not_bool.bas:4:1: window: choice `c`: editable is true or false
+on_field.bas:4:1: window: `editable:` lets a choice take typing, and `f` is a field
+with_radios.bas:4:1: window: choice `c` is drawn as radios, which take no typing -- drop `radios:` or `editable:`

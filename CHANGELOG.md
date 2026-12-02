@@ -27,6 +27,9 @@ reader sees.
   a spin box, one with `slider: true` a slider, holding a number (Qt's
   QDoubleSpinBox and QSlider; the terminal's field with ▲▼ and
   `├───●───┤ 42`), bound as a number.
+- **An editable choice**: `choice c( options: [...], editable: true )` takes
+  typing as well as a pick; its text is kept whether or not the list holds
+  it (index -1 when not), and `changed` follows the text.
 - **`win.append(part, text)`**: text added to the end of a memo or source,
   the view kept (following the end, or staying where the person scrolled),
   for a reply streaming in.

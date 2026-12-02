@@ -1,0 +1,41 @@
+    city changed: Boston
+opened: [Boston] index 1, count 3
+written:
+    city changed: Chicago
+  city Chicago: [Chicago] index 2
+    city changed: Denver
+  city Denver: [Denver] index -1
+  city Denver: [Denver] index -1
+    city changed: Austin
+  city Austin: [Austin] index 0
+  kind Denver: refused: ui.write: `kind` has no choice `Denver` -- fill its list with ui.options first
+set:
+    city changed: El Paso
+  [El Paso] index -1
+    city changed: Boston
+  [Boston] index 1
+typed:
+    city changed: 
+    city changed: d
+    city changed: da
+    city changed: dal
+  [dal] index -1
+    city changed: da
+  after Backspace: [da] index -1
+keys:
+    city changed: Austin
+  Down from typed text: [Austin] index 0
+    city changed: Boston
+    city changed: Chicago
+  Down past the end: [Chicago] index 2
+    city changed: Boston
+  Up: [Boston] index 1
+refilled:
+    city changed: 
+    city changed: Miami
+  [Miami] index 0
+    city changed: 
+  emptied: [] index -1
+bound:
+    city changed: Tulsa
+  r.city Tulsa, r.kind a
