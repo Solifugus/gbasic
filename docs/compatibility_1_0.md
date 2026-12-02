@@ -149,10 +149,13 @@ sweep's own record is a list in this file, item by item.
 - Unicode case: `upper`/`lower` fold ASCII only; `is_upper`/`is_letter`.
 - `--check` resolving call names against builtins and loaded libraries
   (an `int(x)` or `hex(n)` that does not exist is found only at run time).
-- A lexer hint for `"\"` (a backslash before the closing quote).
+- ~~A lexer hint for `"\"` (a backslash before the closing quote).~~ Built
+  2026-12-02 (226adcba): the error points at the string, kept only where the
+  next token touches its last quote, with a control.
 - `gpdf` book layout (`gpdf.flow`), hyphenation; YAML frontmatter.
-- The `markdown` part: `win.write` refused where `win.set(..., "text")`
-  works, and `text` read back is Qt's re-serialisation, not what was written.
+- ~~The `markdown` part: `win.write` refused where `win.set(..., "text")`
+  works, and `text` read back is Qt's re-serialisation, not what was
+  written.~~ Bugs, fixed 2026-12-02 (f3526188).
 - (Found doing the sweep, 2026-12-02.) A program whose `ui` handler raised
   exits 0 when it ends normally. A test runner reading only the exit status
   passes a program that printed a runtime error. Options: keep; or remember
