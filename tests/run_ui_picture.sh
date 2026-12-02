@@ -14,7 +14,8 @@
 #   [Q] drawn     Qt's capture: the file's red and the SVG's blue at each
 #                 part's centre (tests/ui_picture/drawn.py, PIL), and a text
 #                 file refused as no picture
-#   [T] screen    the terminal's placeholders, against screen.txt
+#   [T] screen    the terminal's placeholders, against screen.txt, and the
+#                 2129 said once for them
 #   [C] valgrind  the fixture
 . "$(dirname "$0")/portable.sh"
 . "$(dirname "$0")/premise.sh"
@@ -76,6 +77,12 @@ if ui_tier_tui && [ "$(ui_backend_now)" = tui ]; then
         pass "screen.txt: [picture red.png: ...] and [picture (SVG): ...]"
     else
         fail "screen.txt: $(diff $dir/screen.txt "$work/screen.txt" | head -12)"
+    fi
+    # and said once, the program going on (2129), by the same-tier run's stderr
+    if [ "$(grep -c 'a `picture` (`figures`)' "$work/p.err")" = 1 ]; then
+        pass "said once: the window uses a \`picture\`, which the terminal has not (2129)"
+    else
+        fail "the 2129 for a picture: $(head -3 "$work/p.err")"
     fi
 elif [ "$(ui_backend_now)" != tui ]; then
     printf '  SKIP (the terminal'"'"'s own tier, and the backend is %s -- NOT measured)\n' "$(ui_backend_now)"
