@@ -6247,6 +6247,15 @@ alive and still holding its values, so answering would mean reading off a screen
 nobody is looking at. `closed` is the window's own event and not a widget
 signal, so `on save.closed` on a button is refused.
 
+**A raise inside a handler ends that handler, not the program.** It is
+printed on standard error as an uncaught raise is (`runtime error at
+FILE:LINE:COLUMN: ...`), the rest of the handler is skipped, and the window goes
+on answering: the next press runs the handler again. The program's exit status
+does not record it, so one that then ends normally exits 0. A raise in a
+`watch` body is different: it ends the program, exit 1. To act on a failure in
+a handler, catch it there (`on error goto next`, then check `error`). Measured
+on Qt and the terminal alike; `tests/run_ui_lifecycle.sh`'s raise tier holds it.
+
 **A window shown modally is the same window**, and `on <window>.closed` is
 where its form is read too — `ui.open_modal` closes the window before it
 returns, so the four ways it can end leave one state rather than two:
