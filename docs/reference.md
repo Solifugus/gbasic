@@ -6639,6 +6639,17 @@ window find( title: "Find" )
 end window
 ```
 
+**A group can open and shut** *(2026-12-02)*: `group extra "Advanced"(
+collapsible: true ) ... end group` — `collapsed: true` starts it shut. A
+group that is to be read or turned by the program needs its name, and its
+head then carries the name, the caption and the options. Shut, it is as small
+as its title and its parts are not there (on the terminal `▸ Advanced`
+alone, `▾ Advanced` over the frame when open; a press on the title, Enter
+or Space turns it), and a part the program hid stays hidden when it opens.
+`ui.read(win, group, "collapsed")` and `ui.set` turn it, and `changed` says
+it moved. `collapsible:` on anything but a group, or `collapsed` on a group
+not declared collapsible, is refused.
+
 **A switch is a `check` drawn differently** *(2026-12-02)*: `check wifi(
 label: "Wi-Fi", switch: true )` is an on/off switch — a track whose knob sits
 at the right when on (Qt), `[ ON]` and `[OFF]` on the terminal — and a check
@@ -7316,6 +7327,7 @@ program before it runs; a word a part does not carry is refused naming the part
 | `read_only` | a field, memo, source or table that cannot be edited |
 | `hint`, `max_length`, `secret` | a field's placeholder, length limit, and masked entry |
 | `max` | a `progress`'s steps, a whole number; 0 is work of a length not known. A stepped field's highest number |
+| `collapsed` | whether a group declared `collapsible: true` is shut |
 | `multi` | a table choosing **many** rows rather than one: a press or Space toggles a row, `ui.selected` answers a list. Turned off, the first row chosen stays chosen. Not a tree's |
 | `min`, `step` | a stepped field's lowest number, and how far one step moves it |
 | `wrap`, `tab_width`, `whitespace` | long lines wrap; a tab's width; spaces and tabs shown |

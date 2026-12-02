@@ -1,0 +1,22 @@
+opened: extra false, other true, plain false
+set:
+    extra changed: collapsed true
+  extra true: collapsed true
+  shut is smaller: true
+  declared shut, as small: true
+  extra true: collapsed true
+    extra changed: collapsed false
+  extra false: collapsed false
+  open is taller than shut: true
+  plain true: refused: ui.set: `collapsed` opens and shuts a group declared `collapsible: true`
+hidden by the program:
+    extra changed: collapsed true
+  extra true: collapsed true
+    extra changed: collapsed false
+  extra false: collapsed false
+  a true, b false
+keys:
+    extra changed: collapsed true
+  Space: collapsed true
+    extra changed: collapsed false
+  Space again: collapsed false

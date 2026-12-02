@@ -73,6 +73,20 @@ static char *tuip_shown(TuiNode *t, long row, int col) {
     return tuip_cell(t, row, col);
 }
 
+/* a collapsible group opened or shut (§3 #10), `changed` when it moved, as
+ * Qt's group box says `toggled` */
+static void tuip_group_turn(TuiNode *g, int shut) {
+    if (!!g->collapsed == !!shut) {
+        return;
+    }
+    g->collapsed = shut != 0;
+    if (shut && tui_focus && tui_focus != g && tui_within(tui_focus, g)) {
+        tui_focus = g;   /* what had the focus is not there now */
+    }
+    tui_dirty = 1;
+    tuip_fire_copy(g->on_changed);
+}
+
 static void tuip_select(TuiNode *t, long row, int announce) {
     long rows = tuip_rows(t);
     if (row >= rows) {
@@ -1307,6 +1321,7 @@ static void tuip_reveal(TuiNode *n) {
 
 static int tuip_focusable(const TuiNode *n) {
     return tuie_is(n) || tuip_is_grid(n) || tui_is(n, "choice") || tui_is(n, "calendar") ||
+           (tui_is(n, "group") && n->collapsible) ||
            (tui_is(n, "tabs") && n->nkids > 0);
 }
 
@@ -1375,6 +1390,14 @@ static int tuip_key(TuiNode *f, const TermEvent *ev) {
     }
     if (tui_is(f, "calendar") && f->enabled) {
         return tuip_calendar_key(f, k);
+    }
+    if (tui_is(f, "group") && f->collapsible) {
+        /* Enter or Space opens and shuts it, as a press on its title does */
+        if ((strcmp(k, "enter") == 0 || strcmp(k, "space") == 0) && f->enabled) {
+            tuip_group_turn(f, !f->collapsed);
+            return 1;
+        }
+        return 0;
     }
     if (tui_is(f, "choice") && f->radios) {
         /* the arrows along the radios move the pick, as a radio group's do */
@@ -1502,6 +1525,12 @@ static int tuip_mouse(TuiNode *hit, const TermEvent *ev) {
     }
     int x = ev->column - 1, y = ev->row - 1;
     for (TuiNode *p = hit; p; p = p->parent) {
+        if (tui_is(p, "group") && p->collapsible && y == p->y && p->enabled) {
+            /* a press on a collapsible group's title opens or shuts it */
+            tui_focus = p;
+            tuip_group_turn(p, !p->collapsed);
+            return 1;
+        }
         if (tuip_is_grid(p)) {
             int body_y = p->y + (p->headings ? 1 : 0);
             if (y >= body_y) {
@@ -3277,6 +3306,16 @@ static int tuip_set_bool(TuiNode *n, const char *prop, int value, char *err, siz
     } else if (tui_is(n, "item")) {
         if (strcmp(prop, "checkable") == 0) slot = &n->checkable;
         else if (strcmp(prop, "checked") == 0) slot = &n->checked;
+    } else if (tui_is(n, "group") && strcmp(prop, "collapsible") == 0) {
+        n->collapsible = value != 0;
+        tui_dirty = 1;
+        return 1;
+    } else if (tui_is(n, "group") && strcmp(prop, "collapsed") == 0) {
+        if (!n->collapsible) {
+            return TUI_ERR("`collapsed` opens and shuts a group declared `collapsible: true`");
+        }
+        tuip_group_turn(n, value);
+        return 1;
     } else if (tui_is(n, "tabs")) {
         if (strcmp(prop, "movable") == 0) slot = &n->movable;
         else if (strcmp(prop, "closable") == 0) slot = &n->closable;
@@ -3410,6 +3449,7 @@ static int tuip_get(TuiNode *n, const char *prop, char *kind, double *num, char 
         if (n->is_tree && strcmp(prop, "expanders") == 0) TUIP_B(n->expanders);
         if (n->is_tree && strcmp(prop, "indent") == 0) TUIP_N(n->indent * 8);
     }
+    if (tui_is(n, "group") && strcmp(prop, "collapsed") == 0) TUIP_B(n->collapsed);
     if (tui_is(n, "choice")) {
         if (strcmp(prop, "index") == 0) TUIP_N(n->index);
         if (strcmp(prop, "count") == 0) TUIP_N(n->nitems);
@@ -3449,7 +3489,8 @@ static char **tuip_event_slot(TuiNode *n, const char *signal) {
     if (strcmp(signal, "chosen") == 0 && tuip_is_grid(n)) return &n->on_chosen;
     if (strcmp(signal, "changed") == 0 && tuip_is_grid(n) && !n->is_tree && !n->is_virtual) return &n->on_changed;
     if (strcmp(signal, "activated") == 0 && (tuip_is_grid(n) || tui_is(n, "choice"))) return &n->on_activated;
-    if (strcmp(signal, "changed") == 0 && (tui_is(n, "choice") || tui_is(n, "tabs") || tui_is(n, "item"))) return &n->on_changed;
+    if (strcmp(signal, "changed") == 0 && (tui_is(n, "choice") || tui_is(n, "tabs") || tui_is(n, "item") ||
+                                           tui_is(n, "group"))) return &n->on_changed;
     if (strcmp(signal, "pressed") == 0 && tui_is(n, "item")) return &n->on_pressed;
     if (strcmp(signal, "wheel") == 0) return &n->on_wheel;
     return NULL;

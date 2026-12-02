@@ -11,7 +11,9 @@ choosing many the same day (tests/run_ui_chosen.sh), with scifi-writer's
 checklist: check cells, typed cells, a program's put, a table's `changed`
 (on the terminal a text cell of a `to edit` table still takes no typing);
 #8 the editable choice the same day (tests/run_ui_combo.sh); #13 the switch
-2026-12-02 (tests/run_ui_switch.sh; the terminal draws `[ ON]`/`[OFF]`).** What the `ui` vocabulary lacks against what
+2026-12-02 (tests/run_ui_switch.sh; the terminal draws `[ ON]`/`[OFF]`); #10
+the collapsible group the same day (tests/run_ui_collapse.sh; its head
+`group extra "Extra"( collapsible: true )`).** What the `ui` vocabulary lacks against what
 a GUI toolkit is expected to give, and how each is to be spelled and drawn.
 
 ## 1. What was asked

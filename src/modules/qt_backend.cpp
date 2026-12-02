@@ -3628,6 +3628,51 @@ static int set_converted(QObject *o, const char *word, const QVariant &v,
         }
         return -1;   /* a field, memo or source: the table's `readOnly` */
     }
+    /* A COLLAPSIBLE GROUP (§3 #10): a checkable group box, checked while open;
+     * shut, the parts it shows are hidden (and only those, so a part hidden
+     * by the program stays hidden when it opens), and it is as small as its
+     * title. `changed` is the box's own `toggled`. */
+    if (strcmp(word, "collapsible") == 0 || strcmp(word, "collapsed") == 0) {
+        QGroupBox *box = qobject_cast<QGroupBox *>(o);
+        if (!box) {
+            say_no_word(err, err_size, o, word, "");
+            return 0;
+        }
+        if (strcmp(word, "collapsible") == 0) {
+            if (!box->isCheckable()) {
+                box->setCheckable(true);
+                box->setChecked(true);
+                QObject::connect(box, &QGroupBox::toggled, box, [box](bool open) {
+                    for (QWidget *c : box->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly)) {
+                        if (!open && c->isVisibleTo(box)) {
+                            c->setProperty("_gb_shut", true);
+                            c->hide();
+                        } else if (open && c->property("_gb_shut").toBool()) {
+                            c->setProperty("_gb_shut", QVariant());
+                            c->show();
+                        }
+                    }
+                    box->setSizePolicy(box->sizePolicy().horizontalPolicy(),
+                                       open ? QSizePolicy::Preferred : QSizePolicy::Fixed);
+                    box->updateGeometry();
+                    /* laid out now, not at the next pass of the loop, so a
+                       size read straight after is the shut one */
+                    for (QWidget *up = box; up; up = up->parentWidget()) {
+                        if (up->layout()) {
+                            up->layout()->activate();
+                        }
+                    }
+                });
+            }
+            return 1;
+        }
+        if (!box->isCheckable()) {
+            say(err, err_size, "`collapsed` opens and shuts a group declared `collapsible: true`");
+            return 0;
+        }
+        box->setChecked(!v.toBool());
+        return 1;
+    }
     /* MANY CHOSEN (§3 #7): Qt's MultiSelection on a table, held or asking.
      * Turned off, the first row chosen stays chosen, as one row may. */
     if (strcmp(word, "multi") == 0) {
@@ -4791,6 +4836,11 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
                 return yes(t->editTriggers() == QAbstractItemView::NoEditTriggers);
             }
         }
+        if (strcmp(prop, "collapsed") == 0) {
+            if (QGroupBox *box = qobject_cast<QGroupBox *>(w)) {
+                return yes(box->isCheckable() && !box->isChecked());
+            }
+        }
         if (strcmp(prop, "multi") == 0) {
             if (QTableView *t = qobject_cast<QTableView *>(w)) {
                 return yes(t->selectionMode() == QAbstractItemView::MultiSelection);
@@ -4859,7 +4909,7 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
             strcmp(prop, "tab_side") == 0 || strcmp(prop, "toolbar_shows") == 0 ||
             strcmp(prop, "emphasis") == 0 || strcmp(prop, "colors") == 0 ||
             strcmp(prop, "direction") == 0 || strcmp(prop, "fixed_width") == 0 ||
-            strcmp(prop, "multi") == 0) {
+            strcmp(prop, "multi") == 0 || strcmp(prop, "collapsed") == 0) {
             say_no_word(err, err_size, w, prop, "");
             return 0;
         }

@@ -1,0 +1,3 @@
+collapsed_alone.bas:6:1: window: on `g`, `collapsed` opens and shuts a group declared `collapsible: true`
+not_bool.bas:6:1: window: group `g`: collapsible is true or false
+on_column.bas:6:1: window: `collapsible:` lets a group open and shut, and this is a `column`

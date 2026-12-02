@@ -1314,6 +1314,9 @@ static int qt_apply_options(void *node, Value *options, const char *word,
             strcmp(f->name, "type") == 0) {
             continue;   /* declared, not acted on -- see the file header */
         }
+        if (is_container && strcmp(f->name, "collapsed") == 0 && strcmp(word, "group") == 0) {
+            continue;   /* set once the group's parts are built (qt_build_item) */
+        }
         if (strcmp(f->name, "margin") == 0 || strcmp(f->name, "spacing") == 0) {
             if (v->kind != VALUE_NUMBER) {
                 snprintf(message, sizeof(message),
@@ -1826,13 +1829,62 @@ static int qt_build_item(void *parent, Value *item, void *root) {
             qt_raise(message);
             return 0;
         }
+        /* A COLLAPSIBLE GROUP (docs/ui_widgets_1_0.md §3 #10), made so before
+         * any other option, since `collapsed:` needs it whichever is written
+         * first */
+        RecordField *cf = (opts && opts->value && opts->value->kind == VALUE_RECORD)
+                              ? record_find(opts->value, "collapsible") : NULL;
+        if (cf && cf->value) {
+            if (strcmp(cword, "group") != 0) {
+                snprintf(message, sizeof(message),
+                         "window: `collapsible:` lets a group open and shut, and this is a `%s`",
+                         cword);
+                qt_raise(message);
+                return 0;
+            }
+            if (cf->value->kind != VALUE_BOOL) {
+                snprintf(message, sizeof(message),
+                         "window: group `%s`: collapsible is true or false", cname ? cname : "");
+                qt_raise(message);
+                return 0;
+            }
+            err[0] = '\0';
+            if (cf->value->as.boolean &&
+                !ui->set_bool(node, "collapsible", 1, err, sizeof(err))) {
+                snprintf(message, sizeof(message), "window: %s", err);
+                qt_raise(message);
+                return 0;
+            }
+        }
         if (!qt_apply_options(node, opts ? opts->value : NULL,
                               word ? word : "", name, 1)) {
             return 0;
         }
         RecordField *entries = record_find(item, "items");
-        if (entries && entries->value && entries->value->kind == VALUE_ARRAY) {
-            return qt_build_items(node, entries->value, root);
+        if (entries && entries->value && entries->value->kind == VALUE_ARRAY &&
+            !qt_build_items(node, entries->value, root)) {
+            return 0;
+        }
+        /* A GROUP SHUT FROM THE START is shut once it holds its parts, so
+         * they are what is hidden; refused, as any option, off a group not
+         * declared collapsible */
+        RecordField *shut = (strcmp(cword, "group") == 0 && opts && opts->value &&
+                             opts->value->kind == VALUE_RECORD)
+                                ? record_find(opts->value, "collapsed") : NULL;
+        if (shut && shut->value) {
+            err[0] = '\0';
+            if (shut->value->kind != VALUE_BOOL) {
+                snprintf(message, sizeof(message),
+                         "window: group `%s`: collapsed is true or false", cname ? cname : "");
+                qt_raise(message);
+                return 0;
+            }
+            if (!ui->set_bool(node, "collapsed", shut->value->as.boolean, err, sizeof(err))) {
+                snprintf(message, sizeof(message), "window: on `%s`, %s", cname ? cname : "group",
+                         err);
+                qt_raise(message);
+                return 0;
+            }
         }
         return 1;
     }

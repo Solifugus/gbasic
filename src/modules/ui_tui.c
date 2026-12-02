@@ -47,6 +47,7 @@ struct TuiNode {
     int radios;             /* a choice drawn as radios: 0 no, 1 across, 2 down */
     int editable;           /* a choice taking typing (§3 #8): its text is `text` */
     int switched;           /* a check drawn as a switch (§3 #13) */
+    int collapsible, collapsed;   /* a group that opens and shuts (§3 #10) */
     int datekind;           /* a field typed {date} 1, {time} 2, {datetime} 3, else 0 */
     int current_col;        /* a table's or tree's column the cursor is on */
     int pmax, pvalue;       /* a progress: its steps (0: the length unknown) and how far */
@@ -647,10 +648,15 @@ static void tui_measure(TuiNode *n, int *w, int *h) {
         *w += 2 * tui_margin(n);
         *h += 2 * tui_margin(n);
         if (tui_is(n, "group")) {
-            int tw = tui_text_cells(n->title ? n->title : n->label) + 4;
+            int tw = tui_text_cells(n->title ? n->title : n->label) + 4 + (n->collapsible ? 2 : 0);
             *w += 2;
             *h += 2;
             if (tw > *w) *w = tw;
+            if (n->collapsed) {
+                /* shut: `▸ Title` alone */
+                *w = tw - 2;
+                *h = 1;
+            }
         }
     }
     tui_clamp(n, w, h);
@@ -764,7 +770,7 @@ static void tui_arrange(TuiNode *n, int x, int y, int w, int h) {
         tui_arrange_line(n, x, y, w, h, 1);
     } else if (tui_is(n, "column") || tui_is(n, "window")) {
         tui_arrange_line(n, x, y, w, h, 0);
-    } else if (tui_is(n, "group")) {
+    } else if (tui_is(n, "group") && !n->collapsed) {
         tui_arrange_line(n, x + 1, y + 1, w - 2, h - 2, 0);
     } else if (tui_is(n, "form")) {
         int m = tui_margin(n), sp = tui_spacing(n), lw = tui_form_label_width(n);
@@ -1042,6 +1048,19 @@ static void tui_draw(TuiNode *n) {
                 tui_put_clipped(n->x + c, n->y, 1, "\xE2\x94\x80", st);
             }
         }
+    } else if (tui_is(n, "group") && n->collapsed) {
+        /* shut: its title alone, and nothing it holds */
+        const char *t = n->title ? n->title : n->label;
+        size_t len = strlen(t ? t : "") + 6;
+        char *s = malloc(len);
+        if (!s) {
+            abort();
+        }
+        snprintf(s, len, "\xE2\x96\xB8 %s", t ? t : "");
+        tui_put_clipped(n->x, n->y, n->w, s,
+                        focused ? tui_style(tui_on_sel, tui_sel, TERM_REVERSE * (tui_sel == TERM_DEFAULT)) : plain);
+        free(s);
+        return;
     } else if (tui_is(n, "group")) {
         TermStyle st = tui_style(tui_line, tui_bg, tui_line == TERM_DEFAULT ? TERM_DIM : 0);
         if (n->w >= 2 && n->h >= 2) {
@@ -1064,8 +1083,21 @@ static void tui_draw(TuiNode *n) {
                 if (!s) {
                     abort();
                 }
-                snprintf(s, len, " %s ", t);
-                tui_put_clipped(n->x + 1, n->y, n->w - 2, s, plain);
+                if (n->collapsible) {
+                    /* open, and it can be shut: `▾ Title` */
+                    char *o = malloc(len + 4);
+                    if (!o) {
+                        abort();
+                    }
+                    snprintf(o, len + 4, " \xE2\x96\xBE %s ", t);
+                    free(s);
+                    s = o;
+                } else {
+                    snprintf(s, len, " %s ", t);
+                }
+                tui_put_clipped(n->x + 1, n->y, n->w - 2, s,
+                                focused ? tui_style(tui_on_sel, tui_sel, TERM_REVERSE * (tui_sel == TERM_DEFAULT))
+                                        : plain);
                 free(s);
             }
         }
@@ -1273,6 +1305,9 @@ static void tui_collect_focusable(TuiNode *n, TuiNode **out, int *count, int max
     }
     if (tui_focusable(n) && *count < max) {
         out[(*count)++] = n;
+    }
+    if (n->collapsed) {
+        return;   /* a shut group's parts are not there to reach */
     }
     for (int i = 0; i < n->nkids; i++) {
         /* only the page a `tabs` shows */

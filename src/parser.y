@@ -1995,6 +1995,18 @@ window_item
         $$ = ast_window_named_container($1, $2, $3, $5, $7,
                                         @1.first_line, @1.first_column);
       }
+    /* ... AND OPTIONS:  group credit "Credit"( collapsible: true ) ... end group
+     *
+     * A collapsible group (docs/ui_widgets_1_0.md §3 #10) wants all three:
+     * the caption a person reads, the name a program turns it by, and the
+     * option. The STRING already separates this head from a named leaf, and
+     * `) NEWLINE` here from the caption-only head's `NEWLINE`, so one token
+     * of lookahead does -- MEASURED AT ZERO CONFLICTS before it was written. */
+    | IDENT IDENT STRING LPAREN record_field_list RPAREN NEWLINE window_item_list END IDENT NEWLINE {
+        $$ = ast_window_named_container($1, $2, $3, $8, $10,
+                                        @1.first_line, @1.first_column);
+        $$->options = $5;
+      }
     /* CONTAINER with a label:   group "Credit" ... end group         */
     | IDENT STRING NEWLINE window_item_list END IDENT NEWLINE {
         $$ = ast_window_container($1, $2, ast_record_field_list_empty(), $4, $6,
