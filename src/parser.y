@@ -3024,6 +3024,9 @@ int parse_source_reentrant_at(const char *source, const char *path,
     ctx.leaf_container_name[0] = '\0';
     ctx.leaf_container_line = 0;
     ctx.leaf_container_after = 0;
+    ctx.escaped_quote_line = 0;
+    ctx.escaped_quote_column = 0;
+    ctx.escaped_quote_after = NULL;
     ctx.synth_parens = 0;
     ctx.shape_open = 0;
     ctx.shape_fn_depth = 0;
@@ -3824,6 +3827,22 @@ static void report_syntax_error(gb_parse_ctx *ctx, int line, int column,
         operator_word = leaf_advice;   /* no shape-line rewording */
         ctx->leaf_container[0] = '\0';
     }
+    /* A STRING THAT RAN ON PAST `\"`, just before this error */
+    char quote_advice[400];
+    if (ctx->escaped_quote_line && !basic_word && !operator_word) {
+        snprintf(quote_advice, sizeof quote_advice,
+                 "the string at line %d, column %d holds `\\\"`, which is a quote inside the "
+                 "string rather than its end, so it ran on past where it was meant to stop: "
+                 "a backslash on its own is written `\\\\` (`\"c:\\\\\"`), or `chr(92)`",
+                 ctx->escaped_quote_line, ctx->escaped_quote_column);
+        message = quote_advice;
+        line = ctx->escaped_quote_line;
+        column = ctx->escaped_quote_column;
+        end_line = line;
+        end_column = column;
+        operator_word = quote_advice;   /* no shape-line rewording */
+        ctx->escaped_quote_line = 0;
+    }
     const char *slice_advice = operator_word || basic_word ? NULL : syntax_error_slice(ctx, message);
     if (slice_advice) {
         message = slice_advice;
@@ -3926,6 +3945,18 @@ static int yylex(YYSTYPE *lvalp, YYLTYPE *llocp, gb_parse_ctx *ctx) {
     } else if (ctx->shape_open && ctx->tok_prev_type == TOKEN_END && token.type == TOKEN_IDENT &&
                token.length == 5 && strncmp(token.start, "shape", 5) == 0) {
         ctx->shape_open = 0;
+    }
+    if (ctx->tok_prev_type == TOKEN_NEWLINE) {
+        ctx->escaped_quote_line = 0;   /* a new line: that string's line is done */
+    }
+    /* the token after that string: in the fumble, the quote that ended it
+       was the OPENING quote of the author's next string, so what follows
+       touches it (`"c:\" + "d"` ends `+ "` and `d` follows at once). Anything
+       else, `"say \"hi\""` then a space, is a string meant as written */
+    if (ctx->escaped_quote_line && ctx->tok_prev_type == TOKEN_STRING &&
+        !(token.start == ctx->escaped_quote_after &&
+          (token.type == TOKEN_IDENT || token.type == TOKEN_NUMBER))) {
+        ctx->escaped_quote_line = 0;
     }
     ctx->tok_word[0] = '\0';
     if (token.length > 0 && (size_t)token.length < sizeof(ctx->tok_word) &&
@@ -4081,6 +4112,17 @@ static int yylex(YYSTYPE *lvalp, YYLTYPE *llocp, gb_parse_ctx *ctx) {
         if (!ok) {
             ctx->lexer_error_reported = 1;
             return 0;
+        }
+        for (int i = 1; i + 1 < token.length - 1; i++) {
+            if (token.start[i] == '\\') {
+                if (token.start[i + 1] == '"') {
+                    ctx->escaped_quote_line = token.line;
+                    ctx->escaped_quote_column = token.column;
+                    ctx->escaped_quote_after = token.start + token.length;
+                    break;
+                }
+                i++;   /* the escaped character, whatever it is */
+            }
         }
         return STRING;
     }

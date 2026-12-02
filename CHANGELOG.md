@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`"\"` written for a backslash is named** (scifi-writer's findings): the
+  `\"` is a quote inside the string, so the string ran on and the error came
+  after it, lines later when it spanned them; the error now points at the
+  string and says a backslash alone is `\\` or `chr(92)`.
 - **A `markdown` part takes `write`, and its `text` is what was written**
   (scifi-writer's findings): `win.write` was refused as "has no `text`
   option", and `text` read back Qt's re-serialisation (`* * *` as `- - -`,

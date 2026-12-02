@@ -406,6 +406,9 @@ cases=(
     negative_number_of_money
     negative_wend
     negative_do_loop
+    negative_escaped_quote
+    negative_escaped_quote_line
+    negative_escaped_quote_meant
 )
 
 for name in "${cases[@]}"; do

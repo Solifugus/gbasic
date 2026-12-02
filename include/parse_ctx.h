@@ -109,6 +109,13 @@ typedef struct {
     char            leaf_container[24];
     char            leaf_container_name[40];
     int             leaf_container_line, leaf_container_after; /* the column past the name */
+    /* A STRING HOLDING `\"` (scifi-writer's findings, 2026-11-28): `"\"`
+       written for a backslash, from C or Python, escapes its own closing
+       quote, so the string runs on and the error comes after it, lines later
+       when the string spans them. Where the last such string began; cleared
+       by the first token of the next line */
+    int             escaped_quote_line, escaped_quote_column;
+    const char     *escaped_quote_after;   /* just past that string's last quote */
 
     /* A BARE `stretch` OR `separator` IN A WINDOW (DOGFOOD 2026-11-19): read
      * as the head of a bare container, it was reported lines later at the

@@ -1,0 +1,1 @@
+syntax error at tests/negative_escaped_quote_line.bas:2:5: the string at line 2, column 5 holds `\"`, which is a quote inside the string rather than its end, so it ran on past where it was meant to stop: a backslash on its own is written `\\` (`"c:\\"`), or `chr(92)`
