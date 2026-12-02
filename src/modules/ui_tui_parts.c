@@ -3486,6 +3486,9 @@ static int tuip_set_text(TuiNode *n, const char *prop, const char *value, char *
     if (tui_is(n, "progress") && strcmp(prop, "max") == 0) {
         return TUI_ERR("`max` is a whole number of steps, 0 or more (0: the length is unknown)");
     }
+    if (strcmp(prop, "notice") == 0) {
+        return TUI_ERR("`notice` is read only: ui.notify shows one");
+    }
     if (tui_is(n, "field") && strcmp(prop, "mask") == 0) {
         /* an input mask (§3 #11), Qt's language; "" takes it away. The text
            it held is put back through it, as Qt's setInputMask does. */
@@ -3786,6 +3789,7 @@ static int tuip_get(TuiNode *n, const char *prop, char *kind, double *num, char 
         if (n->is_tree && strcmp(prop, "indent") == 0) TUIP_N(n->indent * 8);
     }
     if (tui_is(n, "group") && strcmp(prop, "collapsed") == 0) TUIP_B(n->collapsed);
+    if (tui_is(n, "window") && strcmp(prop, "notice") == 0) TUIP_T(tui_notice_now(n) ? n->notice : "");
     if (tui_is(n, "field") && !n->stepper && !n->datekind && strcmp(prop, "clearable") == 0) TUIP_B(n->clearable);
     if (tui_is(n, "field") && !n->stepper && !n->datekind && strcmp(prop, "mask") == 0) TUIP_T(n->mask_src ? n->mask_src : "");
     if (tui_is(n, "field") && !n->stepper && !n->datekind && strcmp(prop, "complete") == 0) TUIP_B(n->mask ? tuim_complete(n) : 1);

@@ -3505,6 +3505,7 @@ static int whitespace_of(QObject *o, const char *name, int *on, char *err,
 
 static QList<int> chosen_rows(QAbstractItemView *v);
 static void table_checks_follow(QTableWidget *t);
+static QLabel *notice_of(QWidget *top);
 
 /* AN EDITABLE CHOICE TAKES ANY TEXT (§3 #8): an item of its list becomes
  * the one chosen, anything else is shown with none chosen. Said once, and
@@ -3660,6 +3661,10 @@ static int set_converted(QObject *o, const char *word, const QVariant &v,
     }
     if (strcmp(word, "complete") == 0) {
         say(err, err_size, "`complete` is read only: it says whether every place a mask needs is filled");
+        return 0;
+    }
+    if (strcmp(word, "notice") == 0) {
+        say(err, err_size, "`notice` is read only: ui.notify shows one");
         return 0;
     }
     /* A SEARCH FIELD (§3 #12): Qt's clear button, and Escape emptying it */
@@ -4910,6 +4915,10 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
                 return yes(t->editTriggers() == QAbstractItemView::NoEditTriggers);
             }
         }
+        if (strcmp(prop, "notice") == 0 && ww && ww->isWindow()) {
+            QLabel *l = notice_of(ww);
+            return says(l && l->isVisible() ? l->text() : QString());
+        }
         if (strcmp(prop, "complete") == 0) {
             if (QLineEdit *e = qobject_cast<QLineEdit *>(w)) {
                 return yes(e->hasAcceptableInput());
@@ -4989,7 +4998,7 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
             strcmp(prop, "emphasis") == 0 || strcmp(prop, "colors") == 0 ||
             strcmp(prop, "direction") == 0 || strcmp(prop, "fixed_width") == 0 ||
             strcmp(prop, "multi") == 0 || strcmp(prop, "collapsed") == 0 ||
-            strcmp(prop, "complete") == 0) {
+            strcmp(prop, "complete") == 0 || strcmp(prop, "notice") == 0) {
             say_no_word(err, err_size, w, prop, "");
             return 0;
         }
@@ -9047,6 +9056,55 @@ static GbQtChooser *innermost_chooser(void) {
         return nullptr;
     }
     return qobject_cast<GbQtChooser *>(g_dialogs.last());
+}
+
+/* A NOTICE (§3 #17): a label over the window's foot, in the tooltip's
+ * colours, hidden after its time by a timer that knows which notice it was
+ * for, so a second notice is not cut short by the first one's timer. */
+static QLabel *notice_of(QWidget *top) {
+    return top ? top->findChild<QLabel *>(QStringLiteral("_gb_notice"), Qt::FindDirectChildrenOnly)
+               : nullptr;
+}
+
+extern "C" int gb_qt_notify(void *window, const char *text, double seconds, char *err,
+                            size_t err_size) {
+    GbQtNode *root = (GbQtNode *)window;
+    QWidget *top = root ? root->widget : nullptr;
+    if (!top) {
+        say(err, err_size, "that is not an open window");
+        return 0;
+    }
+    QLabel *l = notice_of(top);
+    if (!l) {
+        l = new QLabel(top);
+        l->setObjectName(QStringLiteral("_gb_notice"));
+        l->setAutoFillBackground(true);
+        QPalette p = l->palette();
+        p.setColor(QPalette::Window, p.color(QPalette::ToolTipBase));
+        p.setColor(QPalette::WindowText, p.color(QPalette::ToolTipText));
+        l->setPalette(p);
+        l->setFrameShape(QFrame::Box);
+        l->setMargin(6);
+    }
+    l->setText(QString::fromUtf8(text ? text : ""));
+    l->adjustSize();
+    if (l->width() > top->width() - 16) {
+        l->setWordWrap(true);
+        l->setFixedWidth(top->width() - 16 > 40 ? top->width() - 16 : 40);
+        l->adjustSize();
+    }
+    l->move((top->width() - l->width()) / 2, top->height() - l->height() - 8);
+    l->raise();
+    l->show();
+    int gen = l->property("_gb_gen").toInt() + 1;
+    l->setProperty("_gb_gen", gen);
+    QPointer<QLabel> held(l);
+    QTimer::singleShot((int)(seconds * 1000.0), l, [held, gen] {
+        if (held && held->property("_gb_gen").toInt() == gen) {
+            held->hide();
+        }
+    });
+    return 1;
 }
 
 /* ASK FOR A TEXT (§3 #14): Qt's own input dialog, on the dialog stack so

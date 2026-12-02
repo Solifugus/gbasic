@@ -6935,6 +6935,54 @@ static Value qt_eval_call(AstExpr *expr) {
         return asking ? value_bool(answered) : value_bool(1);
     }
 
+    /* A NOTICE (docs/ui_widgets_1_0.md §3 #17): `text` at the window's foot
+     * for `seconds` (3 when not said), nothing stopped for it and nothing to
+     * answer; a second replaces the first. `ui.read(win, its name, "notice")`
+     * answers the one showing, "" once it has gone. */
+    if (CALL_IS(expr, notify)) {
+        if (argc != 2 && argc != 3) {
+            qt_raise("ui.notify expects a window, the text, and optionally how many seconds it shows");
+            return value_null();
+        }
+        Value win = eval_expr(expr->as.call.args.items[0]);
+        Value text = eval_expr(expr->as.call.args.items[1]);
+        Value secs = argc == 3 ? eval_expr(expr->as.call.args.items[2]) : value_number(3);
+        if (error_action_pending()) {
+            value_free(win); value_free(text); value_free(secs);
+            return value_null();
+        }
+        if (secs.kind != VALUE_NUMBER || !(secs.as.num.value > 0) || secs.as.num.value > 3600) {
+            qt_raise("ui.notify: how long it shows is a number of seconds, above 0 and at most 3600");
+            value_free(win); value_free(text); value_free(secs);
+            return value_null();
+        }
+        const char *wname = qt_window_record(&win, "notify") ? qt_record_text(&win, "name") : NULL;
+        void *root = wname ? qt_window_find(wname) : NULL;
+        if (!root) {
+            if (!error_action_pending()) {
+                snprintf(message, sizeof(message), "window `%s` is not open", wname ? wname : "");
+                qt_raise(message);
+            }
+            value_free(win); value_free(text); value_free(secs);
+            return value_null();
+        }
+        Value shown = builtin_string_value(text);
+        err[0] = '\0';
+        int ok = !error_action_pending() &&
+                 ui->notify(root, shown.kind == VALUE_STRING ? shown.as.string : "",
+                            secs.as.num.value, err, sizeof(err));
+        value_free(shown);
+        value_free(win); value_free(secs);
+        if (!ok) {
+            if (!error_action_pending()) {
+                snprintf(message, sizeof(message), "ui.notify: %s", err[0] ? err : "it could not be shown");
+                qt_raise(message);
+            }
+            return value_null();
+        }
+        return value_bool(1);
+    }
+
     /* ASK FOR A TEXT (docs/ui_widgets_1_0.md §3 #14): a box with the prompt
      * and a line, OK and Cancel; the text, or `unknown` when cancelled (as a
      * chooser's cancel answers). A third argument is the text the line starts

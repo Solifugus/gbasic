@@ -51,6 +51,8 @@ struct TuiNode {
     int collapsible, collapsed;   /* a group that opens and shuts (§3 #10) */
     int clearable;          /* a field with × at its end (§3 #12) */
     struct TuiMask *mask;   /* a field's input mask (§3 #11); its text is then shown */
+    char *notice;           /* a window's notice (§3 #17) and when it goes, ms */
+    double notice_until;
     char *mask_src;
     int datekind;           /* a field typed {date} 1, {time} 2, {datetime} 3, else 0 */
     int current_col;        /* a table's or tree's column the cursor is on */
@@ -339,6 +341,7 @@ static void tui_node_free(TuiNode *n) {
     free(n->checks);
     tuim_free(n);
     free(n->mask_src);
+    free(n->notice);
     free(n->depths);
     free(n->cell_fn);
     for (int i = 0; i < n->nitems; i++) {
@@ -1225,6 +1228,49 @@ static void tui_dump(void) {
     fclose(f);
 }
 
+/* A window's notice, gone once its time is up (asked at every turn of the
+ * loop and every read, so it is gone whether or not a frame is drawn). */
+static const char *tui_notice_now(TuiNode *root) {
+    if (root->notice && tui_now_ms() >= root->notice_until) {
+        free(root->notice);
+        root->notice = NULL;
+        tui_dirty = 1;
+    }
+    return root->notice;
+}
+
+/* drawn over the line given, centred, as a tooltip is over what is under it */
+static void tui_notice_draw(TuiNode *root, int y, int x, int w) {
+    const char *t = tui_notice_now(root);
+    if (!t || w < 4) {
+        return;
+    }
+    size_t len = strlen(t) + 3;
+    char *s = malloc(len);
+    if (!s) {
+        abort();
+    }
+    snprintf(s, len, " %s ", t);
+    int cw = tui_text_cells(s);
+    if (cw > w) {
+        cw = w;
+    }
+    TermStyle st = tui_style(tui_on_sel, tui_sel, tui_sel == TERM_DEFAULT ? TERM_REVERSE : 0);
+    tui_put_clipped(x + (w - cw) / 2, y, cw, s, st);
+    free(s);
+}
+
+static int tui_notify(void *window, const char *text, double seconds, char *err, size_t err_size) {
+    TuiNode *root = window;
+    if (!root || !root->shown) {
+        return TUI_ERR("that is not an open window");
+    }
+    tui_set(&root->notice, text ? text : "");
+    root->notice_until = tui_now_ms() + seconds * 1000.0;
+    tui_dirty = 1;
+    return 1;
+}
+
 static void tui_render(void) {
     if (!tui_screen_ready) {
         return;
@@ -1250,6 +1296,7 @@ static void tui_render(void) {
         tui_put_clipped(1, 0, tui_screen.columns - 2, t, bar);
         tui_draw(base);
         tuip_furniture_draw(base);
+        tui_notice_draw(base, tui_screen.rows - 1, 0, tui_screen.columns);
     }
     /* each modal window in the order shown, a box over what is under it */
     for (int i = 0; i < tui_nroots; i++) {
@@ -1262,6 +1309,7 @@ static void tui_render(void) {
                      tui_style(tui_fg, tui_bg, 0), tui_style(tui_fg, tui_bg, TERM_BOLD));
         tui_draw(m);
         tuip_furniture_draw(m);
+        tui_notice_draw(m, m->fy + m->fh, m->fx - 1, m->fw + 2);
     }
     tuip_overlay_draw();
     tuip_cal_draw();
@@ -1793,6 +1841,9 @@ static void tui_loop(int *done, int tick_ms) {
     }
     double next_tick = tui_now_ms() + tick_ms;
     while (!tui_loop_over(done)) {
+        for (int i = 0; i < tui_nroots; i++) {
+            (void)tui_notice_now(tui_roots[i]);   /* one whose time is up goes */
+        }
         tui_render();
         double now = tui_now_ms();
         long wait = (long)(next_tick - now);
@@ -4386,6 +4437,7 @@ static const GbUiBackend ui_tui_backend = {
     .scroll_to          = tui_scroll_to,
     .append_text        = tui_append_text,
     .ask                = tui_ask,
+    .notify             = tui_notify,
     .table              = tui_table,
     .choice_clear       = tui_choice_clear,
     .choice_add         = tui_choice_add,

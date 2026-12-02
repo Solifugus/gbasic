@@ -618,6 +618,8 @@ int gb_qt_block_press(void *window, const char *name, const char *id,
 
 int gb_qt_scrolled(void *window, const char *name, double *at, char *err,
                    size_t err_size);
+int gb_qt_notify(void *window, const char *text, double seconds, char *err,
+                 size_t err_size);
 char *gb_qt_ask(void *window, const char *prompt, const char *value,
                 int *cancelled, char *err, size_t err_size);
 int gb_qt_append_text(void *window, const char *name, const char *text,

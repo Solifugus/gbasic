@@ -86,6 +86,7 @@ static const GbUiBackend ui_qt_backend = {
     .scroll_to          = gb_qt_scroll_to,
     .append_text        = gb_qt_append_text,
     .ask                = gb_qt_ask,
+    .notify             = gb_qt_notify,
     .table              = gb_qt_table,
     .choice_clear       = gb_qt_choice_clear,
     .choice_add         = gb_qt_choice_add,

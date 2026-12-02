@@ -431,6 +431,11 @@ typedef struct GbUiBackend {
      * and accepts (answer_path), true accepts what is there, false cancels. */
     char *(*ask)(void *window, const char *prompt, const char *value,
                  int *cancelled, char *err, size_t err_size);
+    /* A NOTICE (§3 #17): `text` shown at the window's foot for `seconds`,
+     * nothing stopped for it; a second replaces the first. get "notice" on
+     * the window answers the one showing, "" when none is. */
+    int (*notify)(void *window, const char *text, double seconds, char *err,
+                  size_t err_size);
     int (*dialog_info)(char **kind, char **title, char **text, char **folder,
                        char **filter);
     char *(*choose)(void *window, int kind, const char *title,

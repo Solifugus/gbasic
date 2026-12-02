@@ -27,6 +27,8 @@ reader sees.
   a spin box, one with `slider: true` a slider, holding a number (Qt's
   QDoubleSpinBox and QSlider; the terminal's field with ▲▼ and
   `├───●───┤ 42`), bound as a number.
+- **`ui.notify(win, text[, seconds])`**: a notice at the window's foot for a
+  while, nothing stopped for it; `ui.read(win, name, "notice")` reads it.
 - **`ui.ask(win, prompt[, start])`**: a box asking for a text, answering it
   or `unknown` when cancelled; `ui.answer(text)` answers it from the program.
 - **A masked field**: `field f( mask: "999-99-9999" )` in Qt's input-mask

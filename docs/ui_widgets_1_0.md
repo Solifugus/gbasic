@@ -17,7 +17,7 @@ the collapsible group the same day (tests/run_ui_collapse.sh; its head
 (tests/run_ui_search.sh; Escape empties one holding text on both); #11 the
 masked field the same day (tests/run_ui_mask.sh; the terminal reads Qt's mask
 language as a probe of Qt 6 measured it); #14 `ui.ask` the same day
-(tests/run_ui_ask_text.sh).** What the `ui` vocabulary lacks against what
+(tests/run_ui_ask_text.sh); #17 `ui.notify` the same day (tests/run_ui_notify.sh).** What the `ui` vocabulary lacks against what
 a GUI toolkit is expected to give, and how each is to be spelled and drawn.
 
 ## 1. What was asked
