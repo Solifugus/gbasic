@@ -50,8 +50,8 @@ bounds moved:
   pan 50 in -50..50 by 20
 subject: qty 5 (number), rate 2, vol 1, pan 50, big -3 (number)
 money:
-  opened 9.99 by 0.25
-  price after Up Up: 10.49
+  opened 9.99 by 1
+  price after Up Up: 11.99
   written {USD}3.10: 3.1
   written 12.345: 12.35
   bound: 12.35 (money)

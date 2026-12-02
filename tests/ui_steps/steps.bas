@@ -10,7 +10,7 @@ window w( title: "Steps" )
         field vol( label: "Volume", slider: true )
         field pan( label: "Pan", slider: true, step: 5, min: -50, max: 52 )
         field big( label: "Any", step: 1 )
-        field price( label: "Price", type: {USD}, step: 0.25, min: 0 )
+        field price( label: "Price", type: {USD}, step: 1, min: 0 )
     end form
     on qty.changed
         print "    qty changed: " + ui.read(w, "qty")
