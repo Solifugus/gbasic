@@ -16,6 +16,13 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A part written with a name and no parentheses is named at its line**:
+  `memo draft` in a window is read as a container, and the error used to land
+  lines later on whatever came next; it now says `a memo is a part, written
+  memo draft()`, with that as a fix `--check` can apply.
+- **ui cookbook recipe 27, a window that tests itself**: a test that presses
+  a button whose work finishes later, waits for it with `wait until ... for`,
+  and reads the window, without `ui.run()`.
 - **A `window` in a library is refused** (2026-12-02, scifi-writer's
   findings), when the library is loaded and by `--check`, as a `server` is: it
   passed both and then nothing, inside the library or out, could reach it.

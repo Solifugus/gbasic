@@ -3115,3 +3115,126 @@ the clipboard holds:    /src/main.bas
 clicking the page:      that was the page, not a tab
 ```
 
+## 27. A window that tests itself
+
+A button that starts work which finishes **later** — a model's answer
+arriving a word at a time, a download, a search — and a test that presses it,
+**waits for it**, and reads the window afterwards, with no `ui.run()` and no
+sleeping a guessed time.
+
+**`wait until <condition> for <limit>` runs the event loop from where it is
+written** until the condition holds, delivering to the watches of every scope
+still running. Here the timer's watch belongs to `main`, and the wait is in
+`self_test`, which `main` called: the ticks still arrive, so the work goes on
+while the test waits for it. The test then reads the window, in the order a
+person would.
+
+**The limit is what makes it a test.** A wait whose condition never comes true
+raises when the limit passes (`1003`), so a broken build fails the run that
+checks it rather than hanging it. A wait that nothing could ever end — no
+timer, no server, no transfer — raises at once.
+
+**Stopping halfway is exact.** Nothing runs between the wait's condition
+becoming true and the next statement, so `wait until g.next >= 3` followed by
+a press of Stop stops after exactly three words, every run.
+
+A program people use calls `ui.run()` where this one calls `self_test()`; one
+that does both takes an argument to choose (`--self-test`), and its golden test
+runs that mode. A repeating timer keeps a program running, so `timer.cancel`
+it at the end.
+
+<!--CODE:27_a_window_that_tests_itself-->
+
+```basic
+' A WINDOW THAT TESTS ITSELF -- a button starts work that finishes later, a
+' word at a time, and the program's own test presses it, WAITS for it, and
+' reads the window afterwards. No `ui.run()`, and no sleeping a guessed time.
+' Under QT_QPA_PLATFORM=offscreen, so it runs with no screen.
+'
+' `wait until <condition> for <limit>` RUNS THE EVENT LOOP from where it is
+' written until the condition holds, delivering to the watches of every scope
+' still running -- here `main`'s timer watch, from inside `self_test`, which
+' `main` called. So a test can start something asynchronous, wait for it, and
+' check what the window shows, in the order a person would.
+'
+' THE LIMIT IS WHAT MAKES IT A TEST: a wait whose condition never comes true
+' raises when the limit passes, rather than hanging the run that checks it.
+
+window app( title: "Writer", width: 480, height: 300 )
+    column
+        row
+            button write( label: "Write" )
+            button halt( label: "Stop" )
+        end row
+        memo draft()
+        text said( label: "ready" )
+    end column
+
+    on write.pressed
+        ' THE HANDLER ONLY STARTS THE WORK; the timer below does it, a word a
+        ' tick, as a model's answer would arrive.
+        app.write("draft", "")
+        g.next = 0
+        g.busy = true
+        app.set("said", "text", "writing")
+    end on
+
+    on halt.pressed
+        g.busy = false
+        app.set("said", "text", "stopped after " + string(g.next) + " words")
+    end on
+end window
+
+function self_test()
+    ' ALL OF IT, as a person would do it: press Write, wait, read.
+    app.invoke("write", "press")
+    wait until not g.busy for 5 seconds
+    print "the draft:  " + trim(app.read("draft"))
+    print "it says:    " + app.read("said", "text")
+
+    ' AND STOP HALFWAY: wait for three words, then press Stop.
+    app.invoke("write", "press")
+    wait until g.next >= 3 for 5 seconds
+    app.invoke("halt", "press")
+    print "the draft:  " + trim(app.read("draft"))
+    print "it says:    " + app.read("said", "text")
+end function
+
+program main(args)
+    g = { busy: false, next: 0,
+          words: split("the ship turned slowly toward the pale star", " ") }
+
+    ui.open(app)
+    t = timer.every(0.02)
+    watch(timer.ticks)
+        while count(timer.ticks) > 0
+            ev = take_first(timer.ticks)
+            if g.busy then
+                app.append("draft", g.words[g.next] + " ")
+                g.next = g.next + 1
+                if g.next = count(g.words) then
+                    g.busy = false
+                    app.set("said", "text", "done")
+                end if
+            end if
+        end while
+    end watch
+
+    ' A program people use would call ui.run() here; this one tests itself.
+    self_test()
+
+    ' A REPEATING TIMER KEEPS THE PROGRAM RUNNING, so cancel it at the end.
+    stopped = timer.cancel(t)
+    app.close()
+end program
+```
+
+<!--OUT:27_a_window_that_tests_itself-->
+
+```
+the draft:  the ship turned slowly toward the pale star
+it says:    done
+the draft:  the ship turned
+it says:    stopped after 3 words
+```
+

@@ -8004,6 +8004,10 @@ int parse_source_reentrant_at(const char *source, const char *path,
     ctx.empty_container_line = 0;
     ctx.empty_container_parens = 0;
     ctx.empty_container_parens_end = 0;
+    ctx.leaf_container[0] = '\0';
+    ctx.leaf_container_name[0] = '\0';
+    ctx.leaf_container_line = 0;
+    ctx.leaf_container_after = 0;
     ctx.synth_parens = 0;
     ctx.shape_open = 0;
     ctx.shape_fn_depth = 0;
@@ -8781,6 +8785,29 @@ static void report_syntax_error(gb_parse_ctx *ctx, int line, int column,
         operator_word = container_advice;   /* no shape-line rewording */
         ctx->empty_container[0] = '\0';
     }
+    /* A PART WITH A NAME AND NO PARENTHESES, `memo draft`, earlier in this
+       window: read as a container, its body swallowed what followed */
+    char leaf_advice[400];
+    if (ctx->leaf_container[0] && !basic_word && !operator_word) {
+        snprintf(leaf_advice, sizeof leaf_advice,
+                 "`%s %s` at line %d has no parentheses, which is how a container is written "
+                 "(`tabs book`), so it was read as one and the `end` lines after it closed the "
+                 "wrong blocks: a %s is a part, written `%s %s()`",
+                 ctx->leaf_container, ctx->leaf_container_name, ctx->leaf_container_line,
+                 ctx->leaf_container, ctx->leaf_container, ctx->leaf_container_name);
+        message = leaf_advice;
+        /* certain: the parentheses are the whole mistake */
+        fix_set = 1;
+        fix_span = (gb_span){ ctx->leaf_container_line, ctx->leaf_container_after,
+                              ctx->leaf_container_line, ctx->leaf_container_after };
+        snprintf(fix_text, sizeof fix_text, "()");
+        line = ctx->leaf_container_line;
+        column = 0;
+        end_line = line;
+        end_column = 0;
+        operator_word = leaf_advice;   /* no shape-line rewording */
+        ctx->leaf_container[0] = '\0';
+    }
     const char *slice_advice = operator_word || basic_word ? NULL : syntax_error_slice(ctx, message);
     if (slice_advice) {
         message = slice_advice;
@@ -8906,6 +8933,38 @@ static int yylex(YYSTYPE *lvalp, YYLTYPE *llocp, gb_parse_ctx *ctx) {
             }
             if (*after == '\n' || *after == '\r' || *after == '\0' || *after == '\'') {
                 ctx->synth_parens = 2;
+            }
+        }
+        /* a part's word, a name, and the line's end: `memo draft`, which the
+         * grammar reads as a named container. Remembered for an error that
+         * may follow; nothing is changed here */
+        if (ctx->window_depth > 0 && ctx->tok_prev_type == TOKEN_NEWLINE &&
+            (size_t)token.length < sizeof ctx->leaf_container) {
+            char word[24];
+            memcpy(word, token.start, (size_t)token.length);
+            word[token.length] = '\0';
+            const char *name = token.start + token.length;
+            while (*name == ' ' || *name == '\t') {
+                name++;
+            }
+            const char *name_end = name;
+            while (isalnum((unsigned char)*name_end) || *name_end == '_') {
+                name_end++;
+            }
+            const char *after = name_end;
+            while (*after == ' ' || *after == '\t') {
+                after++;
+            }
+            if (name_end > name && name > token.start + token.length &&
+                (isalpha((unsigned char)*name) || *name == '_') &&
+                (size_t)(name_end - name) < sizeof ctx->leaf_container_name &&
+                (*after == '\n' || *after == '\r' || *after == '\0' || *after == '\'') &&
+                gb_window_word_known(word) && !gb_window_word_is_container(word)) {
+                memcpy(ctx->leaf_container, word, (size_t)token.length + 1);
+                memcpy(ctx->leaf_container_name, name, (size_t)(name_end - name));
+                ctx->leaf_container_name[name_end - name] = '\0';
+                ctx->leaf_container_line = token.line;
+                ctx->leaf_container_after = token.column + (int)(name_end - token.start);
             }
         }
         return IDENT;
@@ -9106,6 +9165,7 @@ static int yylex(YYSTYPE *lvalp, YYLTYPE *llocp, gb_parse_ctx *ctx) {
          * costs nothing. It is lowered at each block's reduction. */
         ctx->window_depth++;
         ctx->empty_container[0] = '\0';   /* a new window: an earlier one's note is not about it */
+        ctx->leaf_container[0] = '\0';
         return WINDOW_OPEN;
     case TOKEN_DATABASE_OPEN: return DATABASE_OPEN;
     case TOKEN_SQL_OPEN: return SQL_OPEN;

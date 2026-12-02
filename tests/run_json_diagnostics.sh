@@ -207,6 +207,12 @@ fixcase "r.rows[1:]" 'r = { rows: [1, 2, 3] }\nprint r.rows[1:]\n' "\"fix\":$(po
 # sentence names it at its own line and the fix drops the parentheses
 fixcase "cells()" 'window w( title: "W" )\n    cells()\n        row\n            field a()\n        end row\n    end cells\nend window\nprint 1\n' "\"fix\":$(pos 2 10 2 12 '')" '1'
 fixcase "column() nested" 'window w( title: "W" )\n    row\n        column()\n            field a()\n        end column\n    end row\nend window\nprint 2\n' "\"fix\":$(pos 3 15 3 17 '')" '2'
+# and the other way about (2026-12-02, writing ui cookbook recipe 27): a part
+# with a name and no parentheses, read as a named container, its body taking
+# the lines after it; the error was on `function` nineteen lines on, calling it
+# a reserved word. The sentence names the line and the fix adds `()`
+fixcase "memo draft" 'window w( title: "W" )\n    column\n        memo draft\n        field a()\n    end column\nend window\nfunction f()\n    return 3\nend function\nprint f()\n' "\"fix\":$(pos 3 19 3 19 '()')" '3'
+fixcase "field name ' note" 'window w( title: "W" )\n    column\n        field name   '"'"' a note\n    end column\nend window\nprint 4\n' "\"fix\":$(pos 3 19 3 19 '()')" '4'
 # the sentence only: a bound or a list that is an expression, or negative
 fixcase "xs[i+1:j]" 'xs = [1, 2, 3]\ni = 0\nj = 2\nprint xs[i+1:j]\n' none ''
 fixcase "xs[-2:]" 'xs = [1, 2, 3]\nprint xs[-2:]\n' none ''

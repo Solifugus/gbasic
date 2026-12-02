@@ -101,6 +101,14 @@ typedef struct {
     char            empty_container[24];
     int             empty_container_line;
     int             empty_container_parens, empty_container_parens_end; /* columns of `(` and past `)` */
+    /* and the other way about, a PART written with a name and no
+       parentheses, `memo draft`: read as the head of a named container, so
+       the `end` lines after it close the wrong blocks and the error lands
+       lines later (2026-12-02, writing a cookbook recipe: on `function`,
+       nineteen lines on) */
+    char            leaf_container[24];
+    char            leaf_container_name[40];
+    int             leaf_container_line, leaf_container_after; /* the column past the name */
 
     /* A BARE `stretch` OR `separator` IN A WINDOW (DOGFOOD 2026-11-19): read
      * as the head of a bare container, it was reported lines later at the

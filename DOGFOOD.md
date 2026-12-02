@@ -14624,3 +14624,19 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
 - **Workaround:** none in web.bas; the line is printed as the trace gives it.
 - **Suggestion:** each frame names where it IS (its own file, its current
   line), or the call site with the CALLER's file, but not one of each.
+
+## 2026-12-02 — CC — while: writing ui cookbook recipe 27 (a window that tests itself)
+- **Type:** language-surprise (a diagnostic nineteen lines from its cause)
+- **Severity:** medium
+- **What:** `memo draft` in a window, a part written with a name and no
+  parentheses, is the grammar's NAMED CONTAINER (`tabs book`), so its body
+  took the lines after it and the `end` lines closed the wrong blocks. The
+  error came at the `function` after `end window`, nineteen lines on: "unexpected
+  `function` ... 'function' is a reserved word and cannot be used as a name",
+  naming nothing on the line at fault. The mirror image of `column()` (a
+  container written as a part), which already had its own sentence.
+- **Workaround:** resolved the same day: the lexer wrapper remembers a window
+  line that is exactly a part's word and a name, and a syntax error after it
+  names that line, `a memo is a part, written memo draft()`, with the fix
+  (insert `()`) certain. run_json_diagnostics' fix tier holds two cases, each
+  fixed from the printed numbers and run.
