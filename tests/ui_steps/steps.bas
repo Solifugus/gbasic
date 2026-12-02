@@ -10,6 +10,7 @@ window w( title: "Steps" )
         field vol( label: "Volume", slider: true )
         field pan( label: "Pan", slider: true, step: 5, min: -50, max: 52 )
         field big( label: "Any", step: 1 )
+        field price( label: "Price", type: {USD}, step: 0.25, min: 0 )
     end form
     on qty.changed
         print "    qty changed: " + ui.read(w, "qty")
@@ -42,7 +43,7 @@ end function
 
 program main( args )
     ' `big` held as nothing: the form reads it back as the number it shows
-    r = { qty: 3, rate: 0.5, vol: 40, pan: -12, big: nothing }
+    r = { qty: 3, rate: 0.5, vol: 40, pan: -12, big: nothing, price: {USD}"9.99" }
     ui.open(w)
     print "opened:"
     for each p in ["qty", "rate", "vol", "pan"]
@@ -81,4 +82,13 @@ program main( args )
     print "  " + shown("pan")
     s = ui.subject(w, "r")
     print "subject: qty " + string(s.qty) + " (" + type(s.qty) + "), rate " + string(s.rate) + ", vol " + string(s.vol) + ", pan " + string(s.pan) + ", big " + string(s.big) + " (" + type(s.big) + ")"
+    print "money:"
+    print "  opened " + ui.read(w, "price") + " by " + string(ui.read(w, "price", "step"))
+    press("price", ["Up", "Up"])
+    ui.write(w, "price", {USD}"3.10")
+    print "  written {USD}3.10: " + ui.read(w, "price")
+    ui.write(w, "price", 12.345)
+    print "  written 12.345: " + ui.read(w, "price")
+    s = ui.subject(w, "r")
+    print "  bound: " + string(s.price) + " (" + type(s.price) + ")"
 end program

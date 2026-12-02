@@ -27,6 +27,8 @@ reader sees.
   a spin box, one with `slider: true` a slider, holding a number (Qt's
   QDoubleSpinBox and QSlider; the terminal's field with ▲▼ and
   `├───●───┤ 42`), bound as a number.
+- **A spin box typed with a currency holds money**: `field price( type:
+  {USD}, step: 0.25 )`, shown to the minor unit and bound as money.
 - **The terminal's date field draws a ▾**, and a press on it opens the
   month, as F4 does (the press's own release had closed it at once).
 - **The `picture` part**: an image from a file, or SVG text (a chart's),

@@ -2014,12 +2014,26 @@ static int qt_build_item(void *parent, Value *item, void *root) {
         }
         if (sliding || pf) {
             const char *declared = qt_record_text(opts->value, "type");
-            if (declared && strcmp(declared, "number") != 0) {
+            /* MONEY STEPPED (§3 #4's last piece): a spin box typed with a
+               currency holds an amount of it, shown to its minor unit at
+               least, and the form binds it as that money */
+            unsigned char minor = 0;
+            int money = declared && currency_find_alpha(declared, NULL, &minor, NULL);
+            if (money && sliding) {
                 snprintf(message, sizeof(message),
-                         "window: field `%s` steps a number, and is typed {%s}", name ? name : "", declared);
+                         "window: field `%s` is typed {%s}, and a slider holds a plain number -- "
+                         "step money with `step:`", name ? name : "", declared);
                 qt_raise(message);
                 return 0;
             }
+            if (declared && strcmp(declared, "number") != 0 && !money) {
+                snprintf(message, sizeof(message),
+                         "window: field `%s` steps a number or an amount of money, and is typed {%s}",
+                         name ? name : "", declared);
+                qt_raise(message);
+                return 0;
+            }
+
             static const char *const bounds[] = { "step", "min", "max" };
             double at[3] = { 1, 0, 0 };
             int given[3] = { 0, 0, 0 };
@@ -2043,6 +2057,16 @@ static int qt_build_item(void *parent, Value *item, void *root) {
                     stepper_decimals = d > 6 ? 6 : d;
                 }
                 value_free(shown);
+            }
+            if (money && stepper_decimals > minor) {
+                snprintf(message, sizeof(message),
+                         "window: field `%s`'s step, min or max is finer than a {%s}'s %d decimal%s",
+                         name ? name : "", declared, minor, minor == 1 ? "" : "s");
+                qt_raise(message);
+                return 0;
+            }
+            if (money) {
+                stepper_decimals = minor;
             }
             if (given[0] && !(at[0] > 0)) {
                 snprintf(message, sizeof(message), "window: field `%s`'s step: is a number above 0", name ? name : "");
@@ -3117,8 +3141,9 @@ static int qt_fold_form(void *root, Value *form, Value *out,
             declared = "date";   /* a calendar holds a date, typed or not */
         }
         if (strcmp(word, "field") == 0 && opts && opts->value && opts->value->kind == VALUE_RECORD &&
-            (record_find(opts->value, "step") || record_find(opts->value, "slider"))) {
-            declared = "number";   /* a field stepped or slid holds a number */
+            (record_find(opts->value, "step") || record_find(opts->value, "slider")) &&
+            !(declared && currency_find_alpha(declared, NULL, NULL, NULL))) {
+            declared = "number";   /* a field stepped or slid holds a number; money its currency */
         }
         RecordField *was = record_find(out, name);
         Value folded;

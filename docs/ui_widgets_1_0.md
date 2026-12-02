@@ -6,7 +6,7 @@ datetime entry the same day (tests/run_ui_dates.sh), the terminal's calendar
 opened by F4 (and by a press on its ▾, 2026-12-02); #3 the calendar
 the same day (tests/run_ui_calendar.sh); #6 progress the same day
 (tests/run_ui_progress.sh); #4 number stepping and #5 the slider the same day
-(tests/run_ui_steps.sh; a stepped money field is still to do); #7 the list
+(tests/run_ui_steps.sh; a stepped money field 2026-12-02); #7 the list
 choosing many the same day (tests/run_ui_chosen.sh), with scifi-writer's
 checklist: check cells, typed cells, a program's put, a table's `changed`
 (on the terminal a text cell of a `to edit` table still takes no typing);

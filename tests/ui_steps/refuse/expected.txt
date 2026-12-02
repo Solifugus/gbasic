@@ -1,8 +1,10 @@
 min_above.bas:5:5: window: field `f`'s min: is above its max:
+money_fine.bas:4:1: window: field `f`'s step, min or max is finer than a {USD}'s 2 decimals
+money_slider.bas:4:1: window: field `f` is typed {USD}, and a slider holds a plain number -- step money with `step:`
 set_min_text.bas:6:5: ui.set: `min` is a number
 slider_text.bas:5:5: window: `f`'s slider: is true or false
 step_button.bas:5:5: window: `step:` steps a `field` holding a number, and `b` is a button
 step_text.bas:5:5: window: field `f`'s step: is a number
 step_zero.bas:5:5: window: field `f`'s step: is a number above 0
-typed_date.bas:5:5: window: field `f` steps a number, and is typed {date}
+typed_date.bas:5:5: window: field `f` steps a number or an amount of money, and is typed {date}
 write_text.bas:6:5: ui.write: `f` takes a number, not `many`
