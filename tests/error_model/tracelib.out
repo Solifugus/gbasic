@@ -1,2 +1,4 @@
 owners: boom=tracehelper,mine=root,main=root
 frames with a path: 3 of 3
+places: boom@tracehelper.bas:3,mine@tracelib.bas:6,main@tracelib.bas:10
+direct: boom@tracehelper.bas:3,main@tracelib.bas:39
