@@ -16,6 +16,13 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A traceback's frames name real places** (DOGFOOD 2026-12-01): each frame
+  is at its own position, the innermost at the raise and each other where it
+  called the next, and a last frame is the program's own (`main`, or
+  `(top level)`). A frame used to carry the line it was called from beside its
+  own file, which across two files named a line that was not there.
+  `error.trace` gains that last frame; a library's refusal still prints as one
+  line.
 - **`"\"` written for a backslash is named** (scifi-writer's findings): the
   `\"` is a quote inside the string, so the string ran on and the error came
   after it, lines later when it spanned them; the error now points at the

@@ -14624,6 +14624,12 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
 - **Workaround:** none in web.bas; the line is printed as the trace gives it.
 - **Suggestion:** each frame names where it IS (its own file, its current
   line), or the call site with the CALLER's file, but not one of each.
+- **Status 2026-12-02: RESOLVED** the first way, which is what the
+  reference's own example had always shown: each frame at its own place, and
+  a last frame for the program (`main`, or `(top level)`) where it made the
+  outermost call, printed only beneath another frame so a library's refusal
+  stays one line. Seven goldens moved, each read; tests/error_model/trace.bas
+  now asserts every frame's line.
 
 ## 2026-12-02 — CC — while: writing ui cookbook recipe 27 (a window that tests itself)
 - **Type:** language-surprise (a diagnostic nineteen lines from its cause)

@@ -1193,8 +1193,11 @@ typedef struct {
      * all still in `error.trace`, so collapsing is a REPORTING choice and never
      * a loss of data. */
     const char *library;
+    /* WHERE IT WAS CALLED FROM: the line and column of the call, and the
+     * file that call is written in -- the CALLER's, which `path` is not */
     int line;
     int column;
+    const char *caller_path;
 } CallFrameInfo;
 /* call_stack is a RING indexed by depth modulo CALL_STACK_MAX. It was a plain
  * array written only below CALL_STACK_MAX while the depth counted on, so a
@@ -5579,14 +5582,46 @@ static const char *runtime_error_path(void) {
  * The field is `name`, not `function`: a keyword cannot follow a dot, so
  * `fr.function` would never parse (the constraint that named the match
  * record's `length`). */
+/* EACH FRAME AT ITS OWN PLACE, as the reference has always shown it: the
+ * innermost where the raise is, each other where it called the next, and
+ * last the program's own frame where it made the outermost call. The stack
+ * records each call where it was MADE, so a frame's position is the one
+ * pushed for the frame inside it. Before 2026-12-02 a frame carried its own
+ * call site, in its caller, beside its own file: across two files the pair
+ * named a place that was not there (`in boom main.bas:5:9`, 5:9 being the
+ * call in lib.bas; DOGFOOD 2026-12-01). */
+static const char *trace_root_name = "(top level)";
+
 static Value error_capture_trace(void) {
     size_t count = call_stack_depth < TRACE_MAX ? call_stack_depth : TRACE_MAX;
-    Value *items = count ? malloc(sizeof(Value) * count) : NULL;
-    if (count && !items) {
+    /* the program's frame, when the stack reaches it */
+    int root = call_stack_depth > 0 && call_stack_depth < TRACE_MAX;
+    size_t total = count + (size_t)root;
+    Value *items = total ? malloc(sizeof(Value) * total) : NULL;
+    if (total && !items) {
         abort();
     }
-    for (size_t i = 0; i < count; i++) {
-        CallFrameInfo *frame = &call_stack[(call_stack_depth - 1 - i) % CALL_STACK_MAX];
+    for (size_t i = 0; i < total; i++) {
+        CallFrameInfo root_frame;
+        CallFrameInfo *frame;
+        if (i == count) {
+            CallFrameInfo *outer = &call_stack[0];
+            root_frame.name = trace_root_name;
+            root_frame.path = outer->caller_path;
+            root_frame.library = NULL;
+            frame = &root_frame;
+        } else {
+            frame = &call_stack[(call_stack_depth - 1 - i) % CALL_STACK_MAX];
+        }
+        int line, column;
+        if (i == 0) {
+            line = current_error.line ? current_error.line : current_line;
+            column = current_error.line ? current_error.column : current_column;
+        } else {
+            CallFrameInfo *inner = &call_stack[(call_stack_depth - i) % CALL_STACK_MAX];
+            line = inner->line;
+            column = inner->column;
+        }
         RecordField *fields = calloc(5, sizeof(RecordField));
         if (!fields) {
             abort();
@@ -5605,11 +5640,11 @@ static Value error_capture_trace(void) {
          * string before `path` was fixed, and they are different claims. */
         char shown[300];
         *fields[2].value = value_string(frame->library ? library_shown(frame->library, shown, sizeof shown) : "");
-        *fields[3].value = value_number_exact((long long)frame->line);
-        *fields[4].value = value_number_exact((long long)frame->column);
+        *fields[3].value = value_number_exact((long long)line);
+        *fields[4].value = value_number_exact((long long)column);
         items[i] = value_record(fields, 5);
     }
-    return value_array(items, count);
+    return value_array(items, total);
 }
 
 /* Takes ownership of `details` and `trace`; VALUE_NULL for either means
@@ -5736,9 +5771,22 @@ static void raise_trace_text(char *out, size_t size) {
     size_t n = t.as.array.store->count;
     size_t used = 0;
     const char *last_lib = NULL;
+    int shown_any = 0;
+    /* the program's own frame is the last, outside any library, in a trace
+       short of the cap (a capped trace has none, and hides nothing) */
+    int has_root = 0;
+    if (n > 0 && n < TRACE_MAX && t.as.array.store->items[n - 1].kind == VALUE_RECORD) {
+        RecordField *lf = record_find(&t.as.array.store->items[n - 1], "library");
+        has_root = lf && lf->value->kind == VALUE_STRING && lf->value->as.string[0] == '\0';
+    }
     for (size_t i = 0; i < n && used + 1 < size; i++) {
         Value *fr = &t.as.array.store->items[i];
         if (fr->kind != VALUE_RECORD) {
+            continue;
+        }
+        /* SHOWN ONLY BELOW ANOTHER FRAME: a library's refusal reported in
+           that library stays one line, as the reference promises */
+        if (has_root && i == n - 1 && !shown_any) {
             continue;
         }
         RecordField *nf = record_find(fr, "name");
@@ -5790,6 +5838,7 @@ static void raise_trace_text(char *out, size_t size) {
             break;
         }
         used += (size_t)w;
+        shown_any = 1;
     }
 }
 
@@ -17491,6 +17540,9 @@ static Value invoke_frame(AstStmt *stmt, Value *args, size_t argc, Value *receiv
         slot->library = stmt->as.function.library;
         slot->line = current_line;
         slot->column = current_column;
+        /* the file running before this call switched to the callee's */
+        slot->caller_path = previous_import_path && previous_import_path[0]
+                          ? previous_import_path : root_source_path;
     }
     call_stack_depth++;
 
@@ -55816,6 +55868,8 @@ static AstStmt *program_block_prepare(AstStmtList program) {
      * the SAME pass the actor child runs, so the two cannot disagree about what
      * a program declares. Without a program block the normal top-level walk
      * still registers on-reach. */
+    trace_root_name = program_block && program_block->as.program.name
+                    ? program_block->as.program.name : "(top level)";
     if (program_block) {
         /* A top-level statement beside a `program` block is DEAD CODE. The
          * block is what runs, and the top level is walked only for the

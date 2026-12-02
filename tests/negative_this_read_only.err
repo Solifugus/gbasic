@@ -1,2 +1,3 @@
 runtime error at tests/negative_this_read_only.bas:2:5: this is read-only
-  in m  tests/negative_this_read_only.bas:5:1
+  in m  tests/negative_this_read_only.bas:2:5
+  in (top level)  tests/negative_this_read_only.bas:5:1

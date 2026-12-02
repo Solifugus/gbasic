@@ -2871,6 +2871,16 @@ claimed it. In a frame that caught nothing it is refused.
 **`error.trace`** is an array of `{name, path, library, line, column}` records,
 innermost first (the field is `name` because a keyword cannot follow a dot).
 
+**Each frame is at its own place**: the innermost where the raise is, each
+other where it called the frame inside it, and the last is the program's own
+frame (named after its `program` block, or `(top level)`) where it made the
+outermost call, so `path`, `line` and `column` always name one place in one
+file. *Before 2026-12-02* a frame carried the line it was called **from** beside
+its own file, so across two files the pair named a place that was not there
+(`in boom  main.bas:5:9`, 5:9 being the call in `lib.bas`), and there was no
+frame for the program. A trace past 64 frames keeps the innermost 64 and has no
+program frame.
+
 **`path` is the file the frame's function is written in**, and it is set for
 every frame. Before 2026-10-05 it was stamped only for an *imported* function,
 so a library frame said `./lib.bas` while the frame that **called** it said
@@ -2889,7 +2899,8 @@ runtime error at prog.bas:12:5: division by zero
 collapses to a single `in library NAME` line — and is omitted entirely when the
 error is already *reported* in that library, because the path and the message
 both name it there already. So a `chart` refusal stays one line, as it always
-has. `--full-trace` lists every frame. Frames are **not** included under
+has: the program's frame is printed only beneath another frame.
+`--full-trace` lists every frame. Frames are **not** included under
 `--json-diagnostics`, where a `message` stays one sentence; a program wanting
 them reads `error.trace`, which always holds every frame regardless of what the
 report chooses to show.

@@ -1,3 +1,4 @@
 runtime error at tests/jit/values.bas:394:18: division by zero
-  in r.divide@393:5  tests/jit/values.bas:396:5
-  in never  tests/jit/values.bas:398:1
+  in r.divide@393:5  tests/jit/values.bas:394:18
+  in never  tests/jit/values.bas:396:5
+  in (top level)  tests/jit/values.bas:398:1
