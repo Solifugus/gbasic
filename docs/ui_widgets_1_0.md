@@ -16,7 +16,8 @@ the collapsible group the same day (tests/run_ui_collapse.sh; its head
 `group extra "Extra"( collapsible: true )`); #12 the search field the same day
 (tests/run_ui_search.sh; Escape empties one holding text on both); #11 the
 masked field the same day (tests/run_ui_mask.sh; the terminal reads Qt's mask
-language as a probe of Qt 6 measured it).** What the `ui` vocabulary lacks against what
+language as a probe of Qt 6 measured it); #14 `ui.ask` the same day
+(tests/run_ui_ask_text.sh).** What the `ui` vocabulary lacks against what
 a GUI toolkit is expected to give, and how each is to be spelled and drawn.
 
 ## 1. What was asked

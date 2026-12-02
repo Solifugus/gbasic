@@ -57,6 +57,7 @@
 #include <QScrollArea>
 #include <QDialog>
 #include <QComboBox>
+#include <QInputDialog>
 #include <QDateTimeEdit>
 #include <QCalendarWidget>
 #include <QProgressBar>
@@ -9048,10 +9049,52 @@ static GbQtChooser *innermost_chooser(void) {
     return qobject_cast<GbQtChooser *>(g_dialogs.last());
 }
 
+/* ASK FOR A TEXT (§3 #14): Qt's own input dialog, on the dialog stack so
+ * `ui.answer` reaches it, the result code deciding as a chooser's does */
+extern "C" char *gb_qt_ask(void *window, const char *prompt, const char *value,
+                           int *cancelled, char *err, size_t err_size) {
+    if (cancelled) {
+        *cancelled = 0;
+    }
+    QWidget *parent = dialog_parent(window, err, err_size);
+    if (!parent) {
+        return nullptr;
+    }
+    QPointer<QInputDialog> dlg = new QInputDialog(parent);
+    dlg->setInputMode(QInputDialog::TextInput);
+    dlg->setWindowTitle(parent->windowTitle());
+    dlg->setLabelText(QString::fromUtf8(prompt ? prompt : ""));
+    dlg->setTextValue(QString::fromUtf8(value ? value : ""));
+    g_dialogs.append(dlg.data());
+    pump_arm(50);
+    int rc = dlg->exec();                   /* NESTED EVENT LOOP */
+    pump_disarm();
+    g_dialogs.removeAll(dlg.data());
+    char *out = nullptr;
+    if (rc == QDialog::Accepted && dlg) {
+        out = strdup(dlg->textValue().toUtf8().constData());
+    } else if (cancelled) {
+        *cancelled = 1;
+    }
+    if (dlg) {
+        delete dlg;
+    }
+    return out;
+}
+
 extern "C" int gb_qt_answer(int value, char *err, size_t err_size) {
     if (g_dialogs.isEmpty()) {
         say(err, err_size, "no dialog is open");
         return 0;
+    }
+    /* AN ASKED TEXT: true takes what is in its line, false cancels */
+    if (QInputDialog *in = qobject_cast<QInputDialog *>(g_dialogs.last())) {
+        if (value) {
+            in->accept();
+        } else {
+            in->reject();
+        }
+        return 1;
     }
     /* A CHOOSER'S ANSWER IS A PATH, so `true` has no meaning here -- accept
      * WHAT? -- while `false` does: it is a cancel, which is what a timeout or
@@ -9132,6 +9175,12 @@ extern "C" int gb_qt_answer_path(const char *path, char *err,
     if (g_dialogs.isEmpty()) {
         say(err, err_size, "no dialog is open");
         return 0;
+    }
+    /* AN ASKED TEXT is answered with the text, put in its line and accepted */
+    if (QInputDialog *in = qobject_cast<QInputDialog *>(g_dialogs.last())) {
+        in->setTextValue(QString::fromUtf8(path ? path : ""));
+        in->accept();
+        return 1;
     }
     GbQtChooser *ch = innermost_chooser();
     if (!ch) {
@@ -9290,6 +9339,15 @@ extern "C" int gb_qt_dialog_info(char **kind, char **title, char **text,
         if (filter) {
             *filter = strdup(ch->nameFilters().join(QStringLiteral(";;"))
                                  .toUtf8().constData());
+        }
+        return 1;
+    }
+    if (QInputDialog *in = qobject_cast<QInputDialog *>(d)) {
+        if (kind) {
+            *kind = strdup("ask");
+        }
+        if (text) {
+            *text = strdup(in->labelText().toUtf8().constData());
         }
         return 1;
     }

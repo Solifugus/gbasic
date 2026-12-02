@@ -1,0 +1,9 @@
+a text answered: Ada Lovelace
+  open was: ask, titled Asking, asking Your name?
+accepted as it started: Austin
+a number to start with: 42
+cancelled: unknown
+an empty text: []
+refused:
+  ui.ask expects a window and the prompt as text
+  ui.ask expects a window, a prompt, and optionally the text to start with

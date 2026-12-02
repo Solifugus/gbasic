@@ -425,6 +425,12 @@ typedef struct GbUiBackend {
     int (*confirm)(void *window, const char *text, int *answer, char *err,
                    size_t err_size);
     int (*answer)(int value, char *err, size_t err_size);
+    /* ASK FOR A TEXT (docs/ui_widgets_1_0.md §3 #14): a box with the prompt
+     * and a line holding `value`, OK and Cancel; answers the text (malloc'd)
+     * or NULL with *cancelled. `ui.answer` answers it: a text puts that in
+     * and accepts (answer_path), true accepts what is there, false cancels. */
+    char *(*ask)(void *window, const char *prompt, const char *value,
+                 int *cancelled, char *err, size_t err_size);
     int (*dialog_info)(char **kind, char **title, char **text, char **folder,
                        char **filter);
     char *(*choose)(void *window, int kind, const char *title,

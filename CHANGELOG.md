@@ -27,6 +27,8 @@ reader sees.
   a spin box, one with `slider: true` a slider, holding a number (Qt's
   QDoubleSpinBox and QSlider; the terminal's field with ▲▼ and
   `├───●───┤ 42`), bound as a number.
+- **`ui.ask(win, prompt[, start])`**: a box asking for a text, answering it
+  or `unknown` when cancelled; `ui.answer(text)` answers it from the program.
 - **A masked field**: `field f( mask: "999-99-9999" )` in Qt's input-mask
   letters, `complete` saying every place it needs is filled. A field's
   `changed` on Qt now follows its text: with a mask, Qt said it for a key it

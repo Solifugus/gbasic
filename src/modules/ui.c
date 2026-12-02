@@ -6935,6 +6935,65 @@ static Value qt_eval_call(AstExpr *expr) {
         return asking ? value_bool(answered) : value_bool(1);
     }
 
+    /* ASK FOR A TEXT (docs/ui_widgets_1_0.md §3 #14): a box with the prompt
+     * and a line, OK and Cancel; the text, or `unknown` when cancelled (as a
+     * chooser's cancel answers). A third argument is the text the line starts
+     * with, rendered as `print` renders it. `ui.answer` answers it from the
+     * program: a text puts that in and accepts, `false` cancels. */
+    if (CALL_IS(expr, ask)) {
+        if (argc != 2 && argc != 3) {
+            qt_raise("ui.ask expects a window, a prompt, and optionally the text to start with");
+            return value_null();
+        }
+        Value win = eval_expr(expr->as.call.args.items[0]);
+        Value prompt = eval_expr(expr->as.call.args.items[1]);
+        Value start = argc == 3 ? eval_expr(expr->as.call.args.items[2]) : value_string("");
+        if (error_action_pending()) {
+            value_free(win); value_free(prompt); value_free(start);
+            return value_null();
+        }
+        if (!qt_window_record(&win, "ask") || prompt.kind != VALUE_STRING) {
+            if (!error_action_pending()) {
+                qt_raise("ui.ask expects a window and the prompt as text");
+            }
+            value_free(win); value_free(prompt); value_free(start);
+            return value_null();
+        }
+        const char *wname = qt_record_text(&win, "name");
+        void *root = wname ? qt_window_find(wname) : NULL;
+        if (!root) {
+            if (!ui->can_display()) {
+                snprintf(message, sizeof(message),
+                         "no display is available, so ui.ask has no window to put a dialog on. "
+                         "Guard with ui.can_display()");
+            } else {
+                snprintf(message, sizeof(message), "window `%s` is not open", wname ? wname : "");
+            }
+            qt_raise(message);
+            value_free(win); value_free(prompt); value_free(start);
+            return value_null();
+        }
+        Value shown = start.kind == VALUE_NULL ? value_string("") : builtin_string_value(start);
+        err[0] = '\0';
+        int cancelled = 0;
+        char *got = error_action_pending() ? NULL
+                  : ui->ask(root, prompt.as.string, shown.kind == VALUE_STRING ? shown.as.string : "",
+                            &cancelled, err, sizeof(err));
+        value_free(shown);
+        value_free(win); value_free(prompt);
+        if (!got) {
+            if (cancelled || error_action_pending()) {
+                return value_unknown();
+            }
+            snprintf(message, sizeof(message), "ui.ask: %s", err[0] ? err : "the dialog could not be shown");
+            qt_raise(message);
+            return value_null();
+        }
+        Value out = value_string(got);
+        free(got);
+        return out;
+    }
+
     /* ANSWER THE DIALOG THAT IS OPEN, from the program rather than a person.
      * Not a test hook, though it is what lets a suite drive one without a
      * human: a dialog that times out, one dismissed because the data under it

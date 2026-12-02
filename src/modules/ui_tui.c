@@ -3013,6 +3013,7 @@ typedef struct {
     TuiNode *window;        /* what it hangs off */
     char *title, *text;
     int ask;                /* a confirm: Yes and No, No the default */
+    int entry;              /* ui.ask (§3 #14): a line, `name` its text, OK and Cancel */
     int done, yes;
     int button;             /* a message box's focused button: 0 the first */
     /* a chooser */
@@ -3211,7 +3212,7 @@ static void tui_message_draw(TuiDialog *d) {
     }
     char **lines;
     int n = tui_wrap(d->text, width, &lines);
-    int inner = d->ask ? 18 : 6;
+    int inner = d->ask ? 18 : d->entry ? 30 : 6;
     for (int i = 0; i < n; i++) {
         int c = tui_text_cells(lines[i]);
         if (c > inner) {
@@ -3223,7 +3224,7 @@ static void tui_message_draw(TuiDialog *d) {
         inner = tw;
     }
     d->w = inner + 4;
-    d->h = n + 4;
+    d->h = n + 4 + (d->entry ? 2 : 0);
     if (d->w > tui_screen.columns) {
         d->w = tui_screen.columns;
     }
@@ -3239,7 +3240,29 @@ static void tui_message_draw(TuiDialog *d) {
     }
     tui_lines_free(lines, n);
     d->buttons_y = d->y + d->h - 2;
-    if (d->ask) {
+    if (d->entry) {
+        /* the line, under the prompt, its caret shown */
+        d->name_y = d->y + 1 + n;
+        int fw = d->w - 4;
+        TermStyle line = tui_style(tui_fg, tui_base, tui_base == TERM_DEFAULT ? TERM_UNDERLINE : 0);
+        tui_fill(d->x + 2, d->name_y, fw, 1, line);
+        const char *t = d->name ? d->name : "";
+        int caret = (int)term_text_width(t, d->caret, NULL);
+        int skip = caret >= fw ? caret - fw + 1 : 0;
+        const char *p = t;
+        for (int c = 0; *p && c < skip;) {
+            size_t k = 1;
+            while (p[k] && ((unsigned char)p[k] & 0xC0) == 0x80) k++;
+            long cw = term_text_width(p, k, NULL);
+            c += cw < 0 ? 1 : (int)cw;
+            p += k;
+        }
+        tui_put_clipped(d->x + 2, d->name_y, fw, p, line);
+        tui_screen.cursor_column = d->x + 3 + caret - skip;
+        tui_screen.cursor_row = d->name_y + 1;
+        tui_screen.cursor_visible = 1;
+        tui_dialog_buttons(d, "OK", "Cancel", 0, 0, 0);
+    } else if (d->ask) {
         tui_dialog_buttons(d, "Yes", "No", d->button == 0, d->button == 1, 0);
     } else {
         tui_dialog_buttons(d, "OK", NULL, 1, 0, 0);
@@ -3839,6 +3862,40 @@ static int tui_chooser_key(TuiDialog *d, const TermEvent *ev) {
 
 static int tui_message_key(TuiDialog *d, const TermEvent *ev) {
     const char *k = ev->key;
+    if (d->entry && strcmp(k, "escape") != 0 && strcmp(k, "enter") != 0 &&
+        !((ev->mods & TERM_MOD_CTRL) && strcmp(k, "q") == 0)) {
+        /* the line takes the typing; Enter is OK and Escape Cancel */
+        char *t = d->name ? d->name : tui_dup("");
+        d->name = t;
+        size_t len = strlen(t);
+        if (strcmp(k, "left") == 0 && d->caret > 0) {
+            do { d->caret--; } while (d->caret > 0 && ((unsigned char)t[d->caret] & 0xC0) == 0x80);
+        } else if (strcmp(k, "right") == 0 && d->caret < len) {
+            do { d->caret++; } while (d->caret < len && ((unsigned char)t[d->caret] & 0xC0) == 0x80);
+        } else if (strcmp(k, "home") == 0) {
+            d->caret = 0;
+        } else if (strcmp(k, "end") == 0) {
+            d->caret = len;
+        } else if (strcmp(k, "backspace") == 0 && d->caret > 0) {
+            size_t from = d->caret;
+            do { from--; } while (from > 0 && ((unsigned char)t[from] & 0xC0) == 0x80);
+            memmove(t + from, t + d->caret, len - d->caret + 1);
+            d->caret = from;
+        } else if (ev->text[0] && !(ev->mods & (TERM_MOD_CTRL | TERM_MOD_ALT))) {
+            size_t add = strlen(ev->text);
+            char *grown = realloc(t, len + add + 1);
+            if (!grown) {
+                abort();
+            }
+            memmove(grown + d->caret + add, grown + d->caret, len - d->caret + 1);
+            memcpy(grown + d->caret, ev->text, add);
+            d->name = grown;
+            d->caret += add;
+        } else {
+            return 0;
+        }
+        return 1;
+    }
     if (strcmp(k, "escape") == 0 || ((ev->mods & TERM_MOD_CTRL) && strcmp(k, "q") == 0)) {
         d->yes = 0;
         d->done = 1;
@@ -3849,7 +3906,7 @@ static int tui_message_key(TuiDialog *d, const TermEvent *ev) {
         return 1;
     }
     if (strcmp(k, "enter") == 0 || strcmp(k, "space") == 0) {
-        d->yes = d->ask ? d->button == 0 : 1;
+        d->yes = d->ask ? d->button == 0 : 1;     /* an entry's Enter is OK */
         d->done = 1;
         return 1;
     }
@@ -3980,6 +4037,35 @@ static int tui_show_box(void *window, const char *text, int ask, int *answer, ch
     return ok;
 }
 
+static char *tui_ask(void *window, const char *prompt, const char *value, int *cancelled, char *err,
+                     size_t err_size) {
+    if (cancelled) {
+        *cancelled = 0;
+    }
+    TuiNode *root = window;
+    if (!root || !root->shown) {
+        TUI_ERR("that is not an open window");
+        return NULL;
+    }
+    TuiDialog d = { 0 };
+    d.window = root;
+    d.title = tui_dup(tui_window_title(root));
+    d.text = tui_dup(prompt ? prompt : "");
+    d.entry = 1;
+    d.name = tui_dup(value ? value : "");
+    d.caret = strlen(d.name);
+    char *out = NULL;
+    if (tui_dialog_run(&d, err, err_size)) {
+        if (d.done && d.yes) {
+            out = tui_dup(d.name ? d.name : "");
+        } else if (cancelled) {
+            *cancelled = 1;
+        }
+    }
+    tui_dialog_free(&d);
+    return out;
+}
+
 static int tui_inform(void *window, const char *text, char *err, size_t err_size) {
     return tui_show_box(window, text, 0, NULL, err, err_size);
 }
@@ -4003,7 +4089,7 @@ static int tui_answer(int value, char *err, size_t err_size) {
         return 1;
     }
     /* an `inform` has one button, so it is answered either way */
-    d->yes = d->ask ? value != 0 : 1;
+    d->yes = (d->ask || d->entry) ? value != 0 : 1;
     d->done = 1;
     return 1;
 }
@@ -4022,7 +4108,7 @@ static int tui_dialog_info(char **kind, char **title, char **text, char **folder
         *title = copy_string(d->title ? d->title : "");
     }
     if (kind) {
-        *kind = copy_string(d->chooser ? "chooser" : "message");
+        *kind = copy_string(d->chooser ? "chooser" : d->entry ? "ask" : "message");
     }
     if (d->chooser) {
         if (folder) {
@@ -4119,6 +4205,14 @@ static int tui_answer_path(const char *path, char *err, size_t err_size) {
     TuiDialog *d = tui_dialog_top();
     if (!d) {
         return TUI_ERR("no dialog is open");
+    }
+    if (d->entry) {
+        /* an asked text is answered with the text */
+        tui_set(&d->name, path ? path : "");
+        d->caret = strlen(d->name);
+        d->yes = 1;
+        d->done = 1;
+        return 1;
     }
     if (!d->chooser) {
         return TUI_ERR("the open dialog is a message box, which is answered with true or "
@@ -4291,6 +4385,7 @@ static const GbUiBackend ui_tui_backend = {
     .scrolled           = tui_scrolled,
     .scroll_to          = tui_scroll_to,
     .append_text        = tui_append_text,
+    .ask                = tui_ask,
     .table              = tui_table,
     .choice_clear       = tui_choice_clear,
     .choice_add         = tui_choice_add,
