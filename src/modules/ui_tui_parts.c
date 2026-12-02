@@ -988,6 +988,25 @@ static void tuip_grid_widths(TuiNode *t, char **shown, long first, int nshown, i
     }
 }
 
+/* A PICTURE IS NOT A TERMINAL'S (§3 #9, §6.3): it says what it would show,
+ * and the window's walk has said so once (2129). Malloc'd. */
+static char *tuip_picture_said(const TuiNode *n) {
+    const char *f = n->text && *n->text ? n->text : NULL;
+    const char *base = f ? strrchr(f, '/') : NULL;
+    base = base ? base + 1 : f;
+    size_t len = (base ? strlen(base) : 0) + 48;
+    char *s = malloc(len);
+    if (!s) {
+        abort();
+    }
+    if (base) {
+        snprintf(s, len, "[picture %s: not shown in a terminal]", base);
+    } else {
+        snprintf(s, len, "[picture%s: not shown in a terminal]", n->svg && *n->svg ? " (SVG)" : "");
+    }
+    return s;
+}
+
 static int tuip_measure(TuiNode *n, int *w, int *h) {
     if (tuie_is(n)) {
         tuie_measure(n, w, h);
@@ -1001,6 +1020,13 @@ static int tuip_measure(TuiNode *n, int *w, int *h) {
         *w += n->multi ? 2 : 0;
         long rows = tuip_rows(n);
         *h = (n->headings ? 1 : 0) + (int)(rows < 3 ? 3 : (rows > 8 ? 8 : rows));
+        return 1;
+    }
+    if (tui_is(n, "picture")) {
+        char *s = tuip_picture_said(n);
+        *w = tui_text_cells(s);
+        *h = 1;
+        free(s);
         return 1;
     }
     if (tui_is(n, "progress")) {
@@ -1389,6 +1415,12 @@ static int tuip_draw(TuiNode *n) {
     }
     if (tui_is(n, "progress")) {
         tuip_progress_draw(n);
+        return 1;
+    }
+    if (tui_is(n, "picture")) {
+        char *s = tuip_picture_said(n);
+        tui_put_clipped(n->x, n->y, n->w, s, tui_style(tui_faint, tui_bg, tui_faint == TERM_DEFAULT ? TERM_DIM : 0));
+        free(s);
         return 1;
     }
     if (tui_is(n, "calendar")) {
@@ -3489,6 +3521,18 @@ static int tuip_set_text(TuiNode *n, const char *prop, const char *value, char *
     if (strcmp(prop, "notice") == 0) {
         return TUI_ERR("`notice` is read only: ui.notify shows one");
     }
+    if (tui_is(n, "picture") && (strcmp(prop, "file") == 0 || strcmp(prop, "svg") == 0)) {
+        /* kept as Qt keeps them; a file that is not there is refused in Qt's
+           words, as a person would want told on either */
+        if (strcmp(prop, "file") == 0 && *value && access(value, F_OK) != 0) {
+            return TUI_ERR("there is no file `%s` to show", value);
+        }
+        int file = strcmp(prop, "file") == 0;
+        tui_set(&n->text, file ? value : "");
+        tui_set(&n->svg, file ? "" : value);
+        tui_dirty = 1;
+        return 1;
+    }
     if (tui_is(n, "field") && strcmp(prop, "mask") == 0) {
         /* an input mask (§3 #11), Qt's language; "" takes it away. The text
            it held is put back through it, as Qt's setInputMask does. */
@@ -3789,6 +3833,8 @@ static int tuip_get(TuiNode *n, const char *prop, char *kind, double *num, char 
         if (n->is_tree && strcmp(prop, "indent") == 0) TUIP_N(n->indent * 8);
     }
     if (tui_is(n, "group") && strcmp(prop, "collapsed") == 0) TUIP_B(n->collapsed);
+    if (tui_is(n, "picture") && strcmp(prop, "file") == 0) TUIP_T(n->text);
+    if (tui_is(n, "picture") && strcmp(prop, "svg") == 0) TUIP_T(n->svg);
     if (tui_is(n, "window") && strcmp(prop, "notice") == 0) TUIP_T(tui_notice_now(n) ? n->notice : "");
     if (tui_is(n, "field") && !n->stepper && !n->datekind && strcmp(prop, "clearable") == 0) TUIP_B(n->clearable);
     if (tui_is(n, "field") && !n->stepper && !n->datekind && strcmp(prop, "mask") == 0) TUIP_T(n->mask_src ? n->mask_src : "");

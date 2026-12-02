@@ -63,7 +63,7 @@ static const char *win_container_words[] = {"row", "column", "form", "group",
                                             "status", NULL};
 static const char *win_leaf_words[] = {"field", "button", "check", "text",
                                        "memo", "choice", "source", "stretch", "calendar", "progress",
-                                       "item", "separator", "markdown", NULL};
+                                       "item", "separator", "markdown", "picture", NULL};
 
 static int win_in(const char *const *set, const char *word) {
     for (size_t i = 0; set[i]; i++) {
@@ -211,7 +211,7 @@ static const char *ui_property_words[] = {
     "width", "height", "min_width", "max_width", "min_height", "max_height",
     "tip", "headings", "striped", "sortable", "indent", "expanders",
     "tab_side", "movable", "closable", "toolbar_shows", "floating", "colors",
-    "emphasis", "default", "direction", "focused", "fixed_width", "shown_text", "multi", "collapsed", "clearable", "mask", "complete", "notice", NULL};
+    "emphasis", "default", "direction", "focused", "fixed_width", "shown_text", "multi", "collapsed", "clearable", "mask", "complete", "notice", "file", "svg", NULL};
 static const char *ui_method_words[] = {
     "press", "focus", "undo", "redo", "hide", "raise", "close", "select_all",
     "fit_columns", "clear", NULL};

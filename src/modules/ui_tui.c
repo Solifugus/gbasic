@@ -51,6 +51,7 @@ struct TuiNode {
     int collapsible, collapsed;   /* a group that opens and shuts (§3 #10) */
     int clearable;          /* a field with × at its end (§3 #12) */
     struct TuiMask *mask;   /* a field's input mask (§3 #11); its text is then shown */
+    char *svg;              /* a picture's SVG text (§3 #9); its file is `text` */
     char *notice;           /* a window's notice (§3 #17) and when it goes, ms */
     double notice_until;
     char *mask_src;
@@ -342,6 +343,7 @@ static void tui_node_free(TuiNode *n) {
     tuim_free(n);
     free(n->mask_src);
     free(n->notice);
+    free(n->svg);
     free(n->depths);
     free(n->cell_fn);
     for (int i = 0; i < n->nitems; i++) {
@@ -2052,7 +2054,8 @@ static void *tui_part(void *parent, const char *word, const char *name, const ch
     if (!(strcmp(word, "field") == 0 || strcmp(word, "button") == 0 || strcmp(word, "check") == 0 ||
           strcmp(word, "text") == 0 || strcmp(word, "stretch") == 0 || strcmp(word, "separator") == 0 ||
           strcmp(word, "choice") == 0 || strcmp(word, "memo") == 0 || strcmp(word, "source") == 0 ||
-          strcmp(word, "calendar") == 0 || strcmp(word, "progress") == 0)) {
+          strcmp(word, "calendar") == 0 || strcmp(word, "progress") == 0 ||
+          strcmp(word, "picture") == 0)) {
         tui_not_yet(word, err, err_size);
         return NULL;
     }
@@ -2333,6 +2336,9 @@ static int tui_write(void *window, const char *name, const char *text, char *err
     }
     if (tui_is(n, "progress")) {
         return tuip_progress_write(n, text, err, err_size);
+    }
+    if (tui_is(n, "picture")) {
+        return tuip_set_text(n, "file", text, err, err_size);   /* a file */
     }
     if (n->stepper) {
         return tuip_step_write(n, text, err, err_size);

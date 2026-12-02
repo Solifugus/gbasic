@@ -1263,6 +1263,17 @@ public:
     }
 };
 
+/* A PICTURE (docs/ui_widgets_1_0.md §3 #9): a label showing an image from a
+ * file (anything QImage reads, or SVG) or SVG text, keeping which, so it
+ * reads back as given. */
+class GbQtPicture : public QLabel {
+public:
+    explicit GbQtPicture(QWidget *parent) : QLabel(parent) {
+        setAlignment(Qt::AlignCenter);
+    }
+    QString file, svg;
+};
+
 class GbQtWheeler : public QObject {
 public:
     QByteArray handler;
@@ -2664,7 +2675,7 @@ static bool label_placed_by_parent(const char *word, bool in_form) {
     if (strcmp(word, "field") == 0 || strcmp(word, "choice") == 0 ||
         strcmp(word, "date") == 0 || strcmp(word, "time") == 0 ||
         strcmp(word, "datetime") == 0 || strcmp(word, "radios") == 0 || strcmp(word, "combo") == 0 ||
-        strcmp(word, "calendar") == 0 || strcmp(word, "progress") == 0 ||
+        strcmp(word, "calendar") == 0 || strcmp(word, "progress") == 0 || strcmp(word, "picture") == 0 ||
         strcmp(word, "spin") == 0 || strcmp(word, "slider") == 0) {
         return true;
     }
@@ -2936,6 +2947,8 @@ extern "C" void *gb_qt_part(void *parent, const char *word, const char *name,
         w = sb;
     } else if (strcmp(word, "slider") == 0) {
         w = new GbQtSlider(host_of(p));
+    } else if (strcmp(word, "picture") == 0) {
+        w = new GbQtPicture(host_of(p));
     } else if (strcmp(word, "progress") == 0) {
         /* HOW FAR A PIECE OF WORK HAS GONE (docs/ui_widgets_1_0.md §3 #6):
            a number of steps out of `max`; no `max` (or 0) is work of a
@@ -3198,6 +3211,7 @@ static const char *word_of(const QObject *o) {
         return "part";
     }
     if (dynamic_cast<const GbQtSourceEdit *>(o)) { return "source"; }
+    if (dynamic_cast<const GbQtPicture *>(o)) { return "picture"; }
     if (o->inherits("QTextBrowser"))   { return "markdown"; }
     if (o->inherits("QPlainTextEdit")) { return "memo"; }
     if (o->inherits("QLineEdit"))      { return "field"; }
@@ -3512,6 +3526,45 @@ static QLabel *notice_of(QWidget *top);
 /* AN EDITABLE CHOICE TAKES ANY TEXT (§3 #8): an item of its list becomes
  * the one chosen, anything else is shown with none chosen. Said once, and
  * not at all when the text is what it already shows. */
+static QImage block_image(const QByteArray &bytes, const char *format, const char *path);
+
+/* A PICTURE'S IMAGE PUT (§3 #9): from a file -- refused when there is none,
+ * or it is not one Qt reads -- or from SVG text; "" empties it. */
+static int picture_put(GbQtPicture *pic, bool svg, const QString &value, char *err, size_t err_size) {
+    if (value.isEmpty()) {
+        pic->file.clear();
+        pic->svg.clear();
+        pic->setPixmap(QPixmap());
+        return 1;
+    }
+    QByteArray bytes;
+    if (svg) {
+        bytes = value.toUtf8();
+    } else {
+        QFile f(value);
+        if (!f.exists()) {
+            say(err, err_size, QByteArray("there is no file `") + value.toUtf8() + "` to show");
+            return 0;
+        }
+        if (!f.open(QIODevice::ReadOnly)) {
+            say(err, err_size, QByteArray("`") + value.toUtf8() + "` cannot be read");
+            return 0;
+        }
+        bytes = f.readAll();
+    }
+    QByteArray path = value.toUtf8();
+    QImage img = block_image(bytes, svg ? "svg" : nullptr, svg ? nullptr : path.constData());
+    if (img.isNull()) {
+        say(err, err_size, svg ? QByteArray("the text is not an SVG this build can draw")
+                               : QByteArray("`") + path + "` is not a picture this build can read");
+        return 0;
+    }
+    pic->setPixmap(QPixmap::fromImage(img));
+    pic->file = svg ? QString() : value;
+    pic->svg = svg ? value : QString();
+    return 1;
+}
+
 static int combo_put(QComboBox *box, const QString &text) {
     if (box->currentText() == text) {
         return 1;
@@ -3653,6 +3706,15 @@ static int set_converted(QObject *o, const char *word, const QVariant &v,
             return 1;
         }
         return -1;   /* a field, memo or source: the table's `readOnly` */
+    }
+    /* A PICTURE'S FILE OR SVG (§3 #9) */
+    if (strcmp(word, "file") == 0 || strcmp(word, "svg") == 0) {
+        GbQtPicture *pic = dynamic_cast<GbQtPicture *>(o);
+        if (!pic) {
+            say_no_word(err, err_size, o, word, "");
+            return 0;
+        }
+        return picture_put(pic, strcmp(word, "svg") == 0, v.toString(), err, err_size);
     }
     /* A MASKED FIELD (§3 #11): QLineEdit's own inputMask, by the map; a
      * stepped, slid or dated field says why it has none */
@@ -4442,6 +4504,8 @@ extern "C" char *gb_qt_read(void *window, const char *name) {
     } else if (QProgressBar *b = qobject_cast<QProgressBar *>(w)) {
         /* how far, as gBASIC writes a number; nothing while busy */
         v = b->maximum() > 0 ? QString::number(b->value()) : QString();
+    } else if (GbQtPicture *pic = dynamic_cast<GbQtPicture *>(w)) {
+        v = pic->file;   /* what it shows, as it was named */
     } else if (QCalendarWidget *cal = qobject_cast<QCalendarWidget *>(w)) {
         v = cal->selectedDate().toString(QStringLiteral("yyyy-MM-dd"));
     } else if (QDateTimeEdit *de = qobject_cast<QDateTimeEdit *>(w)) {
@@ -4553,6 +4617,9 @@ extern "C" int gb_qt_write(void *window, const char *name, const char *text,
         QString s = QString::fromUtf8(text);
         return set_qt_property(w, "checked",
                             QVariant(s == "true" || s == "1"), err, err_size);
+    }
+    if (GbQtPicture *pic = dynamic_cast<GbQtPicture *>(w)) {
+        return picture_put(pic, false, QString::fromUtf8(text), err, err_size);   /* a file */
     }
     if (QComboBox *box = qobject_cast<QComboBox *>(w)) {
         if (box->isEditable()) {
@@ -4917,6 +4984,11 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
                 return yes(t->editTriggers() == QAbstractItemView::NoEditTriggers);
             }
         }
+        if (strcmp(prop, "file") == 0 || strcmp(prop, "svg") == 0) {
+            if (GbQtPicture *pic = dynamic_cast<GbQtPicture *>(w)) {
+                return says(strcmp(prop, "file") == 0 ? pic->file : pic->svg);
+            }
+        }
         if (strcmp(prop, "notice") == 0 && ww && ww->isWindow()) {
             QLabel *l = notice_of(ww);
             return says(l && l->isVisible() ? l->text() : QString());
@@ -5000,7 +5072,8 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
             strcmp(prop, "emphasis") == 0 || strcmp(prop, "colors") == 0 ||
             strcmp(prop, "direction") == 0 || strcmp(prop, "fixed_width") == 0 ||
             strcmp(prop, "multi") == 0 || strcmp(prop, "collapsed") == 0 ||
-            strcmp(prop, "complete") == 0 || strcmp(prop, "notice") == 0) {
+            strcmp(prop, "complete") == 0 || strcmp(prop, "notice") == 0 ||
+            strcmp(prop, "file") == 0 || strcmp(prop, "svg") == 0) {
             say_no_word(err, err_size, w, prop, "");
             return 0;
         }

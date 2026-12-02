@@ -6644,6 +6644,16 @@ window find( title: "Find" )
 end window
 ```
 
+**A picture** *(2026-12-02)*, a window word: `picture logo( file: "logo.png"
+)` shows an image from a file (anything Qt reads, or SVG), or `picture
+chart( svg: text )` an SVG text — a chart's, from `chart.bas`. Both are set
+at run time too, `ui.set(win, part, "file", path)` (or `ui.write`) and
+`"svg"`, each emptying the other, and read back as given; `ui.read` answers
+the file, and `""` empties it. A file that is not there is refused, and on
+Qt one that is not an image. It is the `figures` group's: a terminal shows
+`[picture logo.png: not shown in a terminal]` in its place, says so once,
+and the program goes on.
+
 **A masked field** *(2026-12-02)*: `field ssn( label: "SSN", mask:
 "999-99-9999" )` takes typing only where the mask allows, in Qt's input-mask
 letters: `9` a digit and `0` one permitted, `D`/`d` 1-9, `#` a digit or sign,
@@ -7357,6 +7367,7 @@ program before it runs; a word a part does not carry is refused naming the part
 | `hint`, `max_length`, `secret` | a field's placeholder, length limit, and masked entry |
 | `max` | a `progress`'s steps, a whole number; 0 is work of a length not known. A stepped field's highest number |
 | `clearable` | whether a text field has a clear button (and Escape empties it) |
+| `file`, `svg` | a picture's file, or its SVG text |
 | `notice` | a window's notice showing (`ui.notify`), `""` when none is; read only |
 | `mask`, `complete` | a field's input mask, in Qt's letters (`"999-99-9999"`), and whether every place it needs is filled (read only) |
 | `collapsed` | whether a group declared `collapsible: true` is shut |

@@ -357,6 +357,8 @@ static int ui_group_walk(Value *items, const char *window, char *out,
             group = "docking";
         } else if (word && strcmp(word, "markdown") == 0) {
             group = "notebook";
+        } else if (word && strcmp(word, "picture") == 0) {
+            group = "figures";   /* a placeholder saying so where there are none */
         }
         RecordField *of = record_find(it, "options");
         Value *opts = (of && of->value && of->value->kind == VALUE_RECORD)

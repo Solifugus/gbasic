@@ -1,0 +1,4 @@
+ Picture
+[picture red.png: not shown in a terminal]
+[picture (SVG): not shown in a terminal]
+

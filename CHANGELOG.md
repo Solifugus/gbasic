@@ -27,6 +27,8 @@ reader sees.
   a spin box, one with `slider: true` a slider, holding a number (Qt's
   QDoubleSpinBox and QSlider; the terminal's field with ▲▼ and
   `├───●───┤ 42`), bound as a number.
+- **The `picture` part**: an image from a file, or SVG text (a chart's),
+  set and read as `file` and `svg`; a placeholder on the terminal.
 - **Colour and font choosers**: `ui.choose_color(win[, "#rrggbb"])` and
   `ui.choose_font(win[, font])`, answering a colour's text or a font
   record, or `unknown`; a ninth capability group, `pickers`, which the

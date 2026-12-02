@@ -1,0 +1,9 @@
+opened: logo [], chart's svg true
+set:
+  logo.file: file [DIR/red.png], svg false
+  read: [DIR/red.png]
+  chart.file: file [DIR/red.png], svg false
+  logo.svg: file [], svg true
+  logo.file: file [], svg false
+  logo.file: refused: ui.set: there is no file `DIR/nonesuch.png` to show
+  written: [DIR/red.png]

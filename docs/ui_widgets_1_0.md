@@ -20,7 +20,9 @@ language as a probe of Qt 6 measured it); #14 `ui.ask` the same day
 (tests/run_ui_ask_text.sh); #17 `ui.notify` the same day (tests/run_ui_notify.sh); #15 and #16 the colour
 and font choosers the same day (tests/run_ui_pickers.sh; a ninth capability
 group, `pickers`, which a terminal has not: there each answers unknown and
-says so once, as §6 answer 3 rules).** What the `ui` vocabulary lacks against what
+says so once, as §6 answer 3 rules); #9 the picture the same day
+(tests/run_ui_picture.sh; the `figures` group's, a placeholder on the
+terminal).** What the `ui` vocabulary lacks against what
 a GUI toolkit is expected to give, and how each is to be spelled and drawn.
 
 ## 1. What was asked
