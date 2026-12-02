@@ -6648,7 +6648,7 @@ window find( title: "Find" )
 end window
 ```
 
-**A picture** *(2026-12-02)*, a window word: `picture logo( file: "logo.png"
+**A picture** *(2026-12-02)*, the window word `picture`: `picture logo( file: "logo.png"
 )` shows an image from a file (anything Qt reads, or SVG), or `picture
 chart( svg: text )` an SVG text — a chart's, from `chart.bas`. Both are set
 at run time too, `ui.set(win, part, "file", path)` (or `ui.write`) and
