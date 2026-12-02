@@ -8735,6 +8735,23 @@ static QAbstractItemView *grid_view_of(void *window, const char *name);
 extern "C" int gb_qt_table_select(void *window, const char *name, int row,
                                  char *err, size_t err_size) {
     if (QTreeWidget *tr = tree_of(window, name)) {
+        /* `unknown` CHOOSES NOTHING, as the reference says of a table and a
+         * tree alike (scifi-writer's findings: a tree refused it as "no such
+         * row"). Cleared quietly, then said, as below. */
+        if (row < 0) {
+            QItemSelectionModel *sm = tr->selectionModel();
+            const bool had = sm && sm->hasSelection();
+            {
+                QSignalBlocker quiet(sm);
+                QSignalBlocker quiet_view(tr);
+                tr->clearSelection();
+                tr->setCurrentItem(nullptr);
+            }
+            if (had && sm) {
+                emit sm->selectionChanged(QItemSelection(), sm->selection());
+            }
+            return 1;
+        }
         QTreeWidgetItem *item = tree_item_at(tr, row);
         if (!item) {
             say(err, err_size, "that tree has no such row");

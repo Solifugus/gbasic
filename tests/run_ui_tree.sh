@@ -172,6 +172,17 @@ else
 fi
 
 # -------------------------------------------------------------- VALGRIND
+printf 'TIER [C] none: unknown chooses no row, said once\n'
+if [ -n "$(ui_backends)" ]; then
+    QT_QPA_PLATFORM=offscreen GBASIC_TUI_SCREEN=40x10 GBASIC_PATH=stdlib timeout -k 5 60 \
+        ./gbasic tests/ui_tree/none.bas >"$work/none.out" 2>"$work/none.err"
+    if diff -u tests/ui_tree/none.out "$work/none.out" >"$work/none.diff"; then
+        pass "none.out on $(ui_backend_now): a row chosen, then none, said once"
+    else
+        fail "none.out on $(ui_backend_now): $(head -12 "$work/none.diff") $(head -3 "$work/none.err")"
+    fi
+fi
+
 printf 'TIER [C] valgrind: no invalid access across a populate and a refresh\n'
 if ui_tier_once; then   # nothing new without its groups
 if ! command -v valgrind >/dev/null 2>&1; then
