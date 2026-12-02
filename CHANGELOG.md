@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`gbasic --doc` answers for every builtin, and for a reserved word**
+  (2026-12-02, scifi-writer's findings): eighteen builtins had no entry it
+  could find, among them `copy`, `floor`, `ceil`, `exp`, `log10`,
+  `percentile`, `source_outline` and the zone functions; each has one now.
+  `--doc for` suggested `bor`; a reserved word is now answered as one, and
+  `gbasic --doc reserved` prints the list.
 - **The `calendar` part**: a month always shown, holding a date (Qt's
   QCalendarWidget, the terminal's drawn month), bound as a date. `ui.key`
   takes `PgUp`/`PgDown` on the terminal too.
