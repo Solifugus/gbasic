@@ -5877,7 +5877,13 @@ static void raise_report_fatal(void) {
  * instead of dying: report the diagnostic -- the old model reported at raise
  * time, so silence here would be a regression -- then clear the flight so the
  * loop that pumped the handler keeps running. */
+/* how many such raises were reported: a run that had one exits 1 at its
+ * end, so a test reading only the status does not pass a program that
+ * printed a runtime error (Matthew, 2026-12-02) */
+static int contained_raises = 0;
+
 static void raise_report_contained(void) {
+    contained_raises++;
     gb_span span = { current_error.line, current_error.column,
                      current_error.line, current_error.column };
     gb_report(GB_DIAG_RUNTIME_ERROR, current_error.code,
@@ -56126,6 +56132,10 @@ int eval_program(AstStmtList program) {
             raise_report_fatal();
         }
     }
+    if (!exit_status && contained_raises > 0) {
+        exit_status = 1;
+    }
+    contained_raises = 0;
     profile_snapshot();
     runtime_teardown();
     /* An explicit `exit(n)` wins over everything above, including the

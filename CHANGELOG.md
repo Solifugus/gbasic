@@ -41,9 +41,11 @@ reader sees.
 - **A `window` in a library is refused** (2026-12-02, scifi-writer's
   findings), when the library is loaded and by `--check`, as a `server` is: it
   passed both and then nothing, inside the library or out, could reach it.
-- **A raise inside a `ui` handler is documented**: printed, that handler
-  ended, the window still answering and the exit status not recording it,
-  where a raise in a `watch` body ends the program.
+- **A run whose `ui` handler raised exits 1**: the raise is printed and ends
+  that handler, the window goes on answering, and the program runs to its end
+  as before, but then exits 1 rather than 0 (an explicit `exit(n)` still
+  wins). Documented in the reference beside a raise in a `watch` body, which
+  ends the program at once.
 - **`gbasic --doc` answers for every builtin, and for a reserved word**
   (2026-12-02, scifi-writer's findings): eighteen builtins had no entry it
   could find, among them `copy`, `floor`, `ceil`, `exp`, `log10`,

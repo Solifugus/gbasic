@@ -135,9 +135,8 @@ sweep's own record is a list in this file, item by item.
 - ~~A raise inside a `ui` handler~~: documented (0668aba8) and held by
   run_ui_lifecycle's raise tier. Measured: printed, that handler ended, the
   window still answering, **and the exit status not recording it** (exit 0),
-  where a raise in a `watch` body ends the program (exit 1). Whether a
-  program whose handler raised should exit nonzero is a question for the
-  sweep (below).
+  where a raise in a `watch` body ends the program (exit 1). The exit status
+  is now 1 (below).
 
 **Asks to weigh (features):**
 
@@ -156,11 +155,9 @@ sweep's own record is a list in this file, item by item.
 - ~~The `markdown` part: `win.write` refused where `win.set(..., "text")`
   works, and `text` read back is Qt's re-serialisation, not what was
   written.~~ Bugs, fixed 2026-12-02 (f3526188).
-- (Found doing the sweep, 2026-12-02.) A program whose `ui` handler raised
-  exits 0 when it ends normally. A test runner reading only the exit status
-  passes a program that printed a runtime error. Options: keep; or remember
-  that a handler raised and exit 1 at the end, the error having been shown
-  where it happened. Changing it after 1.0 would be a break.
+- ~~(Found doing the sweep, 2026-12-02.) A program whose `ui` handler
+  raised exits 0 when it ends normally.~~ Fixed the same day (Matthew: "it
+  needs to be fixed"): the run exits 1 at its end; an explicit `exit(n)` wins.
 
 **Already built from it:** the checklist (2026-12-01, 33ad3de7), the memo
 append (703fcb7f), the progress bar (13f5aee6).

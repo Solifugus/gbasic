@@ -6264,9 +6264,12 @@ signal, so `on save.closed` on a button is refused.
 **A raise inside a handler ends that handler, not the program.** It is
 printed on standard error as an uncaught raise is (`runtime error at
 FILE:LINE:COLUMN: ...`), the rest of the handler is skipped, and the window goes
-on answering: the next press runs the handler again. The program's exit status
-does not record it, so one that then ends normally exits 0. A raise in a
-`watch` body is different: it ends the program, exit 1. To act on a failure in
+on answering: the next press runs the handler again. **The run still fails**:
+it goes on to its end and exits 1, so a test reading only the exit status does
+not pass a program that printed a runtime error *(2026-12-02; it exited 0)*.
+A program that ends with its own `exit(n)` exits `n`, having said what it
+meant. A raise in a `watch` body is different: it ends the program at once,
+exit 1. To act on a failure in
 a handler, catch it there (`on error goto next`, then check `error`). Measured
 on Qt and the terminal alike; `tests/run_ui_lifecycle.sh`'s raise tier holds it.
 

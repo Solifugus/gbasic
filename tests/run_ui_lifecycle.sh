@@ -328,7 +328,10 @@ fi
 # --------------------------------------------------------- A RAISE IN A HANDLER
 # ENDS THE HANDLER, NOT THE PROGRAM (2026-12-02, scifi-writer's findings: the
 # reference said nothing, where a raise in a `watch` body ends the program).
-# The control is the same raise made by `main`, which must still end it.
+# The control is the same raise made by `main`, which must still end it. The
+# run exits 1 at its end (Matthew, 2026-12-02: it exited 0, so a test reading
+# the status passed a program that printed a runtime error), unless the
+# program ends with its own `exit(n)`.
 printf 'TIER [C] raise: a raise in a handler ends that handler, and the window goes on\n'
 if true; then   # one window and a button: no capability group
     set +e
@@ -338,19 +341,27 @@ if true; then   # one window and a button: no capability group
     QT_QPA_PLATFORM=offscreen timeout -k 5 60 ./gbasic tests/qt_lifecycle_raise_fixture.bas outside \
         > "$work/raise_outside.out" 2> "$work/raise_outside.err"
     outside_rc=$?
-    raised=$(grep -c "^runtime error at tests/qt_lifecycle_raise_fixture.bas:13:16: array index out of range" "$work/raise.err")
-    if [ "$raise_rc" = 0 ] && [ "$raised" = 2 ] &&
+    QT_QPA_PLATFORM=offscreen timeout -k 5 60 ./gbasic tests/qt_lifecycle_raise_fixture.bas exit0 \
+        > "$work/raise_exit0.out" 2> "$work/raise_exit0.err"
+    exit0_rc=$?
+    raised=$(grep -c "^runtime error at tests/qt_lifecycle_raise_fixture.bas:15:16: array index out of range" "$work/raise.err")
+    if [ "$raise_rc" = 1 ] && [ "$raised" = 2 ] &&
        grep -q "^handler runs 2$" "$work/raise.out" &&
        grep -q "^after the second press, still open: true$" "$work/raise.out" &&
        grep -q "^the end$" "$work/raise.out" &&
        ! grep -q "not reached" "$work/raise.out"; then
-        pass "each press's raise printed on stderr, the rest of its handler skipped, the window still open, exit 0"
+        pass "each press's raise printed on stderr, the rest of its handler skipped, the window still open, the run to its end, exit 1"
     else
         cat "$work/raise.out"; tail -3 "$work/raise.err"
-        fail "a raise in a handler: exit $raise_rc, $raised errors printed (want 0 and 2)"
+        fail "a raise in a handler: exit $raise_rc, $raised errors printed (want 1 and 2)"
+    fi
+    if [ "$exit0_rc" = 0 ] && grep -q "^the end$" "$work/raise_exit0.out"; then
+        pass "a program ending with its own exit(0) exits 0: it said what it meant"
+    else
+        fail "exit(0) after a handler raised: exit $exit0_rc"
     fi
     if [ "$outside_rc" = 1 ] && ! grep -q "^the end$" "$work/raise_outside.out" &&
-       grep -q "^runtime error at tests/qt_lifecycle_raise_fixture.bas:26:" "$work/raise_outside.err"; then
+       grep -q "^runtime error at tests/qt_lifecycle_raise_fixture.bas:28:" "$work/raise_outside.err"; then
         pass "the control: the same raise made by main ends the program, exit 1"
     else
         cat "$work/raise_outside.out"; tail -3 "$work/raise_outside.err"
