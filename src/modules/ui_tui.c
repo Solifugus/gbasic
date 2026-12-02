@@ -84,6 +84,12 @@ struct TuiNode {
     long vrows;
     int selected, top;
     int headings, striped, sortable, expanders, indent;
+    /* MANY CHOSEN (`multi: true`): a mark a row, the cursor still `selected`;
+     * a held table's check cells, one flag a cell beside `cells` */
+    int multi;
+    unsigned char *marks;
+    long marks_cap;
+    unsigned char *checks;
     char *on_chosen, *on_activated, *on_wheel;
     /* a choice's list */
     char **items;
@@ -318,6 +324,8 @@ static void tui_node_free(TuiNode *n) {
         free(n->cells[i]);
     }
     free(n->cells);
+    free(n->marks);
+    free(n->checks);
     free(n->depths);
     free(n->cell_fn);
     for (int i = 0; i < n->nitems; i++) {
@@ -2387,6 +2395,9 @@ static int tui_invoke(void *window, const char *target, const char *method, char
     if (strcmp(method, "clear") == 0 && tuip_is_grid(n) && !n->is_virtual) {
         for (long i = 0; i < (long)n->nrows * n->ncols; i++) {
             tui_set(&n->cells[i], "");
+            if (n->checks) {
+                n->checks[i] = 0;
+            }
         }
         tui_dirty = 1;
         return 1;
@@ -4212,6 +4223,9 @@ static const GbUiBackend ui_tui_backend = {
     .table_current      = tui_table_current,
     .edits_take         = tui_edits_take,
     .table_select_cell  = tui_table_select_cell,
+    .table_chosen       = tui_table_chosen,
+    .table_choose       = tui_table_choose,
+    .table_put          = tui_table_put,
     .set_display_only   = tui_set_display_only,
     .has_highlighting   = tui_has_highlighting,
     .syntax_path        = tui_syntax_path,

@@ -63,6 +63,16 @@ static char *tuip_cell(TuiNode *t, long row, int col) {
     return copy_string(c ? c : "");
 }
 
+/* what a cell shows: a check cell its box */
+static char *tuip_shown(TuiNode *t, long row, int col) {
+    if (t->checks && !t->is_virtual && row >= 0 && row < t->nrows && col >= 0 && col < t->ncols &&
+        t->checks[(size_t)row * t->ncols + col]) {
+        const char *c = t->cells[(size_t)row * t->ncols + col];
+        return copy_string(c && strcmp(c, "true") == 0 ? "[x]" : "[ ]");
+    }
+    return tuip_cell(t, row, col);
+}
+
 static void tuip_select(TuiNode *t, long row, int announce) {
     long rows = tuip_rows(t);
     if (row >= rows) {
@@ -85,9 +95,72 @@ static void tuip_select(TuiNode *t, long row, int announce) {
         }
     }
     tui_dirty = 1;
-    if (changed && announce) {
+    /* a table choosing many chooses by its marks; its cursor says nothing */
+    if (changed && announce && !t->multi) {
         tuip_fire_copy(t->on_chosen);
     }
+}
+
+/* ---- many chosen, and check cells (docs/ui_widgets_1_0.md §3 #7) ---------------- */
+
+static int tuip_marked(const TuiNode *t, long row) {
+    return t->marks && row >= 0 && row < t->marks_cap && t->marks[row];
+}
+
+static void tuip_mark(TuiNode *t, long row, int on) {
+    if (row < 0) {
+        return;
+    }
+    if (row >= t->marks_cap) {
+        if (!on) {
+            return;
+        }
+        long cap = t->marks_cap ? t->marks_cap : 64;
+        while (cap <= row) {
+            cap *= 2;
+        }
+        unsigned char *m = realloc(t->marks, (size_t)cap);
+        if (!m) {
+            abort();
+        }
+        memset(m + t->marks_cap, 0, (size_t)(cap - t->marks_cap));
+        t->marks = m;
+        t->marks_cap = cap;
+    }
+    t->marks[row] = (unsigned char)(on != 0);
+    tui_dirty = 1;
+}
+
+/* every mark at or past `from` dropped; answers whether one went */
+static int tuip_marks_cut(TuiNode *t, long from) {
+    int went = 0;
+    for (long i = from < 0 ? 0 : from; i < t->marks_cap; i++) {
+        went |= t->marks[i];
+        t->marks[i] = 0;
+    }
+    return went;
+}
+
+static void tuip_mark_toggle(TuiNode *t, long row) {
+    tuip_mark(t, row, !tuip_marked(t, row));
+    tuip_fire_copy(t->on_chosen);
+}
+
+static int tuip_is_check(const TuiNode *t, long row, int col) {
+    return t->checks && !t->is_virtual && row >= 0 && row < t->nrows && col >= 0 && col < t->ncols &&
+           t->checks[(size_t)row * t->ncols + col];
+}
+
+/* a person's tick, where the table takes editing as Qt's does */
+static int tuip_grid_editable(const TuiNode *t) {
+    return !t->display_only && !t->is_virtual && !t->is_tree && t->enabled;
+}
+
+static void tuip_check_toggle(TuiNode *t, long row, int col) {
+    char **c = &t->cells[(size_t)row * t->ncols + col];
+    tui_set(c, *c && strcmp(*c, "true") == 0 ? "false" : "true");
+    tui_dirty = 1;
+    tuip_fire_copy(t->on_changed);
 }
 
 /* the `calendar` part's own (below, with the date popup's) */
@@ -603,6 +676,7 @@ static int tuip_measure(TuiNode *n, int *w, int *h) {
         for (int c = 0; c < n->ncols; c++) {
             *w += (tui_text_cells(n->headers[c]) > 6 ? tui_text_cells(n->headers[c]) : 6) + 1;
         }
+        *w += n->multi ? 2 : 0;
         long rows = tuip_rows(n);
         *h = (n->headings ? 1 : 0) + (int)(rows < 3 ? 3 : (rows > 8 ? 8 : rows));
         return 1;
@@ -880,7 +954,7 @@ static int tuip_grid_col_at(TuiNode *t, int x) {
     }
     for (int r = 0; r < nshown; r++) {
         for (int c = 0; c < t->ncols; c++) {
-            shown[(size_t)r * t->ncols + c] = tuip_cell(t, t->top + r, c);
+            shown[(size_t)r * t->ncols + c] = tuip_shown(t, t->top + r, c);
         }
     }
     int widths[64] = { 0 };
@@ -889,7 +963,7 @@ static int tuip_grid_col_at(TuiNode *t, int x) {
         free(shown[i]);
     }
     free(shown);
-    int cx = t->x;
+    int cx = t->x + (t->multi ? 2 : 0);
     for (int c = 0; c < t->ncols && c < 64; c++) {
         if (x >= cx && x < cx + widths[c] + 1) {
             return c;
@@ -915,7 +989,7 @@ static void tuip_draw_grid(TuiNode *t) {
     }
     for (int r = 0; r < nshown; r++) {
         for (int c = 0; c < t->ncols; c++) {
-            shown[(size_t)r * t->ncols + c] = tuip_cell(t, t->top + r, c);
+            shown[(size_t)r * t->ncols + c] = tuip_shown(t, t->top + r, c);
         }
     }
     int widths[64] = { 0 };
@@ -928,8 +1002,10 @@ static void tuip_draw_grid(TuiNode *t) {
     if (t->y > tui_clip_y0) tui_clip_y0 = t->y;
     if (t->x + t->w < tui_clip_x1) tui_clip_x1 = t->x + t->w;
     if (t->y + t->h < tui_clip_y1) tui_clip_y1 = t->y + t->h;
+    /* a table choosing many keeps two cells down its left for its marks */
+    int gutter = t->multi ? 2 : 0;
     if (t->headings) {
-        int x = t->x;
+        int x = t->x + gutter;
         for (int c = 0; c < t->ncols && c < 64; c++) {
             tuip_put_aligned(x, y, widths[c], t->headers[c], t->aligns[c], head);
             x += widths[c] + 1;
@@ -944,7 +1020,11 @@ static void tuip_draw_grid(TuiNode *t) {
             st = tui_style(tui_on_sel, tui_sel, tui_sel == TERM_DEFAULT ? (focused ? TERM_REVERSE : TERM_BOLD | TERM_UNDERLINE) : 0);
             tui_fill(t->x, y, t->w, 1, st);
         }
-        int x = t->x;
+        if (gutter) {
+            tui_put_clipped(t->x, y, 2, tuip_marked(t, row) ? "\xE2\x9C\x93 " : "  ",
+                            tuip_marked(t, row) ? tui_style(tui_fg, tui_bg, TERM_BOLD) : st);
+        }
+        int x = t->x + gutter;
         for (int c = 0; c < t->ncols && c < 64; c++) {
             const char *text = shown[(size_t)r * t->ncols + c];
             int cx = x, cw = widths[c];
@@ -1209,6 +1289,19 @@ static int tuip_key(TuiNode *f, const TermEvent *ev) {
             }
             return 1;
         }
+        else if (strcmp(k, "space") == 0 && f->selected >= 0 &&
+                 tuip_is_check(f, f->selected, f->current_col) && tuip_grid_editable(f)) {
+            /* Space on a check cell ticks it, as Qt's Space does */
+            tuip_check_toggle(f, f->selected, f->current_col);
+            return 1;
+        }
+        else if (strcmp(k, "space") == 0 && f->multi) {
+            /* Space marks a row of a table choosing many, as Qt's toggles */
+            if (f->selected >= 0) {
+                tuip_mark_toggle(f, f->selected);
+            }
+            return 1;
+        }
         else if (strcmp(k, "enter") == 0 || strcmp(k, "space") == 0) {
             if (f->selected >= 0) {
                 tuip_fire_copy(f->on_activated);
@@ -1346,6 +1439,15 @@ static int tuip_mouse(TuiNode *hit, const TermEvent *ev) {
                     tuip_select(p, row, 1);
                     if (moved_col) {
                         tuip_fire_copy(p->on_chosen);
+                    }
+                    /* a press toggles a row of a table choosing many, as Qt's
+                       click does, and ticks a check cell where it lands */
+                    if (ev->button == 1 && p->multi) {
+                        tuip_mark_toggle(p, row);
+                    }
+                    if (ev->button == 1 && col >= 0 && tuip_is_check(p, row, col) &&
+                        tuip_grid_editable(p)) {
+                        tuip_check_toggle(p, row, col);
                     }
                     if (ev->button == 1) {
                         tuip_fire_copy(p->on_activated);
@@ -2160,6 +2262,8 @@ static int tui_virtual_rows(void *window, const char *name, int rows, char *err,
     if (t->selected >= rows) {
         t->selected = -1;
     }
+    /* Qt's model is reset, which forgets its selection without a word */
+    tuip_marks_cut(t, 0);
     tui_dirty = 1;
     return 1;
 }
@@ -2193,9 +2297,20 @@ static int tui_table_size(void *window, const char *name, int rows, char *err, s
         cells[i] = copy_string("");
     }
     t->cells = cells;
+    unsigned char *checks = realloc(t->checks, now ? now : 1);
+    if (!checks) {
+        abort();
+    }
+    if (now > old) {
+        memset(checks + old, 0, now - old);
+    }
+    t->checks = checks;
     int lost = t->selected >= rows;
     t->nrows = rows;
     tui_dirty = 1;
+    if (tuip_marks_cut(t, rows) && t->multi) {
+        tuip_fire_copy(t->on_chosen);
+    }
     if (lost) {
         /* the selection went with the rows, and that is announced once the
          * rows are gone, as Qt does after a shrink */
@@ -2214,6 +2329,9 @@ static int tui_table_set(void *window, const char *name, int row, int col, const
         return TUI_ERR("that cell is outside the table");
     }
     tui_set(&t->cells[(size_t)row * t->ncols + col], text);
+    if (t->checks) {
+        t->checks[(size_t)row * t->ncols + col] = 0;
+    }
     tui_dirty = 1;
     return 1;
 }
@@ -2241,6 +2359,9 @@ static char *tui_table_heading(void *window, const char *name, int col) {
     return copy_string(t->headers[col]);
 }
 
+static int tui_table_choose(void *window, const char *name, const int *rows, int n, char *err,
+                            size_t err_size);
+
 static int tui_table_select(void *window, const char *name, int row, char *err, size_t err_size) {
     TuiNode *t = tuip_grid_named(window, name);
     if (!t) {
@@ -2248,6 +2369,11 @@ static int tui_table_select(void *window, const char *name, int row, char *err, 
     }
     if (row >= tuip_rows(t)) {
         return TUI_ERR(t->is_tree ? "that tree has no such row" : "that row is outside the table");
+    }
+    if (t->multi) {
+        /* a table choosing many: that row alone, the cursor on it */
+        tuip_select(t, row < 0 ? -1 : row, 0);
+        return tui_table_choose(window, name, &row, row < 0 ? 0 : 1, err, err_size);
     }
     tuip_select(t, row < 0 ? -1 : row, 1);
     return 1;
@@ -2283,6 +2409,94 @@ static int tui_table_select_cell(void *window, const char *name, int row, int co
         tuip_fire_copy(t->on_chosen);
     }
     tui_dirty = 1;
+    return 1;
+}
+
+static int tui_table_chosen(void *window, const char *name, int *rows, int cap) {
+    TuiNode *t = tuip_grid_named(window, name);
+    if (!t || t->is_tree) {
+        return -1;
+    }
+    if (!t->multi) {
+        if (t->selected < 0) {
+            return 0;
+        }
+        if (cap > 0) {
+            rows[0] = t->selected;
+        }
+        return 1;
+    }
+    int n = 0;
+    long have = tuip_rows(t);
+    for (long i = 0; i < t->marks_cap && i < have; i++) {
+        if (t->marks[i]) {
+            if (n < cap) {
+                rows[n] = (int)i;
+            }
+            n++;
+        }
+    }
+    return n;
+}
+
+static int tui_table_choose(void *window, const char *name, const int *rows, int n, char *err,
+                            size_t err_size) {
+    TuiNode *t = tuip_grid_named(window, name);
+    if (!t || t->is_tree) {
+        return TUI_ERR("`%s` is not a table here", name);
+    }
+    long have = tuip_rows(t);
+    for (int i = 0; i < n; i++) {
+        if (rows[i] < 0 || rows[i] >= have) {
+            return TUI_ERR("that row is outside the table");
+        }
+    }
+    int moved = 0;
+    unsigned char *want = calloc((size_t)(have ? have : 1), 1);
+    if (!want) {
+        abort();
+    }
+    for (int i = 0; i < n; i++) {
+        want[rows[i]] = 1;
+    }
+    for (long i = 0; i < have; i++) {
+        if (tuip_marked(t, i) != want[i]) {
+            tuip_mark(t, i, want[i]);
+            moved = 1;
+        }
+    }
+    free(want);
+    if (moved) {
+        tuip_fire_copy(t->on_chosen);
+    }
+    return 1;
+}
+
+static int tui_table_put(void *window, const char *name, int row, int col, const char *text, int check,
+                         int announce, char *err, size_t err_size) {
+    TuiNode *t = tuip_grid_named(window, name);
+    if (t && t->is_virtual) {
+        return TUI_ERR("`%s` asks its function for its cells, so a cell cannot be put -- change what the "
+                       "function answers", name);
+    }
+    if (t && t->is_tree) {
+        return TUI_ERR("`%s` is a tree, whose cells are its rows' -- change the rows and refresh it", name);
+    }
+    if (!t) {
+        return TUI_ERR("`%s` is not a table here", name);
+    }
+    if (row < 0 || col < 0 || row >= t->nrows || col >= t->ncols) {
+        return TUI_ERR("that cell is outside the table");
+    }
+    size_t at = (size_t)row * t->ncols + col;
+    const char *now = check >= 0 ? (check ? "true" : "false") : (text ? text : "");
+    int moved = strcmp(t->cells[at] ? t->cells[at] : "", now) != 0;
+    tui_set(&t->cells[at], now);
+    t->checks[at] = check >= 0;
+    tui_dirty = 1;
+    if (announce && moved) {
+        tuip_fire_copy(t->on_changed);
+    }
     return 1;
 }
 
@@ -2920,6 +3134,36 @@ static int tuip_set_bool(TuiNode *n, const char *prop, int value, char *err, siz
         else if (strcmp(prop, "sortable") == 0) slot = &n->sortable;
         else if (strcmp(prop, "expanders") == 0 && n->is_tree) slot = &n->expanders;
         else if (strcmp(prop, "read_only") == 0) slot = &n->display_only;
+        else if (strcmp(prop, "multi") == 0 && !n->is_tree) {
+            /* on, the row chosen is the first mark; off, the first mark is
+               the row chosen, as Qt keeps it */
+            if (value && !n->multi) {
+                tuip_marks_cut(n, 0);
+                tuip_mark(n, n->selected, 1);
+            } else if (!value && n->multi) {
+                long first = -1, count = 0;
+                for (long i = 0; i < n->marks_cap; i++) {
+                    if (n->marks[i]) {
+                        if (first < 0) first = i;
+                        count++;
+                    }
+                }
+                tuip_marks_cut(n, 0);
+                if (first >= 0) {
+                    n->selected = (int)first;
+                }
+                n->multi = 0;
+                tui_dirty = 1;
+                if (count > 1) {
+                    /* the rows let go are a change of what is chosen */
+                    tuip_fire_copy(n->on_chosen);
+                }
+                return 1;
+            }
+            n->multi = value != 0;
+            tui_dirty = 1;
+            return 1;
+        }
     } else if (tui_is(n, "item")) {
         if (strcmp(prop, "checkable") == 0) slot = &n->checkable;
         else if (strcmp(prop, "checked") == 0) slot = &n->checked;
@@ -3048,6 +3292,7 @@ static int tuip_get(TuiNode *n, const char *prop, char *kind, double *num, char 
         if (strcmp(prop, "headings") == 0) TUIP_B(n->headings);
         if (strcmp(prop, "striped") == 0) TUIP_B(n->striped);
         if (strcmp(prop, "sortable") == 0) TUIP_B(n->sortable);
+        if (!n->is_tree && strcmp(prop, "multi") == 0) TUIP_B(n->multi);
         if (n->is_tree && strcmp(prop, "expanders") == 0) TUIP_B(n->expanders);
         if (n->is_tree && strcmp(prop, "indent") == 0) TUIP_N(n->indent * 8);
     }
@@ -3087,6 +3332,7 @@ static char **tuip_event_slot(TuiNode *n, const char *signal) {
     if (strcmp(signal, "changed") == 0 && tuie_is(n)) return &n->on_changed;
     if (strcmp(signal, "gutter") == 0 && tuie_is(n) && n->ed->source) return &n->ed->on_gutter;
     if (strcmp(signal, "chosen") == 0 && tuip_is_grid(n)) return &n->on_chosen;
+    if (strcmp(signal, "changed") == 0 && tuip_is_grid(n) && !n->is_tree && !n->is_virtual) return &n->on_changed;
     if (strcmp(signal, "activated") == 0 && (tuip_is_grid(n) || tui_is(n, "choice"))) return &n->on_activated;
     if (strcmp(signal, "changed") == 0 && (tui_is(n, "choice") || tui_is(n, "tabs") || tui_is(n, "item"))) return &n->on_changed;
     if (strcmp(signal, "pressed") == 0 && tui_is(n, "item")) return &n->on_pressed;
@@ -3102,6 +3348,9 @@ static int tuip_click_row(TuiNode *n, int row, int right, char *err, size_t err_
         }
         tui_focus = n;
         tuip_select(n, row, 1);
+        if (!right && n->multi) {
+            tuip_mark_toggle(n, row);
+        }
         tuip_fire_copy(right ? n->on_context : n->on_activated);
         return 1;
     }

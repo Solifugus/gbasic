@@ -2026,6 +2026,20 @@ window_item
         $$ = ast_window_named_form($1, $2, copy_const("to"), $4, $5, $7, $9,
                                    @1.first_line, @1.first_column);
       }
+    /* NAMED CONTAINER with options AND a subject:
+     *     table people( multi: true ) to edit rows ... end table
+     *
+     * A table's options sit in its head (docs/ui_widgets_1_0.md §3 #7,
+     * 2026-12-01), and this is the one head that can carry a name AND
+     * options: the named leaf ends `) NEWLINE` and this goes on `) TO`, so
+     * one token of lookahead separates them -- MEASURED AT ZERO CONFLICTS
+     * before it was written, where §0.8's wall is two heads both ending in
+     * NEWLINE. */
+    | IDENT IDENT LPAREN record_field_list RPAREN TO IDENT IDENT NEWLINE window_item_list END IDENT NEWLINE {
+        $$ = ast_window_named_form($1, $2, copy_const("to"), $7, $8, $10, $12,
+                                   @1.first_line, @1.first_column);
+        $$->options = $4;
+      }
     /* HANDLER:                  on save.clicked ... end on           */
     | ON IDENT DOT IDENT NEWLINE statement_list END ON NEWLINE {
         $$ = ast_window_handler($2, $4, $6, @1.first_line, @1.first_column);

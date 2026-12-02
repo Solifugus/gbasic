@@ -444,7 +444,7 @@ if grep -q 'NOTARECORD: .*needs a record, and `astring` holds string' "$work/b.o
 else
     fail "the wrong-kind refusal: $(grep NOTARECORD "$work/b.out" || echo 'never fired')"
 fi
-if grep -q 'NOSUCHFORM: window `editor` has no form bound to `nosuchsubject`' "$work/b.out"; then
+if grep -q 'NOSUCHFORM: window `editor` has no form or table bound to `nosuchsubject`' "$work/b.out"; then
     pass "ui.subject on a name no form binds is refused"
 else
     fail "the unbound-name refusal: $(grep NOSUCHFORM "$work/b.out" || echo 'never fired')"

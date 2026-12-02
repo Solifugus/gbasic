@@ -1,0 +1,8 @@
+ Chosen
+  Name  Age      Done What
+✓ Ada   36       [x]  outline
+  Brian 41       [ ]  draft
+✓ Cleo  29       [x]  revise
+
+
+

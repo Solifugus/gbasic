@@ -1,0 +1,11 @@
+ask_changed.bas:12:1: window: a `table` has no `changed` event
+multi_button.bas:4:1: window: on `b`, a `button` has no `multi`
+multi_text.bas:7:1: window: on `t`, `multi:` is true or false
+multi_tree.bas:7:1: window: on `t`, a `tree` has no `multi`
+put_ask.bas:11:1: ui.cell: `t` asks its function for its cells, so a cell cannot be put -- change what the function answers
+put_bool.bas:8:1: ui.cell: `done` in `t` holds true or false, and 1 is neither
+put_kind.bas:8:1: ui.cell: `n` in `t` holds numbers, and "lots" is not one
+put_tree.bas:8:1: ui.cell: `t` is a tree, whose cells are its rows' -- change the rows and refresh it
+subject_ask.bas:10:1: window `w`: `t` asks a function for its cells, so it holds no subject
+subject_both.bas:12:1: ui.subject: `rows` names both a subject and a table showing `items` in window `w` -- rename one
+tree_changed.bas:10:1: window: a `tree` has no `changed` event

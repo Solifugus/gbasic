@@ -1,0 +1,57 @@
+many:
+  multi: true, one's: false
+  none chosen: []
+    picks chosen: [0,2]
+  picks [2,0]: [0,2]
+  picks [0,2]: [0,2]
+    picks chosen: []
+  picks []: []
+  picks [3,9]: refused: ui.select: that row is outside the table
+  picks [1.5]: refused: ui.select: element 0 of the rows is a fraction, and a row is a whole number from 0
+  one [1]: refused: ui.select: `one` chooses one row, so it takes a row, not a list -- declare it `multi: true` to choose many
+    picks chosen: [1]
+  one row chosen: [1]
+keys:
+    picks chosen: [1,2]
+  picks after Down Space: [1,2]
+  picks after Down: [1,2]
+    picks chosen: [1,2,3]
+  picks after Space: [1,2,3]
+    picks chosen: [1,3]
+  picks after Up Space: [1,3]
+clicked:
+    picks chosen: [0,1,3]
+  after a click on 0: [0,1,3]
+turned:
+    picks chosen: 0
+  off: 0
+  on: [0]
+cells by kind:
+  checks[0].done: false (boolean)
+  checks[0].what: outline (string)
+  checks[0].n: 1 (number)
+  picks[1].age: 41 (number)
+put:
+    checks changed
+  put checks[0].done true: true (boolean)
+  put checks[0].done true: true (boolean)
+    checks changed
+  put checks[2].what rewrite: rewrite (string)
+    checks changed
+  put checks[2].n 30: 30 (number)
+  put seen[1].done false: false (boolean)
+  put checks[7].done: refused: ui.cell: that cell is outside the table
+ticked:
+    checks changed
+  checks[1].done: false
+  seen[0].done, not editable: false
+subject:
+  true boolean outline 1 number
+  false boolean draft 2 number
+  false boolean rewrite 30 number
+  by its subject: 3
+refreshed:
+  checks[0].done: false
+    picks chosen: [0,3]
+    picks chosen: [0]
+  picks after two rows went: [0]

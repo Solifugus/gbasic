@@ -1020,6 +1020,19 @@ static Value *qt_subject_slot(const char *name) {
  * applying it is one call into the machinery an assignment clause already
  * uses. Nothing here reimplements parsing or validation, which is the whole
  * argument for `type:` being a modifier rather than a string. */
+/* WHETHER A TABLE CHOOSES MANY (`multi: true`, docs/ui_widgets_1_0.md §3
+ * #7), asked of the backend rather than of the declaration, since `ui.set`
+ * may have turned it since. */
+static int qt_table_is_multi(void *root, const char *name) {
+    char kind = 't';
+    double num = 0.0;
+    char *text = NULL;
+    char err[256];
+    int ok = ui->get(root, name, "multi", &kind, &num, &text, err, sizeof(err));
+    free(text);
+    return ok && kind == 'b' && num != 0.0;
+}
+
 static Value qt_apply_type(const char *modifier_name, Value value) {
     AstModifierUse use;
     memset(&use, 0, sizeof(use));
@@ -1766,6 +1779,16 @@ static int qt_build_item(void *parent, Value *item, void *root) {
             }
         }
         free((void *)aligns);
+        /* `multi:` IS TRUE OR FALSE (§3 #7), refused here as `slider:` is,
+         * so no backend has to say it in its own words */
+        RecordField *mf = (opts && opts->value && opts->value->kind == VALUE_RECORD)
+                              ? record_find(opts->value, "multi") : NULL;
+        if (mf && mf->value && mf->value->kind != VALUE_BOOL) {
+            snprintf(message, sizeof(message),
+                     "window: on `%s`, `multi:` is true or false", name ? name : word);
+            qt_raise(message);
+            return 0;
+        }
         return qt_apply_options(tnode, opts ? opts->value : NULL, word, name, 1);
     }
 
@@ -2397,6 +2420,14 @@ static int qt_bind_form(void *root, Value *form, const char *window_name) {
     for (size_t i = 0; entry && i < entry->binding_count; i++) {
         if (strcmp(entry->bindings[i].subject, subject) == 0) {
             already = 1;
+            /* ONE CONTAINER EDITING IT MAKES IT EDITED, whichever was
+             * declared first: a `to show` table beside a `to edit` one on
+             * the same list left `ui.subject` unfolded when it came first */
+            if (strcmp(direction, "edit") == 0 &&
+                strcmp(entry->bindings[i].direction, "edit") != 0) {
+                free(entry->bindings[i].direction);
+                entry->bindings[i].direction = copy_string("edit");
+            }
             break;
         }
     }
@@ -3054,6 +3085,14 @@ static int qt_fold_items(void *root, Value *items, const char *subject,
                 if (word && strcmp(word, "tree") == 0) {
                     continue;
                 }
+                /* NOR IS A `to show` CONTAINER: it takes no typing, so its
+                 * widgets hold the capture, and folding them after an edited
+                 * one on the same subject put the capture back over the
+                 * edits (a `to show` table beside a `to edit` table). */
+                const char *dir = qt_record_text(entry, "direction");
+                if (dir && strcmp(dir, "show") == 0) {
+                    continue;
+                }
                 int ok = (word && strcmp(word, "table") == 0)
                              ? qt_fold_table(root, entry, out, window_name)
                              : qt_fold_form(root, entry, out, window_name);
@@ -3263,6 +3302,19 @@ static int qt_populate_table(void *root, Value *table, Value *slot,
                 continue;
             }
             RecordField *has = record_find(row, field);
+            /* A BOOLEAN IS A CHECK BOX in its cell (§3 #7: a checklist) */
+            if (has && has->value && has->value->kind == VALUE_BOOL) {
+                err[0] = '\0';
+                if (!ui->table_put(root, name, (int)r, (int)c, NULL, has->value->as.boolean ? 1 : 0,
+                                   0, err, sizeof(err))) {
+                    snprintf(message, sizeof(message),
+                             "window `%s`: `%s` could not show row %zu -- %s",
+                             window_name, name, r, err[0] ? err : "that cell was refused");
+                    qt_raise(message);
+                    return 0;
+                }
+                continue;
+            }
             const char *shown = "";
             Value text = value_null();
             if (has && has->value) {
@@ -3330,6 +3382,14 @@ static int qt_bind_table(void *root, Value *table, const char *window_name) {
     for (size_t i = 0; entry && i < entry->binding_count; i++) {
         if (strcmp(entry->bindings[i].subject, subject) == 0) {
             already = 1;
+            /* ONE CONTAINER EDITING IT MAKES IT EDITED, whichever was
+             * declared first: a `to show` table beside a `to edit` one on
+             * the same list left `ui.subject` unfolded when it came first */
+            if (strcmp(direction, "edit") == 0 &&
+                strcmp(entry->bindings[i].direction, "edit") != 0) {
+                free(entry->bindings[i].direction);
+                entry->bindings[i].direction = copy_string("edit");
+            }
             break;
         }
     }
@@ -3391,6 +3451,73 @@ static int qt_bind_tree(void *root, Value *tree, const char *window_name) {
     return qt_populate_tree(root, tree, slot, window_name);
 }
 
+/* ONE CELL AS A VALUE, by the fold's kind rule: `type:` where the column
+ * declares one, the CAPTURED row's field otherwise (a number a number, a
+ * boolean a boolean -- a check cell answers "true" or "false"), text last.
+ * Shared by the fold and `ui.cell`, so a cell read one way reads the same the
+ * other (scifi-writer's checklist, 2026-11-28: a tick read back as the text
+ * "false"). `nothing` when a declared type refuses the text. */
+static Value qt_cell_value(Value *col, Value *captured_row, const char *field,
+                           const char *cell, const char **declared_out) {
+    RecordField *opts = col ? record_find(col, "options") : NULL;
+    const char *declared = NULL;
+    if (opts && opts->value && opts->value->kind == VALUE_RECORD) {
+        declared = qt_record_text(opts->value, "type");
+    }
+    RecordField *was = (captured_row && captured_row->kind == VALUE_RECORD && field)
+                           ? record_find(captured_row, field) : NULL;
+    if (declared_out) {
+        *declared_out = declared ? declared
+                      : (was && was->value && was->value->kind == VALUE_NUMBER) ? "number" : NULL;
+    }
+    if (declared) {
+        return qt_apply_type(declared, value_string(cell));
+    }
+    if (was && was->value && was->value->kind == VALUE_NUMBER) {
+        return qt_apply_type("number", value_string(cell));
+    }
+    if (was && was->value && was->value->kind == VALUE_BOOL) {
+        return value_bool(strcmp(cell, "true") == 0);
+    }
+    return value_string(cell);
+}
+
+static int text_reads_as_number(Value text);
+
+/* THE CAPTURED ROW AND THE COLUMN'S DECLARATION a cell of `table` is read
+ * by: the window's capture of the table's subject (none for an asking
+ * table, whose cells are text). */
+static void qt_cell_basis(const char *wname, Value *table, long row, const char *column,
+                          Value **captured, Value **colrec) {
+    *captured = NULL;
+    *colrec = NULL;
+    const char *subj = qt_record_text(table, "subject");
+    const char *tdir = qt_record_text(table, "direction");
+    QtOpenWindow *went = wname ? qt_window_entry(wname) : NULL;
+    for (size_t i = 0; went && subj && !(tdir && strcmp(tdir, "ask") == 0) &&
+                       i < went->binding_count; i++) {
+        if (strcmp(went->bindings[i].subject, subj) == 0) {
+            Value *rec = &went->bindings[i].record;
+            if (rec->kind == VALUE_ARRAY && rec->as.array.store && row >= 0 &&
+                (size_t)row < rec->as.array.store->count) {
+                *captured = &rec->as.array.store->items[row];
+            }
+            break;
+        }
+    }
+    RecordField *tcols = record_find(table, "items");
+    for (size_t i = 0; tcols && tcols->value && tcols->value->kind == VALUE_ARRAY &&
+                       tcols->value->as.array.store &&
+                       i < tcols->value->as.array.store->count; i++) {
+        Value *c = &tcols->value->as.array.store->items[i];
+        const char *cn = c->kind == VALUE_RECORD ? qt_record_text(c, "name") : NULL;
+        if (cn && strcmp(cn, column) == 0) {
+            *colrec = c;
+            break;
+        }
+    }
+}
+
 /* READ A TABLE BACK. Each row becomes a record carrying the column names, and
  * the kind rule is the form's exactly: `type:` where declared, the ORIGINAL
  * element's field otherwise, text last. A row the person added is not
@@ -3430,20 +3557,8 @@ static int qt_fold_table(void *root, Value *table, Value *out,
             if (!cell) {
                 continue;
             }
-            RecordField *opts = record_find(col, "options");
             const char *declared = NULL;
-            if (opts && opts->value && opts->value->kind == VALUE_RECORD) {
-                declared = qt_record_text(opts->value, "type");
-            }
-            RecordField *was = record_find(row, field);
-            Value folded;
-            if (declared) {
-                folded = qt_apply_type(declared, value_string(cell));
-            } else if (was && was->value && was->value->kind == VALUE_NUMBER) {
-                folded = qt_apply_type("number", value_string(cell));
-            } else {
-                folded = value_string(cell);
-            }
+            Value folded = qt_cell_value(col, row, field, cell, &declared);
             free(cell);
             if (error_action_pending()) {
                 value_free(folded);
@@ -4655,9 +4770,15 @@ static Value qt_eval_call(AstExpr *expr) {
          * refuse identically. */
         int is_align = CALL_IS(expr, alignment);
         const char *vn = is_align ? "ui.alignment" : "ui.cell";
-        if (argc != 4) {
+        /* FIVE ARGUMENTS PUT A CELL (§3 #7, scifi-writer's checklist): the
+         * value shown as `print` shows it, a boolean as a check box, and
+         * `changed` said if the cell moved, as a person's edit says it. */
+        int putting = !is_align && argc == 5;
+        if (argc != 4 && !putting) {
             snprintf(message, sizeof(message),
-                     "%s expects a window, a table, a row and a column name", vn);
+                     is_align ? "%s expects a window, a table, a row and a column name"
+                              : "%s expects a window, a table, a row and a column name, "
+                                "and a value to put there", vn);
             qt_raise(message);
             return value_null();
         }
@@ -4665,9 +4786,10 @@ static Value qt_eval_call(AstExpr *expr) {
         Value which = eval_expr(expr->as.call.args.items[1]);
         Value rowv = eval_expr(expr->as.call.args.items[2]);
         Value colv = eval_expr(expr->as.call.args.items[3]);
+        Value putv = putting ? eval_expr(expr->as.call.args.items[4]) : value_null();
         if (error_action_pending()) {
             value_free(win); value_free(which);
-            value_free(rowv); value_free(colv);
+            value_free(rowv); value_free(colv); value_free(putv);
             return value_null();
         }
         if (!qt_window_record(&win, verb) || which.kind != VALUE_STRING ||
@@ -4720,6 +4842,58 @@ static Value qt_eval_call(AstExpr *expr) {
             value_free(rowv); value_free(colv);
             return value_null();
         }
+        if (putting) {
+            /* A VALUE THE COLUMN COULD NOT READ BACK IS REFUSED HERE, where
+             * the program can be told why, rather than at the next read: a
+             * column of numbers takes a number (or text reading as one), a
+             * column of booleans true or false */
+            Value *captured = NULL, *colrec = NULL;
+            qt_cell_basis(wname, table, (long)rowv.as.num.value, colv.as.string, &captured,
+                          &colrec);
+            RecordField *was = captured && captured->kind == VALUE_RECORD
+                                   ? record_find(captured, colv.as.string) : NULL;
+            RecordField *copts = colrec ? record_find(colrec, "options") : NULL;
+            int declares = copts && copts->value && copts->value->kind == VALUE_RECORD &&
+                           qt_record_text(copts->value, "type");
+            ValueKind holds = (!declares && was && was->value) ? was->value->kind : VALUE_NULL;
+            const char *wrong = NULL;
+            if (holds == VALUE_NUMBER && putv.kind != VALUE_NUMBER &&
+                !(putv.kind == VALUE_STRING && text_reads_as_number(putv))) {
+                wrong = "numbers";
+            } else if (holds == VALUE_BOOL && putv.kind != VALUE_BOOL) {
+                wrong = "true or false";
+            }
+            if (wrong) {
+                Value said = builtin_string_value(value_copy(putv));
+                const char *q = putv.kind == VALUE_STRING ? "\"" : "";
+                snprintf(message, sizeof(message),
+                         "ui.cell: `%s` in `%s` holds %s, and %s%s%s is %s",
+                         colv.as.string, which.as.string, wrong, q,
+                         said.kind == VALUE_STRING ? said.as.string : "that", q,
+                         holds == VALUE_NUMBER ? "not one" : "neither");
+                value_free(said);
+                qt_raise(message);
+                value_free(win); value_free(which);
+                value_free(rowv); value_free(colv); value_free(putv);
+                return value_null();
+            }
+            int check = putv.kind == VALUE_BOOL ? (putv.as.boolean ? 1 : 0) : -1;
+            Value shown = check >= 0 ? value_null() : builtin_string_value(value_copy(putv));
+            err[0] = '\0';
+            int ok = !error_action_pending() &&
+                     ui->table_put(root, which.as.string, (int)rowv.as.num.value, col,
+                                   shown.kind == VALUE_STRING ? shown.as.string : "", check, 1,
+                                   err, sizeof(err));
+            if (!ok && !error_action_pending()) {
+                snprintf(message, sizeof(message), "ui.cell: %s",
+                         err[0] ? err : "that cell could not be put");
+                qt_raise(message);
+            }
+            value_free(shown);
+            value_free(win); value_free(which);
+            value_free(rowv); value_free(colv); value_free(putv);
+            return ok ? value_bool(1) : value_null();
+        }
         char *text;
         if (is_align) {
             const char *where = ui->cell_alignment(
@@ -4732,14 +4906,36 @@ static Value qt_eval_call(AstExpr *expr) {
         snprintf(message, sizeof(message),
                  "%s: table `%s` has no row %ld", vn, which.as.string,
                  (long)rowv.as.num.value);
-        value_free(win); value_free(which);
-        value_free(rowv); value_free(colv);
         if (!text) {
+            value_free(win); value_free(which);
+            value_free(rowv); value_free(colv);
             qt_raise(message);
             return value_null();
         }
-        Value out = value_string(text);
+        if (is_align) {
+            value_free(win); value_free(which);
+            value_free(rowv); value_free(colv);
+            Value out = value_string(text);
+            free(text);
+            return out;
+        }
+        /* A CELL READS AS ITS COLUMN'S KIND, the fold's rule (qt_cell_value):
+         * the captured row is the one the window holds for the subject. An
+         * asking table has no rows here, so its cells are text. */
+        Value *captured = NULL, *colrec = NULL;
+        qt_cell_basis(wname, table, (long)rowv.as.num.value, colv.as.string, &captured, &colrec);
+        const char *declared = NULL;
+        Value out = qt_cell_value(colrec, captured, colv.as.string, text, &declared);
+        if (out.kind == VALUE_NULL && !error_action_pending()) {
+            snprintf(message, sizeof(message),
+                     "ui.cell: row %ld's `%s` in `%s` does not hold a %s -- it holds \"%s\"",
+                     (long)rowv.as.num.value, colv.as.string, which.as.string,
+                     declared ? declared : "value", text);
+            qt_raise(message);
+        }
         free(text);
+        value_free(win); value_free(which);
+        value_free(rowv); value_free(colv);
         return out;
     }
 
@@ -7102,6 +7298,56 @@ static Value qt_eval_call(AstExpr *expr) {
             return value_bool(1);
         }
         value_free(colv);
+        /* A LIST: exactly these rows chosen, in a table choosing many (§3 #7) */
+        if (rowv.kind == VALUE_ARRAY) {
+            const char *wname = qt_window_record(&win, "select") ? qt_record_text(&win, "name") : NULL;
+            void *root = wname ? qt_window_find(wname) : NULL;
+            if (!root || which.kind != VALUE_STRING) {
+                if (!error_action_pending()) {
+                    qt_raise(root ? "ui.select expects the table's name as text"
+                                  : "ui.select: that window is not open");
+                }
+                value_free(win); value_free(which); value_free(rowv);
+                return value_null();
+            }
+            if (!qt_table_is_multi(root, which.as.string)) {
+                snprintf(message, sizeof(message),
+                         "ui.select: `%s` chooses one row, so it takes a row, not a list -- "
+                         "declare it `multi: true` to choose many", which.as.string);
+                qt_raise(message);
+                value_free(win); value_free(which); value_free(rowv);
+                return value_null();
+            }
+            size_t n = rowv.as.array.store ? rowv.as.array.store->count : 0;
+            int *rows = malloc((n ? n : 1) * sizeof(int));
+            if (!rows) {
+                abort();
+            }
+            for (size_t i = 0; i < n; i++) {
+                Value *e = &rowv.as.array.store->items[i];
+                if (e->kind != VALUE_NUMBER || e->as.num.value != (double)(int)e->as.num.value) {
+                    snprintf(message, sizeof(message),
+                             "ui.select: element %zu of the rows is %s, and a row is a whole number from 0",
+                             i, e->kind == VALUE_NUMBER ? "a fraction" : value_kind_name(e->kind));
+                    qt_raise(message);
+                    free(rows);
+                    value_free(win); value_free(which); value_free(rowv);
+                    return value_null();
+                }
+                rows[i] = (int)e->as.num.value;
+            }
+            err[0] = '\0';
+            int ok = ui->table_choose(root, which.as.string, rows, (int)n, err, sizeof(err));
+            free(rows);
+            value_free(win); value_free(which); value_free(rowv);
+            if (!ok) {
+                snprintf(message, sizeof(message), "ui.select: %s",
+                         err[0] ? err : "those rows could not be chosen");
+                qt_raise(message);
+                return value_null();
+            }
+            return value_bool(1);
+        }
         if (!qt_window_record(&win, "select") || which.kind != VALUE_STRING ||
             (rowv.kind != VALUE_NUMBER && rowv.kind != VALUE_UNKNOWN)) {
             if (!error_action_pending()) {
@@ -7288,6 +7534,21 @@ static Value qt_eval_call(AstExpr *expr) {
             value_free(which);
             return value_null();
         }
+        /* A TABLE CHOOSING MANY ANSWERS A LIST of the rows chosen, in
+         * order, and an empty list when none is: a list is what such a table
+         * holds, so a program loops over it either way. */
+        if (qt_table_is_multi(root, which.as.string)) {
+            int *rows = row > 0 ? malloc((size_t)row * sizeof(int)) : NULL;
+            int n = ui->table_chosen(root, which.as.string, rows, row);
+            Value list = value_array(NULL, 0);
+            for (int i = 0; i < n && i < row; i++) {
+                list = append_to_array_value(list, value_number_exact(rows[i]), 0);
+            }
+            free(rows);
+            value_free(win);
+            value_free(which);
+            return list;
+        }
         int at = ui->table_selected(root, which.as.string);
         value_free(win);
         value_free(which);
@@ -7340,6 +7601,19 @@ static Value qt_eval_call(AstExpr *expr) {
             value_free(which);
             return value_null();
         }
+        /* A TABLE'S NAME STANDS FOR ITS SUBJECT (§3 #7, scifi-writer's
+         * checklist: `win.subject("checks")` was refused as "no form bound"),
+         * as `ui.refresh` takes either; a name meaning both a subject and
+         * another subject's table is refused rather than resolved. */
+        const char *asked = which.as.string;
+        RecordField *witems = record_find(&win, "items");
+        Value *named_table = (witems && witems->value && witems->value->kind == VALUE_ARRAY)
+                                 ? qt_find_table(witems->value, which.as.string) : NULL;
+        const char *tsubj = named_table ? qt_record_text(named_table, "subject") : NULL;
+        const char *tdir = named_table ? qt_record_text(named_table, "direction") : NULL;
+        if (tdir && strcmp(tdir, "ask") == 0) {
+            tsubj = NULL;
+        }
         QtBinding *binding = NULL;
         for (size_t i = 0; i < entry->binding_count; i++) {
             if (strcmp(entry->bindings[i].subject, which.as.string) == 0) {
@@ -7347,9 +7621,29 @@ static Value qt_eval_call(AstExpr *expr) {
                 break;
             }
         }
+        if (binding && tsubj && strcmp(tsubj, which.as.string) != 0) {
+            snprintf(message, sizeof(message),
+                     "ui.subject: `%s` names both a subject and a table showing `%s` in window `%s` "
+                     "-- rename one", which.as.string, tsubj, wname);
+            qt_raise(message);
+            value_free(win);
+            value_free(which);
+            return value_null();
+        }
+        if (!binding && tsubj) {
+            asked = tsubj;
+            for (size_t i = 0; i < entry->binding_count; i++) {
+                if (strcmp(entry->bindings[i].subject, tsubj) == 0) {
+                    binding = &entry->bindings[i];
+                    break;
+                }
+            }
+        }
         if (!binding) {
             snprintf(message, sizeof(message),
-                     "window `%s` has no form bound to `%s`", wname,
+                     named_table && tdir && strcmp(tdir, "ask") == 0
+                         ? "window `%s`: `%s` asks a function for its cells, so it holds no subject"
+                         : "window `%s` has no form or table bound to `%s`", wname,
                      which.as.string);
             qt_raise(message);
             value_free(win);
@@ -7364,7 +7658,7 @@ static Value qt_eval_call(AstExpr *expr) {
         }
         RecordField *items = record_find(&win, "items");
         if (items && items->value && items->value->kind == VALUE_ARRAY) {
-            if (!qt_fold_items(entry->node, items->value, which.as.string,
+            if (!qt_fold_items(entry->node, items->value, asked,
                                &out, wname)) {
                 value_free(out);
                 value_free(win);

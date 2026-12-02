@@ -27,6 +27,16 @@ reader sees.
   a spin box, one with `slider: true` a slider, holding a number (Qt's
   QDoubleSpinBox and QSlider; the terminal's field with ▲▼ and
   `├───●───┤ 42`), bound as a number.
+- **A table choosing many rows, and checklists**: `table t( multi: true )
+  to show rows` (a table's options in its head) keeps a set of chosen rows,
+  a press or Space toggling one; `ui.selected` answers a list and
+  `ui.select` takes one. A boolean field is a check box in its cell. **A
+  cell reads back as its column's kind** (it was always text: a tick read
+  as `"false"`), `ui.cell(win, t, row, column, value)` puts one, a held
+  table says `changed`, and `ui.subject` takes a table's name. A `to show`
+  container beside a `to edit` one on the same subject was folded after it,
+  putting the original values back over the edits; it is not folded now.
+  The refusal for a subject nothing binds says "no form or table bound".
 - **Edit events**: a `source` or `memo` declared `edits: true` logs each
   edit, and `ui.edits(win, part)` answers them (`{ line, column, line2,
   column2, removed, inserted }`, plus `lost` on overflow), so a program keeps

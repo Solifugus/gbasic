@@ -731,6 +731,14 @@ int gb_qt_edits_take(void *window, const char *name, struct GbUiEdit **edits, si
                      int *lost, char *err, size_t err_size);
 int gb_qt_table_select_cell(void *window, const char *name, int row, int col,
                             char *err, size_t err_size);
+/* many chosen and a cell put with a kind (ui_backend.h's table_chosen,
+ * table_choose, table_put) */
+int gb_qt_table_chosen(void *window, const char *name, int *rows, int cap);
+int gb_qt_table_choose(void *window, const char *name, const int *rows, int n,
+                       char *err, size_t err_size);
+int gb_qt_table_put(void *window, const char *name, int row, int col,
+                    const char *text, int check, int announce, char *err,
+                    size_t err_size);
 
 /* A `form to show` IS DISPLAY ONLY, so its parts must not take typing -- not
  * for neatness but because the alternative is a SILENT DISCARD: someone types

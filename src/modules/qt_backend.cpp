@@ -3338,6 +3338,7 @@ static const UiName ui_event_names[] = {
     {"changed", "QDoubleSpinBox", "valueChanged"},
     {"changed", "QAbstractSlider", "valueChanged"},
     {"changed", "QTabWidget", "currentChanged"},
+    {"changed", "QTableWidget", "itemChanged"},
     {"changed", "*", "toggled"},
     {"chosen", "*", "itemSelectionChanged"},
     {"activated", "QTreeWidget", "itemClicked"},
@@ -3423,6 +3424,9 @@ static int set_whitespace(QObject *o, const char *name, bool on, char *err,
                           size_t err_size);
 static int whitespace_of(QObject *o, const char *name, int *on, char *err,
                          size_t err_size);
+
+static QList<int> chosen_rows(QAbstractItemView *v);
+static void table_checks_follow(QTableWidget *t);
 
 static int set_converted(QObject *o, const char *word, const QVariant &v,
                          char *err, size_t err_size) {
@@ -3538,9 +3542,34 @@ static int set_converted(QObject *o, const char *word, const QVariant &v,
                                    : (QAbstractItemView::DoubleClicked |
                                       QAbstractItemView::EditKeyPressed |
                                       QAbstractItemView::AnyKeyPressed));
+            if (QTableWidget *tw = qobject_cast<QTableWidget *>(t)) {
+                table_checks_follow(tw);
+            }
             return 1;
         }
         return -1;   /* a field, memo or source: the table's `readOnly` */
+    }
+    /* MANY CHOSEN (§3 #7): Qt's MultiSelection on a table, held or asking.
+     * Turned off, the first row chosen stays chosen, as one row may. */
+    if (strcmp(word, "multi") == 0) {
+        QTableView *t = qobject_cast<QTableView *>(o);
+        if (!t) {
+            say_no_word(err, err_size, o, word, "");
+            return 0;
+        }
+        if (v.toBool()) {
+            t->setSelectionMode(QAbstractItemView::MultiSelection);
+            return 1;
+        }
+        QList<int> had = chosen_rows(t);
+        t->setSelectionMode(QAbstractItemView::SingleSelection);
+        if (had.size() > 1 && t->selectionModel() && t->model()) {
+            t->selectionModel()->select(
+                QItemSelection(t->model()->index(had.first(), 0),
+                               t->model()->index(had.first(), t->model()->columnCount() - 1)),
+                QItemSelectionModel::ClearAndSelect);
+        }
+        return 1;
     }
     if (strcmp(word, "expanders") == 0) {
         QTreeView *t = qobject_cast<QTreeView *>(o);
@@ -4662,6 +4691,11 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
                 return yes(t->editTriggers() == QAbstractItemView::NoEditTriggers);
             }
         }
+        if (strcmp(prop, "multi") == 0) {
+            if (QTableView *t = qobject_cast<QTableView *>(w)) {
+                return yes(t->selectionMode() == QAbstractItemView::MultiSelection);
+            }
+        }
         if (strcmp(prop, "expanders") == 0) {
             if (QTreeView *t = qobject_cast<QTreeView *>(w)) {
                 return yes(t->rootIsDecorated() && t->itemsExpandable());
@@ -4724,7 +4758,8 @@ extern "C" int gb_qt_get(void *window, const char *name, const char *prop,
             strcmp(prop, "headings") == 0 || strcmp(prop, "expanders") == 0 ||
             strcmp(prop, "tab_side") == 0 || strcmp(prop, "toolbar_shows") == 0 ||
             strcmp(prop, "emphasis") == 0 || strcmp(prop, "colors") == 0 ||
-            strcmp(prop, "direction") == 0 || strcmp(prop, "fixed_width") == 0) {
+            strcmp(prop, "direction") == 0 || strcmp(prop, "fixed_width") == 0 ||
+            strcmp(prop, "multi") == 0) {
             say_no_word(err, err_size, w, prop, "");
             return 0;
         }
@@ -8111,6 +8146,9 @@ extern "C" int gb_qt_table_set(void *window, const char *name, int row,
     if (int flags = stored_alignment(t, col)) {
         item->setTextAlignment(Qt::Alignment(flags));
     }
+    /* SAID BY NOBODY: an open or a refresh fills every cell, and a table's
+     * `changed` is a person's edit or a program's ui.cell (table_put). */
+    QSignalBlocker quiet(t);
     t->setItem(row, col, item);
     return 1;
 }
@@ -8153,6 +8191,9 @@ extern "C" char *gb_qt_table_get(void *window, const char *name, int row,
      * rather than returned as NULL: absent and empty are different answers,
      * and NULL is reserved for a cell that is not in the table. */
     QTableWidgetItem *cell = t->item(row, col);
+    if (cell && cell->data(Qt::CheckStateRole).isValid()) {
+        return strdup(cell->checkState() == Qt::Checked ? "true" : "false");
+    }
     QByteArray bytes = cell ? cell->text().toUtf8() : QByteArray();
     char *out = (char *)malloc((size_t)bytes.size() + 1);
     if (!out) {
@@ -8341,6 +8382,8 @@ extern "C" int gb_qt_table_current(void *window, const char *name, int *row, int
 extern "C" int gb_qt_table_select_cell(void *window, const char *name, int row, int col,
                                       char *err, size_t err_size);
 
+static QAbstractItemView *grid_view_of(void *window, const char *name);
+
 extern "C" int gb_qt_table_select(void *window, const char *name, int row,
                                  char *err, size_t err_size) {
     if (QTreeWidget *tr = tree_of(window, name)) {
@@ -8382,6 +8425,26 @@ extern "C" int gb_qt_table_select(void *window, const char *name, int row,
             }
         }
         return 1;
+    }
+    /* A TABLE CHOOSING MANY: `selectRow` TOGGLES under MultiSelection, so the
+     * row is made the only one chosen and the cursor put on it. */
+    if (QAbstractItemView *mv = grid_view_of(window, name)) {
+        if (mv->selectionMode() == QAbstractItemView::MultiSelection) {
+            if (row >= 0 && (!mv->model() || row >= mv->model()->rowCount())) {
+                say(err, err_size, "that row is outside the table");
+                return 0;
+            }
+            if (!gb_qt_table_choose(window, name, &row, row < 0 ? 0 : 1, err, err_size)) {
+                return 0;
+            }
+            mv = grid_view_of(window, name);
+            if (mv && mv->selectionModel() && mv->model()) {
+                mv->selectionModel()->setCurrentIndex(
+                    row < 0 ? QModelIndex() : mv->model()->index(row, 0),
+                    QItemSelectionModel::NoUpdate);
+            }
+            return 1;
+        }
     }
     /* AN ASKING TABLE HAS A SELECTION TOO, and a program must not have to know
      * which kind of table it declared in order to choose a row -- which is the
@@ -8447,6 +8510,143 @@ extern "C" int gb_qt_table_select(void *window, const char *name, int row,
     return 1;
 }
 
+/* ---- many chosen, and a cell put with its kind (docs/ui_widgets_1_0.md §3 #7) ----
+ *
+ * A TABLE DECLARED `multi: true` IS QT'S MultiSelection, not the desktop's
+ * ExtendedSelection: a click or Space toggles a row and the arrows move the
+ * cursor without choosing, which is what the terminal does (Space marks a
+ * row) and what a checklist wants -- ExtendedSelection's plain click throws
+ * away every other row chosen. A tree chooses one row. */
+static QAbstractItemView *grid_view_of(void *window, const char *name) {
+    GbQtNode *root = (GbQtNode *)window;
+    QObject *o = root ? root->parts.value(QString::fromUtf8(name ? name : ""), nullptr) : nullptr;
+    QTableView *v = qobject_cast<QTableView *>(o);
+    return v;
+}
+
+static QList<int> chosen_rows(QAbstractItemView *v) {
+    QList<int> rows;
+    if (QItemSelectionModel *sm = v ? v->selectionModel() : nullptr) {
+        for (const QModelIndex &i : sm->selectedRows()) {
+            rows << i.row();
+        }
+    }
+    std::sort(rows.begin(), rows.end());
+    return rows;
+}
+
+extern "C" int gb_qt_table_chosen(void *window, const char *name, int *rows, int cap) {
+    QAbstractItemView *v = grid_view_of(window, name);
+    if (!v) {
+        return -1;
+    }
+    QList<int> got = chosen_rows(v);
+    for (int i = 0; i < got.size() && i < cap; i++) {
+        rows[i] = got.at(i);
+    }
+    return (int)got.size();
+}
+
+extern "C" int gb_qt_table_choose(void *window, const char *name, const int *rows, int n,
+                                  char *err, size_t err_size) {
+    QAbstractItemView *v = grid_view_of(window, name);
+    QAbstractItemModel *m = v ? v->model() : nullptr;
+    QItemSelectionModel *sm = v ? v->selectionModel() : nullptr;
+    if (!v || !m || !sm) {
+        say(err, err_size, QByteArray("`") + name + "` is not a table here");
+        return 0;
+    }
+    int last = m->columnCount() - 1;
+    QItemSelection want;
+    for (int i = 0; i < n; i++) {
+        if (rows[i] < 0 || rows[i] >= m->rowCount()) {
+            say(err, err_size, "that row is outside the table");
+            return 0;
+        }
+        want.select(m->index(rows[i], 0), m->index(rows[i], last < 0 ? 0 : last));
+    }
+    /* QUIETLY, THEN SAID ONCE: the rule gb_qt_table_select follows for a
+     * tree, since the handler may refresh this table. Compared as rows, as a
+     * selection's ranges may be merged differently for the same rows. */
+    QList<int> was = chosen_rows(v);
+    const QItemSelection was_sel = sm->selection();
+    {
+        QSignalBlocker quiet(sm);
+        QSignalBlocker quiet_view(v);
+        sm->select(want, QItemSelectionModel::ClearAndSelect);
+    }
+    if (chosen_rows(v) != was) {
+        emit sm->selectionChanged(sm->selection(), was_sel);
+    }
+    return 1;
+}
+
+/* A check cell takes a tick only where the table takes editing, so it follows
+ * `read_only` (and a `to show` table) as a text cell does. */
+static void table_checks_follow(QTableWidget *t) {
+    bool editable = t->editTriggers() != QAbstractItemView::NoEditTriggers;
+    QSignalBlocker quiet(t);
+    for (int r = 0; r < t->rowCount(); r++) {
+        for (int c = 0; c < t->columnCount(); c++) {
+            QTableWidgetItem *it = t->item(r, c);
+            if (it && it->data(Qt::CheckStateRole).isValid()) {
+                Qt::ItemFlags f = it->flags() & ~(Qt::ItemIsEditable | Qt::ItemIsUserCheckable);
+                it->setFlags(editable ? f | Qt::ItemIsUserCheckable : f);
+            }
+        }
+    }
+}
+
+extern "C" int gb_qt_table_put(void *window, const char *name, int row, int col,
+                               const char *text, int check, int announce, char *err,
+                               size_t err_size) {
+    if (ask_model_of(window, name)) {
+        say(err, err_size, QByteArray("`") + name + "` asks its function for its cells, so "
+                           "a cell cannot be put -- change what the function answers");
+        return 0;
+    }
+    if (tree_of(window, name)) {
+        say(err, err_size, QByteArray("`") + name + "` is a tree, whose cells are its rows' -- "
+                           "change the rows and refresh it");
+        return 0;
+    }
+    QTableWidget *t = table_of(window, name);
+    if (!t) {
+        say(err, err_size, QByteArray("`") + name + "` is not a table here");
+        return 0;
+    }
+    if (row < 0 || row >= t->rowCount() || col < 0 || col >= t->columnCount()) {
+        say(err, err_size, "that cell is outside the table");
+        return 0;
+    }
+    char *before = gb_qt_table_get(window, name, row, col);
+    QTableWidgetItem *item;
+    if (check >= 0) {
+        item = new QTableWidgetItem();
+        item->setData(Qt::CheckStateRole, check ? Qt::Checked : Qt::Unchecked);
+        Qt::ItemFlags f = item->flags() & ~(Qt::ItemIsEditable | Qt::ItemIsUserCheckable);
+        bool editable = t->editTriggers() != QAbstractItemView::NoEditTriggers;
+        item->setFlags(editable ? f | Qt::ItemIsUserCheckable : f);
+    } else {
+        item = new QTableWidgetItem(QString::fromUtf8(text ? text : ""));
+    }
+    if (int flags = stored_alignment(t, col)) {
+        item->setTextAlignment(Qt::Alignment(flags));
+    }
+    {
+        QSignalBlocker quiet(t);
+        t->setItem(row, col, item);
+    }
+    char *after = gb_qt_table_get(window, name, row, col);
+    bool moved = !before || !after || strcmp(before, after) != 0;
+    free(before);
+    free(after);
+    if (announce && moved) {
+        emit t->itemChanged(item);
+    }
+    return 1;
+}
+
 extern "C" int gb_qt_set_display_only(void *window, const char *name, int on,
                                       char *err, size_t err_size) {
     GbQtNode *root = (GbQtNode *)window;
@@ -8465,6 +8665,9 @@ extern "C" int gb_qt_set_display_only(void *window, const char *name, int on,
                               : QAbstractItemView::DoubleClicked |
                                     QAbstractItemView::EditKeyPressed |
                                     QAbstractItemView::AnyKeyPressed);
+        if (QTableWidget *t = qobject_cast<QTableWidget *>(v)) {
+            table_checks_follow(t);
+        }
         return 1;
     }
     /* `readOnly` WHERE IT EXISTS, because it leaves the text selectable and

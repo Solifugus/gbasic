@@ -6132,11 +6132,12 @@ end program
 | `win.read(name)` (`ui.read`) | the text a part is showing (`"true"`/`"false"`for a check box) |
 | `win.read(name, property)` (`ui.read`) | one **property word** of that part (see *Words*), in the word's own kind — `read_only` answers a boolean, `max_length` a number. A word the part does not carry is refused naming the part ("a `check` has no `hint`"); a name that is not a word is refused with the nearest one, and Qt's own name for a word (`placeholderText`) is refused naming the word to write |
 | `win.write(name, value)` (`ui.write`) | show a value, rendered exactly as `print` would render it |
-| `win.selected(table)` (`ui.selected`) | which row a person has chosen, as an **index** so it composes with the list the program holds; `unknown` when none is — not `-1` and not `0`, both of which are valid-looking indices |
+| `win.selected(table)` (`ui.selected`) | which row a person has chosen, as an **index** so it composes with the list the program holds; `unknown` when none is — not `-1` and not `0`, both of which are valid-looking indices. A table declared `multi: true` answers **a list** of the rows chosen, in order, and `[]` when none is *(2026-12-01)* |
 | `win.edits(part)` (`ui.edits`) | **what changed** in a `source` or `memo` declared `edits: true`, taken in order and the log emptied: `{ edits, lost }`, each edit `{ line, column, line2, column2, removed, inserted }` — 1-based codepoint positions in the text as it was **just before that edit** (as `ui.replace_text`'s), the text taken out and put in, so a program keeping its own copy applies them in order instead of reading the whole text on every `changed` *(2026-12-01, for Studio: 0.14 s a keystroke at 50 MB)*. `lost` true means more than 10,000 edits or 16 MB of their text came since the last take, and the program reads the whole text once. A step may come as one edit or several (Qt joins `ui.replace_text`'s ranges); each is exact. Off unless declared, since the removed text needs a copy of the buffer: measured on Qt at 193 MB, a keystroke 0.41 ms with it (0.03 without), a jump across the file about 20 ms, the peak 2.0 GB against 1.25. On a part not declared so it is refused |
 | `win.current(table)` (`ui.current`) | **the current cell**, `{ row, column }` from 0 (the column a field's index in the declaration), or `unknown` when the cursor is on none — what a status line says as the cursor moves deep in a large table *(2026-12-01, for Studio's data view)*. A move along a row is a `chosen`, as choosing a row is, and one move says it once, with the cell already right; an asking table (`to ask`) the same. `ui.select(win, table, row, column)` moves it, refusing a column past the end. On the terminal ← and → move the cursor along its row and the current cell is marked |
-| `win.select(table, row)` (`ui.select`) | choose a row from the program, for a window that opens with one highlighted; `unknown` chooses nothing |
-| `win.cell(table, row, column)` (`ui.cell`) | one cell, addressed by the **column's own name** rather than its position |
+| `win.select(table, row)` (`ui.select`) | choose a row from the program, for a window that opens with one highlighted; `unknown` chooses nothing. A table declared `multi: true` takes **a list** too, which becomes exactly the rows chosen (`[]` none), saying `chosen` once if that moved; a row alone is then the one row chosen. A list given to a table choosing one row is refused |
+| `win.cell(table, row, column)` (`ui.cell`) | one cell, addressed by the **column's own name** rather than its position, read back as its column's kind by the rule `ui.subject` folds with: `type:` where the column declares one, the shown row's field otherwise (a number a number, a boolean a boolean), text last *(2026-12-01; it was always text before, so a tick read back as `"false"`)*. An asking table's cells are text |
+| `win.cell(table, row, column, value)` (`ui.cell`) | **put** one cell of a held table: the value shown as `print` shows it, a boolean as a check box, and the table says `changed` if the cell moved, as a person's edit does *(2026-12-01)*. A value its column could not read back — text that is not a number in a column of numbers, anything but a boolean in a column of booleans — is refused; so is a cell of an asking table (change what its function answers) or a tree (change its rows and refresh) |
 | `win.alignment(table, row, column)` (`ui.alignment`) | where that cell's text sits, `"left"`, `"right"` or `"center"`, **asked of Qt** (an asking table's model, or the cell item) rather than of the declaration, so an `align:` declared and never applied cannot pass. Addressed and refused exactly as `ui.cell` is |
 | `win.heading(table, column)` (`ui.heading`) | a column's caption, by its name **or** its position |
 | `win.options(part, list)` (`ui.options`) | fill a `choice`'s list from data, answering how many items it put in. Clearing **resets the selection**, deliberately: a list that has changed may not contain what was chosen, and an index into a list that has moved is how a form reports a value nobody picked |
@@ -6371,6 +6372,31 @@ end table
 `to show` makes the cells uneditable while leaving the table **selectable** —
 choosing a row is reading, not editing. An element that is not a record is
 refused and the index named, the same way a projection reports it.
+
+**A table can choose many rows, and a boolean is a check box.** A table's
+options go in its head, before `to` *(2026-12-01)*: `table picks( multi:
+true ) to show people` keeps a set of chosen rows rather than one — a press or
+Space toggles a row (Qt's MultiSelection; on the terminal a ✓ in a gutter
+down its left), the arrows move without choosing, `ui.selected` answers a
+list and `ui.select` takes one. A table with one column and `headings: false`
+is the plain list. A field holding a **boolean** is drawn as a check box in
+its cell, ticked by a press or Space where the table takes editing, and read
+back as a boolean — which makes a `to edit` table a checklist:
+
+<!--fragment: the inside of a `window` block, not a program on its own-->
+```basic
+table checks to edit items
+    field done( label: "Done" )
+    field what( label: "What" )
+end table
+on checks.changed
+    print "ticked or edited"
+end on
+```
+
+A held table says `changed` when a cell moves — a person's edit, or a
+program's `ui.cell(win, table, row, column, value)` — and `ui.subject` takes
+the table's name as well as its subject's.
 
 **The fold keeps each field's kind.** A widget holds text, so folding back
 blindly would turn `{ id: 42 }` into `{ id: "42" }`. The kind comes from
@@ -7272,6 +7298,7 @@ program before it runs; a word a part does not carry is refused naming the part
 | `read_only` | a field, memo, source or table that cannot be edited |
 | `hint`, `max_length`, `secret` | a field's placeholder, length limit, and masked entry |
 | `max` | a `progress`'s steps, a whole number; 0 is work of a length not known. A stepped field's highest number |
+| `multi` | a table choosing **many** rows rather than one: a press or Space toggles a row, `ui.selected` answers a list. Turned off, the first row chosen stays chosen. Not a tree's |
 | `min`, `step` | a stepped field's lowest number, and how far one step moves it |
 | `wrap`, `tab_width`, `whitespace` | long lines wrap; a tab's width; spaces and tabs shown |
 | `font_size`, `bold`, `fixed_width` | size in points (fractional); bold; one-width font (read only) |
@@ -7300,7 +7327,7 @@ program before it runs; a word a part does not carry is refused naming the part
 | event word (`on x.<event>`) | fires when |
 |---|---|
 | `pressed` | a button or item is pressed |
-| `changed` | a field's or memo's text, a choice, a check or the current tab changes |
+| `changed` | a field's or memo's text, a choice, a check or the current tab changes; a held table's cell, edited by a person or put by `ui.cell` (never by an open or a refresh) |
 | `chosen` | a table's, tree's or list's selection moves, by click or by key |
 | `activated` | a row is clicked (opened), or a choice picked — kept apart from `chosen`, so arrowing through a list opens nothing |
 | `entered` | Enter is pressed in a field |

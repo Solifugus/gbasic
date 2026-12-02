@@ -345,6 +345,23 @@ typedef struct GbUiBackend {
                       int *lost, char *err, size_t err_size);
     int (*table_select_cell)(void *window, const char *name, int row, int col,
                              char *err, size_t err_size);
+    /* MANY CHOSEN (docs/ui_widgets_1_0.md §3 #7): a table declared
+     * `multi: true` (set_bool "multi") keeps a set of chosen rows rather than
+     * one. table_chosen fills `rows` with them in ascending order, at most
+     * `cap`, and answers how many there are (-1: not a table); table_choose
+     * makes exactly rows[0..n) the chosen ones, saying `chosen` once if the
+     * set moved. A tree chooses one row and is refused "multi". */
+    int (*table_chosen)(void *window, const char *name, int *rows, int cap);
+    int (*table_choose)(void *window, const char *name, const int *rows, int n,
+                        char *err, size_t err_size);
+    /* ONE CELL OF A HELD TABLE PUT, as table_set puts it but with a kind:
+     * `check` -1 text, 0 or 1 a check box (a boolean, which table_get then
+     * answers as "true" or "false"; a person ticks it where the table is
+     * editable). With `announce`, `changed` is said if the cell moved, as a
+     * person's edit says it; table_set and an open or refresh say nothing. */
+    int (*table_put)(void *window, const char *name, int row, int col,
+                     const char *text, int check, int announce, char *err,
+                     size_t err_size);
     int (*set_display_only)(void *window, const char *name, int on, char *err,
                             size_t err_size);
     int (*has_highlighting)(void);
