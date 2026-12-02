@@ -133,3 +133,22 @@ libpcre2-dev**, rather than vendoring PCRE2.
 - **Windows** links MSYS2's `mingw-w64-ucrt-x86_64-pcre2` statically; its
   notice line replaces libsystre's and TRE's in `packaging/windows/notices.manifest`.
   **Not built or run on Windows here.**
+
+## Addendum, 2026-12-02: every pattern is JIT-compiled
+
+Studio reported (gbasic-studio docs/gbasic_proposal_fixed_records.md, "one
+observation while measuring") that one alternation over a 1 MB block took
+1.2-2.8 s with `replace` and 13 s with `match_all`, where the same pattern
+line by line took 9 ms. Measured here: quadratic in the block (6,000 lines
+0.43 s, 12,000 1.61 s, 24,000 6.15 s), and callgrind put 97.8% of the
+instructions inside libpcre2. A C probe of PCRE2 10.46 alone, matching in a
+loop as `match_all` does, showed the same with or without `PCRE2_NO_UTF_CHECK`,
+`PCRE2_MATCH_INVALID_UTF` or `PCRE2_NO_START_OPTIMIZE`: the interpreter's cost
+per match grew with the whole subject on this pattern (nested optional groups
+in multiline mode). With `pcre2_jit_compile` the 12,000 matches took 0.001 s.
+
+So every pattern is JIT-compiled where PCRE2 can (the interpreter otherwise,
+with the same answers; the match limit holds under both). The JIT is off under
+valgrind, whose reports about the JIT's reading ahead are not about gBASIC,
+and `GBASIC_REGEX_JIT=0` turns it off for run_regex's control. Tier 7 of
+tests/run_regex.sh holds the shape.

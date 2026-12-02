@@ -27,6 +27,9 @@ reader sees.
   a spin box, one with `slider: true` a slider, holding a number (Qt's
   QDoubleSpinBox and QSlider; the terminal's field with ▲▼ and
   `├───●───┤ 42`), bound as a number.
+- **Regular expressions are compiled to machine code** (PCRE2's JIT): a
+  match over one large block no longer grows with the block's square
+  (Studio's fixed-width check, 1.6 s for 12,000 lines, is now about 1 ms).
 - **The terminal's `to edit` tables take typing in their cells** (F2, or
   a key that types; Enter puts it in, Escape leaves it).
 - **A spin box typed with a currency holds money**: `field price( type:

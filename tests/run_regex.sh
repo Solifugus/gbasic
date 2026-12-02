@@ -34,6 +34,12 @@
 #      the phantom group that went with POSIX's rewriting, the controls that
 #      must not move (ASCII classes, codepoint positions), bytes, a missing
 #      group in a replacement raising, and the backtracking bound.
+#   7. SHAPE -- match_all and replace over one block of fixed-width lines
+#      (Studio's pattern) grow with the block, not its square: PCRE2's JIT,
+#      compiled for every regex since 2026-12-02 (the interpreter's cost per
+#      match grew with the whole subject: 1.6 s for 12,000 lines). Its
+#      control takes the JIT away (GBASIC_REGEX_JIT=0) and must go quadratic.
+#      The JIT is off under valgrind, whose tier is the interpreter's.
 #
 # Headless, GI-independent, no display, no network. Never skips (bar valgrind).
 . "$(dirname "$0")/portable.sh"   # GNU coreutils behaviour where the tools are BSD
@@ -262,6 +268,33 @@ if vg_available; then
         grep -E '^MISMATCH' "$out"; tail -20 "$err"
         status=1
     fi
+fi
+
+# --- Tier 6: shape -------------------------------------------------------------
+# match_all over ONE block of fixed-width lines grows with the block, not its
+# square (Studio, 2026-12-01: 13 s over 1 MB, 9 ms line by line). PCRE2's
+# interpreter spent per match in proportion to the whole subject on this
+# pattern -- a C probe of PCRE2 alone showed it -- and its JIT does not. Four
+# times the lines must cost under eight times as much; the CONTROL, with the
+# JIT taken away (GBASIC_REGEX_JIT=0), must cost more than that, or this
+# tier could not tell them apart.
+printf -- '-- shape (a block four times the size, under eight times the time)\n'
+ms() {   # milliseconds for one run of the shape fixture: $1 lines, $2 jit
+    local s e
+    s=$(date +%s%N)
+    GBASIC_REGEX_JIT="$2" ./gbasic tests/regex_shape.bas "$1" >/dev/null 2>&1
+    e=$(date +%s%N)
+    echo $(( (e - s) / 1000000 ))
+}
+small=$(ms 8000 1); big=$(ms 32000 1)
+csmall=$(ms 3000 0); cbig=$(ms 12000 0)
+if [ $(( big )) -lt $(( small * 8 )) ] && [ $(( cbig )) -gt $(( csmall * 8 )) ]; then
+    printf 'PASS shape: 8000 lines %s ms, 32000 %s ms; the interpreter (control) 3000 %s ms, 12000 %s ms\n' \
+        "$small" "$big" "$csmall" "$cbig"
+else
+    printf 'FAIL shape: 8000 lines %s ms, 32000 %s ms; the interpreter (control) 3000 %s ms, 12000 %s ms\n' \
+        "$small" "$big" "$csmall" "$cbig"
+    status=1
 fi
 
 exit "$status"

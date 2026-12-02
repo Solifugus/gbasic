@@ -15,6 +15,18 @@
 #include "gb_number_text.h"
 
 #include <ctype.h>
+/* WHETHER THIS RUN IS UNDER VALGRIND, from its own client request: the
+ * header comes with valgrind, so a machine that runs it has it, and a build
+ * without it is never under it. */
+#if defined(__has_include)
+#if __has_include(<valgrind/valgrind.h>)
+#include <valgrind/valgrind.h>
+#define GB_UNDER_VALGRIND() (RUNNING_ON_VALGRIND)
+#endif
+#endif
+#ifndef GB_UNDER_VALGRIND
+#define GB_UNDER_VALGRIND() 0
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -4702,6 +4714,22 @@ static RegexValue *regex_compile(const char *pattern,
                  (const char *)reason, cp + 1);
         runtime_error_raise(message, 1007, "regex");
         return NULL;
+    }
+
+    /* COMPILED TO MACHINE CODE WHERE PCRE2 CAN (its JIT; the interpreter
+     * otherwise, the same answers). Measured 2026-12-02 on Studio's
+     * fixed-width pattern, an alternation of nested optional groups in
+     * multiline mode: the interpreter's cost per match grew with the WHOLE
+     * subject, so match_all over 12,000 lines of a 0.9 MB block took 1.6 s
+     * and 24,000 lines 6.2 s (quadratic), where the JIT took 0.001 s for
+     * either -- a C probe of PCRE2 10.46 alone showed the same, so it was not
+     * gBASIC's loop. Line by line it had been 9 ms. The match limit still
+     * holds under the JIT. */
+    const char *jit = getenv("GBASIC_REGEX_JIT");   /* "0": the interpreter, run_regex's control */
+    if (!GB_UNDER_VALGRIND() && !(jit && strcmp(jit, "0") == 0)) {
+        /* under valgrind the interpreter: the JIT's code reads ahead in ways
+           valgrind reports as uninitialised, and the answers are the same */
+        (void)pcre2_jit_compile(compiled, PCRE2_JIT_COMPLETE);
     }
 
     RegexValue *regex = calloc(1, sizeof *regex);
