@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A UTF-8 byte-order mark is skipped where text is read as text**
+  (docs/compatibility_1_0.md §5.2 question 3, ruled 2026-12-02): a `.json`
+  Notepad saved was "not JSON at byte 0", and `read_lines` kept the mark on
+  line 0. Now `json_decode`, `decode`, `try_decode`, webclient's `json`,
+  `read_lines` and `for each line` skip it with warning 2132; `read(f)` keeps
+  the file's bytes.
 - **`pg.connect` gives up after 30 s, and says when a remote server went
   unverified** (docs/compatibility_1_0.md §5.2 question 2, ruled 2026-12-02):
   a default `connect_timeout` (a dropped-packet host took 134 s, now 30), a

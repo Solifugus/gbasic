@@ -215,6 +215,9 @@ a working program would meet; S = suggested):
 3. A UTF-8 byte-order mark is refused by `json_decode`/`decode`/webclient's
    `json` ("not JSON at byte 0") and kept on line 0 by `read_lines`/`for each
    line`; only csv skips it. S: skip it everywhere text is read, said once.
+   **Ruled 2026-12-02: as suggested** (Matthew: "ok.. (a)"), `read(f)`
+   keeping the bytes. Built the same day: warning 2132, tests/run_bom.sh,
+   and webclient's json in run_webclient.
 4. csv: a file ending each row with a delimiter (`a,b,c,`, Excel's) fails at
    open on its unnamed column; a header `Price ` is kept untrimmed without a
    shape; `frame.conform` matches names exactly where `csv.records(f, shape)`

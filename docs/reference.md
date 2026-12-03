@@ -556,7 +556,8 @@ a silently short one. An absent file raises too.
 
 **A line is the same line `read_lines` would give** — split on `\n`, one trailing
 `\r` dropped so a CRLF file needs no mode, and a final line without a newline is
-still a line. The two are independent implementations and
+still a line. **A UTF-8 byte-order mark before the first line is skipped**
+(*since 2026-12-02*), as `read_lines` skips it, and said once (2132). The two are independent implementations and
 `tests/run_file_stream.sh` asserts they agree over twelve shapes, including an
 interior NUL and a line longer than the read buffer.
 
@@ -9365,7 +9366,10 @@ count({})                      ' 0
   them as those bare words, which no JSON parser accepts. For anything another
   program reads, use `json_encode`, which writes `null` and refuses what JSON
   cannot hold.
-- `json_decode(text)` (*since 0.11.0*) - **RFC 8259 and nothing else**, nested:
+- `json_decode(text)` (*since 0.11.0*) - **RFC 8259 and nothing else**, nested
+  (a UTF-8 byte-order mark before it skipped and said, 2132, as RFC 8259 §8.1
+  allows, and by `decode`, `try_decode` and webclient's `json` too; *since
+  2026-12-02*):
   `null` is `nothing`, and gBASIC's own notation (`{kind: "repair"}`,
   `nothing`, `unknown`, `inf`), a key written twice, text after the value and a
   NUL are refused, naming the byte. The reader for untrusted text that must be
@@ -10759,7 +10763,9 @@ and the other two were taken for the array verb and refused.
   multibyte file — every value check in the file is also satisfied by a build
   where they are one function.
 - `read_lines(f)` — the file's lines as an array of **strings**, without their
-  line endings. `lines(f)` counts them; this returns them. It holds the whole
+  line endings. A UTF-8 byte-order mark at the start is skipped and said once,
+  2132 (*since 2026-12-02*; it was kept on line 0, so a header check failed
+  unseen); `read(f)` keeps it, being the file's bytes. `lines(f)` counts them; this returns them. It holds the whole
   file: for a large one use `for each line in f`, which streams. A line is
   **counted bytes**, so an interior NUL is content *(fixed in 0.9.1; before that
   each line was built as a C string and truncated at the first NUL, while

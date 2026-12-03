@@ -42,6 +42,8 @@ class Handler(BaseHTTPRequestHandler):
                     ("X-Duplicate", "second"),
                 ],
             )
+        elif self.path == "/bom-json":
+            self.send_payload(200, b"\xef\xbb\xbf" + json.dumps({"name": "Ada"}).encode(), "application/json")
         elif self.path == "/agent":
             self.send_payload(200, self.headers.get("User-Agent", "(none)"))
         elif self.path == "/json":

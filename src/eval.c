@@ -12833,6 +12833,24 @@ static char *read_whole_file(const char *path, long *out_size) {
  *
  * `value_string_n` takes the span directly, so the intermediate copy is gone
  * too -- the fix is smaller than what it replaces. */
+/* A UTF-8 BYTE-ORDER MARK (EF BB BF) at the start of text read as text: a
+ * Windows tool writes it before the first character, and it marks the
+ * encoding rather than being any of the content. Skipped wherever text is
+ * read as text -- the decoders, read_lines, `for each line` -- and said once
+ * a site, 2132 (docs/compatibility_1_0.md §5.2 question 3, ruled 2026-12-02;
+ * csv skipped it already). `read(f)` keeps it: a whole file read is its
+ * bytes, which a hash or a copy needs exactly. Answers the bytes to skip. */
+static size_t text_bom_skip(const char *text, size_t size, const char *who) {
+    if (size < 3 || (unsigned char)text[0] != 0xEF || (unsigned char)text[1] != 0xBB ||
+        (unsigned char)text[2] != 0xBF) {
+        return 0;
+    }
+    warn_fmt(2132, "byte-order mark",
+             "%s: the text begins with a UTF-8 byte-order mark (EF BB BF, written by Windows tools "
+             "before the first character); it was skipped", who);
+    return 3;
+}
+
 static Value lines_from_text(const char *text, size_t size) {
     Value *items = NULL;
     size_t count = 0;
@@ -12895,6 +12913,8 @@ typedef struct {
     size_t len;      /* one past the last byte read */
     int at_eof;      /* the underlying file reported end of input */
     int failed;      /* a read error: the caller must raise, not stop quietly */
+    int started;     /* the first line has been asked for (a byte-order mark
+                        is looked for once, before it) */
 } GbLineReader;
 
 static int gb_line_reader_open(GbLineReader *r, const char *path) {
@@ -14002,7 +14022,8 @@ static Value eval_file_call(AstExpr *expr) {
             return result;
         }
         if (CALL_IS(expr, read_lines)) {
-            Value result = lines_from_text(text, (size_t)size);
+            size_t skip = text_bom_skip(text, (size_t)size, "read_lines");
+            Value result = lines_from_text(text + skip, (size_t)size - skip);
             free(text);
             value_free(file_value);
             return result;
@@ -23198,6 +23219,7 @@ static Value builtin_decode_text(Value text) {
     DecodeParser parser = {0};
     parser.text = text.as.string;
     parser.ok = 1;
+    parser.pos = text_bom_skip(text.as.string, string_length(text.as.string), "decode");
     Value result = decode_parse_value(&parser);
     if (parser.ok) {
         decode_skip_ws(&parser);
@@ -23286,6 +23308,7 @@ static Value builtin_try_decode_text(Value text) {
     DecodeParser parser = {0};
     parser.text = text.as.string;
     parser.ok = 1;
+    parser.pos = text_bom_skip(text.as.string, string_length(text.as.string), "try_decode");
     Value result = decode_parse_value(&parser);
     if (parser.ok) {
         decode_skip_ws(&parser);
@@ -23310,7 +23333,8 @@ static Value builtin_try_decode_text(Value text) {
 /* STRICT JSON (RFC 8259) and nothing else: the wire parser, shared by
  * webclient's `json` and the `json_decode` builtin (book gap G61). `why`, when
  * given, receives the reason it is not JSON, with the byte it was found at. */
-static int json_strict_decode(const char *body, size_t length, Value *out, char *why, size_t why_cap) {
+static int json_strict_decode(const char *body, size_t length, Value *out, char *why, size_t why_cap,
+                              const char *who) {
     if (memchr(body, '\0', length)) {
         /* the parser walks a C string, so a NUL would end the document early
            and the rest would be read as nothing at all */
@@ -23323,6 +23347,7 @@ static int json_strict_decode(const char *body, size_t length, Value *out, char 
     DecodeParser parser = {0};
     parser.text = body;
     parser.ok = 1;
+    parser.pos = text_bom_skip(body, length, who);   /* RFC 8259 §8.1 lets a parser ignore it */
     parser.json_only = 1;
     Value result = decode_parse_value(&parser);
     if (parser.ok) {
@@ -23721,7 +23746,7 @@ static Value webclient_response_value(long status,
     if (body->length > 0) {
         Value json;
         char why[200] = "";
-        if (json_strict_decode(body->data, body->length, &json, why, sizeof why)) {
+        if (json_strict_decode(body->data, body->length, &json, why, sizeof why, "webclient")) {
             record_set(&response, "json", json);
         } else if (says_json) {
             record_set(&response, "json_error", value_string(why));
@@ -43238,7 +43263,8 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         }
         Value out;
         char why[200] = "";
-        int ok = json_strict_decode(text.as.string, string_length(text.as.string), &out, why, sizeof why);
+        int ok = json_strict_decode(text.as.string, string_length(text.as.string), &out, why, sizeof why,
+                                    "json_decode");
         value_free(text);
         if (!ok) {
             char message[260];
@@ -55074,6 +55100,13 @@ static GB_INLINE int each_test(AstStmt *stmt, EvalResult *out, const int *saved,
     if (each->kind == EACH_FILE) {
         const char *line = NULL;
         size_t line_len = 0;
+        if (!each->reader.started) {
+            each->reader.started = 1;
+            while (each->reader.len < 3 && !each->reader.at_eof && !each->reader.failed) {
+                gb_line_reader_fill(&each->reader);
+            }
+            each->reader.pos += text_bom_skip(each->reader.buf, each->reader.len, "for each line");
+        }
         if (!gb_line_reader_next(&each->reader, &line, &line_len)) {
             return each_end(each, out, saved, 0);
         }

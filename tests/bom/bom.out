@@ -1,0 +1,21 @@
+json_decode: 1
+decode: 1
+try_decode ok: true
+try_decode offset: 11
+read_lines[0] is the header: true
+for each 0: id,name
+for each 1: 1,x
+read keeps it: true
+only a mark: 0 lines
+plain: 2
+a mark on line 1 kept: 9
+a mark after a space: true
+warning: json_decode: the text begins with a UTF-8 byte-order mark (EF BB BF, written by Windows tools before the first character); it was skipped at tests/bom/bom.bas:8:27 [2132]
+warning: decode: the text begins with a UTF-8 byte-order mark (EF BB BF, written by Windows tools before the first character); it was skipped at tests/bom/bom.bas:9:22 [2132]
+warning: try_decode: the text begins with a UTF-8 byte-order mark (EF BB BF, written by Windows tools before the first character); it was skipped at tests/bom/bom.bas:10:29 [2132]
+warning: try_decode: the text begins with a UTF-8 byte-order mark (EF BB BF, written by Windows tools before the first character); it was skipped at tests/bom/bom.bas:12:33 [2132]
+warning: read_lines: the text begins with a UTF-8 byte-order mark (EF BB BF, written by Windows tools before the first character); it was skipped at tests/bom/bom.bas:13:5 [2132]
+warning: for each line: the text begins with a UTF-8 byte-order mark (EF BB BF, written by Windows tools before the first character); it was skipped at tests/bom/bom.bas:15:5 [2132]
+warning: read_lines: the text begins with a UTF-8 byte-order mark (EF BB BF, written by Windows tools before the first character); it was skipped at tests/bom/bom.bas:19:9 [2132]
+warning: read_lines: the text begins with a UTF-8 byte-order mark (EF BB BF, written by Windows tools before the first character); it was skipped at tests/bom/bom.bas:22:27 [2132]
+warning: for each line: the text begins with a UTF-8 byte-order mark (EF BB BF, written by Windows tools before the first character); it was skipped at tests/bom/bom.bas:23:5 [2132]

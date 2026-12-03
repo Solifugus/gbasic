@@ -103,3 +103,9 @@ print(sent.body)
 agent = webclient.get(base + "/agent").body
 print(agent = "gBASIC/" + runtime().version + " webclient")
 print(webclient.request({ url: base + "/agent", headers: { "User-Agent": "mine/1" } }).body)
+
+' JSON behind a UTF-8 byte-order mark is read (2132 on stderr), and the body
+' keeps the mark's bytes
+marked = webclient.get(base + "/bom-json")
+print(marked.json.name)
+print(byte_at(marked.body, 0))
