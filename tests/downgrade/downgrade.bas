@@ -22,6 +22,9 @@ print "302 down:      " + asked({ method: "POST", url: secure + "/down", body: "
 print "307 down:      " + asked({ method: "POST", url: secure + "/down307", body: "secret=1" })
 print "https->https:  " + asked({ url: secure + "/same" })
 print "http->https:   " + asked({ url: plain + "/up" })
+' a scheme in capitals is the same scheme (RFC 3986 §3.1): it was refused
+print "HTTPS down:    " + asked({ url: replace(secure, "https:", "HTTPS:") + "/down" })
+print "HTTP up:       " + asked({ url: replace(plain, "http:", "HTTP:") + "/up" })
 r = webclient.request({ url: secure + "/down", follow: false })
 print "follow: false: " + string(r.status) + " " + r.headers.location
 

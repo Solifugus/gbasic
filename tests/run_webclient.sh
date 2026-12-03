@@ -73,7 +73,8 @@ fi
 # (measured), a 307's body included. tests/downgrade/servers.py serves https
 # with a certificate made here (trusted through GBASIC_TEST_CA_FILE) beside a
 # plain server that LOGS every request it gets: the log must hold only the one
-# request the program sent to http itself (/up, an upgrade, still followed).
+# requests the program sent to http itself (/up twice, as http: and HTTP:,
+# an upgrade, still followed).
 printf 'TIER downgrade\n'
 if ! command -v openssl >/dev/null 2>&1; then
     printf 'SKIP downgrade: no openssl to make a certificate\n'
@@ -105,7 +106,7 @@ else
         printf 'FAIL downgrade: output differs or stderr: %s\n' "$(head -3 "$dg/err")"
         exit 1
     fi
-    if [[ "$(cat "$dg/plain.log")" == "GET /up " ]]; then
+    if [[ "$(cat "$dg/plain.log")" == $'GET /up \nGET /up ' ]]; then
         printf 'ok   downgrade: the plain server received only the request sent to it (no secret in clear text)\n'
     else
         printf 'FAIL downgrade: the plain server received:\n%s\n' "$(cat "$dg/plain.log")"

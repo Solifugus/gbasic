@@ -2,6 +2,8 @@
 307 down:      refused: webclient request refused: an https request was redirected to http://<http>/landed, which is not https; it was not followed, since the rest of the request would go in clear text. To see the redirect and decide, pass `follow: false`: the answer is the redirect, its address in the `location` header
 https->https:  200 landed over https
 http->https:   200 landed over https
+HTTPS down:    refused: webclient request refused: an https request was redirected to http://<http>/landed, which is not https; it was not followed, since the rest of the request would go in clear text. To see the redirect and decide, pass `follow: false`: the answer is the redirect, its address in the `location` header
+HTTP up:       200 landed over https
 follow: false: 302 http://<http>/landed
 http 307 down: false http.start: an https request was redirected to http://<http>/landed, which is not https; it was not followed, since the rest of the request would go in clear text. To see the redirect and decide, pass `follow: false`: the answer is the redirect, its address in the `location` header
 http same:     200 landed over https

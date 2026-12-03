@@ -23632,9 +23632,10 @@ static char *webclient_upper_method(const char *method) {
     return upper;
 }
 
+/* A scheme is case-insensitive (RFC 3986 §3.1): `HTTPS://` was refused. */
 static int webclient_url_has_supported_scheme(const char *url) {
-    return strncmp(url, "http://", 7) == 0 ||
-        strncmp(url, "https://", 8) == 0;
+    return strncasecmp(url, "http://", 7) == 0 ||
+        strncasecmp(url, "https://", 8) == 0;
 }
 
 static int webclient_append_request_headers(struct curl_slist **headers,
@@ -23696,7 +23697,7 @@ static int webclient_validate_url(const char *url) {
         webclient_raise("webclient URL must use http:// or https://");
         return 0;
     }
-    const char *authority = url + (strncmp(url, "https://", 8) == 0 ? 8 : 7);
+    const char *authority = url + (strncasecmp(url, "https://", 8) == 0 ? 8 : 7);
     if (!authority[0] ||
         authority[0] == '/' ||
         strpbrk(url, " \t\r\n") != NULL) {
