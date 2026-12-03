@@ -1,0 +1,14 @@
+warning: csv.parse: the header on line 1 ends with 1 unnamed column (a delimiter ending the line); it is dropped, and a record with something there is refused at tests/csv/tolerance.bas:14:5 [2133]
+warning: csv.parse: the header on line 1 had spaces around names, which were trimmed; and it ends with 1 unnamed column (a delimiter ending the line); it is dropped, and a record with something there is refused at tests/csv/tolerance.bas:36:5 [2133]
+warning: csv.columns: the header on line 1 ends with 1 unnamed column (a delimiter ending the line); it is dropped, and a record with something there is refused at tests/csv/tolerance.bas:41:23 [2133]
+trailing delimiter: [{"sku":"A","price":"1"},{"sku":"B","price":"2"}]
+some lines without it: [{"sku":"A","price":"1"},{"sku":"B","price":"2"}]
+two of them: [{"sku":"A","price":"1"}]
+a value in the unnamed column: RAISED csv.parse: line 3 (record 2) has 'oops' in column 3, which the header does not name
+unnamed in the middle: RAISED csv.parse: column 2 of the header on line 1 has no name; give names: and header: false to name the columns yourself
+spaces around names: [{"sku":"A","price":"1"}]
+shaped: {"sku":"A","price":1}
+columns: {"sku":["A","B"],"price":["1","2"]}
+conform: {"sku":["A","B"],"price":[1,2]}
+to_rows: {"sku":"A","price":1}
+two columns for one field: frame.conform: columns 'Price' and 'price ' both match the field 'price'

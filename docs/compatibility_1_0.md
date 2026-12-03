@@ -224,6 +224,11 @@ a working program would meet; S = suggested):
    ignores case, spaces and `_`; `csv.write` refuses a later row lacking a
    field. S: an unnamed column empty in every row dropped (2126), headers
    trimmed, one matcher for both, a missing field written empty (2127).
+   **Ruled 2026-12-02: all four** (Matthew: "agreed"). Built the same day,
+   with one narrowing: the unnamed columns dropped are those AFTER the last
+   name (the trailing delimiter, the case that occurs); an unnamed column
+   before a name is still refused. Warning 2133 for the header (2126 was
+   proposed, but it means a shape's extra field); tests/csv/tolerance.bas.
 5. `websocket.receive` gives up after 30 s by default, where `net`'s waits;
    a timeout part way through a frame leaves the stream out of step. S: wait
    by default; a timeout mid-frame fails the connection.

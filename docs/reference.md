@@ -587,7 +587,13 @@ end for
 ```
 
 - **The element is a record of text** keyed by the header's names, as written
-  (not trimmed, not lowered). With `header: false` it is an array of text. Nothing
+  but for spaces around a name, which are trimmed (`Price ` is `Price`; not
+  lowered), and said, 2133 (*since 2026-12-02*). **A delimiter
+  ending every line** (`sku,price,`, as Excel writes) leaves unnamed columns
+  after the last name: they are dropped and said (2133), and a record with
+  something in one is refused, being a column that shifted. An unnamed column
+  before a name is still refused, a header missing a word. A cell's spaces
+  are content and kept. With `header: false` it is an array of text. Nothing
   is typed: `"25"` stays text, and the program or G-SQL decides what it is.
 - **The second name is where the record came from**: `{ line, offset, record, ok,
   problem }`. `line` is the line the record **starts** on counted from **1**, as an
@@ -630,8 +636,11 @@ end for
 - **Writing**: `csv.line(values, options)` answers one record's text, line ending
   included, quoting a field only when it holds the delimiter, the quote or a line
   break. `csv.write(f, rows, options)` writes a header (the first record's names,
-  or `names:`) and the rows; a record with different names is refused naming its
-  row. Options: `delimiter`, `quote`, `names`, `line_end` (`"\n"` or `"\r\n"`).
+  or `names:`) and the rows. A record with a field the header does not name
+  is refused naming its row (written, it would shift every column after it);
+  a record LACKING a field is written with that cell empty and said, 2127
+  (*since 2026-12-02*: records from JSON that left out an optional key failed
+  the whole export). Options: `delimiter`, `quote`, `names`, `line_end` (`"\n"` or `"\r\n"`).
 - **Through a shape** (*after 0.12.0*): `csv.records(f, shape, options)`,
   `csv.parse(text, shape, options)` and `csv.write(f, rows, shape, options)`
   read each record into the shape and write the shape's header; see
@@ -1867,7 +1876,9 @@ gsql.expect(db, "invoice", invoice)           ' the table checked, nothing run
   `csv.records(f, invoice)` (the CSV rules above), the columns the fields in
   declared order. `frame.to_rows(df, invoice)` answers invoices and
   `frame.conform(df, invoice)` puts a frame from anywhere into the shape, the
-  columns matched by name exactly and judged once: a column dropped or a
+  columns matched as a csv header is -- by name, then with case, spaces and
+  `_` ignored (*since 2026-12-02*; exactly, before), two columns for one field
+  refused -- and judged once: a column dropped or a
   field missing is warned once (2126, 2127) however many rows follow, and a
   cell that does not convert is refused naming its row, from 1. Both convert
   by the shape's lock, written `r:shape = row` with the shape handed in.

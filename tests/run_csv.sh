@@ -73,6 +73,10 @@ golden "every reading rule, refusal and position (tests/csv/rules.bas)" tests/cs
 echo "TIER writing"
 mkdir -p "$work/w"
 golden "csv.line and csv.write (tests/csv/writing.bas)" tests/csv/writing.bas tests/csv/writing.out "$work/w"
+# a header's accidents read and said (2133), a missing field written empty
+# (2127), each beside its neighbour still refused; frame's shaped paths
+# matching columns as a header is (docs/compatibility_1_0.md §5.2 question 4)
+golden "a header's accidents, and frame's matching (tests/csv/tolerance.bas)" tests/csv/tolerance.bas tests/csv/tolerance.out
 
 have_python=0
 command -v python3 >/dev/null 2>&1 && have_python=1

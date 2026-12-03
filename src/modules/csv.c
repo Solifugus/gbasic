@@ -476,19 +476,31 @@ static int csv_put_record_fields(const char *verb, Value row, Value names, const
     }
     if (names.kind == VALUE_ARRAY) {
         ArrayStorage *a = names.as.array.store;
-        if (row.as.record.count != a->count) {
-            char message[300], which[40];
-            if (rowno) {
-                snprintf(which, sizeof which, "row %zu", rowno);
-            } else {
-                snprintf(which, sizeof which, "the record");
+        /* A FIELD THE HEADER DOES NOT NAME is refused: written, it would
+         * shift the columns after it, the defect this exists for. A field the
+         * row LACKS is written empty and said (2127), once a site: records
+         * built from JSON that left out an optional key failed the whole
+         * export (docs/compatibility_1_0.md §5.2 question 4, ruled
+         * 2026-12-02). */
+        for (size_t f = 0; f < row.as.record.count; f++) {
+            const char *have = row.as.record.fields[f].name;
+            int named = 0;
+            for (size_t i = 0; i < a->count && !named; i++) {
+                named = strcmp(a->items[i].as.string, have) == 0;
             }
-            snprintf(message, sizeof message,
-                     "%s: %s has %zu field%s where the %s %zu; a column that shifts is "
-                     "the defect this refuses", verb, which, row.as.record.count,
-                     row.as.record.count == 1 ? "" : "s", rowno ? "header has" : "names give", a->count);
-            csv_raise(message);
-            return 0;
+            if (!named) {
+                char message[300];
+                if (rowno) {
+                    snprintf(message, sizeof message,
+                             "%s: row %zu has a field '%.80s', which the header does not name; a column "
+                             "that shifts is the defect this refuses", verb, rowno, have);
+                } else {
+                    snprintf(message, sizeof message,
+                             "%s: the record has a field '%.80s', which the names do not give", verb, have);
+                }
+                csv_raise(message);
+                return 0;
+            }
         }
         for (size_t i = 0; i < a->count; i++) {
             if (i > 0) {
@@ -497,16 +509,19 @@ static int csv_put_record_fields(const char *verb, Value row, Value names, const
             const char *name = a->items[i].as.string;
             RecordField *f = record_find(&row, name);
             if (!f) {
-                char message[300];
                 if (rowno) {
-                    snprintf(message, sizeof message, "%s: row %zu has no field '%.80s', which the header names",
+                    warn_fmt(2127, "missing field",
+                             "%s: row %zu has no field '%.80s', which the header names; it was written empty",
                              verb, rowno, name);
                 } else {
-                    snprintf(message, sizeof message, "%s: the record has no field '%.80s', which the names give",
+                    warn_fmt(2127, "missing field",
+                             "%s: the record has no field '%.80s', which the names give; it was written empty",
                              verb, name);
                 }
-                csv_raise(message);
-                return 0;
+                if (error_action_pending()) {
+                    return 0;
+                }
+                continue;
             }
             if (rowno) {
                 snprintf(where, sizeof where, "row %zu field '%.40s'", rowno, name);
@@ -727,6 +742,9 @@ typedef struct {
     size_t nnames;
     uint64_t record;
     int *field_of;       /* with a shape: the field each column fills, or -1 */
+    size_t unnamed_tail; /* unnamed columns after the header's last name (a
+                            delimiter ending each line), whose cells must be
+                            empty and are dropped */
 } CsvCursor;
 
 static void csv_cursor_close(CsvCursor *c) {
@@ -825,10 +843,39 @@ static int csv_cursor_open(CsvCursor *c, CsvSourceValue *s) {
         csv_cursor_close(c);
         return 0;
     }
+    /* TOLERATED AND SAID, 2133 (docs/compatibility_1_0.md §5.2 question 4,
+     * ruled 2026-12-02): spaces around a name are trimmed (`Price ` is
+     * `Price`), and unnamed columns after the last name -- a delimiter ending
+     * every line, as Excel writes -- are dropped, a record with something in
+     * one refused. An unnamed column BEFORE a name is still refused: that is
+     * a header missing a word, not a trailing delimiter. */
     size_t n = gb_csv_field_count(c->reader);
+    while (n > 0) {
+        size_t len;
+        const char *name = gb_csv_field(c->reader, n - 1, &len);
+        while (len > 0 && (name[0] == ' ' || name[0] == '\t')) {
+            name++;
+            len--;
+        }
+        if (len > 0) {
+            break;
+        }
+        n--;
+        c->unnamed_tail++;
+    }
+    int trimmed = 0;
     for (size_t i = 0; i < n; i++) {
         size_t len;
         const char *name = gb_csv_field(c->reader, i, &len);
+        size_t was = len;
+        while (len > 0 && (name[0] == ' ' || name[0] == '\t')) {
+            name++;
+            len--;
+        }
+        while (len > 0 && (name[len - 1] == ' ' || name[len - 1] == '\t')) {
+            len--;
+        }
+        trimmed |= len != was;
         if (len == 0) {
             snprintf(message, sizeof message,
                      "%s: column %zu of the header on line %llu has no name; give names: and header: false "
@@ -848,6 +895,22 @@ static int csv_cursor_open(CsvCursor *c, CsvSourceValue *s) {
             }
         }
         csv_cursor_add_name(c, name, len);
+    }
+    /* one warning saying both, since a site says one */
+    if (trimmed || c->unnamed_tail) {
+        char tail[200] = "";
+        if (c->unnamed_tail) {
+            snprintf(tail, sizeof tail, "%sends with %zu unnamed column%s (a delimiter ending the line); %s "
+                     "dropped, and a record with something there is refused", trimmed ? "; and it " : "",
+                     c->unnamed_tail, c->unnamed_tail == 1 ? "" : "s", c->unnamed_tail == 1 ? "it is" : "they are");
+        }
+        warn_fmt(2133, "csv header", "%s: the header on line %llu %s%s", label,
+                 (unsigned long long)gb_csv_line(c->reader),
+                 trimmed ? "had spaces around names, which were trimmed" : "", tail);
+    }
+    if (error_action_pending()) {
+        csv_cursor_close(c);
+        return 0;
     }
     char where[64];
     snprintf(where, sizeof where, "the header on line %llu", (unsigned long long)gb_csv_line(c->reader));
@@ -913,6 +976,34 @@ static int csv_cursor_shaped(CsvCursor *c, Value *element, char *problem, size_t
 
 /* The next record as (element, where). Answers 1 with both set, 0 at the end,
  * -1 having raised. */
+/* Is a record as wide as the header? As many fields as names, or that many
+ * and the header's unnamed tail with nothing in it. Otherwise the problem,
+ * in `problem` (empty when the width is right). */
+static void csv_row_width(const CsvCursor *c, GbCsvReader *r, const char *names_word, char *problem,
+                          size_t size) {
+    size_t n = gb_csv_field_count(r);
+    problem[0] = '\0';
+    if (c->nnames == 0 || n == c->nnames) {
+        return;
+    }
+    if (c->unnamed_tail && n == c->nnames + c->unnamed_tail) {
+        for (size_t i = c->nnames; i < n; i++) {
+            size_t len;
+            const char *cell = gb_csv_field(r, i, &len);
+            if (len > 0) {
+                snprintf(problem, size, "line %llu (record %llu) has '%.*s' in column %zu, which the header "
+                         "does not name", (unsigned long long)gb_csv_line(r),
+                         (unsigned long long)c->record, (int)(len < 40 ? len : 40), cell, i + 1);
+                return;
+            }
+        }
+        return;
+    }
+    snprintf(problem, size, "line %llu (record %llu) has %zu field%s where the %s %zu",
+             (unsigned long long)gb_csv_line(r), (unsigned long long)c->record, n, n == 1 ? "" : "s",
+             names_word, c->nnames);
+}
+
 static int csv_cursor_next(CsvCursor *c, Value *element, Value *where) {
     const char *label = c->source->verb;
     int got = gb_csv_next(c->reader);
@@ -931,10 +1022,9 @@ static int csv_cursor_next(CsvCursor *c, Value *element, Value *where) {
     if (gb_csv_problem(r) == GB_CSV_TEXT_AFTER_QUOTE) {
         snprintf(problem, sizeof problem, "line %llu (record %llu) has text after a closing quote",
                  (unsigned long long)gb_csv_line(r), (unsigned long long)c->record);
-    } else if (c->nnames > 0 && n != c->nnames) {
-        snprintf(problem, sizeof problem, "line %llu (record %llu) has %zu field%s where the %s %zu",
-                 (unsigned long long)gb_csv_line(r), (unsigned long long)c->record, n, n == 1 ? "" : "s",
-                 c->source->names.kind == VALUE_ARRAY ? "names give" : "header has", c->nnames);
+    } else {
+        csv_row_width(c, r, c->source->names.kind == VALUE_ARRAY ? "names give" : "header has", problem,
+                      sizeof problem);
     }
     if (problem[0] && !c->source->deliver) {
         char message[400];
@@ -1083,13 +1173,16 @@ static Value csv_columns(AstExpr *expr) {
             ok = 0;
             break;
         }
-        if (c.nnames > 0 && n != c.nnames) {
-            snprintf(message, sizeof message, "csv.columns: line %llu (record %llu) has %zu field%s where the %s %zu",
-                     (unsigned long long)gb_csv_line(r), (unsigned long long)c.record, n, n == 1 ? "" : "s",
-                     s->names.kind == VALUE_ARRAY ? "names give" : "header has", c.nnames);
+        char width[400];
+        csv_row_width(&c, r, s->names.kind == VALUE_ARRAY ? "names give" : "header has", width, sizeof width);
+        if (width[0]) {
+            snprintf(message, sizeof message, "csv.columns: %s", width);
             csv_raise_at(message, gb_csv_line(r), gb_csv_offset(r), c.record);
             ok = 0;
             break;
+        }
+        if (n > c.nnames && c.nnames > 0) {
+            n = c.nnames;          /* the unnamed tail, empty, dropped */
         }
         for (size_t i = 0; i < n && ok; i++) {
             int k = shape ? c.field_of[i] : (int)i;

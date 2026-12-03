@@ -16,6 +16,14 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **csv reads past a header's accidents, and writes a missing field empty**
+  (docs/compatibility_1_0.md §5.2 question 4, ruled 2026-12-02): a delimiter
+  ending every line (Excel's `a,b,`) was refused at open, and is now an
+  unnamed column dropped (a value in it still refused); spaces around a header
+  name are trimmed; both said, 2133. `csv.write` writes a missing field as an
+  empty cell (2127) and still refuses an extra one. `frame.to_rows` and
+  `frame.conform` match a frame's columns to a shape as a csv header is (case,
+  spaces and `_` ignored).
 - **A UTF-8 byte-order mark is skipped where text is read as text**
   (docs/compatibility_1_0.md §5.2 question 3, ruled 2026-12-02): a `.json`
   Notepad saved was "not JSON at byte 0", and `read_lines` kept the mark on

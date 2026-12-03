@@ -136,9 +136,12 @@ library frame
     ' `r:invoice = row` would be: a column the shape lacks is dropped, a field
     ' with no column takes its default or is nothing (warned once each, 2126
     ' and 2127, however many rows follow), and a cell that does not convert is
-    ' refused naming its row. Columns are matched by name exactly: a frame's
-    ' names are the program's own. Reading a file's header loosely is
-    ' read_csv(path, shape)'s job.
+    ' refused naming its row. Columns are matched to fields as a csv header is
+    ' (csv.records(f, shape)): by name, then with case, spaces and `_`
+    ' ignored, so `Invoice Date` fills invoice_date; two columns for one field,
+    ' or one column for two, are refused (docs/compatibility_1_0.md §5.2
+    ' question 4, ruled 2026-12-02: the same file lost a column on one path and
+    ' not the other).
     function to_rows(df, shape = nothing)
         if not is_nothing(shape) then
             return _shaped_rows("to_rows", df, _need_shape("to_rows", shape))
@@ -158,6 +161,7 @@ library frame
     ' a frame with no rows. Its result holds each field no column fills (its
     ' default, or nothing), and every row starts from it, so no row warns again.
     function _shaped_rows(verb, df, shape)
+        df = _matched("frame." + verb, df, shape)
         judged = {}
         for each name in keys(df)
             judged[name] = nothing
@@ -177,6 +181,57 @@ library frame
             i = i + 1
         end while
         return rows
+    end function
+
+    ' A column's name as a header's is matched the second time: case, spaces
+    ' and `_` ignored (src/eval.c shape_column_like's rule).
+    function _like(name)
+        return lower(replace(replace(name, " ", ""), "_", ""))
+    end function
+
+    ' The frame with each column that matches a field only loosely renamed to
+    ' the field. A name equal to a field is that field's first; a column left
+    ' unmatched keeps its name (and is dropped, 2126, as before).
+    function _matched(verb, df, shape)
+        fields = keys(shape)
+        names = keys(df)
+        taken = {}
+        for each f in fields
+            if has(df, f) then
+                taken[f] = f
+            end if
+        end for
+        for each f in fields
+            if has(df, f) then
+                continue
+            end if
+            for each c in names
+                ' a column named exactly as a field is that field's
+                if has(shape, c) or _like(c) != _like(f) then
+                    continue
+                end if
+                for each g in keys(taken)
+                    if taken[g] = c then
+                        error { message: verb + ": the column '" + c + "' matches both '" + g + "' and '" + f + "'", code: 1003, source: "frame" }
+                    end if
+                end for
+                if has(taken, f) then
+                    error { message: verb + ": columns '" + taken[f] + "' and '" + c + "' both match the field '" + f + "'", code: 1003, source: "frame" }
+                end if
+                taken[f] = c
+            end for
+        end for
+        out = {}
+        for each c in names
+            renamed = c
+            for each f in keys(taken)
+                if taken[f] = c then
+                    renamed = f
+                end if
+            end for
+            out[renamed] = df[c]
+        end for
+        return out
     end function
 
     ' Row i's cells written into its fields, each converting as a write to the

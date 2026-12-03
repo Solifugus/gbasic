@@ -1,3 +1,4 @@
+warning: csv.parse: the header on line 1 had spaces around names, which were trimmed at tests/csv/rules.bas:8:5 [2133]
 -- plain
   line 2 @4 #1 {"a":"1","b":"2"}
   line 3 @8 #2 {"a":"3","b":"4"}
@@ -32,7 +33,7 @@
 -- quote inside an unquoted field
   line 2 @4 #1 {"a":"5\" pipe","b":"2"}
 -- not trimmed
-  line 2 @5 #1 {"a":"1"," b":" 2"}
+  line 2 @5 #1 {"a":"1","b":" 2"}
 -- nul is content
   line 2 @2 #1 {"a":"x\u0000y"}
 -- no header
