@@ -187,6 +187,12 @@ the standing ones.
   print r["Retry-After"]      ' 5 -- bracket assignment also still works
   ```
 
+- **`sort`, `reverse` and `unique` change the list you give them**, and answer
+  it too. Every other function gets a copy, so this is the one place a call
+  changes your variable: `for each w in unique(words)` leaves `words` without
+  its repeats (a real program's repeated-words count read "none" on every
+  draft). Assigning copies, so `s = words` then `s = sort(s)` keeps `words`.
+
 - **`rec.field` on a missing field raises; `rec["field"]` returns `unknown`.**
   Guard optional nested reads with the bracket form.
 

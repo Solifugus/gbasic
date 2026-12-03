@@ -6,7 +6,7 @@ you. Read this layer first; it is short by design.
 
 ## Reading order
 
-0. **`RULES.md`** (or `gbasic --rules`) — the card: fifteen traps a model meets
+0. **`RULES.md`** (or `gbasic --rules`) — the card: sixteen traps a model meets
    first, one line and one example each, every example run by a test. Two
    minutes; read it before anything else.
 1. **`UNLEARN.md`** — the surprises. "gBASIC is not QBasic/VB": every behavior that

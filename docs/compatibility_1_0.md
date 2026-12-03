@@ -94,7 +94,7 @@ sweep's own record is a list in this file, item by item.
 
 **A decision for Matthew (§6 question 6):**
 
-- **The array verbs that change their argument.** `sort`, `reverse`,
+- **(Ruled 2026-12-02: kept in place, documented; §6 question 6.) The array verbs that change their argument.** `sort`, `reverse`,
   `unique` (with `append`, `insert`, `remove`, `take_first`, ...) change a
   variable they are given AND answer the result, by design and documented
   (reference, "Arrays"). But the language's own rule is that a function gets
@@ -205,3 +205,13 @@ append (703fcb7f), the progress bar (13f5aee6).
 6. **The array verbs** (§5.1): keep `sort`/`reverse`/`unique` changing a
    variable they are given, or make the verbs used for their answer pure?
    (proposed: pure; a break before 1.0, which is when a break is cheap)
+   **Ruled 2026-12-02: (c), keep them in place**, no warning. Matthew: a copy
+   suits a small value, but lists are big things, and most people expect these
+   verbs to operate on the list, not derive from it. (Passing a list copies
+   nothing -- arrays are copy-on-write -- so cost was not the deciding point;
+   expectation was.) A warning was measured first: the simple rule fired at 92
+   places in gBASIC, Studio and scifi-writer, and a sharper one (the list read
+   again afterwards) at about 40, three outside tests; NONE was a mistake, the
+   one real case (scifi-writer's) already fixed by its author. So the trap is
+   taught where writers meet it instead: rules card rule 16, UNLEARN, and the
+   first sentence of the verbs' reference entry (`--doc sort`).

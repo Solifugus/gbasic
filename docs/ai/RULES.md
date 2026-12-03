@@ -1,6 +1,6 @@
 # The rules card
 
-Fifteen things a model writing gBASIC gets wrong first, one line and one
+Sixteen things a model writing gBASIC gets wrong first, one line and one
 example each. `gbasic --rules` prints this card from the build you are
 using. Every block below is run by `tests/run_rules_card.sh`: a `' wrong ->`
 block must fail with that message, and a `' right ->` block must print
@@ -250,4 +250,22 @@ x:int = 5
 ' right -> pos
 x:number = 5
 print "pos" if x > 0 else "neg"
+```
+
+**16. `sort`, `reverse` and `unique` change the list you give them**, and
+answer it too, unlike every other function, which gets a copy. So
+`for each w in unique(words)` leaves `words` without its repeats. To keep the
+original, sort a copy: assigning a list copies it.
+
+```basic
+' right -> b|a|["b","a"]|["b","a","b"]
+words = ["b", "a", "b"]
+for each w in unique(words)
+    print w
+end for
+print words
+kept = ["b", "a", "b"]
+s = kept
+s = unique(s)
+print kept
 ```

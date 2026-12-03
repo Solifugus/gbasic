@@ -565,7 +565,7 @@ guide, and it opens with the hazard worth knowing before you start: a bare
 ./gbasic --check prog.bas            # parse it and what it loads, run nothing; JSON on stdout
 ./gbasic --doc starts_with           # a builtin's, verb's or library function's entry, from this build
 ./gbasic --explain 1003              # what a diagnostic, error or warning code means
-./gbasic --rules                     # the fifteen traps a model writing gBASIC meets first
+./gbasic --rules                     # the sixteen traps a model writing gBASIC meets first
 ./gbasic --line-buffered program.bas # flush stdout per completed line
 ./gbasic --full-trace program.bas    # list every frame inside a library
 ./gbasic --profile program.bas       # each function's and line's runs and share of the time

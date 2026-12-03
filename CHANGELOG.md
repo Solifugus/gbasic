@@ -16,6 +16,9 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`sort`, `reverse` and `unique` stay in place, and say so first**: rules
+  card rule 16 (`gbasic --rules`), UNLEARN, and the first sentence of their
+  `--doc` entry say they change the list they are given, with the copy idiom.
 - **A traceback's frames name real places** (DOGFOOD 2026-12-01): each frame
   is at its own position, the innermost at the raise and each other where it
   called the next, and a last frame is the program's own (`main`, or

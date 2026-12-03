@@ -8,7 +8,7 @@
 #            the program must fail (exit nonzero) and its first stderr line
 #            hold TEXT. `' right -> OUT`: it must exit 0, write nothing to
 #            stderr, and print exactly OUT (`|` separating lines).
-#   shape    15 numbered rules, each with a right block; a block with no
+#   shape    16 numbered rules, each with a right block; a block with no
 #            expectation fails (a control, planted, must be caught).
 #   binary   `gbasic --rules` prints the card byte for byte as this tree has it.
 # Headless, no network, never skips.
@@ -81,8 +81,8 @@ fi
 echo "--- TIER shape ---"
 rules=$(grep -cE '^\*\*[0-9]+\. ' "$CARD")
 rights=$(grep -c "^' right -> " "$CARD")
-if [ "$rules" = 15 ] && [ "$rights" -ge "$rules" ]; then
-    pass "15 numbered rules, $rights right blocks"
+if [ "$rules" = 16 ] && [ "$rights" -ge "$rules" ]; then
+    pass "16 numbered rules, $rights right blocks"
 else
     fail "shape: $rules rules, $rights right blocks"
 fi

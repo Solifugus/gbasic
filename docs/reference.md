@@ -9741,7 +9741,16 @@ Mutation:
 - `append(array, value)` / `prepend(array, value)`
 - `insert(array, index, value)` / `remove(array, index)`
 - `take_first(array)` / `take_last(array)`
-- `reverse(array)` / `unique(array)` / `sort(array [, options])`
+- `reverse(array)` / `unique(array)` / `sort(array [, options])` — **change
+  the array they are given**, when it is a variable or a field or element of
+  one, and answer it too, where
+  every other function gets a copy: `for each w in unique(words)` leaves
+  `words` without its repeats. To keep the original, work on a copy (`s =
+  words`, then `s = sort(s)`), which costs nothing until it is written, an
+  array being copied on write. Ruled 2026-12-02 (docs/compatibility_1_0.md
+  question 6): in place is what most people expect of these verbs, and of 92
+  places in three projects using the answer while the list was a variable,
+  none read on assuming the list was untouched; rules card rule 16.
 
 When `append`, `prepend`, `insert`, `remove`, `remove_value`, `take_first`,
 `take_last`, `reverse`, `sort`, or `unique` mutates a stored array through an
