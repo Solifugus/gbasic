@@ -4,18 +4,17 @@
 #include "ast.h"
 #include "diagnostics.h"
 
-/* Front-end entry point (PLAN.md Phases 1-2).
+/* THE EMBEDDING API IS EXPERIMENTAL in 1.0 (docs/compatibility_1_0.md §6
+ * question 4, ruled 2026-12-02): it may change in a 1.x release. Nothing
+ * embeds gBASIC yet -- Studio and the other consumers run the `gbasic`
+ * binary, whose command line and `--kernel` protocol ARE promised -- so the
+ * first real embedder shapes it, and it is promised from the release that
+ * settles it. tests/run_frontend.sh holds what it does today.
  *
  * Parse `source` (a NUL-terminated buffer) into an AST. `path` is used only for
  * diagnostic locations and may be NULL. Structured diagnostics are appended to
  * `diags`. Returns 0 on a clean parse, non-zero if any error diagnostics were
- * produced.
- *
- * SCAFFOLDING NOTE (pre-Phase-1): the current implementation delegates to the
- * legacy global parser and does NOT yet populate `diags` — routing the lexer /
- * parser reporters into the sink is the Phase 1 wiring, and making this
- * reentrant is Phase 2. This declaration exists now so the Phase 1 tests can be
- * written failing against the intended shape. */
+ * produced. */
 int gb_parse(const char *source, const char *path,
              AstStmtList *out_program, gb_diagnostics *diags);
 

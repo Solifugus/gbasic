@@ -48,7 +48,9 @@ proofs). A removal is a deprecation first: it works, warns with one code
   a program reads back;
 - timings and memory, beyond the shape claims the suites assert;
 - the order of fields in a printed record where the reference does not fix
-  it.
+  it;
+- the embedding API (libgbasic.a, include/gbasic.h), experimental until a
+  real embedder settles it (question 4).
 
 ## 4. The libraries: which are promised
 
@@ -186,6 +188,8 @@ append (703fcb7f), the progress bar (13f5aee6).
 4. **The embedding API** (libgbasic.a, include/gbasic.h): promised in 1.0,
    or marked experimental until a second embedder exists? (proposed:
    experimental; Studio uses the command line, not the library)
+   **Ruled 2026-12-02: experimental** (b): may change in 1.x, promised from
+   the release a real embedder settles it in. Said in include/gbasic.h.
 5. **The sweep's scope.** Everything in §5 before 1.0, or a list you choose
    from? (proposed: I gather the list, you choose; bugs and wrong
    documentation fixed without asking)
