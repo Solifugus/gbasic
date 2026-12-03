@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **No redirect from https to http** (docs/compatibility_1_0.md §5.2
+  question 7, ruled 2026-12-03): a webclient or http request begun over https
+  follows redirects only to https; one to http is refused, naming
+  `follow: false`. It was followed, sending the rest in clear text.
 - **sqlite waits for another writer** (docs/compatibility_1_0.md §5.2
   question 6, ruled 2026-12-03): `sqlite.connect(path, { wait: seconds })`, 5 s
   by default, before `database is locked`; there was no wait, so a second

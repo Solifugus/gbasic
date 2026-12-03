@@ -244,6 +244,12 @@ a working program would meet; S = suggested):
    22 ms. run_sqlite's wait tier.
 7. webclient follows an `https` to `http` redirect, sending on in clear text.
    S: refuse the downgrade, naming `follow: false`.
+   **Ruled 2026-12-03: as suggested** (Matthew: "yes, go with your suggestion
+   on 7"). Measured before: an https POST redirected to http was followed and
+   the plain server received the request. Built for webclient and http.start
+   (a request begun over https redirects only to https; one begun over http
+   to either); run_webclient's downgrade tier, against a plain server that
+   logs what reaches it.
 8. A server block's request body is refused for a field its schema does not
    have (400 UNKNOWN_FIELD), by the ruling that the document cannot lie, so a
    newer client breaks every older server. S: publish request bodies with

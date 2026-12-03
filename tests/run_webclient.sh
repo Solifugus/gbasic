@@ -66,3 +66,49 @@ else
     cat "$stderr_file"
     exit "$status"
 fi
+
+# TIER downgrade (docs/compatibility_1_0.md §5.2 question 7, ruled 2026-12-03):
+# a request begun over https follows redirects only to https, in webclient and
+# in http. It followed one to http, and the plain server received the request
+# (measured), a 307's body included. tests/downgrade/servers.py serves https
+# with a certificate made here (trusted through GBASIC_TEST_CA_FILE) beside a
+# plain server that LOGS every request it gets: the log must hold only the one
+# request the program sent to http itself (/up, an upgrade, still followed).
+printf 'TIER downgrade\n'
+if ! command -v openssl >/dev/null 2>&1; then
+    printf 'SKIP downgrade: no openssl to make a certificate\n'
+else
+    dg="$(mktemp -d)"
+    dg_pid=""
+    dg_cleanup() {
+        if [[ -n "$dg_pid" ]]; then kill "$dg_pid" 2>/dev/null || true; wait "$dg_pid" 2>/dev/null || true; fi
+        rm -rf "$dg"
+        cleanup
+    }
+    trap dg_cleanup EXIT
+    openssl req -x509 -newkey rsa:2048 -nodes -keyout "$dg/key.pem" -out "$dg/cert.pem" -days 1 \
+        -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 2>/dev/null
+    python3 tests/downgrade/servers.py "$dg/ports" "$dg/cert.pem" "$dg/key.pem" "$dg/plain.log" 2>"$dg/server.err" &
+    dg_pid=$!
+    for _ in {1..100}; do [[ -e "$dg/ports" ]] && break; sleep 0.05; done
+    if [[ ! -e "$dg/ports" ]]; then
+        printf 'FAIL downgrade: the fixture servers did not start: %s\n' "$(head -3 "$dg/server.err")"
+        exit 1
+    fi
+    read -r hs hp < "$dg/ports"
+    HTTPS_PORT="$hs" HTTP_PORT="$hp" GBASIC_TEST_CA_FILE="$dg/cert.pem" \
+        ./gbasic tests/downgrade/downgrade.bas >"$dg/out" 2>"$dg/err" || true
+    sed -e "s/127\.0\.0\.1:$hs/<https>/g" -e "s/127\.0\.0\.1:$hp/<http>/g" "$dg/out" >"$dg/out.norm"
+    if diff -u tests/downgrade/downgrade.out "$dg/out.norm" && [[ ! -s "$dg/err" ]]; then
+        printf 'ok   downgrade: refused in both clients, naming follow: false; https->https and http->https followed\n'
+    else
+        printf 'FAIL downgrade: output differs or stderr: %s\n' "$(head -3 "$dg/err")"
+        exit 1
+    fi
+    if [[ "$(cat "$dg/plain.log")" == "GET /up " ]]; then
+        printf 'ok   downgrade: the plain server received only the request sent to it (no secret in clear text)\n'
+    else
+        printf 'FAIL downgrade: the plain server received:\n%s\n' "$(cat "$dg/plain.log")"
+        exit 1
+    fi
+fi

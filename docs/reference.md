@@ -4099,6 +4099,15 @@ since the cookie establishing one usually arrives on the response being
 redirected away from. libcurl's own default is *not* to follow; gBASIC's is,
 and stays so, because changing it silently would break every existing caller.
 
+**A request begun over `https` follows redirects only to `https`** (*since
+2026-12-03*). A redirect to `http` is refused, a runtime error naming the
+address and `follow: false`, because following it would send the rest of the
+request (a 307's body, the headers the program set) in clear text, which a
+program that wrote `https` did not ask for; before, it was followed. A program
+that means to go there passes `follow: false`, reads `r.headers.location`,
+and asks again. A request begun over `http` follows to either. `http.start`
+holds to the same rule, its refusal in the status's `error`.
+
 libcurl is optional at build time. A build without it remains usable, but
 `load webclient` reports that the module is unavailable. WebClient is for
 outgoing requests only. Incoming requests use the separate WebServer module.

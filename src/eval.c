@@ -784,6 +784,7 @@ struct HttpHandle {
     int done;               /* the transfer finished, successfully or not */
     int failed;             /* TRANSPORT failure; says nothing about `status` */
     int stopped;            /* http.stop was called */
+    int https_only;         /* begun over https: redirects only to https */
     int released;           /* http.release was called: no further verbs */
     int delivered;          /* a `done` event has been appended to http.events */
     /* A `data` event has been reported for the bytes currently buffered, and
@@ -23757,6 +23758,48 @@ static Value webclient_response_value(long status,
     return response;
 }
 
+/* NO REDIRECT FROM https TO http (docs/compatibility_1_0.md §5.2 question 7,
+ * ruled 2026-12-03): a request begun over https follows redirects only to
+ * https, since following one to http sends the rest -- a 307's body, the
+ * headers a program set -- in clear text, which a program that wrote https
+ * did not ask for. It was followed (measured: the plain server received the
+ * request). A program that wants to decide passes `follow: false` and reads
+ * the 3xx and its location. Returns whether the request is held to https. */
+static int webclient_https_only(CURL *curl, const char *url) {
+    if (strncasecmp(url, "https://", 8) != 0) {
+        return 0;
+    }
+    GB_CURL_REDIR_PROTOCOLS(curl, "https", CURLPROTO_HTTPS);
+    return 1;
+}
+
+/* The refusal's words when a held request met a redirect to http; 0 when the
+ * failure was something else. */
+static int webclient_downgrade_message(CURL *curl, CURLcode code, int https_only, const char *who,
+                                       char *out, size_t size) {
+    if (!https_only || code != CURLE_UNSUPPORTED_PROTOCOL) {
+        return 0;
+    }
+    char *to = NULL;
+    curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &to);
+    snprintf(out, size,
+             "%s: an https request was redirected to %s, which is not https; it was not followed, "
+             "since the rest of the request would go in clear text. To see the redirect and decide, "
+             "pass `follow: false`: the answer is the redirect, its address in the `location` header",
+             who, to && *to ? to : "an address that is not https");
+    return 1;
+}
+
+/* A TEST HOOK: GBASIC_TEST_CA_FILE names a CA the suites make per run, so a
+ * loopback https fixture can be reached with its certificate checked as any
+ * other is (webclient and http have no option for a private CA). */
+static void webclient_test_ca(CURL *curl) {
+    const char *ca = getenv("GBASIC_TEST_CA_FILE");
+    if (ca && *ca) {
+        curl_easy_setopt(curl, CURLOPT_CAINFO, ca);
+    }
+}
+
 static Value webclient_perform(WebclientRequest *request) {
     CURL *curl = curl_easy_init();
     if (!curl) {
@@ -23774,6 +23817,8 @@ static Value webclient_perform(WebclientRequest *request) {
     GB_CURL_PROTOCOLS(curl, "http,https", CURLPROTO_HTTP | CURLPROTO_HTTPS);
     GB_CURL_REDIR_PROTOCOLS(curl, "http,https", CURLPROTO_HTTP | CURLPROTO_HTTPS);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, request->follow ? 1L : 0L);
+    webclient_test_ca(curl);
+    int https_only = webclient_https_only(curl, request->url);
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
     long timeout_ms = (long)ceil(request->timeout * 1000.0);
     if (timeout_ms < 1) {
@@ -23835,10 +23880,13 @@ static Value webclient_perform(WebclientRequest *request) {
             webclient_raise("webclient response exceeds the 32 MiB limit");
         } else {
             char message[1024];
-            const char *detail = error_buffer[0]
-                ? error_buffer
-                : curl_easy_strerror(code);
-            snprintf(message, sizeof(message), "webclient request failed: %s", detail);
+            if (!webclient_downgrade_message(curl, code, https_only, "webclient request refused",
+                                             message, sizeof message)) {
+                const char *detail = error_buffer[0]
+                    ? error_buffer
+                    : curl_easy_strerror(code);
+                snprintf(message, sizeof(message), "webclient request failed: %s", detail);
+            }
             webclient_raise(message);
         }
     } else {
@@ -24405,10 +24453,14 @@ static void http_pump(void) {
             h->failed = 1;
             if (!h->error) {
                 const char *detail = h->errbuf[0] ? h->errbuf : curl_easy_strerror(result);
+                char downgrade[1024];
                 if (h->too_large) {
                     detail = "unread response body exceeds 32 MiB; call http.read";
                 } else if (h->stopped) {
                     detail = "stopped by http.stop";
+                } else if (webclient_downgrade_message(easy, result, h->https_only, "http.start",
+                                                       downgrade, sizeof downgrade)) {
+                    detail = downgrade;
                 }
                 h->error = copy_string(detail);
             }
@@ -24562,6 +24614,8 @@ static Value http_do_start(AstExpr *expr) {
     GB_CURL_PROTOCOLS(easy, "http,https", CURLPROTO_HTTP | CURLPROTO_HTTPS);
     GB_CURL_REDIR_PROTOCOLS(easy, "http,https", CURLPROTO_HTTP | CURLPROTO_HTTPS);
     curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, request.follow ? 1L : 0L);
+    webclient_test_ca(easy);
+    h->https_only = webclient_https_only(easy, request.url);
     curl_easy_setopt(easy, CURLOPT_MAXREDIRS, 10L);
     if (request.timeout_ms > 0) {
         curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, request.timeout_ms);
