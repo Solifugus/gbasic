@@ -193,6 +193,15 @@ append (703fcb7f), the progress bar (13f5aee6).
 5. **The sweep's scope.** Everything in §5 before 1.0, or a list you choose
    from? (proposed: I gather the list, you choose; bugs and wrong
    documentation fixed without asking)
+   **Ruled 2026-12-02: as proposed.** Fixed without asking: bugs, wrong
+   documentation, diagnostics that point at the wrong place or say too
+   little. Gathered for Matthew, each with a suggestion: anything that changes
+   what a working program does, renames, or adds. The surveys (names that
+   disagree, provisional decisions, defaults, DOGFOOD's open entries) are done
+   first and brought as ONE list, with the ones worth a change and a short list
+   left alone, each with its reason. Once ruled the list closes: then the
+   compiler fixes, then ahead-of-time compiling; anything found after is fixed
+   if a bug, deprecated after 1.0 otherwise.
 6. **The array verbs** (§5.1): keep `sort`/`reverse`/`unique` changing a
    variable they are given, or make the verbs used for their answer pure?
    (proposed: pure; a break before 1.0, which is when a break is cheap)
