@@ -32193,6 +32193,7 @@ static int pg_config_field_allowed(const char *name) {
         "user",
         "password",
         "sslmode",
+        "ca",
         "connect_timeout",
         "application_name"
     };
@@ -32205,7 +32206,30 @@ static int pg_config_field_allowed(const char *name) {
 }
 
 static const char *pg_config_keyword(const char *name) {
-    return strcmp(name, "database") == 0 ? "dbname" : name;
+    return strcmp(name, "database") == 0 ? "dbname"
+         : strcmp(name, "ca") == 0 ? "sslrootcert" : name;   /* `ca`, as net's */
+}
+
+/* Was the connection made on this machine: through a socket directory, or
+ * to a loopback ADDRESS (the one connected to, so `ip6-localhost` is local
+ * and a name that resolves elsewhere is not)? GBASIC_TEST_PG_REMOTE treats
+ * loopback as another machine, for run_postgres's tier, there being no
+ * second server to test against (and since TCP here wants a password, the
+ * socket too). */
+static int pg_connection_is_local(PGconn *conn) {
+    if (getenv("GBASIC_TEST_PG_REMOTE")) {
+        return 0;
+    }
+    const char *host = PQhost(conn);
+    if (!host || !*host || host[0] == '/' || host[0] == '@') {
+        return 1;
+    }
+    const char *addr = PQhostaddr(conn);
+    if (!addr || !*addr) {
+        addr = host;
+    }
+    return strncmp(addr, "127.", 4) == 0 || strcmp(addr, "::1") == 0 ||
+           strcmp(addr, "::ffff:127.0.0.1") == 0 || strcmp(addr, "localhost") == 0;
 }
 
 static char *pg_integer_text(Value value, const char *field_name) {
@@ -32266,8 +32290,9 @@ static Value pg_eval_connect(AstExpr *expr) {
 
     int before_error = error_generation;
     size_t count = config.as.record.count;
-    const char **keywords = calloc(count + 1, sizeof(char *));
-    const char **values = calloc(count + 1, sizeof(char *));
+    /* room for the connect timeout this adds when nothing chose one */
+    const char **keywords = calloc(count + 2, sizeof(char *));
+    const char **values = calloc(count + 2, sizeof(char *));
     char **owned_values = calloc(count, sizeof(char *));
     if (!keywords || !values || !owned_values) {
         abort();
@@ -32280,7 +32305,7 @@ static Value pg_eval_connect(AstExpr *expr) {
             /* libpq's own word, which every psql user types, and a near miss
              * (DOGFOOD 2026-11-19): the field set is small enough to list */
             static const char *const fields[] = { "host", "port", "database", "user", "password", "sslmode",
-                                                  "connect_timeout", "application_name", NULL };
+                                                  "ca", "connect_timeout", "application_name", NULL };
             const char *near = strcmp(field->name, "dbname") == 0 ? "database"
                                : gb_nearest_word(field->name, fields);
             char message[400];
@@ -32291,7 +32316,7 @@ static Value pg_eval_connect(AstExpr *expr) {
             } else {
                 snprintf(message, sizeof(message),
                          "unknown pg.connect config field: %s -- the fields are host, port, database, user, "
-                         "password, sslmode, connect_timeout and application_name", field->name);
+                         "password, sslmode, ca, connect_timeout and application_name", field->name);
             }
             pg_raise_message(message);
             break;
@@ -32320,8 +32345,25 @@ static Value pg_eval_connect(AstExpr *expr) {
         return value_null();
     }
 
-    PGconn *native = PQconnectdbParams(keywords, values, 0);
+    /* A CONNECT TIMEOUT OF 30 SECONDS unless the program or PGCONNECT_TIMEOUT
+     * chose one: libpq has none, and a host behind a firewall that drops
+     * packets held the connect about two minutes (docs/compatibility_1_0.md
+     * §5.2 question 2, ruled 2026-12-02). And whether the program or
+     * PGSSLMODE chose an sslmode, for the warning below. */
+    int timeout_chosen = getenv("PGCONNECT_TIMEOUT") != NULL;
+    int sslmode_chosen = getenv("PGSSLMODE") != NULL;
     for (size_t i = 0; i < used; i++) {
+        timeout_chosen |= strcmp(keywords[i], "connect_timeout") == 0;
+        sslmode_chosen |= strcmp(keywords[i], "sslmode") == 0;
+    }
+    if (!timeout_chosen) {
+        keywords[used] = "connect_timeout";
+        values[used] = "30";
+        used++;
+    }
+
+    PGconn *native = PQconnectdbParams(keywords, values, 0);
+    for (size_t i = 0; i < used && i < count; i++) {
         free(owned_values[i]);
     }
     free(owned_values);
@@ -32337,6 +32379,21 @@ static Value pg_eval_connect(AstExpr *expr) {
         pg_raise_connection_error(native, "PostgreSQL connection failed");
         PQfinish(native);
         return value_null();
+    }
+
+    /* Warning 2131: a host on another machine reached without its
+     * certificate checked, and nothing chose that. libpq's default sslmode,
+     * `prefer`, encrypts when the server offers it, checks no certificate,
+     * and falls back to clear text when it does not, all without a word,
+     * where net and smtp verify (§5.2 question 2: warn, not refuse, so a
+     * connection that works today keeps working). Choosing any sslmode, here
+     * or in PGSSLMODE, says what was meant. */
+    if (!sslmode_chosen && !pg_connection_is_local(native)) {
+        warn_fmt(2131, "unverified",
+                 "pg.connect: %.80s was reached %s, its certificate not checked (libpq's sslmode "
+                 "\"prefer\") -- write sslmode: \"verify-full\" with ca: the CA's file to check it, "
+                 "or choose another sslmode to say what is meant",
+                 PQhost(native), PQsslInUse(native) ? "encrypted" : "IN CLEAR TEXT");
     }
 
     PgConnectionValue *connection = calloc(1, sizeof(PgConnectionValue));

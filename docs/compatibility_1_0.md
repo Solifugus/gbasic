@@ -208,6 +208,10 @@ a working program would meet; S = suggested):
    libpq's `sslmode=prefer` (no certificate check, falls back to plain text),
    where `net` and `smtp` verify. S: `connect_timeout` 30 by default; warn at
    connect when a non-local host is reached without verification.
+   **Ruled 2026-12-02: (b)** (Matthew: "sure... (b)") -- the timeout, a
+   warning (2131) rather than a refusal, and `ca:` beside `sslmode`. Built
+   the same day; run_postgres measures a dropped-packet connect (134 s
+   before, 30 after) and the warning with its three silent controls.
 3. A UTF-8 byte-order mark is refused by `json_decode`/`decode`/webclient's
    `json` ("not JSON at byte 0") and kept on line 0 by `read_lines`/`for each
    line`; only csv skips it. S: skip it everywhere text is read, said once.

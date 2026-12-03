@@ -16,6 +16,11 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`pg.connect` gives up after 30 s, and says when a remote server went
+  unverified** (docs/compatibility_1_0.md §5.2 question 2, ruled 2026-12-02):
+  a default `connect_timeout` (a dropped-packet host took 134 s, now 30), a
+  `ca:` option, and warning 2131 when another machine is reached with no
+  `sslmode` chosen, where libpq's `prefer` checks no certificate.
 - **`pg`: a `timestamptz` is a UTC datetime, an `interval` a duration**
   (docs/compatibility_1_0.md §5.2 question 1, ruled 2026-12-02). Both came
   back as the server's text, a `timestamptz` in the session's zone

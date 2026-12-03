@@ -3611,6 +3611,24 @@ db.close()
 Connections are opaque `postgres_connection` values. They close explicitly
 with `pg.close` and automatically during interpreter cleanup.
 
+`pg.connect`'s record takes `host`, `port`, `database`, `user`, `password`,
+`sslmode`, `ca` (the file of the certificate authority to check the server
+against, libpq's `sslrootcert`, named as `net`'s is), `connect_timeout` and
+`application_name`; anything left out is libpq's, or its `PG*` environment
+variable's, with two exceptions (*since 2026-12-02*):
+
+- **A connect gives up after 30 seconds** unless `connect_timeout` or
+  `PGCONNECT_TIMEOUT` says otherwise. libpq has no limit, and a host behind
+  a firewall that drops packets held a connect about two minutes.
+- **A server on another machine reached without its certificate checked is
+  warned, 2131,** once at the `pg.connect`, when nothing chose an `sslmode`:
+  libpq's default, `prefer`, encrypts if the server offers it, checks no
+  certificate, and falls back to clear text if it does not, all silently.
+  `sslmode: "verify-full", ca: "/etc/ssl/db-root.crt"` checks it; naming any
+  other `sslmode` (`"require"`, `"disable"`), here or in `PGSSLMODE`, says
+  that is what is meant and is not warned. A socket or loopback address is
+  this machine and is never warned.
+
 The module provides:
 
 - `pg.connect(config_record)`

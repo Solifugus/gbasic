@@ -46,6 +46,41 @@ else
     exit 1
 fi
 
+# CONNECTING (docs/compatibility_1_0.md §5.2 question 2, ruled 2026-12-02).
+# Warning 2131: a connection to another machine with no sslmode chosen says it
+# went unverified, once a site; a chosen sslmode, PGSSLMODE, or a local server
+# is silent. GBASIC_TEST_PG_REMOTE counts this server as remote (there is no
+# second server, and TCP here wants a password, so the socket stands in).
+w="$(GBASIC_TEST_PG_REMOTE=1 GBASIC_PATH=stdlib ./gbasic tests/postgres_connect/unverified.bas 2>&1)"
+n=$(grep -c '\[2131\]' <<<"$w")
+q1="$(GBASIC_PATH=stdlib ./gbasic tests/postgres_connect/unverified.bas 2>&1)"
+q2="$(PGSSLMODE=disable GBASIC_TEST_PG_REMOTE=1 GBASIC_PATH=stdlib ./gbasic tests/postgres_connect/unverified.bas 2>&1)"
+if [ "$n" = 1 ] && grep -q 'unverified.bas:8:9.*\[2131\]' <<<"$w" && grep -q 'IN CLEAR TEXT' <<<"$w" &&
+   [ "$q1" = done ] && [ "$q2" = done ]; then
+    printf 'PASS 2131: once at the unchosen connect, silent when chosen, local, or PGSSLMODE\n'
+else
+    printf 'FAIL 2131: %s warnings\n%s\n--- local:\n%s\n--- PGSSLMODE:\n%s\n' "$n" "$w" "$q1" "$q2"
+    exit 1
+fi
+# The default connect timeout, measured: an address that drops packets gives
+# up at 30 s (it took ~130 s before); a program's own connect_timeout still
+# wins. Skipped where the network refuses at once rather than dropping.
+t0=$(date +%s)
+own="$(GBASIC_PATH=stdlib timeout 60 ./gbasic tests/postgres_connect/blackhole.bas 2 2>&1)"
+t1=$(date +%s)
+if [ $((t1 - t0)) -lt 2 ]; then
+    printf 'SKIP connect timeout (10.255.255.1 refused at once: %s)\n' "$own"
+else
+    def="$(GBASIC_PATH=stdlib timeout 120 ./gbasic tests/postgres_connect/blackhole.bas 2>&1)"
+    t2=$(date +%s)
+    if [ $((t1 - t0)) -le 6 ] && [ $((t2 - t1)) -ge 28 ] && [ $((t2 - t1)) -le 40 ] && grep -q 'timeout expired' <<<"$def"; then
+        printf 'PASS connect timeout (own 2 s: %s s; default: %s s)\n' $((t1 - t0)) $((t2 - t1))
+    else
+        printf 'FAIL connect timeout (own: %s s, default: %s s): %s\n' $((t1 - t0)) $((t2 - t1)) "$def"
+        exit 1
+    fi
+fi
+
 # NATIVE POSTGRES ARRAYS, both directions, with POSTGRES AS THE ORACLE: an
 # array parameter is read back through array_length/unnest/array_dims, so
 # what is asserted is what the SERVER parsed rather than what our reader
