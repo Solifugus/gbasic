@@ -3968,7 +3968,13 @@ with a required string `url` and these optional fields:
 - `method`: string, default `GET`
 - `headers`: record whose keys and values are strings
 - `body`: string
-- `timeout`: positive number of seconds
+- `timeout`: positive number of seconds for the whole request, default 30;
+  connecting is given at most 10 of them
+
+A response body is read up to **32 MiB**; a larger one raises
+`webclient response exceeds the 32 MiB limit` (for more, use `http` with a
+stream, or `net`). Requests say `User-Agent: gBASIC/VERSION webclient`
+(`gBASIC/VERSION http` from `http`) unless `headers` names one.
 
 Records and arrays are not automatically converted to JSON request bodies.
 Call `json_encode(value)` explicitly:
@@ -4864,7 +4870,7 @@ websocket.close(c)
 | `send_binary(c, bytes)` | a binary message |
 | `ping(c [, data])` | at most 125 bytes; the `pong` comes as an event |
 | `close(c [, code, reason])` | begins the closing handshake (default 1000); the peer's close finishes it. Waited, it waits up to 5 seconds for that |
-| `receive(c [, timeout])` | waited only: the next `message` or `closed`. A ping is answered and skipped, a pong skipped |
+| `receive(c [, timeout])` | waited only: the next `message` or `closed`. A ping is answered and skipped, a pong skipped. `timeout` is in seconds, **default 30**, for each read |
 
 Events are `{ kind, connection, ... }`: `open` (`request`, the request the
 route accepted, `nothing` on a client; `protocol`), `message` (`data`,
@@ -5681,7 +5687,8 @@ the wrong verb (405, with `Allow`), a request that does not convert (400), a
 handler's own `web.problem`, a handler that raised or answered something it
 should not (500, its detail a reference only), a file the static root lacks,
 and those the webserver makes before any handler (a request it cannot read,
-400; a `Transfer-Encoding` it does not do, 501; one too large, 413; one too
+400; a `Transfer-Encoding` it does not do, 501; one too large -- over 8 MiB
+of body or 64 KiB of headers, fixed limits -- 413; one too
 slow, 408; an answer too slow, 504). **A browser gets a page instead** -- a
 request whose `Accept` names `text/html` -- with the same status and words:
 

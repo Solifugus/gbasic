@@ -97,3 +97,9 @@ print(has(binary, "json"))
 
 sent = webclient.post(base + "/length", "a" + chr(0) + "b")
 print(sent.body)
+
+' the User-Agent is this binary's version (it said gBASIC/0.1 until the 1.0
+' sweep), and a header the program names wins
+agent = webclient.get(base + "/agent").body
+print(agent = "gBASIC/" + runtime().version + " webclient")
+print(webclient.request({ url: base + "/agent", headers: { "User-Agent": "mine/1" } }).body)

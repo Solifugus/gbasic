@@ -23760,7 +23760,11 @@ static Value webclient_perform(WebclientRequest *request) {
         connect_timeout = 10000L;
     }
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, connect_timeout);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "gBASIC/0.1 webclient");
+    /* the version this binary is, which said 0.1 until the 1.0 sweep */
+    char agent[64];
+    snprintf(agent, sizeof agent, gb_runtime_version()[0] ? "gBASIC/%s webclient" : "gBASIC%s webclient",
+             gb_runtime_version());
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, agent);
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, webclient_write_callback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
@@ -24542,7 +24546,11 @@ static Value http_do_start(AstExpr *expr) {
         connect_timeout = request.timeout_ms;
     }
     curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT_MS, connect_timeout);
-    curl_easy_setopt(easy, CURLOPT_USERAGENT, "gBASIC/0.1 http");
+    /* the version this binary is, which said 0.1 until the 1.0 sweep */
+    char agent[64];
+    snprintf(agent, sizeof agent, gb_runtime_version()[0] ? "gBASIC/%s http" : "gBASIC%s http",
+             gb_runtime_version());
+    curl_easy_setopt(easy, CURLOPT_USERAGENT, agent);
     curl_easy_setopt(easy, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, http_write_callback);
     curl_easy_setopt(easy, CURLOPT_WRITEDATA, h);
