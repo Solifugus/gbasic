@@ -177,6 +177,12 @@ append (703fcb7f), the progress bar (13f5aee6).
    `mcp` moved to tier 2** (Matthew: "I agree fully").
 3. **Deprecation.** One warning code, 2130, for anything due to go in 2.0.
    (proposed: yes)
+   **Ruled 2026-12-02: yes.** All of 1.x stays backward compatible; 2130 warns
+   once a site, naming the replacement, silenced by `on warning ignore`,
+   escalated by `on warning stop`, reported by `--check` (with a `fix` where
+   the replacement is certain); removal only in 2.0, the reference keeping a
+   Deprecated list. Matthew hopes never to need it. The mechanism is built
+   before 1.0, unused, so it is there on the first day it is wanted.
 4. **The embedding API** (libgbasic.a, include/gbasic.h): promised in 1.0,
    or marked experimental until a second embedder exists? (proposed:
    experimental; Studio uses the command line, not the library)
