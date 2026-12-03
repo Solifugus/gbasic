@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`pg`: a `timestamptz` is a UTC datetime, an `interval` a duration**
+  (docs/compatibility_1_0.md §5.2 question 1, ruled 2026-12-02). Both came
+  back as the server's text, a `timestamptz` in the session's zone
+  (`"2026-11-10 03:00:00-05"`), though every instant is UTC since 0.11.0. **A
+  program that parsed that text must now take the value**; to keep the text,
+  cast in the query (`t::text`).
 - **Deprecation, ready and unused: warning 2130** (docs/compatibility_1_0.md
   question 3). A name due to go in 2.0 still works in every 1.x release and
   says so once a site, naming its replacement; `on warning` decides as for any

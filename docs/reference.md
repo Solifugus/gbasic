@@ -3645,7 +3645,14 @@ The module provides:
 Parameters are arrays and are bound separately through libpq. SQL `NULL`
 maps to `nothing`. Query results are arrays of records; duplicate column names
 are errors. `bigint` and `numeric` results remain strings to avoid precision
-loss. JSON results decode to normal arrays, records, and scalar values.
+loss. `date`, `time` and `timestamp` arrive as datetimes; **a `timestamptz`
+arrives as the UTC moment it is**, whatever zone the session writes it in, and
+**an `interval` as a duration**, each part keeping its sign (*since 2026-12-02*;
+until then both were the server's text). A fraction of a second is cut and
+warned (2123). An interval needs the server's `IntervalStyle` to be
+`postgres` (its default) or `iso_8601`, and a `timestamptz` its `DateStyle`
+to be ISO (the default); `infinity` is refused, being no moment a datetime
+holds. JSON results decode to normal arrays, records, and scalar values.
 PostgreSQL errors use `error.source = "postgres"` and include SQLSTATE when
 available.
 

@@ -199,6 +199,11 @@ a working program would meet; S = suggested):
    is UTC since 0.11.0; postgres_design.md kept it text only "until timezone
    semantics are defined". S: a UTC datetime (an interval a duration), the
    fraction warned 2123 as `timestamp`'s is; `bigint`/`numeric` stay text.
+   **Ruled 2026-12-02: as suggested** (Matthew: "go with your suggestion").
+   Built the same day: tests/postgres_instants.bas in run_postgres (six
+   session zones, a pre-1883 offset with seconds, a round trip, arrays, both
+   IntervalStyles the server reads back; the ISO one signs each part, which
+   {duration}'s strict reader refuses, so pg reads it itself).
 2. `pg.connect` has no connect timeout (a dropped packet hangs ~2 min) and
    libpq's `sslmode=prefer` (no certificate check, falls back to plain text),
    where `net` and `smtp` verify. S: `connect_timeout` 30 by default; warn at

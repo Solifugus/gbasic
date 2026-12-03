@@ -32863,6 +32863,151 @@ static int pg_parse_datetime_result(const char *text, int time_only, Value *out)
     return 1;
 }
 
+/* A `timestamptz` as the server writes it in its session's zone, ISO style
+ * (`2026-11-10 03:00:00.25-05`, `+05:30`, `+05:30:15`), as the UTC moment
+ * it is: every instant is UTC (Matthew, 2026-11-10), and until 2026-12-02 this
+ * column came back as that text (docs/compatibility_1_0.md §5.2 question 1). */
+static int pg_parse_timestamptz_result(const char *text, Value *out) {
+    Value local;
+    if (!pg_parse_datetime_result(text, 0, &local)) {
+        return 0;
+    }
+    const char *p = text + 19;
+    if (*p == '.') {
+        p++;
+        while (*p >= '0' && *p <= '9') {
+            p++;
+        }
+    }
+    if (*p != '+' && *p != '-') {
+        return 0;
+    }
+    int sign = *p == '-' ? -1 : 1;
+    int parts[3] = {0, 0, 0};
+    p++;
+    for (int i = 0; i < 3; i++) {
+        if (!(p[0] >= '0' && p[0] <= '9' && p[1] >= '0' && p[1] <= '9')) {
+            return 0;
+        }
+        parts[i] = (p[0] - '0') * 10 + (p[1] - '0');
+        p += 2;
+        if (*p != ':') {
+            break;
+        }
+        p++;
+    }
+    if (*p) {
+        return 0;
+    }
+    int ok = 0;
+    double epoch = datetime_to_epoch(local.as.datetime, &ok);
+    if (!ok) {
+        return 0;
+    }
+    long offset = sign * (parts[0] * 3600L + parts[1] * 60L + parts[2]);
+    *out = value_datetime_from_epoch_utc((time_t)epoch - offset);
+    return out->kind == VALUE_DATETIME;
+}
+
+/* An `interval` as a duration. The server's default IntervalStyle,
+ * `postgres` (`1 year 2 mons -3 days +04:05:06.5`), or `iso_8601`, which
+ * the server writes with a sign on each part (`P1Y2M-3DT4H5M6.5S`, `PT-30S`)
+ * where ISO itself allows one before the P, so {duration}'s strict reader
+ * would refuse it. Each part keeps its sign; a fraction of a second is cut
+ * (2123, warned by the caller). */
+static int pg_parse_interval_result(const char *text, Value *out) {
+    Duration d = {0};
+    if (text[0] == 'P') {
+        const char *p = text + 1;
+        int in_time = 0;
+        while (*p) {
+            if (*p == 'T' && !in_time) {
+                in_time = 1;
+                p++;
+                continue;
+            }
+            char *end = NULL;
+            long n = strtol(p, &end, 10);
+            if (end == p) {
+                return 0;
+            }
+            if (*end == '.') {
+                end++;
+                while (*end >= '0' && *end <= '9') {
+                    end++;
+                }
+            }
+            switch (in_time ? tolower((unsigned char)*end) : *end) {
+            case 'Y': d.years = (int)n; break;
+            case 'M': d.months = (int)n; break;
+            case 'W': d.weeks = (int)n; break;
+            case 'D': d.days = (int)n; break;
+            case 'h': d.hours = (int)n; break;
+            case 'm': d.minutes = (int)n; break;
+            case 's': d.seconds = (int)n; break;
+            default: return 0;
+            }
+            p = end + 1;
+        }
+        *out = value_duration(d);
+        return 1;
+    }
+    const char *p = text;
+    while (*p) {
+        while (*p == ' ') {
+            p++;
+        }
+        if (!*p) {
+            break;
+        }
+        char *end = NULL;
+        long n = strtol(p, &end, 10);
+        if (end == p) {
+            return 0;
+        }
+        if (*end == ':') {           /* [+-]HH:MM:SS[.frac], the last part */
+            int neg = *p == '-';
+            long h = labs(n);
+            long m = strtol(end + 1, &end, 10);
+            if (*end != ':') {
+                return 0;
+            }
+            long sec = strtol(end + 1, &end, 10);
+            if (*end == '.') {
+                end++;
+                while (*end >= '0' && *end <= '9') {
+                    end++;
+                }
+            }
+            d.hours = (int)(neg ? -h : h);
+            d.minutes = (int)(neg ? -m : m);
+            d.seconds = (int)(neg ? -sec : sec);
+            p = end;
+            continue;
+        }
+        while (*end == ' ') {
+            end++;
+        }
+        const char *unit = end;
+        while (*end >= 'a' && *end <= 'z') {
+            end++;
+        }
+        size_t len = (size_t)(end - unit);
+        if (len >= 4 && strncmp(unit, "year", 4) == 0) {
+            d.years = (int)n;
+        } else if (len >= 3 && strncmp(unit, "mon", 3) == 0) {
+            d.months = (int)n;
+        } else if (len >= 3 && strncmp(unit, "day", 3) == 0) {
+            d.days = (int)n;
+        } else {
+            return 0;
+        }
+        p = end;
+    }
+    *out = value_duration(d);
+    return 1;
+}
+
 static int pg_parse_number_result(const char *text, double *out) {
     errno = 0;
     char *end = NULL;
@@ -33009,7 +33154,7 @@ static Value pg_result_value(PGresult *result, int row, int column) {
         return value_null();
     }
     Oid oid = PQftype(result, column);
-    if (oid == 1114 || oid == 1083) {   /* timestamp, time: their fraction is cut */
+    if (oid == 1114 || oid == 1083 || oid == 1184 || oid == 1186) {   /* their fraction is cut */
         datetime_fraction_warn("pg", PQfname(result, column), PQgetvalue(result, row, column));
     }
     return pg_scalar_from_text(oid, PQgetvalue(result, row, column));
@@ -33040,8 +33185,24 @@ static Value pg_scalar_from_text(Oid oid, const char *text) {
         }
         return value_number(number);
     }
-    if (oid == 20 || oid == 1700 || oid == 1184 || oid == 1186) {
+    if (oid == 20 || oid == 1700) {
         return value_string(text);
+    }
+    if (oid == 1184) {
+        Value value;
+        if (!pg_parse_timestamptz_result(text, &value)) {
+            pg_raise_message("invalid PostgreSQL timestamptz result (DateStyle must be ISO)");
+            return value_null();
+        }
+        return value;
+    }
+    if (oid == 1186) {
+        Value value;
+        if (!pg_parse_interval_result(text, &value)) {
+            pg_raise_message("invalid PostgreSQL interval result (IntervalStyle must be postgres or iso_8601)");
+            return value_null();
+        }
+        return value;
     }
     if (oid == 114 || oid == 3802) {
         return pg_decode_json(text);

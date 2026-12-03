@@ -26,6 +26,21 @@ else
     exit "$status"
 fi
 
+# INSTANTS AND INTERVALS (docs/compatibility_1_0.md §5.2 question 1, ruled
+# 2026-12-02): a timestamptz is the UTC moment whatever zone the session
+# writes it in (six zones, a pre-1883 offset with seconds, a round trip, an
+# array, a fraction cut with 2123, infinity refused), an interval a duration
+# in both IntervalStyles the server reads back (each part's own sign). They
+# were text until then. Self-checking: every line must say ok.
+out="$(GBASIC_PATH=stdlib ./gbasic tests/postgres_instants.bas 2>"$stderr_file")" || true
+if [ -n "$out" ] && ! grep -qv '^ok' <<<"$out" && grep -q '\[2123\]' "$stderr_file"; then
+    printf 'PASS tests/postgres_instants.bas (%s checks)\n' "$(grep -c '^ok' <<<"$out")"
+else
+    printf 'FAIL tests/postgres_instants.bas\n%s\n' "$(grep -v '^ok' <<<"$out")"
+    cat "$stderr_file"
+    exit 1
+fi
+
 # NATIVE POSTGRES ARRAYS, both directions, with POSTGRES AS THE ORACLE: an
 # array parameter is read back through array_length/unnest/array_dims, so
 # what is asserted is what the SERVER parsed rather than what our reader
