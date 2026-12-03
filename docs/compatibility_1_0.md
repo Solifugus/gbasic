@@ -54,15 +54,16 @@ proofs). A removal is a deprecation first: it works, warns with one code
 
 67 libraries in stdlib/. Proposed in three tiers:
 
-1. **Platform, promised as the language is:** web, mcp, tools, agent, llm,
-   retrieval, websocket, soap, notation, persist, filetree, intake, frame,
+1. **Platform, promised as the language is:** web, retrieval, websocket, soap, notation, persist, filetree, intake, frame,
    dbframe, chart, stats, matrix, crypto, otp, mail, dates, schedule,
    rules, fake, gpdf, pdf, ocr, gsql_shell.
 2. **Domain, promised per library from its own 1.0:** finance, money's
    cookbook libraries (accounting, acctexport, lending, deposits, credit,
    scoring), the finio family, ari, ari_advisor, ari_discover, grid,
    consolidate, market. Each carries a version line; a library may reach its
-   1.0 after the language's.
+   1.0 after the language's. With them the AI libraries `llm`, `agent`,
+   `tools` and `mcp` (ruled 2026-12-02), so the AI work of 1.1 may change
+   their shape without a break.
 3. **Applications and research, not promised:** the EDGAR suite (edgar,
    fundamentals, insiders, mdna, ownership, screener, forensics,
    gpdf_metrics), the reasoning stack (insight, decision, reasoning,
@@ -172,6 +173,8 @@ append (703fcb7f), the progress bar (13f5aee6).
    `error.code` and `gbasic --explain`.
 2. **The libraries.** The three tiers of §4, and which library sits where.
    (proposed: as listed; your call on each)
+   **Ruled 2026-12-02: the tiers as listed, with `llm`, `agent`, `tools` and
+   `mcp` moved to tier 2** (Matthew: "I agree fully").
 3. **Deprecation.** One warning code, 2130, for anything due to go in 2.0.
    (proposed: yes)
 4. **The embedding API** (libgbasic.a, include/gbasic.h): promised in 1.0,
