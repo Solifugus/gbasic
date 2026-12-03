@@ -51,7 +51,7 @@ fi
 # went unverified, once a site; a chosen sslmode, PGSSLMODE, or a local server
 # is silent. GBASIC_TEST_PG_REMOTE counts this server as remote (there is no
 # second server, and TCP here wants a password, so the socket stands in).
-w="$(GBASIC_TEST_PG_REMOTE=1 GBASIC_PATH=stdlib ./gbasic tests/postgres_connect/unverified.bas 2>&1)"
+w="$(GBASIC_TEST_PG_REMOTE=1 GBASIC_PATH=stdlib ./gbasic tests/postgres_connect/unverified.bas 2>&1)" || true
 n=$(grep -c '\[2131\]' <<<"$w")
 q1="$(GBASIC_PATH=stdlib ./gbasic tests/postgres_connect/unverified.bas 2>&1)"
 q2="$(PGSSLMODE=disable GBASIC_TEST_PG_REMOTE=1 GBASIC_PATH=stdlib ./gbasic tests/postgres_connect/unverified.bas 2>&1)"
@@ -66,12 +66,14 @@ fi
 # up at 30 s (it took ~130 s before); a program's own connect_timeout still
 # wins. Skipped where the network refuses at once rather than dropping.
 t0=$(date +%s)
-own="$(GBASIC_PATH=stdlib timeout 60 ./gbasic tests/postgres_connect/blackhole.bas 2 2>&1)"
+own="$(GBASIC_PATH=stdlib timeout 60 ./gbasic tests/postgres_connect/blackhole.bas 2 2>&1)" || true
 t1=$(date +%s)
 if [ $((t1 - t0)) -lt 2 ]; then
     printf 'SKIP connect timeout (10.255.255.1 refused at once: %s)\n' "$own"
 else
-    def="$(GBASIC_PATH=stdlib timeout 120 ./gbasic tests/postgres_connect/blackhole.bas 2>&1)"
+    # `|| true`: under set -e a connect killed by timeout ended the suite
+    # with no word (found by removing the default)
+    def="$(GBASIC_PATH=stdlib timeout 120 ./gbasic tests/postgres_connect/blackhole.bas 2>&1)" || true
     t2=$(date +%s)
     if [ $((t1 - t0)) -le 6 ] && [ $((t2 - t1)) -ge 28 ] && [ $((t2 - t1)) -le 40 ] && grep -q 'timeout expired' <<<"$def"; then
         printf 'PASS connect timeout (own 2 s: %s s; default: %s s)\n' $((t1 - t0)) $((t2 - t1))
