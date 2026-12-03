@@ -28,6 +28,11 @@
 #      Skips without openssl or libssl.
 #   6. VALGRIND -- the pair, and the server through an echo, fragments, the
 #      violations and a close.
+#   7. STALL -- tests/websocket/ws_stall.bas against ws_stall.py, a raw
+#      server (python3 alone): receive with no timeout waits for a message
+#      31 s late (it gave up at 30 s before 2026-12-02), and a timeout inside
+#      a frame closes the connection, 1006, rather than leave the next receive
+#      reading the frame's middle (docs/compatibility_1_0.md §5.2 question 5).
 #
 # The suite skips when the build has no libcrypto (the handshake's sha1);
 # tiers 3-5 need python3 with the `websockets` package and skip, saying so.
@@ -191,6 +196,26 @@ urllib.request.urlopen('https://localhost:%s/quit' % sys.argv[1], context=ctx, t
             head -5 "$work/ws.out"
         fi
     fi
+fi
+
+# --- Tier 7: stall ------------------------------------------------------------------
+if command -v python3 >/dev/null 2>&1; then
+    stall_dir=$(mktemp -d)
+    timeout $((120 * ${GATE_TIME_SCALE:-1})) python3 -I tests/websocket/ws_stall.py "$stall_dir/port" &
+    stall_pid=$!
+    for _ in $(seq 100); do [ -s "$stall_dir/port" ] && break; sleep 0.1; done
+    stall_out=$(GBASIC_PATH=stdlib timeout $((90 * ${GATE_TIME_SCALE:-1})) ./gbasic tests/websocket/ws_stall.bas "$(cat "$stall_dir/port")" 2>&1) || true
+    wait "$stall_pid" 2>/dev/null || true
+    rm -rf "$stall_dir"
+    if [ "$stall_out" = "late: message late
+stalled: closed 1006 timed out inside a frame
+after: closed" ]; then
+        printf 'PASS stall: no timeout waits past 30 s; a timeout inside a frame closes it (1006)\n'
+    else
+        fail "stall: $stall_out"
+    fi
+else
+    printf 'SKIP stall: no python3\n'
 fi
 
 # --- Tier 6: valgrind -------------------------------------------------------------

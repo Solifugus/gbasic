@@ -4907,7 +4907,7 @@ websocket.close(c)
 | `send_binary(c, bytes)` | a binary message |
 | `ping(c [, data])` | at most 125 bytes; the `pong` comes as an event |
 | `close(c [, code, reason])` | begins the closing handshake (default 1000); the peer's close finishes it. Waited, it waits up to 5 seconds for that |
-| `receive(c [, timeout])` | waited only: the next `message` or `closed`. A ping is answered and skipped, a pong skipped. `timeout` is in seconds, **default 30**, for each read |
+| `receive(c [, timeout])` | waited only: the next `message` or `closed`. A ping is answered and skipped, a pong skipped. **With no `timeout` it waits**, as `net`'s reads do (*since 2026-12-02*; it gave up after 30 s). A timeout before a frame begins raises `timeout` with the stream as it was; one inside a frame closes the connection (`closed`, 1006, "timed out inside a frame") rather than leave the next `receive` reading the frame's middle |
 
 Events are `{ kind, connection, ... }`: `open` (`request`, the request the
 route accepted, `nothing` on a client; `protocol`), `message` (`data`,

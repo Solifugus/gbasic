@@ -638,8 +638,13 @@ done:
 
     ' receive(c [, timeout]) -> the next message, waited: { kind: "message",
     ' data, binary } or { kind: "closed", code, reason, clean }. A ping is
-    ' answered and skipped; a pong is skipped.
-    function receive(c, timeout = 30)
+    ' answered and skipped; a pong is skipped. With no timeout it waits, as
+    ' net's reads do (a quiet WebSocket is ordinary; it gave up after 30 s
+    ' until docs/compatibility_1_0.md §5.2 question 5, ruled 2026-12-02). A
+    ' timeout before a frame begins raises and leaves the stream as it was; one
+    ' INSIDE a frame, its header taken, closes the connection (1006) rather
+    ' than leave the next receive reading the frame's middle as a header.
+    function receive(c, timeout = nothing)
         st = _state(c)
         if is_nothing(st) then
             error { message: "websocket.receive: not a WebSocket connection", source: "websocket",
@@ -663,7 +668,10 @@ done:
             h = _header_size(two)
             rest = ""
             if h.header > 2 then
-                rest = c.read_exactly(h.header - 2, timeout)
+                rest = _read_in_frame(c, h.header - 2, timeout)
+                if is_nothing(rest) then
+                    return _fail(c, _state(c), 1006, "timed out inside a frame")
+                end if
             end if
             f = _parse_header(two + rest)
             if f.length < 0 or f.length > st.max_message then
@@ -671,7 +679,10 @@ done:
             end if
             body = ""
             if f.length > 0 then
-                body = c.read_exactly(f.length, timeout)
+                body = _read_in_frame(c, f.length, timeout)
+                if is_nothing(body) then
+                    return _fail(c, _state(c), 1006, "timed out inside a frame")
+                end if
             end if
             ev = _on_frame(c, st, f, _payload(f, two + rest + body))
             st = _state(c)
@@ -684,8 +695,27 @@ done:
     end function
 
     ' n bytes, or nothing when the peer closed first.
+    ' The rest of a frame whose header is taken: its bytes, or nothing when the
+    ' timeout passed (any other failure raises as before).
+    function _read_in_frame(c, n, timeout)
+        on error goto late
+        if is_nothing(timeout) then
+            return c.read_exactly(n)
+        end if
+        return c.read_exactly(n, timeout)
+late:
+        if has(error.details, "code") and error.details.code = "timeout" then
+            error.clear()
+            return nothing
+        end if
+        error { message: error.message, source: "websocket", reason: "failed" }
+    end function
+
     function _read_or_closed(c, n, timeout)
         on error goto gone
+        if is_nothing(timeout) then
+            return c.read_exactly(n)
+        end if
         return c.read_exactly(n, timeout)
 gone:
         ' inside the handler bare `error` is false; the fields are error.field

@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`websocket.receive` waits by default** (docs/compatibility_1_0.md §5.2
+  question 5, ruled 2026-12-02): it gave up after 30 s of silence, where
+  `net`'s reads wait; and a timeout inside a frame now closes the connection
+  (1006) instead of leaving the stream out of step.
 - **csv reads past a header's accidents, and writes a missing field empty**
   (docs/compatibility_1_0.md §5.2 question 4, ruled 2026-12-02): a delimiter
   ending every line (Excel's `a,b,`) was refused at open, and is now an

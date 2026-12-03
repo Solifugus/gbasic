@@ -232,6 +232,9 @@ a working program would meet; S = suggested):
 5. `websocket.receive` gives up after 30 s by default, where `net`'s waits;
    a timeout part way through a frame leaves the stream out of step. S: wait
    by default; a timeout mid-frame fails the connection.
+   **Ruled 2026-12-02: as suggested** (Matthew: "yes. (a)"). Built the same
+   night; run_websocket's stall tier (a raw peer: a message 31 s late, a
+   frame cut off part way).
 6. `sqlite.connect` sets no busy timeout ("database is locked" at once with
    two writers; G-SQL waits 10 s). S: 5 s.
 7. webclient follows an `https` to `http` redirect, sending on in clear text.
