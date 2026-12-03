@@ -7,6 +7,7 @@
 # warnings, each read by hand), compiled (the same under GBASIC_COMPILE=all),
 # valgrind. Headless, never skips (bar valgrind).
 . "$(dirname "$0")/portable.sh"
+. "$(dirname "$0")/valgrind_tier.sh"
 set -u
 cd "$(dirname "$0")/.."
 make >/dev/null 2>&1 || { echo "FAIL run_bom: build failed"; exit 1; }
@@ -37,9 +38,8 @@ else
 fi
 
 echo "--- TIER valgrind ---"
-if command -v valgrind >/dev/null 2>&1; then
-    if valgrind --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite \
-        ./gbasic tests/bom/bom.bas "$work" >/dev/null 2>"$work/vg"; then
+if vg_available; then
+    if vg_run ./gbasic tests/bom/bom.bas "$work" >/dev/null 2>"$work/vg"; then
         echo "ok   valgrind (no definite leak or invalid access)"
     else
         echo "FAIL valgrind: $(grep -m3 'Invalid\|definitely' "$work/vg")"; status=1

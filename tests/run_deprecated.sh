@@ -26,6 +26,7 @@
 #   valgrind  calls.bas marked, under memcheck.
 # Headless, no network; fix skips without python3, valgrind without valgrind.
 . "$(dirname "$0")/portable.sh"
+. "$(dirname "$0")/valgrind_tier.sh"
 set -u
 cd "$(dirname "$0")/.."
 make >/dev/null 2>&1 || { echo "FAIL run_deprecated: build failed"; exit 1; }
@@ -52,7 +53,7 @@ if [ "$rows" = "$listed" ]; then
 else
     fail "reference rows [$rows] but the binary lists [$listed]"
 fi
-if [ -z "$rows" ] && printf '%s\n' "$doc" | grep -q "^nothing is deprecated"; then
+if [ -z "$rows" ] && grep -q "^nothing is deprecated" <<<"$doc"; then
     pass "--doc deprecated: nothing is deprecated"
 elif [ -n "$rows" ]; then
     pass "--doc deprecated lists $(printf '%s\n' "$rows" | wc -l) names"
@@ -152,22 +153,21 @@ fi
 
 echo "--- TIER doc ---"
 out=$(GBASIC_TEST_DEPRECATE="$MARK" "$G" --doc len)
-if printf '%s\n' "$out" | grep -q "^deprecated: use byte_count instead"; then
+if grep -q "^deprecated: use byte_count instead" <<<"$out"; then
     pass "--doc len names its replacement"
 else
     fail "--doc len: $(printf '%s\n' "$out" | tail -2)"
 fi
 out=$(GBASIC_TEST_DEPRECATE="$MARK" "$G" --doc deprecated)
-if printf '%s\n' "$out" | grep -q "^  len  *byte_count" && printf '%s\n' "$out" | grep -q "^  left  *slice"; then
+if grep -q "^  len  *byte_count" <<<"$out" && grep -q "^  left  *slice" <<<"$out"; then
     pass "--doc deprecated lists the marked names"
 else
     fail "--doc deprecated marked: $out"
 fi
 
 echo "--- TIER valgrind ---"
-if command -v valgrind >/dev/null 2>&1; then
-    GBASIC_TEST_DEPRECATE="$MARK" valgrind --error-exitcode=99 --leak-check=full \
-        --errors-for-leak-kinds=definite "$G" "$D/calls.bas" >/dev/null 2>"$work/vg"
+if vg_available; then
+    GBASIC_TEST_DEPRECATE="$MARK" vg_run "$G" "$D/calls.bas" >/dev/null 2>"$work/vg"
     rc=$?
     [ "$rc" = 0 ] && pass "valgrind: calls.bas marked (no definite leak or invalid access)" \
                   || fail "valgrind: exit $rc: $(grep -m3 'Invalid\|definitely' "$work/vg")"
