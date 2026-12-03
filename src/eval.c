@@ -29269,8 +29269,9 @@ static char *sqlite_datetime_text(DateTime datetime) {
 }
 
 static Value sqlite_eval_connect(AstExpr *expr) {
-    if (expr->as.call.args.count != 1) {
-        sqlite_raise_message("sqlite.connect expects one argument");
+    size_t argc = expr->as.call.args.count;
+    if (argc != 1 && argc != 2) {
+        sqlite_raise_message("sqlite.connect expects a path and, optionally, an options record");
         return value_null();
     }
 
@@ -29283,6 +29284,59 @@ static Value sqlite_eval_connect(AstExpr *expr) {
         value_free(path);
         sqlite_raise_message("sqlite.connect expects a database path string");
         return value_null();
+    }
+
+    /* HOW LONG A WRITE WAITS for another connection's lock before "database
+       is locked": 5 s unless `wait:` says otherwise (docs/compatibility_1_0.md
+       §5.2 question 6, ruled 2026-12-03). It was none, so a second writer
+       failed at once (22 ms, measured against a held BEGIN IMMEDIATE).
+       `wait: 0` is that old behaviour. A number of seconds or a duration, as
+       gsql.connect's `wait` is. */
+    int wait_ms = 5000;
+    if (argc == 2) {
+        Value o = eval_expr(expr->as.call.args.items[1]);
+        if (error_action_pending()) {
+            value_free(o);
+            value_free(path);
+            return value_null();
+        }
+        const char *bad = NULL;
+        char msg[300];
+        if (o.kind != VALUE_RECORD) {
+            snprintf(msg, sizeof msg, "sqlite.connect expects its options as a record, not %s",
+                     value_kind_name(o.kind));
+            bad = msg;
+        }
+        for (size_t i = 0; !bad && i < o.as.record.count; i++) {
+            Value *v = o.as.record.fields[i].value;
+            if (strcmp(o.as.record.fields[i].name, "wait") == 0) {
+                double sec = -1;
+                if (v->kind == VALUE_NUMBER) {
+                    sec = v->as.num.value;
+                } else if (v->kind == VALUE_DURATION) {
+                    long long months = 0, seconds = 0;
+                    duration_totals(v->as.duration, &months, &seconds);
+                    sec = months ? -1 : (double)seconds;
+                }
+                if (!(sec >= 0 && sec <= 3600)) {
+                    bad = "sqlite.connect: `wait` is how long a statement waits for another connection's "
+                          "lock, from 0 to 3600 seconds";
+                } else {
+                    wait_ms = (int)(sec * 1000 + 0.5);
+                }
+            } else {
+                snprintf(msg, sizeof msg, "sqlite.connect has no option `%s`; its one option is `wait`",
+                         o.as.record.fields[i].name);
+                bad = msg;
+            }
+        }
+        if (bad) {
+            sqlite_raise_message(bad);
+            value_free(o);
+            value_free(path);
+            return value_null();
+        }
+        value_free(o);
     }
 
     sqlite3 *native = NULL;
@@ -29304,6 +29358,7 @@ static Value sqlite_eval_connect(AstExpr *expr) {
         sqlite3_close(native);
         abort();
     }
+    sqlite3_busy_timeout(native, wait_ms);
     connection->connection = native;
     connection->ref_count = 1;
     return value_sqlite_connection(connection);

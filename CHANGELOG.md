@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **sqlite waits for another writer** (docs/compatibility_1_0.md §5.2
+  question 6, ruled 2026-12-03): `sqlite.connect(path, { wait: seconds })`, 5 s
+  by default, before `database is locked`; there was no wait, so a second
+  writer failed at once. `wait: 0` is the old behaviour.
 - **`websocket.receive` waits by default** (docs/compatibility_1_0.md §5.2
   question 5, ruled 2026-12-02): it gave up after 30 s of silence, where
   `net`'s reads wait; and a timeout inside a frame now closes the connection

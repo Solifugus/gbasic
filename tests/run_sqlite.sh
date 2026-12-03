@@ -219,3 +219,76 @@ case "$out" in
     *"run them one at a time"*) sqlok "and the refusal names the remedy" ;;
     *) sqlbad "and the refusal names the remedy" "$out" ;;
 esac
+
+# THE WAIT (docs/compatibility_1_0.md §5.2 question 6, ruled 2026-12-03): a
+# statement meeting another connection's write lock waits up to `wait:`
+# seconds, 5 by default, for it. It waited none, so a second writer was told
+# "database is locked" at once (22 ms, measured). The lock is held by python3's
+# own sqlite3, another process, for HOLD seconds from a BEGIN IMMEDIATE; each
+# case is the same write, only the option differs. `wait: 0` is the control: the
+# old behaviour, refused while the same write under the default goes through.
+printf 'TIER wait\n'
+if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'import sqlite3' 2>/dev/null; then
+    printf 'SKIP wait: no python3 sqlite3 to hold the lock\n'
+else
+    rm -f "$work/w.db" "$work/held"
+    python3 -c "import sqlite3; c = sqlite3.connect('$work/w.db'); c.execute('create table t(x)'); c.commit()"
+    held_write() {   # hold-seconds, options -> "<seconds taken> <what the write said>"
+        rm -f "$work/held"
+        python3 - "$work/w.db" "$work/held" "$1" <<'PY' &
+import sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1], isolation_level=None)
+c.execute("begin immediate")
+open(sys.argv[2], "w").close()
+time.sleep(float(sys.argv[3]))
+c.execute("commit")
+PY
+        local holder=$!
+        until [ -e "$work/held" ]; do sleep 0.05; done
+        printf 'load sqlite\ndb = sqlite.connect("%s"%s)\non error goto next\nsqlite.exec(db, "insert into t values (1)")\ne = error\nprint "written" if not e else e.message\n' \
+            "$work/w.db" "$2" > "$work/w.bas"
+        local s e out
+        s=$(date +%s%N)
+        out=$(./gbasic "$work/w.bas" 2>&1)
+        e=$(date +%s%N)
+        wait "$holder"
+        printf '%s %s\n' "$(( (e - s) / 1000000 ))" "$out"
+    }
+    r=$(held_write 1.5 "")
+    case "$r" in
+        *" written") [ "${r%% *}" -ge 1200 ] && sqlok "the default waits out a lock held 1.5 s, and writes (${r%% *} ms)" \
+                     || sqlbad "the default waited" "only ${r%% *} ms, under the 1.5 s the lock was held: $r" ;;
+        *) sqlbad "the default waits out a lock held 1.5 s" "$r" ;;
+    esac
+    r=$(held_write 1.5 ", { wait: 0 }")
+    case "$r" in
+        *"database is locked"*) sqlok "wait: 0, the control: refused, as every connect was before (${r%% *} ms)" ;;
+        *) sqlbad "wait: 0 refused" "$r" ;;
+    esac
+    r=$(held_write 3 ", { wait: {duration}\"1 second\" }")
+    case "$r" in
+        *"database is locked"*) [ "${r%% *}" -ge 900 ] && sqlok "wait: a 1 second duration gives up after it, under a 3 s lock (${r%% *} ms)" \
+                                 || sqlbad "a 1 second wait waited" "only ${r%% *} ms: $r" ;;
+        *) sqlbad "a 1 second wait gives up under a 3 s lock" "$r" ;;
+    esac
+    out="$(sqlfail wait_bad '  d2 = sqlite.connect("x.db", { wait: -1 })')"
+    case "$out" in
+        *'`wait` is how long a statement waits'*"from 0 to 3600 seconds"*) sqlok "a negative wait is refused, naming the range" ;;
+        *) sqlbad "a negative wait is refused" "$out" ;;
+    esac
+    out="$(sqlfail wait_month '  d2 = sqlite.connect("x.db", { wait: {duration}"1 month" })')"
+    case "$out" in
+        *'`wait` is how long'*) sqlok "a wait of a month is refused (a month has no fixed seconds)" ;;
+        *) sqlbad "a wait of a month is refused" "$out" ;;
+    esac
+    out="$(sqlfail wait_name '  d2 = sqlite.connect("x.db", { busy_timeout: 5 })')"
+    case "$out" in
+        *'sqlite.connect has no option `busy_timeout`; its one option is `wait`'*) sqlok "another option is refused by name" ;;
+        *) sqlbad "another option is refused by name" "$out" ;;
+    esac
+    out="$(sqlfail wait_kind '  d2 = sqlite.connect("x.db", 5)')"
+    case "$out" in
+        *"sqlite.connect expects its options as a record, not number"*) sqlok "options that are not a record are refused" ;;
+        *) sqlbad "options that are not a record are refused" "$out" ;;
+    esac
+fi

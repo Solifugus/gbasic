@@ -3098,9 +3098,17 @@ db.close()
 Connections are opaque `sqlite_connection` values. They close explicitly with
 `sqlite.close` and automatically during interpreter cleanup.
 
+**Two writers.** A statement that meets another connection's write lock (another
+program, or another connection in this one) waits for it up to `wait:` seconds,
+**5 by default**, and only then fails with `database is locked`. `wait` is a
+number of seconds or a duration, from 0 to 3600; `wait: 0` fails at once.
+Every other option name is refused. (*Since 2026-12-03*: before, there was no wait,
+so a second writer failed at once.) `gsql.connect`'s `wait:` is the same word
+for its owner.
+
 The module provides:
 
-- `sqlite.connect(path_string)`
+- `sqlite.connect(path_string[, { wait: seconds }])`
 - `connection.close()` (`sqlite.close`)
 - `connection.query(sql[, params])` (`sqlite.query`)
 - `connection.exec(sql[, params])` (`sqlite.exec`)

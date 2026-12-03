@@ -237,6 +237,11 @@ a working program would meet; S = suggested):
    frame cut off part way).
 6. `sqlite.connect` sets no busy timeout ("database is locked" at once with
    two writers; G-SQL waits 10 s). S: 5 s.
+   **Ruled 2026-12-03: as suggested** (Matthew: "yes"). Built as
+   `sqlite.connect(path, { wait: seconds })`, G-SQL's word, a number or a
+   duration from 0 to 3600, 5 by default; `wait: 0` is the old behaviour.
+   Measured before: a write under another process's BEGIN IMMEDIATE failed in
+   22 ms. run_sqlite's wait tier.
 7. webclient follows an `https` to `http` redirect, sending on in clear text.
    S: refuse the downgrade, naming `follow: false`.
 8. A server block's request body is refused for a field its schema does not
