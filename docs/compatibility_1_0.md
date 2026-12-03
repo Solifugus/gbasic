@@ -32,7 +32,7 @@ proofs). A removal is a deprecation first: it works, warns with one code
 | the language | the grammar (src/parser.y, zero conflicts), the reserved words, the statement and expression forms in docs/reference.md | run_examples, run_negative, run_window, run_reserved_forms, the doc-example gate |
 | values | every kind, its operators and comparisons (= and the same-value rule), absence and three-valued logic, exact integers and decimals, money, dates, durations, vectors, columns | run_equality, run_three_valued, run_exact*, run_money, run_same_value, run_vectors, run_columns |
 | builtins | the 270 names in src/builtins.c: arguments, answers and refusals as the reference documents them | run_self_doc (every builtin has an entry), the suites per family |
-| native modules | each module's verbs (sqlite, pg, odbc, gsql, webclient, http, net, term, timer, webserver, xml, ui, csv, zip, crypto, process, mail/smtp, ldap): names, arguments, answers | run_capabilities (the surface both ways), the module suites |
+| native modules | each module's verbs (sqlite, pg, odbc, gsql, webclient, http, net, term, timer, webserver, xml, ui, csv, zip, crypto, process, reflect, mail/smtp, ldap): names, arguments, answers | run_capabilities (the surface both ways), the module suites |
 | the `ui` vocabulary | the window words, property words, events and verbs (src/window_check.c), what each backend must do with them | run_ui_vocabulary, every run_ui_* on every backend |
 | diagnostics | the CODES (docs/ai/ERRORS.md: 35 errors and warnings in the 2xxx range), `error.source` values, the `--json-diagnostics` and `--check` formats, `fix` | run_json_diagnostics, run_check, run_error_model, run_warning_model |
 | formats on disk | serialize v3, G-SQL format 1 (and its wire protocol between processes of one version), notation text, persist's files | run_serialize, run_gsql_store's format tier, run_notation, run_persist |
@@ -166,6 +166,154 @@ sweep's own record is a list in this file, item by item.
 
 **Already built from it:** the checklist (2026-12-01, 33ad3de7), the memo
 append (703fcb7f), the progress bar (13f5aee6).
+
+### 5.2 The surveys (2026-12-02): the one list
+
+Four surveys read the tree for names that disagree, decisions recorded as
+provisional, defaults against robust-by-default, and DOGFOOD.md's open
+entries. Each claim below that a question rests on was measured or read in
+the source before it was written here.
+
+**Fixed without asking (question 5's rule):**
+
+- ~~Warning 2102 for a local function shadowing a library's pointed at the
+  library's definition~~: at the local now, the library's place in the text.
+- ~~Warning 2101 said a function "cannot change its caller"~~ (a `link`
+  field or a global record does): reworded to what is true of an update.
+- ~~Warning 2125 said a write to a `link` field was lost~~ while the caller
+  printed it: not said of a record holding a `link`.
+- ~~The reference did not say a `link` cell crosses an argument copy, and said
+  `key`'s absences group as SQL's one NULL~~ (two groups: nothing, unknown).
+- ~~webclient and http sent `User-Agent: gBASIC/0.1`~~: the binary's version.
+- ~~Undocumented defaults~~: webclient's 30 s (10 to connect) and 32 MiB
+  cap, the webserver's 8 MiB body and 64 KiB header limits, websocket
+  `receive`'s 30 s a read.
+
+**For Matthew, a question at a time, each with a suggestion** (ranked by what
+a working program would meet; S = suggested):
+
+*Values and defaults that change what a program gets*
+
+1. `pg` answers a `timestamptz` (and `interval`) column as TEXT in the
+   server session's zone (`"2026-11-10 03:00:00-05"`), though every instant
+   is UTC since 0.11.0; postgres_design.md kept it text only "until timezone
+   semantics are defined". S: a UTC datetime (an interval a duration), the
+   fraction warned 2123 as `timestamp`'s is; `bigint`/`numeric` stay text.
+2. `pg.connect` has no connect timeout (a dropped packet hangs ~2 min) and
+   libpq's `sslmode=prefer` (no certificate check, falls back to plain text),
+   where `net` and `smtp` verify. S: `connect_timeout` 30 by default; warn at
+   connect when a non-local host is reached without verification.
+3. A UTF-8 byte-order mark is refused by `json_decode`/`decode`/webclient's
+   `json` ("not JSON at byte 0") and kept on line 0 by `read_lines`/`for each
+   line`; only csv skips it. S: skip it everywhere text is read, said once.
+4. csv: a file ending each row with a delimiter (`a,b,c,`, Excel's) fails at
+   open on its unnamed column; a header `Price ` is kept untrimmed without a
+   shape; `frame.conform` matches names exactly where `csv.records(f, shape)`
+   ignores case, spaces and `_`; `csv.write` refuses a later row lacking a
+   field. S: an unnamed column empty in every row dropped (2126), headers
+   trimmed, one matcher for both, a missing field written empty (2127).
+5. `websocket.receive` gives up after 30 s by default, where `net`'s waits;
+   a timeout part way through a frame leaves the stream out of step. S: wait
+   by default; a timeout mid-frame fails the connection.
+6. `sqlite.connect` sets no busy timeout ("database is locked" at once with
+   two writers; G-SQL waits 10 s). S: 5 s.
+7. webclient follows an `https` to `http` redirect, sending on in clear text.
+   S: refuse the downgrade, naming `follow: false`.
+8. A server block's request body is refused for a field its schema does not
+   have (400 UNKNOWN_FIELD), by the ruling that the document cannot lie, so a
+   newer client breaks every older server. S: publish request bodies with
+   `additionalProperties: true` and drop the extra field, logged on the
+   server -- the document still tells the truth.
+9. Timeouts take a number in some places (`sleep`, `timer.every`, webclient,
+   `process.run`, `webserver.listen`) and a number or a duration in others
+   (`net`, `gsql`, `process.wait`); `receive` takes a duration only. S: a
+   number or a duration everywhere a time is given (an addition).
+
+*Names that disagree (each: rename now, old name deprecated by 2130, or keep)*
+
+10. `bytes(f)`, `lines(f)`, `chars(f)` answer COUNTS (`bytes(f)` is
+    `file_size(f)`), beside `read_lines(f)` and `to_bytes(s)` answering
+    content. S: `file_size(f)` for the first, `line_count(f)` and
+    `char_count(f)` added, the three old names deprecated (2130).
+11. Folders are `dir` (`make_dir`, `remove_dir`, `temp_dir`, `{dir}`),
+    `directory` (`directory_name`, `type()` answers `"directory"`) and
+    `folder` (`folders()`, `file_type` answers `"folder"`, `choose_folder`).
+12. `delete(f)` for a file, `remove_dir`/`remove_tree` for folders,
+    `remove(array, i)` for arrays.
+13. `list_files(path)` and `files(d)` both list files, in different shapes.
+14. `process.run` answers `success` where every other result says `ok`; the
+    reason beside it is `why`, `message`, `problem` or `reason`.
+15. gsql's `wait:` is what every other module calls `timeout:`.
+16. `file_mtime`/`set_mtime` beside the `modified` field everywhere else.
+17. `epoch(dt)` beside `from_epoch(n)` (other pairs are `to_`/`from_`).
+18. Smaller: `bytes_equal`/`bytes_xor` beside `byte_*`; `vector_bytes`
+    beside `vector_from_bytes`; `rsa_generate` beside `*_keypair`;
+    `mcp.disconnect` beside every `close`; `timer.cancel` beside `stop`;
+    pg `user` beside smtp `username`, net `ca` beside ldap `ca_file`;
+    `mail.headers_named` beside the `_all` pattern; `ui.render_svg` writes a
+    PNG; the ui getter/setter shapes (`caret`/`caret_to`,
+    `selection`/`select_text`) and event getters (`ui.gutter_click()`,
+    `ui.block_event()`, `ui.link()`).
+19. 0-based and 1-based through one word: `ui.current` answers `{row,
+    column}` from 0, `ui.caret` `{line, column}` from 1, `term.put` from 1.
+    S: write the rule (positions into data from 0, a line and a column a
+    person reads from 1) and hold `ui.current` to it.
+
+*Decisions recorded as provisional*
+
+20. `print x` "still parses for now" beside `print(x)`; every program and
+    most pages use it. S: both forms for good; strike "for now".
+21. The bitwise builtins are 32-bit on a reason exact integers removed
+    (`bnot(0)` is 4294967295). S: 32-bit kept and said so for 1.x (64-bit
+    later as new names), or widen now -- it cannot widen later.
+22. `type:`, `show:` and `edit:` on a ui part are carried and not acted on, so
+    building them later changes what a program that wrote them does. S:
+    refuse them until built.
+23. Webserver duplicate query parameters and headers: last wins, "arrays
+    later". S: last wins for good; an array form would be a new field.
+24. `reflect.variables()` sees the current frame only ("v1"). S: confirm;
+    a wider view is a new verb. (`reflect` added to §3's module list.)
+25. Actor names (`spawn`, `send`, `receive`, `self`, `monitor`,
+    `demonitor`) are still marked "placeholders. Confirm". S: confirm.
+26. `frame.join` is an inner join with a `_right` suffix on a clash, its
+    kinds "an open question". S: confirm; other kinds as an option later.
+27. xml drops white space between elements by default, and its attribute
+    order on encode is unwritten. S: confirm both, document insertion order.
+28. `rules` is in tier 1 with open decisions (its operator matrix, unused
+    `template`); `intake`'s name was "noted rather than closed". S: `rules`
+    to tier 2; `intake` confirmed.
+29. pg after an absorbed error inside a transaction, and `pg.close` rolling
+    back a live one: open in postgres_design.md. S: measure, then confirm
+    what it does, with a warning on a silent rollback.
+
+*DOGFOOD's open design entries*
+
+30. `input()` cannot tell a blank line from the end of input. S: keep it;
+    bless `for each line in stdin`, and add `input_ended()` if wanted.
+31. A watcher's `principal()` is whatever scope is open when the loop
+    drains, so bob's write can be audited as alice. S: a deferred body runs
+    under the principal of the write that queued it.
+32. sqlite has no BLOB either way. S: a 1.x limitation, added later without
+    a break.
+33. The absence-coercion warning, "pending a ruling", was withdrawn
+    2026-10-03 (bulk_data_design.md) and the ledger never struck it. S:
+    decline it formally; 2111 covers the aggregates.
+
+*scifi-writer's asks (§5.1), still to weigh:* 34. `llm`'s request building
+and answer parsing apart from the send, so `http` can carry it (high);
+35. a table's subject as a field (`g.rows`) and `clear(array)`; 36. Unicode
+`upper`/`lower` and `is_upper`/`is_letter`; 37. `--check` resolving call
+names against builtins and loaded libraries; 38. gpdf book layout and YAML
+frontmatter (after 1.0, S).
+
+**Looked at and left alone, with the reason:** names mirroring an outside
+standard (`exec`/`query`, HTTP's `reason`, Python's `stdev`, BASIC's
+`left`/`mid`); `len` and `count` (both too widely used; documented as the
+same); `max_rows` and ldap's `limit` (one raises past the cap, one cuts);
+`has`/`contains`/`exists` (three questions); the four serializers (their
+jobs differ); `quantile` 0-1 beside `percentile` 0-100 (deliberate); safety
+defaults (loopback binds, smtp and net verifying, duplicate JSON keys
+refused, unknown options refused, `zip.extract` not overwriting).
 
 ## 6. Questions (Matthew's)
 
