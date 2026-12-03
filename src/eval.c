@@ -10,6 +10,7 @@
 #include "platform.h"
 #include "actor.h"
 #include "diagnostics.h"
+#include "deprecated.h"
 #include "lexer.h"
 #include "window_check.h"
 #include "gb_number_text.h"
@@ -39470,9 +39471,28 @@ static Value eval_call_rest_profiled(AstExpr *expr) {
 }
 #endif
 
+/* Warning 2130 (include/deprecated.h): a call of a deprecated name, said
+ * once a site at the call. Reached past a program's own function or a
+ * variable of the name, so only the builtin, the module's verb (a handle's
+ * method arrives here as its module's) or the library's function is said. */
+static GB_NOINLINE void call_deprecated(AstExpr *expr) {
+    char key[256];
+    snprintf(key, sizeof key, "%s%s%s", expr->as.call.library ? expr->as.call.library : "",
+             expr->as.call.library ? "." : "", expr->as.call.name);
+    const GbDeprecated *d = gb_deprecated_find(key, strlen(key));
+    if (d) {
+        warn_fmt_at(2130, "deprecated", expr->line, expr->column,
+                    "`%s` is deprecated: it works in every 1.x release and goes in 2.0 "
+                    "-- use `%s` instead", d->name, d->replacement);
+    }
+}
+
 static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
     if (expr->as.call.receiver) {
         return eval_method_call(expr);
+    }
+    if (gb_deprecated_count != 0) {
+        call_deprecated(expr);
     }
     if (expr->as.call.library) {
         Value *receiver_value = NULL;

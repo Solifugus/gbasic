@@ -1,0 +1,6 @@
+warning: `len` is deprecated: it works in every 1.x release and goes in 2.0 -- use `byte_count` instead at tests/deprecated/calls.bas:11:25 [2130]
+warning: `util.twice` is deprecated: it works in every 1.x release and goes in 2.0 -- use `util.double` instead at tests/deprecated/calls.bas:14:11 [2130]
+warning: `len` is deprecated: it works in every 1.x release and goes in 2.0 -- use `byte_count` instead at tests/deprecated/util.bas:13:16 [2130]
+warning: `left` is deprecated: it works in every 1.x release and goes in 2.0 -- use `slice` instead at tests/deprecated/calls.bas:16:11 [2130]
+warning: `len` is deprecated: it works in every 1.x release and goes in 2.0 -- use `byte_count` instead at tests/deprecated/calls.bas:17:11 [2130]
+warning: `process.wait` is deprecated: it works in every 1.x release and goes in 2.0 -- use `process.poll` instead at tests/deprecated/calls.bas:19:12 [2130]

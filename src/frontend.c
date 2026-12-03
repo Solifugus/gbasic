@@ -6,6 +6,7 @@
 #include <string.h>
 #include "window_check.h"
 #include "lexer.h"
+#include "deprecated.h"
 
 /* Reentrant parse core (src/parser.y). Threads the sink and path straight into a
  * stack-allocated per-parse context, touching no file-scope parser state — so
@@ -1480,6 +1481,67 @@ static void srv_walk(SrvCheck *chk, const AstStmtList *list, int top_level,
 }
 
 /* Returns the number of errors reported (0 = clean). */
+/* Warning 2130 under --check (include/deprecated.h): each call of a
+ * deprecated name in the file, read from its tokens -- a name, plain or
+ * qualified, with `(` next -- with the replacement as a fix where it is a
+ * plain rename. A run says the same at the call instead, once a site, where
+ * `on warning` decides. A function the file declares under the name is its
+ * own and not the deprecated one; neither is a declaration's own header. */
+static int dep_declared(const AstStmtList *list, const char *name, size_t len) {
+    for (size_t i = 0; i < list->count; i++) {
+        const AstStmt *st = list->items[i];
+        if (st->kind == AST_STMT_FUNCTION && st->as.function.name &&
+            strlen(st->as.function.name) == len && memcmp(st->as.function.name, name, len) == 0) {
+            return 1;
+        }
+        if (st->kind == AST_STMT_LIBRARY && dep_declared(&st->as.library.body, name, len)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void dep_scan(gb_diagnostics *diags, const char *path, const AstStmtList *program,
+                     const char *source, int first_line) {
+    if (gb_deprecated_count == 0 || !gb_deprecated_scan() || !source) {
+        return;
+    }
+    Lexer lx;
+    lexer_init_at(&lx, source, first_line);
+    TokenType before = TOKEN_NEWLINE;
+    Token name = {0};
+    int have = 0;
+    for (;;) {
+        Token t = lexer_next(&lx);
+        if (t.type == TOKEN_EOF || t.type == TOKEN_ERROR) {
+            break;
+        }
+        if (have && t.type == TOKEN_LPAREN) {
+            const GbDeprecated *d = gb_deprecated_find(name.start, (size_t)name.length);
+            if (d && !(memchr(name.start, '.', (size_t)name.length) == NULL &&
+                       dep_declared(program, name.start, (size_t)name.length))) {
+                char message[512];
+                snprintf(message, sizeof message,
+                         "`%s` is deprecated: it works in every 1.x release and goes in 2.0 "
+                         "-- use `%s` instead",
+                         d->name, d->replacement);
+                gb_span span = { name.line, name.column, name.line, name.column + name.length };
+                gb_diagnostics_add(diags, GB_SEVERITY_WARNING, GB_DIAG_RUNTIME_ERROR, 2130,
+                                   path, span, message);
+                if (d->certain) {
+                    gb_diagnostics_set_fix(diags, span, d->replacement);
+                }
+            }
+        }
+        have = (t.type == TOKEN_IDENT || t.type == TOKEN_QUALIFIED_IDENT) &&
+               before != TOKEN_FUNCTION;
+        if (have) {
+            name = t;
+        }
+        before = t.type;
+    }
+}
+
 static int server_blocks_validate(const AstStmtList *program, const char *path,
                                   gb_diagnostics *diags, const char *source, int first_line) {
     SrvCheck chk = {diags, path, 0, 0};
@@ -1488,6 +1550,7 @@ static int server_blocks_validate(const AstStmtList *program, const char *path,
     srv_walk(&chk, program, 1, &names, &name_count);
     free((void *)names);
     gsq_validate(&chk, program, source, first_line);
+    dep_scan(diags, path, program, source, first_line);
     return chk.errors;
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# docs/ai/RULES.md, the rules card (2026-11-26, the fourth AI aid): fifteen
+# docs/ai/RULES.md, the rules card (2026-11-26, the fourth AI aid): sixteen
 # traps a model writing gBASIC meets first, one line and one example each.
 # The card is executable, so it cannot drift from the binary.
 #

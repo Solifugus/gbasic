@@ -16,6 +16,13 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Deprecation, ready and unused: warning 2130** (docs/compatibility_1_0.md
+  question 3). A name due to go in 2.0 still works in every 1.x release and
+  says so once a site, naming its replacement; `on warning` decides as for any
+  warning, `gbasic --check` reports each call with a `fix` where the
+  replacement is a plain rename, and `gbasic --doc deprecated` lists them.
+  Nothing is deprecated: the list is empty, and docs/reference.md's
+  Deprecated section is held to it.
 - **`sort`, `reverse` and `unique` stay in place, and say so first**: rules
   card rule 16 (`gbasic --rules`), UNLEARN, and the first sentence of their
   `--doc` entry say they change the list they are given, with the copy idiom.

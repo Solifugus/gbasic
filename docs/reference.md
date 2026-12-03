@@ -185,6 +185,33 @@ Operators and punctuation:
 ( ) [ ] { } , . :
 ```
 
+### Deprecated
+
+**Nothing is deprecated.** Every 1.x release keeps every 1.0 program working
+(docs/compatibility_1_0.md), so a name is never removed in 1.x. A name due to
+go in 2.0 is *deprecated* first: it still works in every 1.x release, and each
+place a program calls it says so once, with warning **2130**, naming what to
+write instead:
+
+```text
+warning: `old` is deprecated: it works in every 1.x release and goes in 2.0 -- use `new` instead at prog.bas:12:9 [2130]
+```
+
+It is a warning like any other: `on warning ignore` silences it and
+`on warning stop` ends the run at the call. `gbasic --check` reports every
+such call in the file and each library it loads, with a `fix` where the
+replacement is a plain rename taking the same arguments. The scan reads names
+as they are written, so a handle's method (`h.wait()` for `process.wait`) is
+said only when it runs. A function your program declares under the name is
+its own, and nothing is said of it. `gbasic --doc deprecated` lists the
+deprecated names this build has, and `gbasic --doc NAME` says it of one.
+
+The names, with what replaces each (tests/run_deprecated.sh holds this table
+to the binary's list):
+
+| deprecated | use instead | since |
+|---|---|---|
+
 ## Statements
 
 Assignment:

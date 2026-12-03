@@ -10,6 +10,7 @@
 #include "builtins.h"
 #include "eval.h"
 #include "lexer.h"
+#include "deprecated.h"
 #include "platform.h"
 
 #include <ctype.h>
@@ -270,9 +271,29 @@ int gb_doc_main(const char *name, FILE *out) {
             }
         }
     }
+    const GbDeprecated *dep = shown ? gb_deprecated_find(name, strlen(name)) : NULL;
+    if (dep) {
+        fprintf(out, "\ndeprecated: use %s instead. It works in every 1.x release and goes in 2.0 (warning 2130)\n",
+                dep->replacement);
+    }
     if (shown && !dot && doc_in_registry(name) && !gbasic_has_builtin(name)) {
         fprintf(out, "\nnot in this build: has_builtin(\"%s\") is false here (gbasic --modules says what each part needs)\n",
                 name);
+    }
+    if (!shown && strcmp(name, "deprecated") == 0) {
+        const GbDeprecated *d = gb_deprecated_at(0);
+        if (!d) {
+            fprintf(out, "nothing is deprecated: every name in this build is kept for 2.0 "
+                         "(docs/reference.md: Deprecated)\n");
+            return 0;
+        }
+        fprintf(out, "deprecated: works in every 1.x release, goes in 2.0, warns 2130 "
+                     "(docs/reference.md: Deprecated)\n");
+        for (int i = 0; (d = gb_deprecated_at(i)) != NULL; i++) {
+            fprintf(out, "  %-24s %s%s\n", d->name, d->replacement,
+                    d->certain ? "" : "  (advice: not a plain rename)");
+        }
+        return 0;
     }
     if (!shown && strcmp(name, "reserved") == 0 && gb_doc_reserved_count > 0) {
         fprintf(out, "reserved words  (docs/reference.md: Reserved words)\n");

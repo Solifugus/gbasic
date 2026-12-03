@@ -10,6 +10,7 @@
 #include "kernel.h"
 #include "docindex.h"
 #include "lexer.h"
+#include "deprecated.h"
 #include "lineedit.h"
 #include "platform.h"
 
@@ -1225,6 +1226,7 @@ int main(int argc, char **argv) {
         /* --check runs nothing, so there are no program arguments to take */
         check_only = 1;
         json_diagnostics = 1;
+        gb_deprecated_set_scan(1);
         path = argv[2];
     } else if (argc >= 3 && strcmp(argv[1], "--gsql") == 0) {
         /* A SQL prompt on a database (stdlib/gsql_shell.bas), run as a small

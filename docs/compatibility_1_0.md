@@ -1,7 +1,8 @@
 # What 1.0 promises
 
 Status: **Partial: all six questions ruled 2026-12-02 (§6); what they ask
-for is partly built -- warning 2130 and the sweep's surveys (§5) are not yet.** The third step
+for is partly built -- warning 2130 is built, unused (tests/run_deprecated.sh);
+the sweep's surveys (§5) are not yet.** The third step
 of the plan agreed 2026-12-01 (codegen report, the widgets, then this, then
 the compiler fixes and ahead-of-time compiling, then 1.0). The two halves
 proposed on 2026-11-26 (memory: backward compatibility after 1.0): an
@@ -21,8 +22,8 @@ New syntax only in forms that are syntax errors in 1.0, so no 1.0 program
 changes meaning; new words contextual, never reserved
 (tests/run_reserved_forms.sh holds the forms kept free for contracts and
 proofs). A removal is a deprecation first: it works, warns with one code
-(proposed: 2130, "deprecated: works in 1.x, gone in 2.0", escalated by
-`on warning stop`), and goes only in 2.0.
+(2130, "deprecated: works in 1.x, gone in 2.0", escalated by
+`on warning stop`; built 2026-12-02, nothing yet marked), and goes only in 2.0.
 
 ## 3. The inventory: what is promised, and what holds it
 
@@ -186,6 +187,9 @@ append (703fcb7f), the progress bar (13f5aee6).
    the replacement is certain); removal only in 2.0, the reference keeping a
    Deprecated list. Matthew hopes never to need it. The mechanism is built
    before 1.0, unused, so it is there on the first day it is wanted.
+   **Built 2026-12-02:** src/deprecated.c's list (empty), the warning at the
+   call, --check's scan with fixes, `--doc deprecated`, docs/reference.md's
+   Deprecated section, tests/run_deprecated.sh.
 4. **The embedding API** (libgbasic.a, include/gbasic.h): promised in 1.0,
    or marked experimental until a second embedder exists? (proposed:
    experimental; Studio uses the command line, not the library)
