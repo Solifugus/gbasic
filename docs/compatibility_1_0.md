@@ -1,6 +1,7 @@
 # What 1.0 promises
 
-Status: **Proposal, 2026-12-02; for Matthew's rulings in §6.** The third step
+Status: **Partial: all six questions ruled 2026-12-02 (§6); what they ask
+for is partly built -- warning 2130 and the sweep's surveys (§5) are not yet.** The third step
 of the plan agreed 2026-12-01 (codegen report, the widgets, then this, then
 the compiler fixes and ahead-of-time compiling, then 1.0). The two halves
 proposed on 2026-11-26 (memory: backward compatibility after 1.0): an
