@@ -56,4 +56,6 @@ program main(args)
     r = try pg.query(db, "select interval '1 day' as a")
     check("sql_standard refused, by name", contains(error.message, "IntervalStyle"), true)
     pg.close(db)
+    ' the last line, so a run ended part way by a raise cannot pass
+    print "done"
 end program

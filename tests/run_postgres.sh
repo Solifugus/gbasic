@@ -32,8 +32,13 @@ fi
 # array, a fraction cut with 2123, infinity refused), an interval a duration
 # in both IntervalStyles the server reads back (each part's own sign). They
 # were text until then. Self-checking: every line must say ok.
-out="$(GBASIC_PATH=stdlib ./gbasic tests/postgres_instants.bas 2>"$stderr_file")" || true
-if [ -n "$out" ] && ! grep -qv '^ok' <<<"$out" && grep -q '\[2123\]' "$stderr_file"; then
+# A raise ends the run part way with every printed line ok, so the last line
+# must be `done` and the exit 0 (a fixture without them passed a broken ISO
+# reader).
+inst_rc=0
+out="$(GBASIC_PATH=stdlib ./gbasic tests/postgres_instants.bas 2>"$stderr_file")" || inst_rc=$?
+if [ "$inst_rc" = 0 ] && [ "$(tail -1 <<<"$out")" = done ] &&
+   ! grep -v '^done$' <<<"$out" | grep -qv '^ok' && grep -q '\[2123\]' "$stderr_file"; then
     printf 'PASS tests/postgres_instants.bas (%s checks)\n' "$(grep -c '^ok' <<<"$out")"
 else
     printf 'FAIL tests/postgres_instants.bas\n%s\n' "$(grep -v '^ok' <<<"$out")"
