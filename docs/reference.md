@@ -1628,7 +1628,7 @@ identifiers everywhere except this position.
 | Policy | Meaning |
 | --- | --- |
 | `copy` (default) | Instance gets an independent value; writes never affect the prototype or siblings. Implemented as copy-on-write — storage is shared until first written. |
-| `link` | Instance shares one storage cell with the prototype; a write through the prototype, instance, or any sibling is visible to all. |
+| `link` | Instance shares one storage cell with the prototype; a write through the prototype, instance, or any sibling is visible to all. **The cell is shared through a function's argument copy too**: a function that writes a `link` field of a record it was given changes the caller's. It is not carried across `spawn` or `serialize`, which copy everything. |
 | `reset <expr>` | `<expr>` is re-evaluated at each `new` in the global/program scope (top-level and loaded functions, builtins, globals — not defining-scope locals or `with` arguments). The prototype keeps its literal value. |
 | `exclude` | Property remains on the prototype but is omitted from instances. Confirm with `has(instance, "name")`. |
 
@@ -9277,9 +9277,12 @@ grouped correctly *by accident*, every absent value rendering identically.
 **The result is opaque and unambiguous, not readable.** Each component is
 length- and kind-tagged, so no two distinct inputs can produce one key and the
 encoding is not a format to depend on — keep the readable values separately if
-you need them. Absences **group together** (as SQL's `GROUP BY` does with
-`NULL`) while never equalling a string. Picking a rarer separator is not an
-alternative: it is the same defect with a longer fuse.
+you need them. Absences **group together** while never equalling a string,
+but as **two groups, not SQL's one**: every `nothing` is one group and every
+`unknown` another (`key(nothing) = key(unknown)` is false). The aggregates merge the two when they skip absences, so a
+grouping by `key` followed by a `sum` can put them in separate rows and then
+count them alike. Picking a rarer separator is not an alternative: it is the
+same defect with a longer fuse.
 
 **`keys(record)`** - Returns array of key strings:
 ```basic

@@ -399,7 +399,15 @@ print scratch({ n: 1 })')" = 0 ] || fail "2125 control: a local copy of the para
     r.n = r.n + 1
 end function
 bump(7)')" = 0 ] || fail "2125 control: a value that is not a record (no copy to lose) was reported"
-printf 'PASS warn_param_copy (2125 reports a lost write to a record parameter five ways, read back included, and not six legitimate shapes)\n'
+# a `link` field is one cell shared through the copy, so the write IS seen
+# (DOGFOOD finding 40: 2125 said it was lost while the caller printed it)
+[ "$(w25 'function touch(x)
+    x.shared = "TOUCHED"
+end function
+p = { shared (link): "orig" }
+touch(p)
+print p.shared')" = 0 ] || fail "2125 control: a write to a link field, which the caller sees, was reported"
+printf 'PASS warn_param_copy (2125 reports a lost write to a record parameter five ways, read back included, and not seven legitimate shapes)\n'
 # a HANDLE is not a copy: setting a G-SQL connection's attribute in a function
 # changes the caller's connection, so it must stay silent (skipped without G-SQL)
 if ./gbasic --modules 2>/dev/null | grep -q '^gsql	built'; then

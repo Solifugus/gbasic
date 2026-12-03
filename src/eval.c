@@ -54048,9 +54048,20 @@ static void param_copy_check(AstStmt *stmt) {
         if (!sym || (sym->value.kind != VALUE_RECORD && sym->value.kind != VALUE_ARRAY)) {
             continue;
         }
+        /* a `link` field is one cell shared through every copy, so a write to
+         * it IS seen by the caller (DOGFOOD finding 40); the scan does not
+         * keep which field was written, so a record holding any link is not
+         * judged -- quieter, never wrong */
+        int linked = 0;
+        for (size_t f = 0; sym->value.kind == VALUE_RECORD && f < sym->value.as.record.count; f++) {
+            linked |= sym->value.as.record.fields[f].policy == AST_FIELD_POLICY_LINK;
+        }
+        if (linked) {
+            continue;
+        }
         warn_fmt_at(2125, "discarded write", line, stmt->as.function.param_dead[2 * i + 1],
-                    "this changes `%s`, a COPY of what the caller passed (a gBASIC function cannot change its "
-                    "caller), and `%s` never hands `%s` back afterwards -- the change is lost when it returns. "
+                    "this changes `%s`, a COPY of what the caller passed (a function gets its own copy of a "
+                    "record or array), and `%s` never hands `%s` back afterwards -- the change is lost when it returns. "
                     "Return it (`return %s`) and assign it at the call (`x = %s(x)`).",
                     params->items[i], stmt->as.function.name, params->items[i], params->items[i],
                     stmt->as.function.name);
@@ -54443,15 +54454,19 @@ static GB_NOINLINE EvalResult eval_stmt_case_expr(AstStmt *stmt, int previous_li
          *     bare calls in the tree, mutating in place by design) and every
          *     native are exempt;
          *   - `return nothing` is the established void convention, so a
-         *     function that returns it is exempt BY VALUE. */
+         *     function that returns it is exempt BY VALUE.
+         * The text says what is true of an update, and no more: it used to
+         * say a function "cannot change its caller", which a `link` field or
+         * a global record contradicts (DOGFOOD finding 39). */
         if (value.kind != VALUE_NULL &&
             stmt->as.expr_stmt->kind == AST_EXPR_CALL &&
             function_resolve(library_identity_of(stmt->as.expr_stmt->as.call.library),
                              stmt->as.expr_stmt->as.call.name)) {
             warn_fmt(2101, "unused-result",
-                     "the result of '%s' is discarded; a gBASIC function cannot "
-                     "change its caller, so an update returns the new value and "
-                     "dropping it does nothing (assign it, or return nothing)",
+                     "the result of '%s' is discarded; a function that updates "
+                     "a value it was given changes its own copy and returns it, "
+                     "so dropping the result loses the update (assign it, or end "
+                     "a function called for its effects with `return nothing`)",
                      stmt->as.expr_stmt->as.call.name);
             if (error_action_pending()) {
                 value_free(value);

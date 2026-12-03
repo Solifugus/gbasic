@@ -11476,6 +11476,11 @@ the interpreter's own voice.
 
 ### 39. Warning 2101 states a reason that is not true of the run it fires on
 
+**RESOLVED 2026-12-02** (the pre-1.0 sweep): 2101 now says *a function that
+updates a value it was given changes its own copy and returns it, so dropping
+the result loses the update*, which is true of the runs it fires on; 2125's
+"(a gBASIC function cannot change its caller)" went the same way.
+
 The text is *the result of 'f' is discarded; a gBASIC function cannot
 change its caller, so an update returns the new value and dropping it does
 nothing (assign it, or return nothing)*.
@@ -11520,6 +11525,12 @@ effect is its return value does nothing* would be true, would still carry
 the advice, and would stop contradicting finding 40.
 
 ### 40. `link` crosses an argument copy, and nothing says so
+
+**RESOLVED 2026-12-02**: docs/reference.md's `link` row says the cell is
+shared through a function's argument copy and not across `spawn` or
+`serialize`. And 2125, which said such a write "is lost when it returns"
+while the caller printed it, is no longer said of a record holding a `link`
+(run_warning_model's warn_param_copy control).
 
 An argument is a copy; a `link` field is one shared cell. Nothing in the
 reference or in any diagnostic says what happens when the two meet. The
@@ -11801,6 +11812,9 @@ gap, but sharper -- these two do not merely omit the feature, they teach a
 workaround for the trap it removes. A reader following the project's own
 first-read advice writes the registry-smuggling pattern and never learns there
 is an alternative.
+
+**RESOLVED 2026-12-02**: the `key` paragraph says two groups, not SQL's one,
+and that the aggregates merge them.
 
 **`key`'s absence rule is described as SQL's, and SQL has one NULL.** The page
 says absences *"group together (as SQL's `GROUP BY` does with `NULL`)"*.
