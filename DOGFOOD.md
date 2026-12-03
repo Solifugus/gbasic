@@ -6169,6 +6169,11 @@ behaviour — rather than being rebaselined onto the defect.
 - **Workaround:** none needed once located — Studio's wrapper is renamed to
   `dispatch_tool` and the warning is gone. The diagnostic was right; only its
   position was unhelpful.
+- **RESOLVED 2026-12-02** (the pre-1.0 sweep): the warning is at the LOCAL
+  definition, in the program's file, and names the library's place in its
+  text: `... from library 'llm' (../gbasic/stdlib/llm.bas:408); ... at
+  app/studio.bas:428:1 [2102]`. Held by run_warning_model's
+  local_shadows_library tier.
 
 ## 2026-09-22 — CC — while: drafting Volume 1 Chapter 2 ("Remembering Things") against 0.2.2
 - **Type:** language-surprise

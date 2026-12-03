@@ -170,6 +170,10 @@ grep -qx 'library:2' <<<"$out" \
     || { printf 'FAIL local_shadows_library (QUALIFIED must reach the library)\n'; exit 1; }
 grep -q "shadows 'start_server' from library 'shadowlib'" <<<"$out" \
     || { printf 'FAIL local_shadows_library (no shadow warning)\n'; exit 1; }
+# AT THE LOCAL, the one to rename (DOGFOOD 2026-09-22): it pointed into the
+# library, at code the reader did not write. The library's place is named.
+grep -q "(tests/warning_model/shadowlib.bas:7);.* at tests/warning_model/local_shadows_library.bas:20:1 \[2102\]" <<<"$out" \
+    || { printf 'FAIL local_shadows_library (the warning must be at the local, line 20, naming shadowlib.bas:7)\n'; exit 1; }
 printf 'PASS local_shadows_library (qualified call escapes the collision, and it warns)\n'
 
 # --- a top-level `load` RUNS, and the warning about it is gone --------------

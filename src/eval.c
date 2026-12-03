@@ -10571,12 +10571,20 @@ static void function_register_def(AstStmt *stmt, int imported, const char *libra
          * Warn as well, because the unqualified call silently gets the local:
          * the library-versus-builtin case has warned for a long time, and this
          * is the same shape one level over. */
+        /* AT THE LOCAL, which is the one to rename or keep; the library's
+         * place is in the message (DOGFOOD 2026-09-22: it pointed into the
+         * library, at code the reader did not write). */
         if (library) {
-            warn_fmt_at(2102, "override", stmt->line, stmt->column,
-                    "local function '%s' shadows '%s' from library '%s'; "
+            char *held_path = current_import_path;
+            const AstStmt *local = function->stmt;
+            current_import_path = local->as.function.source_path ? local->as.function.source_path : "";
+            warn_fmt_at(2102, "override", local->line, local->column,
+                    "local function '%s' shadows '%s' from library '%s' (%s:%d); "
                     "unqualified calls use the local, and '%s.%s' reaches the library one",
                     stmt->as.function.name, stmt->as.function.name, library,
+                    held_path && held_path[0] ? held_path : "?", stmt->line,
                     library, stmt->as.function.name);
+            current_import_path = held_path;
         }
         function = NULL;   /* fall through and add a separate entry */
     }
