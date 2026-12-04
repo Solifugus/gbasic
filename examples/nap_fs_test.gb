@@ -1,5 +1,5 @@
 ' NAP-10 filesystem metadata + atomic replacement.
-' file_size (stat-based byte count), file_mtime (second-resolution datetime),
+' file_size (stat-based byte count), file_modified (second-resolution datetime),
 ' atomic_replace (strict rename(2), same-filesystem). Deterministic: creates
 ' and removes its own fixtures, asserts structural facts only. Exact-timestamp,
 ' mtime-change, cross-device and failure-safety coverage lives in
@@ -39,9 +39,9 @@ print file_size(binary)                    ' 5 (embedded NULs count)
 write(large, repeat("0123456789", 1000))
 print file_size(large)                     ' 10000 (large file, no truncation)
 
-' --- file_mtime: a second-resolution datetime, never in the future ---
-print type(file_mtime(known))              ' datetime
-print file_mtime(known) <= now()           ' true
+' --- file_modified: a second-resolution datetime, never in the future ---
+print type(file_modified(known))              ' datetime
+print file_modified(known) <= now()           ' true
 
 ' --- atomic_replace: overwrite an existing destination ---
 write(dest, "OLD")

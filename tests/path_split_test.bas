@@ -9,7 +9,7 @@
 ' had been there for months: `file_name` is basename, `directory_name` is
 ' dirname, and `extension` reports the suffix. Only `stem` did not exist. That
 ' is the SECOND entry in that list to turn out already-shipped under another
-' name, `modified`/`file_mtime` being the first, and both were found by running
+' name, `modified`/`file_modified` being the first, and both were found by running
 ' the tree rather than by reading it.
 '
 ' SELF-CHECKING rather than golden, and here it is forced: every defect `stem`

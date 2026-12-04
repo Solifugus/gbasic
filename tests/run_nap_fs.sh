@@ -24,7 +24,7 @@ f="$work/stamped.txt"
 touch -d "2020-01-01 00:00:00 UTC" "$f"
 cat >"$work/mtime_exact.bas" <<EOF
 target{file}= "$f"
-print file_mtime(target)
+print file_modified(target)
 EOF
 got="$(TZ=UTC ./gbasic "$work/mtime_exact.bas")"
 if [[ "$got" == "2020-01-01 00:00:00" ]]; then

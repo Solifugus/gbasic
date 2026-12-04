@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # METADATA: what a file says about itself, and changing it.
 #
-# `permissions`, `chmod`, `set_mtime`, `is_symlink`, `symlink` -- the last item
+# `permissions`, `chmod`, `set_modified`, `is_symlink`, `symlink` -- the last item
 # of the ETL design's five-item gap list (`chmod` was the one still outstanding)
 # plus the three things MEASURING AROUND IT turned up, which were defects rather
 # than absences:

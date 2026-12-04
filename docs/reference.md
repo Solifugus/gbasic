@@ -8668,8 +8668,8 @@ or `/etc/localtime`). An unknown name is refused.
 
 **Every instant is UTC** *(since 0.11.0)*. A gBASIC datetime carries no
 zone, so the language fixes one: a datetime that stands for a moment is in
-UTC. `now()`, `from_epoch(n)`, `file_mtime(f)` and a directory entry's
-`modified` all answer UTC; `epoch(dt)`, `number(dt)` and `set_mtime(f, dt)`
+UTC. `now()`, `from_epoch(n)`, `file_modified(f)` and a directory entry's
+`modified` all answer UTC; `epoch(dt)`, `number(dt)` and `set_modified(f, dt)`
 read their datetime as UTC; a text with an offset (`"…T07:52:00-05:00"`) is
 converted to UTC on the way in; and the `pg` module sends a datetime
 parameter with `+00`, so a `timestamptz` column stores the same moment.
@@ -10788,7 +10788,7 @@ interior NUL refused the same way. So
 `read(join_path(directory_name(program_file()), "spec.txt"))` needs no
 conversion, though `join_path` answers text. Before 0.11.0 the whole-file
 verbs (`read`, `write`, `exists`, `delete`, `read_lines`, `bytes`, `lines`,
-`chars` (now `file_size`, `line_count`, `char_count`), `overwrite`, `read_at`, `file_size`, `file_mtime`, `lock`, `unlock`,
+`chars` (now `file_size`, `line_count`, `char_count`), `overwrite`, `read_at`, `file_size`, `file_modified`, `lock`, `unlock`,
 `copy` and `move`'s source, and `with lock`) refused a string while every
 path function beside them took one.
 
@@ -11068,8 +11068,8 @@ and the other two were taken for the array verb and refused.
   — `2114` — naming what it could not do rather than refusing outright, so a
   program hardening a file still gets the one bit Windows has. No ACL is
   attempted.
-- `set_mtime(f, when)` — stamp a file's last-modification time from a
-  `datetime`. The write half of `file_mtime`, and `copy` does not preserve a
+- `set_modified(f, when)` — stamp a file's last-modification time from a
+  `datetime`. The write half of `file_modified`, and `copy` does not preserve a
   timestamp, so an archive step that keeps the source's own time had no
   spelling. The **access** time is left alone: rewriting it as a side effect
   would destroy information the caller never offered.
@@ -11216,7 +11216,7 @@ renamed into `files(path)` before 1.0, docs/compatibility_1_0.md §5.2 question
   `size` is the entry's byte count, and is **`unknown` for a folder** — never
   `0` — because a directory's stat size is the platform's own bookkeeping and
   not the bytes under it, the same reason `file_size` refuses one outright.
-  `modified` is its mtime as a `datetime`, exactly what `file_mtime` answers.
+  `modified` is its mtime as a `datetime`, exactly what `file_modified` answers.
   Both are `unknown` when the entry could not be stat'd — a broken symlink, or
   an entry removed between the listing and the stat, which a long walk does
   meet. **Neither costs anything**: the listing already stat'd every entry to
@@ -11227,7 +11227,7 @@ renamed into `files(path)` before 1.0, docs/compatibility_1_0.md §5.2 question
   Because `modified` is a `datetime`, **an entry does not go through `encode`**,
   which refuses typed values. Use `notation.to_text`, which keeps every type and
   round-trips a whole entry, or `epoch(e.modified)` for a number. (It is a
-  `datetime` rather than an epoch number so that it agrees with `file_mtime`,
+  `datetime` rather than an epoch number so that it agrees with `file_modified`,
   and because `if e.modified > last_run` is what an incremental load asks.)
 
   **The entries come back sorted by `path`** (*since 0.10.0*). `readdir` order
@@ -11315,8 +11315,12 @@ File metadata and atomic replacement:
   A size is a count, so it is exact as `len` and `byte_count` are, and a G-SQL
   `integer` column takes it *(2026-11-09; it was inexact)*. Takes a path string or a file reference. A directory has
   no content size and raises; a missing path raises with the OS reason.
-- `file_mtime(f)` — the file's last-modification time as a `datetime`, from
-  `stat`, in UTC *(since 0.11.0; local time before)*. **Second resolution:** gBASIC's `datetime` has no
+- `file_modified(f)` — the file's last-modification time as a `datetime`, from
+  `stat`, in UTC *(since 0.11.0; local time before)*. **`file_mtime` until
+  2026-12-04**, and `set_modified` was `set_mtime` (docs/compatibility_1_0.md
+  §5.2 question 16): `file_X(p)` answers what a listing entry calls `.X`
+  (`file_size` and `.size`, `file_modified` and `.modified`), and the old names
+  are refused naming the new. **Second resolution:** gBASIC's `datetime` has no
   sub-second field, so any nanosecond part of the filesystem timestamp is
   dropped rather than fabricated. Takes a path string or a file reference; works for
   directories too (a directory's mtime is a real change signal). A missing path

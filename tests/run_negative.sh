@@ -69,6 +69,7 @@ cases=(
     negative_renamed_count
     negative_renamed_remove_tree
     negative_renamed_list_files
+    negative_renamed_mtime
     negative_sleep_negative
     negative_edgar_unset_identify
     negative_edgar_offline_miss

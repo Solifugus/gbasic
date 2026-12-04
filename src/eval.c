@@ -3697,7 +3697,7 @@ static Value value_datetime(DateTime datetime) {
  * cannot hold. UTC, as every instant gBASIC makes is (now(), from_epoch()):
  * the zone is chosen at the edge that shows it, with to_zone or now(zone).
  *
- * SHARED BY `file_mtime` AND THE DIRECTORY ENTRY'S `modified` FIELD. The two
+ * SHARED BY `file_modified` AND THE DIRECTORY ENTRY'S `modified` FIELD. The two
  * answer the same question by two routes, and two copies of this construction
  * are two things that can disagree about the zone or the precision -- the
  * failure shape run_exact.sh records for `sort` and `=` having each been given
@@ -13804,7 +13804,7 @@ static int make_dir_parents(const char *path, char *why, size_t why_size) {
 static int file_call_only_asks(const char *name) {
     static const char *asks[] = {
         "exists", "read", "read_lines", "line_count", "char_count",
-        "file_size", "file_mtime", NULL
+        "file_size", "file_modified", NULL
     };
     for (size_t i = 0; asks[i]; i++) {
         if (strcmp(name, asks[i]) == 0) {
@@ -14127,7 +14127,7 @@ static Value eval_file_call(AstExpr *expr) {
         return value_bool(1);
     }
 
-    if (CALL_IS(expr, file_size) || CALL_IS(expr, file_mtime)) {
+    if (CALL_IS(expr, file_size) || CALL_IS(expr, file_modified)) {
         if (expr->as.call.args.count != 1) {
             char message[256];
             snprintf(message, sizeof(message), "%s expects one file argument", name);
@@ -14189,7 +14189,7 @@ static Value eval_file_call(AstExpr *expr) {
             return value_number_exact(size);
         }
 
-        /* file_mtime: st_mtime is whole seconds since the epoch. gBASIC's DateTime
+        /* file_modified: st_mtime is whole seconds since the epoch. gBASIC's DateTime
          * has second precision, so any sub-second st_mtim.tv_nsec is intentionally
          * dropped (we do not fabricate precision the value model can't hold). UTC,
          * as from_epoch() is. Works for any stat-able path, directories
@@ -14212,7 +14212,7 @@ static Value eval_file_call(AstExpr *expr) {
         value_free(file_value);
         Value when = value_datetime_from_epoch_utc(raw);
         if (when.kind == VALUE_UNKNOWN) {
-            runtime_error_raise("file_mtime could not convert the file time",
+            runtime_error_raise("file_modified could not convert the file time",
                                 1004,
                                 "file operation");
             return value_null();
@@ -14648,12 +14648,12 @@ static Value eval_file_call(AstExpr *expr) {
         return value_bool(1);
     }
 
-    if (CALL_IS(expr, set_mtime)) {
-        /* The WRITE half of `file_mtime`, which has been readable since the
+    if (CALL_IS(expr, set_modified)) {
+        /* The WRITE half of `file_modified`, which has been readable since the
          * port. `copy` does not preserve a timestamp, so an archive step that
          * keeps the source's own time -- ordinary in ETL -- had no spelling. */
         if (expr->as.call.args.count != 2) {
-            runtime_error_raise("set_mtime expects a path and a datetime", 1004,
+            runtime_error_raise("set_modified expects a path and a datetime", 1004,
                                 "file operation");
             return value_null();
         }
@@ -14675,7 +14675,7 @@ static Value eval_file_call(AstExpr *expr) {
         }
         const char *path = directory_path(path_value);
         if (!path) {
-            runtime_error_raise("set_mtime expects a string, file reference, or"
+            runtime_error_raise("set_modified expects a string, file reference, or"
                                 " directory reference", 1004, "file operation");
             value_free(path_value);
             value_free(when_value);
@@ -14688,7 +14688,7 @@ static Value eval_file_call(AstExpr *expr) {
          * file was stamped in 1970 or in the year 56000. `from_epoch(n)` is
          * one call and says which it is. */
         if (when_value.kind == VALUE_NUMBER) {
-            runtime_error_raise("set_mtime: the time must be a datetime."
+            runtime_error_raise("set_modified: the time must be a datetime."
                                 " A number is ambiguous -- wrap it with"
                                 " from_epoch(n) to say it is an epoch", 1004,
                                 "file operation");
@@ -14697,7 +14697,7 @@ static Value eval_file_call(AstExpr *expr) {
             return value_null();
         }
         if (when_value.kind != VALUE_DATETIME) {
-            runtime_error_raise("set_mtime: the time must be a datetime", 1004,
+            runtime_error_raise("set_modified: the time must be a datetime", 1004,
                                 "file operation");
             value_free(path_value);
             value_free(when_value);
@@ -14709,7 +14709,7 @@ static Value eval_file_call(AstExpr *expr) {
         int epoch_ok = 0;
         double epoch = datetime_to_epoch(when_value.as.datetime, &epoch_ok);
         if (!epoch_ok) {
-            runtime_error_raise("set_mtime: that datetime carries no date, so it"
+            runtime_error_raise("set_modified: that datetime carries no date, so it"
                                 " names no instant to stamp", 1004,
                                 "file operation");
             value_free(path_value);
@@ -14720,7 +14720,7 @@ static Value eval_file_call(AstExpr *expr) {
         if (gb_set_mtime(path, when) != 0) {
             char message[PATH_MAX + 128];
             snprintf(message, sizeof(message),
-                     "set_mtime could not stamp %s (%s)", path, strerror(errno));
+                     "set_modified could not stamp %s (%s)", path, strerror(errno));
             runtime_error_raise(message, 1004, "file operation");
             value_free(path_value);
             value_free(when_value);
@@ -15789,7 +15789,7 @@ static char *path_join_alloc(const char *folder, const char *name) {
  * SIZE AND MODIFIED RIDE ALONG FOR NOTHING: the listing already calls `stat` on
  * every entry to decide `type`, and used to throw the rest of the result away.
  * That matters beyond tidiness -- deciding whether a file is worth processing is
- * a filter over thousands of them, and `file_size`/`file_mtime` per candidate is
+ * a filter over thousands of them, and `file_size`/`file_modified` per candidate is
  * a call per file where this is a field read.
  *
  * `size` IS `unknown` FOR A FOLDER, never 0, following `file_size`'s own
@@ -15824,7 +15824,7 @@ static Value make_dir_entry(const char *path, const char *name,
                                                 : value_number_exact((long long)st->st_size);
         /* Read through gb_file_mtime, NOT st->st_mtime: on Windows the C
          * runtime shifts that field whenever TZ differs from the system zone,
-         * which is the correction `file_mtime` already carries. */
+         * which is the correction `file_modified` already carries. */
         time_t raw;
         if (gb_file_mtime(path, &raw) == 0) {
             *fields[4].value = value_datetime_from_epoch_utc(raw);
@@ -45728,13 +45728,13 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         CALL_IS(expr, permissions) ||
         CALL_IS(expr, disk_space) ||
         CALL_IS(expr, chmod) ||
-        CALL_IS(expr, set_mtime) ||
+        CALL_IS(expr, set_modified) ||
         CALL_IS(expr, is_symlink) ||
         CALL_IS(expr, symlink) ||
         CALL_IS(expr, temp_file) ||
         CALL_IS(expr, temp_dir) ||
         CALL_IS(expr, file_size) ||
-        CALL_IS(expr, file_mtime) ||
+        CALL_IS(expr, file_modified) ||
         CALL_IS(expr, atomic_replace) ||
         CALL_IS(expr, fsync) ||
         CALL_IS(expr, overwrite) ||
@@ -45765,6 +45765,16 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
     /* `delete` is the disk verb, `remove` the collection verb (§5.2 question
      * 12, ruled 2026-12-03): remove_dir is `delete`, remove_tree is
      * `delete_tree`, and the names a person reaches for are answered too. */
+    /* file_X(p) answers what a listing entry calls .X (§5.2 question 16,
+     * ruled 2026-12-04): mtime was Unix's word, `modified` everyone else's */
+    if (!expr->as.call.library && (CALL_IS(expr, file_mtime) || CALL_IS(expr, set_mtime))) {
+        runtime_error_raise(CALL_IS(expr, file_mtime)
+                                ? "`file_mtime(p)` is now `file_modified(p)`, what a listing "
+                                  "entry calls `.modified` (renamed before 1.0)"
+                                : "`set_mtime(p, t)` is now `set_modified(p, t)` (renamed before 1.0)",
+                            1003, "renamed");
+        return value_null();
+    }
     /* the listing verbs are list, files and folders, one record each (§5.2
      * question 13, ruled 2026-12-03); list_files answered bare file values */
     if (!expr->as.call.library && CALL_IS(expr, list_files)) {

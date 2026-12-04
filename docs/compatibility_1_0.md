@@ -349,6 +349,12 @@ a working program would meet; S = suggested):
     question 6) bounds waiting for something else to let go. The reference's
     Timing section says so. Nothing changed in the language.
 16. `file_mtime`/`set_mtime` beside the `modified` field everywhere else.
+    **Ruled 2026-12-04: renamed `file_modified` and `set_modified`**
+    (Matthew: "yes.. and especially because it's more intuitively named").
+    Measured first: file_mtime 13 calls here and 2 in Studio, set_mtime 9
+    here; every listing record and zip member says `modified`. The rule now:
+    `file_X(p)` answers what a listing entry calls `.X`. The old names are
+    refused naming the new (negative_renamed_mtime).
 17. `epoch(dt)` beside `from_epoch(n)` (other pairs are `to_`/`from_`).
 18. Smaller: `bytes_equal`/`bytes_xor` beside `byte_*`; `vector_bytes`
     beside `vector_from_bytes`; `rsa_generate` beside `*_keypair`;

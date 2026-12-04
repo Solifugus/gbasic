@@ -100,7 +100,7 @@ program main(args)
        atomic_replace(staged, dest), true)
     ok("...and the destination holds the new bytes", read(dest), "swapped in")
 
-    print "-- permissions, chmod, set_mtime --"
+    print "-- permissions, chmod, set_modified --"
 
     f {file}= join_path(string(work), "subject.txt")
     write(f, "subject")
@@ -139,12 +139,12 @@ program main(args)
     end if
 
     when {datetime}= "2021-03-04 05:06:07"
-    ok("set_mtime stamps a file", set_mtime(f, when), true)
+    ok("set_modified stamps a file", set_modified(f, when), true)
     ' IDENTICAL ON BOTH PLATFORMS AND ASSERTED, not reported: SetFileTime works
     ' in UTC FILETIME ticks, which is why gb_file_mtime does not use the C
     ' runtime's st_mtime -- that field is computed through two timezone
     ' conversions and shifts the epoch whenever TZ disagrees with the system.
-    ok("...and it reads back", string(file_mtime(f)), string(when))
+    ok("...and it reads back", string(file_modified(f)), string(when))
 
     print "-- symlinks --"
 

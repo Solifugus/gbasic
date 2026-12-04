@@ -16,6 +16,9 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`file_mtime` and `set_mtime` are `file_modified` and `set_modified`**
+  (docs/compatibility_1_0.md §5.2 question 16, ruled 2026-12-04), the word a
+  listing entry's `.modified` uses. The old names are refused, naming the new.
 - **Every result says `ok`, and `message` for why not** (docs/compatibility_1_0.md
   §5.2 question 14, ruled 2026-12-03): `process.run` and `process.poll`
   answer `ok` (was `success`) and a launch failure's `message` (was `why`);

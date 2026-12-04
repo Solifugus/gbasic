@@ -28,7 +28,7 @@
 #   ORACLE      twelve patterns against bash globstar, byte for byte.
 #   RECORD      `size` and `modified` against an EXTERNAL truth -- the byte
 #               count `printf` wrote and the timestamp `touch` was given --
-#               and separately against `file_size`/`file_mtime`, which are a
+#               and separately against `file_size`/`file_modified`, which are a
 #               second route to the same question. `size` must be `unknown`
 #               for a folder, never 0.
 #   ENCODE      the one thing this change TOOK AWAY: `modified` is a datetime,
@@ -188,7 +188,7 @@ program main( args )
     want("size is the byte count printf wrote", e.size, 10)
     want("modified is the time touch was given", string(e.modified), "2026-03-04 05:06:07")
     want("size agrees with file_size", e.size, file_size({file}e.path))
-    want("modified agrees with file_mtime", string(e.modified), string(file_mtime({file}e.path)))
+    want("modified agrees with file_modified", string(e.modified), string(file_modified({file}e.path)))
     want("name is the basename", e.name, "sized.dat")
     want("type is file", e.type, "file")
 
@@ -226,7 +226,7 @@ printf 'TIER encode: the cost of `modified` being a datetime, stated\n'
 # negative_encode_typed).
 #
 # IT IS KEPT A DATETIME ANYWAY, and the reason is the rule this same increment
-# applied one level down: `file_mtime` answers this question too, and two
+# applied one level down: `file_modified` answers this question too, and two
 # routes to one question that disagree about the TYPE are the defect that
 # refactor removed. An epoch number here would reintroduce it.
 #

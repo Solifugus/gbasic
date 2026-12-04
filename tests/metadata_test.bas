@@ -3,7 +3,7 @@
 '
 ' METADATA: what a file says about itself, and changing it.
 '
-' `permissions`, `chmod`, `set_mtime`, `is_symlink`, `symlink` -- and the
+' `permissions`, `chmod`, `set_modified`, `is_symlink`, `symlink` -- and the
 ' correction that came out of measuring around them, which is the sharpest
 ' thing here: `file_type` and the LISTING disagreed about a dangling symlink.
 '
@@ -87,19 +87,19 @@ program main(args)
     check("a directory has permissions too", byte_count(permissions(d).mode), 4)
     check("...and is searchable", permissions(d).executable, true)
 
-    print "-- set_mtime: the write half of file_mtime"
+    print "-- set_modified: the write half of file_modified"
 
     when {datetime}= "2021-03-04 05:06:07"
-    set_mtime(f, when)
-    check("the stamp reads back", string(file_mtime(f)), string(when))
+    set_modified(f, when)
+    check("the stamp reads back", string(file_modified(f)), string(when))
     ' COPY DOES NOT PRESERVE A TIMESTAMP, which is why this exists: an archive
     ' step that keeps the source's own time had no spelling at all.
     c {file}= join_path(root, "copied.txt")
     copy(f, c)
-    check("PREMISE: copy did not preserve it", string(file_mtime(c)) != string(when), true)
-    set_mtime(c, file_mtime(f))
+    check("PREMISE: copy did not preserve it", string(file_modified(c)) != string(when), true)
+    set_modified(c, file_modified(f))
     check("...and now the copy carries the source's time",
-          string(file_mtime(c)), string(when))
+          string(file_modified(c)), string(when))
 
     print "-- symlinks: asking, and making one"
 
@@ -241,7 +241,7 @@ program main(args)
         error.clear()
     end if
 
-    r = set_mtime(f, 1614834367)
+    r = set_modified(f, 1614834367)
     said = ""
     if error then
         said = error.message
@@ -253,14 +253,14 @@ program main(args)
     ' stamped in the year 56000. The remedy has to be in the message.
     check("...and the message names from_epoch", contains(said, "from_epoch"), true)
 
-    r = set_mtime(f, "2021-03-04")
+    r = set_modified(f, "2021-03-04")
     refused("a string is refused as a time", error)
     if error then
         error.clear()
     end if
 
     t {time}= "05:06:07"
-    r = set_mtime(f, t)
+    r = set_modified(f, t)
     refused("a TIME-only value is refused: it names no instant", error)
     if error then
         error.clear()
@@ -296,7 +296,7 @@ program main(args)
     ' satisfied by a family that refuses everything.
     check("CONTROL: chmod still works", chmod(f, "0640"), true)
     check("CONTROL: permissions still answers", permissions(f).mode, "0640")
-    check("CONTROL: set_mtime still works", set_mtime(f, when), true)
+    check("CONTROL: set_modified still works", set_modified(f, when), true)
     if not tally.no_symlinks then
         ahead {file}= join_path(root, "ahead")
         check("CONTROL: a link to something that does not exist YET is allowed",

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every instant gBASIC makes is UTC (2026-11-10, Matthew: "The default is
-# UTC"): now(), from_epoch(), file_mtime and a directory entry's `modified`,
-# and epoch(dt)/number(dt)/set_mtime read a datetime as UTC. The zone is
+# UTC"): now(), from_epoch(), file_modified and a directory entry's `modified`,
+# and epoch(dt)/number(dt)/set_modified read a datetime as UTC. The zone is
 # chosen at the edges -- now(zone), to_zone, from_zone, zone_offset(dt), with
 # "local" naming the system's own -- and pg sends a datetime parameter with
 # "+00", so a timestamptz column stores the same instant.

@@ -1,7 +1,7 @@
 ' Whole-file verbs take a path string as well as a `{file}` reference.
 '
 ' Until 2026-11-05 `read`, `write`, `append`, `exists`, `delete`, `read_lines`,
-' `bytes`, `lines`, `chars`, `overwrite`, `read_at`, `file_size`, `file_mtime`,
+' `bytes`, `lines`, `chars`, `overwrite`, `read_at`, `file_size`, `file_modified`,
 ' `lock`, `unlock`, `copy`/`move`'s source and `with lock` refused a string,
 ' while `join_path`, `list`, `csv.records`, `zip.read` and `xml.parse_file`
 ' took either. So the obvious line
@@ -69,7 +69,7 @@ print "-- counts and metadata"
 check("line_count(string)", line_count(p), 3)
 check("char_count(string)", char_count(p), char_count({file}p))
 check("file_size(string)", file_size(p), file_size({file}p))
-check("file_mtime(string)", file_mtime(p), file_mtime({file}p))
+check("file_modified(string)", file_modified(p), file_modified({file}p))
 check("exists(string) of a file", exists(p), true)
 check("exists(string) of a folder, as exists({dir}) answers", exists(string(scratch)), exists(scratch))
 check("exists(string) of nothing there", exists(join_path(scratch, "absent.txt")), false)

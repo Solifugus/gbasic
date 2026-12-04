@@ -154,7 +154,7 @@
       <item>exit</item>
       <item>exp</item>
       <item>extension</item>
-      <item>file_mtime</item>
+      <item>file_modified</item>
       <item>file_name</item>
       <item>file_size</item>
       <item>file_type</item>
@@ -292,7 +292,7 @@
       <item>self</item>
       <item>send</item>
       <item>serialize</item>
-      <item>set_mtime</item>
+      <item>set_modified</item>
       <item>sha1</item>
       <item>sha256</item>
       <item>sha384</item>

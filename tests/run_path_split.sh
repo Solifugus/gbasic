@@ -7,7 +7,7 @@
 # thirds of it had been shipped for months under other names: `file_name` is
 # basename, `directory_name` is dirname, `extension` is the suffix. Only `stem`
 # did not exist. That is the SECOND item in that one list to turn out already
-# present (`modified`, which is `file_mtime`, was the first), and both were
+# present (`modified`, which is `file_modified`, was the first), and both were
 # found by RUNNING the tree rather than by reading it.
 #
 # Tiers:
