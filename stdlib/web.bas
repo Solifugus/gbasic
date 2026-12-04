@@ -1004,6 +1004,10 @@ library web
         end if
         paths = {}
         schemas = {}
+        ' a shape a request carries is published open (fields it does not name
+        ' admitted, since the server drops them); one only answered, closed. A
+        ' shape both is filed once, open: the answers are within it all the same.
+        opened = {}
         sources = {}
         needs_problem = false
         guarded = has(sv.options, "auth")
@@ -1026,6 +1030,7 @@ library web
             for each p in d.parameters
                 if p.shape != "" then
                     schemas[p.shape] = p.schema
+                    opened[p.shape] = true
                 end if
                 append(params, { name: p.name, "in": p["in"], required: p.required,
                                  schema: _schema_of(p) })
@@ -1043,6 +1048,7 @@ library web
             if not is_nothing(d.body) then
                 if d.body.shape != "" then
                     schemas[d.body.shape] = d.body.schema
+                    opened[d.body.shape] = true
                 end if
                 op.requestBody = { required: true,
                                    content: { "application/json": { schema: _schema_of(d.body) } } }
@@ -1053,7 +1059,8 @@ library web
             else if is_nothing(d.answers) then
                 responses["200"] = { description: "OK" }
             else
-                if d.answers.shape != "" then
+                was_opened = has(opened, d.answers.shape)
+                if d.answers.shape != "" and not was_opened then
                     schemas[d.answers.shape] = d.answers.schema
                 end if
                 responses["200"] = { description: "OK",

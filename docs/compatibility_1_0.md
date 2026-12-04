@@ -255,6 +255,15 @@ a working program would meet; S = suggested):
    newer client breaks every older server. S: publish request bodies with
    `additionalProperties: true` and drop the extra field, logged on the
    server -- the document still tells the truth.
+   **Ruled 2026-12-03: as suggested** (Matthew: "yes"). Measured before:
+   billing.out pinned `400 ... UNKNOWN_FIELD` for `body.extra`, and the
+   document published `additionalProperties: false` on all five schemas.
+   Built: dropped in web_native.c (nested shapes too, and a shaped query
+   parameter), 2126 once a field at the handler's line naming the route; a
+   shape a request carries published open, one only answered closed, one both
+   open. run_web_openapi's typed tier (/lines: the handler sees only the
+   shape's fields) and oracle (2000 bodies judged by the open schema, half
+   near misses, each answered as it says).
 9. Timeouts take a number in some places (`sleep`, `timer.every`, webclient,
    `process.run`, `webserver.listen`) and a number or a duration in others
    (`net`, `gsql`, `process.wait`); `receive` takes a duration only. S: a

@@ -52,6 +52,17 @@ grep -qF 'invoice.customer is missing, which the published schema requires' "$sc
 grep -qF 'invoice.total: money text is not a number' "$scratch/typed.err" \
     || fail "typed (the unconverted field's reason: $(cat "$scratch/typed.err"))"
 grep -qF 'missing' "$scratch/typed.out" && fail "typed (a 500's reason reached the client)"
+# a body's fields its shape does not name are dropped (§5.2 question 8), each
+# said once as 2126 at its handler's line, the route named -- four, though
+# /lines is sent its three twice -- and never by shape_convert inside web.bas
+n="$(grep -c '\[2126\]' "$scratch/typed.err" || true)"
+[ "$n" = 4 ] || fail "typed (want four 2126 warnings, one a dropped field, got $n: $(grep 2126 "$scratch/typed.err"))"
+for want in 'POST /invoices: body.extra is not a field of invoice_in, so it was dropped .* at tests/web_openapi/billing.bas:52:5 \[2126\]' \
+            'POST /lines: body.v2 is not a field of invoice_in, so it was dropped .* at tests/web_openapi/billing.bas:[0-9]*:5 \[2126\]' \
+            'POST /lines: body.first.colour is not a field of line_in, so it was dropped' \
+            'POST /lines: body.extra is not a field of invoice_in, so it was dropped'; do
+    grep -qE "$want" "$scratch/typed.err" || fail "typed (no warning matching: $want)"
+done
 printf 'PASS typed (%s answers as billing.out says)\n' "$(wc -l <$dir/billing.out | tr -d ' ')"
 
 # ---------------------------------------------------------------- refusals

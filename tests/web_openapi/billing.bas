@@ -106,6 +106,11 @@ server billing( port: 0, openapi: { title: "Billing API", version: "1.4.0",
         return { body: "old " + req.params.id }
     end get
 
+    ' what a handler is given when a body carries fields its shape does not
+    ' name (§5.2 question 8): only the shape's, nested ones too
+    post "/lines"( req, body:invoice_in ):text
+        return join(keys(body), ",") + " / " + join(keys(body.first), ",")
+    end post
 end server
 
 function show(r)
@@ -164,6 +169,10 @@ program main( args )
     ask("POST", "/invoices", {}, "{\"customer\": \"88\", \"due\": \"2026-12-01\", \"first\": {\"sku\": \"a\", \"qty\": 2}}")
     ask("POST", "/invoices", {}, "{\"customer\": 88, \"due\": \"2026-12-01\", \"first\": {\"sku\": \"a\", \"qty\": \"z\"}}")
     ask("POST", "/invoices", {}, "{\"customer\": 88, \"due\": \"2026-12-01\", \"extra\": 1, \"first\": {\"sku\": \"a\", \"qty\": 2}}")
+    ' extra fields, at the top and inside `first`, dropped; sent twice, said once each
+    extras = "{\"customer\": 88, \"v2\": true, \"due\": \"2026-12-01\", \"first\": {\"sku\": \"a\", \"colour\": \"red\", \"qty\": 2}, \"extra\": [1]}"
+    ask("POST", "/lines", {}, extras)
+    ask("POST", "/lines", {}, extras)
     ask("POST", "/invoices", {}, "{\"customer\": 88, \"first\": {\"sku\": \"a\", \"qty\": 2}}")
     ask("POST", "/invoices", {}, "{\"customer\": 88, \"due\": \"2026-12-01\", \"first\": {\"qty\": 2}}")
     ask("POST", "/invoices", {}, "{\"customer\": 88, \"due\": \"2026-12-01\", \"first\": 7}")

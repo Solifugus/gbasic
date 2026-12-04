@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A server block drops a body's unknown field instead of refusing it**
+  (docs/compatibility_1_0.md §5.2 question 8, ruled 2026-12-03): it was a 400
+  `UNKNOWN_FIELD`, so a client one field newer broke every older server. The
+  handler gets the shape's fields, the server says each dropped field once
+  (2126, the route named), and the document publishes a request's shapes with
+  `additionalProperties: true`.
 - **No redirect from https to http** (docs/compatibility_1_0.md §5.2
   question 7, ruled 2026-12-03): a webclient or http request begun over https
   follows redirects only to https; one to http is refused, naming

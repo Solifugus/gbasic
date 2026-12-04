@@ -221,8 +221,12 @@ static int web_check_field(const GbShapeField *f, const Value *v, const char *wh
     return web_schema_check(&f->lock, v, where, p, 2);
 }
 
-/* A body is the object its shape's schema describes: no field the shape does
- * not declare, every field without a default present, each converting. */
+/* A body is the object its shape's schema describes: every field without a
+ * default present, each converting. A field the shape does not declare is
+ * passed over here and dropped by web_drop_unknown (docs/compatibility_1_0.md
+ * §5.2 question 8, ruled 2026-12-03): it was refused, 400 UNKNOWN_FIELD, so a
+ * client one field newer broke every older server. The published schema says
+ * so (additionalProperties true on a body's objects, web_open_bodies). */
 static int web_check_shape(const struct GbShape *shape, const Value *v, const char *where,
                            WebProblem *p, int depth) {
     if (depth > 64) {
@@ -237,8 +241,7 @@ static int web_check_shape(const struct GbShape *shape, const Value *v, const ch
         const char *name = v->as.record.fields[i].name;
         size_t len = string_length(name);
         if (!shape_field_find(shape, name, len)) {
-            snprintf(at, sizeof at, "%s.%.*s", where, (int)(len > 100 ? 100 : len), name);
-            return web_refuse(p, "UNKNOWN_FIELD", at, "%s is not a field of %s", at, shape->name);
+            continue;   /* dropped after the check, said once (web_drop_unknown) */
         }
     }
     for (size_t i = 0; i < shape->count; i++) {
@@ -257,6 +260,57 @@ static int web_check_shape(const struct GbShape *shape, const Value *v, const ch
     }
     return 1;
 }
+
+/* The body as its shape sees it: a copy holding only the fields the shape
+ * declares, nested shapes alike, each field dropped said once as 2126 at the
+ * handler's own line -- the route and the field named, since the person
+ * reading a server's log needs to know which client sent what -- rather than
+ * by shape_convert inside web.bas. Called once web_check_shape has passed. */
+static Value web_drop_unknown(const struct GbShape *shape, Value v, const char *where,
+                              const AstServerItem *item, int depth) {
+    if (v.kind != VALUE_RECORD || depth > 64) {
+        return v;
+    }
+    Value out = value_record(NULL, 0);
+    char at[300];
+    for (size_t i = 0; i < v.as.record.count; i++) {
+        const char *name = v.as.record.fields[i].name;
+        size_t len = string_length(name);
+        const GbShapeField *f = shape_field_find(shape, name, len);
+        snprintf(at, sizeof at, "%s.%.*s", where, (int)(len > 100 ? 100 : len), name);
+        if (!f) {
+            char verb[16];
+            size_t k = 0;
+            for (; item->word && item->word[k] && k + 1 < sizeof verb; k++) {
+                verb[k] = (char)toupper((unsigned char)item->word[k]);
+            }
+            verb[k] = '\0';
+            char message[600];
+            snprintf(message, sizeof message,
+                     "%s %s: %s is not a field of %s, so it was dropped (a request body may carry "
+                     "fields its shape does not name, and the published schema says so)",
+                     verb, item->path ? item->path : "", at, shape->name);
+            char *held = current_import_path;
+            const AstStmt *fn = item->fn_stmt;
+            /* the handler's file: a library's carries its path, the program's
+               none, and "" names the root (runtime_error_path) */
+            current_import_path = fn && fn->as.function.source_path ? fn->as.function.source_path : "";
+            warn_key_message = message;
+            runtime_warn_at(message, 2126, "web", value_null(), item->line, item->column);
+            warn_key_message = NULL;
+            current_import_path = held;
+            continue;
+        }
+        Value field = value_copy(*v.as.record.fields[i].value);
+        if (f->kind == SHAPE_FIELD_SHAPED) {
+            field = web_drop_unknown(f->shape, field, at, item, depth + 1);
+        }
+        record_set(&out, f->name, field);
+    }
+    value_free(v);
+    return out;
+}
+
 
 /* One argument: its value from where the request carries it, checked, then
  * converted by its lock. *out owned on success. */
@@ -319,6 +373,11 @@ static int web_argument(const AstServerItem *item, size_t i, Value *req, Value *
     }
     if (lock.kind == LOCK_SHAPE) {
         if (!web_check_shape(lock.shape, &got, is_body ? "body" : name, p, 0)) {
+            value_free(got);
+            return 0;
+        }
+        got = web_drop_unknown(lock.shape, got, is_body ? "body" : name, item, 0);
+        if (error_action_pending()) {
             value_free(got);
             return 0;
         }
@@ -663,6 +722,25 @@ static Value web_lock_schema(const TypeLock *lock, const char **shape_name) {
     return lock_json_schema(lock);
 }
 
+/* A schema a REQUEST is held to, opened: every object in it admits fields it
+ * does not name (additionalProperties true), since the server drops them
+ * (web_drop_unknown) rather than refusing. An answer's stays closed: the
+ * server writes exactly its shape. */
+static void web_open_bodies(Value *schema, int depth) {
+    if (schema->kind != VALUE_RECORD || depth > 64) {
+        return;
+    }
+    if (record_find(schema, "additionalProperties")) {
+        record_set(schema, "additionalProperties", value_bool(1));
+    }
+    RecordField *props = record_find(schema, "properties");
+    if (props && props->value->kind == VALUE_RECORD) {
+        for (size_t i = 0; i < props->value->as.record.count; i++) {
+            web_open_bodies(props->value->as.record.fields[i].value, depth + 1);
+        }
+    }
+}
+
 static Value web_described(Value schema, const char *shape) {
     Value d = value_record(NULL, 0);
     record_set(&d, "schema", schema);
@@ -794,6 +872,7 @@ static Value web_native_describe(Value handler) {
                 value_free(body);
                 return value_null();
             }
+            web_open_bodies(&schema, 0);
         } else {
             schema = value_record(NULL, 0);
             record_set(&schema, "type", value_string("string"));

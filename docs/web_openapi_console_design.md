@@ -297,6 +297,11 @@ reading of §3.1 and §6:
   the specification cannot lie means the server refuses what the document
   refuses. Order matters for the words: a month of 13 is refused by the lock
   ("a month is 1 to 12"), which says more than "not written as".
+  **Except an unknown field (2026-12-03, docs/compatibility_1_0.md §5.2
+  question 8):** it is dropped and said (2126 at the handler, the route
+  named), not refused, and a request's shapes are published with
+  `additionalProperties: true`, so the document still says what the server
+  does. Refusing it meant a client one field newer broke every older server.
 - **A handler's own error is raised**: `error web.problem(404, "...")`,
   since a returned problem could not convert into `:invoice`. Any other raise
   is re-raised and stays let-it-crash (plat-web §7b; run_web_handler_errors'

@@ -196,7 +196,7 @@ else
         grep -qF "$want" "$scratch/dom.html" || fail "render (missing \"$want\"; $(wc -c <"$scratch/dom.html") bytes of DOM)"
     done
     n="$(grep -o 'class="opblock-summary-path" data-path="[^"]*"' "$scratch/dom.html" | sort -u | wc -l | tr -d ' ')"
-    [ "$n" = 8 ] || fail "render (want the 8 routes drawn, got $n)"
+    [ "$n" = 9 ] || fail "render (want the 9 routes drawn, got $n)"
     grep -qF 'data-path="/files/{rest}"' "$scratch/dom.html" || fail "render (a {rest...} route as {rest})"
     stop
     # the control: another server's page draws its document, not billing's
@@ -207,7 +207,7 @@ else
     grep -qF 'The balance of one account.' "$scratch/dom.html" || fail "render control (no summary)"
     grep -qF '/invoices' "$scratch/dom.html" && fail "render control (billing's routes on another server's page)"
     stop
-    printf 'PASS render (%s drew the billing document: title, version, 8 routes, summaries; the branded one too)\n' "$chrome"
+    printf 'PASS render (%s drew the billing document: title, version, 9 routes, summaries; the branded one too)\n' "$chrome"
 fi
 
 printf 'run_web_swagger: all tiers passed\n'

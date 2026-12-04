@@ -5701,10 +5701,20 @@ end server
   function's argument does. A capture with no parameter stays on
   `req.params`, and a handler written `(req)` is unchanged.
 - **A body is held to its shape's published schema, not only to the lock.**
-  An unknown field, a missing one with no default, a `null`, a JSON value of
-  the wrong type (`"12"` for a number, which the lock alone would convert) and
-  text its pattern refuses (`"1e3"` for money, a datetime with no offset) are
-  refused, so the server refuses exactly what its document says it refuses.
+  A missing field with no default, a `null`, a JSON value of the wrong type
+  (`"12"` for a number, which the lock alone would convert) and text its
+  pattern refuses (`"1e3"` for money, a datetime with no offset) are refused,
+  so the server refuses exactly what its document says it refuses.
+- **A field the shape does not name is dropped, not refused** (*since
+  2026-12-03*; it was a 400 `UNKNOWN_FIELD`): the handler is given only the
+  shape's fields, nested shapes alike, and the server says each dropped field
+  once, warning 2126 at the handler's line, naming the route
+  (`POST /invoices: body.extra is not a field of invoice_in, so it was
+  dropped`). A client one field newer than the server keeps working. The
+  document says so: a shape a request carries is published with
+  `additionalProperties: true` on each of its objects, while one only
+  answered keeps `false`, since the server writes exactly its fields (a shape
+  both carried and answered is published once, open).
 - **What does not convert is a 400** and the handler never runs. Every error
   is an RFC 9457 problem (`application/problem+json`): `type`, `title`,
   `status`, `detail` (the lock's own words, after the field: `body.due:
