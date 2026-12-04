@@ -1,1 +1,1 @@
-runtime error at tests/negative_sleep_type.bas:1:1: sleep expects a number
+runtime error at tests/negative_sleep_type.bas:1:1: sleep: the time is a number of seconds or a duration (30 seconds)

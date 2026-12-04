@@ -1,0 +1,44 @@
+sleep 1: slept
+sleep 1 seconds: slept
+sleep month: sleep: the time cannot be a month, which has no fixed length; give it in days or less
+sleep text: sleep: the time is a number of seconds or a duration (30 seconds)
+timer 1: fired
+timer 1 seconds: fired
+timer month: timer.after: the interval cannot be a month, which has no fixed length; give it in days or less
+timer text: timer.after: the interval is a number of seconds or a duration (30 seconds)
+process.run 1: timed_out true
+process.run 1 seconds: timed_out true
+process.run month: process.run: options.timeout cannot be a month, which has no fixed length; give it in days or less
+process.run text: process.run: options.timeout is a number of seconds or a duration (30 seconds)
+process.wait 1: running true
+process.wait 1 seconds: running true
+process.wait month: process.wait: the timeout cannot be a month, which has no fixed length; give it in days or less
+process.wait text: process.wait: the timeout is a number of seconds or a duration (30 seconds)
+receive 1: received nothing
+receive 1 seconds: received nothing
+receive month: receive: the timeout cannot be a month, which has no fixed length; give it in days or less
+receive text: receive: the timeout is a number of seconds or a duration (30 seconds)
+wait 1: wait until: the limit of 1 seconds passed and the condition is still false
+wait 1 seconds: wait until: the limit of 1 seconds passed and the condition is still false
+wait month: wait until ... for: the limit cannot be a month, which has no fixed length; give it in days or less
+wait text: wait until ... for: the limit is a number of seconds or a duration (30 seconds)
+webclient 1: webclient request failed: Operation timed out after N milliseconds with 0 bytes received
+webclient 1 seconds: webclient request failed: Operation timed out after N milliseconds with 0 bytes received
+webclient month: webclient: the request's timeout cannot be a month, which has no fixed length; give it in days or less
+webclient text: webclient: the request's timeout is a number of seconds or a duration (30 seconds)
+http.start 1: transport_ok false
+http.start 1 seconds: transport_ok false
+http.start month: http.start: the request's timeout cannot be a month, which has no fixed length; give it in days or less
+http.start text: http.start: the request's timeout is a number of seconds or a duration (30 seconds)
+http.wait 1: running true
+http.wait 1 seconds: running true
+http.wait month: http.wait: the timeout cannot be a month, which has no fixed length; give it in days or less
+http.wait text: http.wait: the timeout is a number of seconds or a duration (30 seconds)
+webserver.listen 1: listening
+webserver.listen 1 seconds: listening
+webserver.listen month: webserver.listen: the timeout cannot be a month, which has no fixed length; give it in days or less
+webserver.listen text: webserver.listen: the timeout is a number of seconds or a duration (30 seconds)
+smtp 1: smtp.send failed (127.0.0.1): Failed to connect to 127.0.0.1 port 1 after N ms: Could not connect to server
+smtp 1 seconds: smtp.send failed (127.0.0.1): Failed to connect to 127.0.0.1 port 1 after N ms: Could not connect to server
+smtp month: smtp.send: the timeout cannot be a month, which has no fixed length; give it in days or less
+smtp text: smtp.send: the timeout is a number of seconds or a duration (30 seconds)

@@ -159,9 +159,9 @@ check("no source left raises rather than hangs", left(nothing_to_wait_for(), 66)
 check("a duration as the limit", bad_limit(2 seconds), "no error")
 check("a number of seconds as the limit", bad_limit(2), "no error")
 check("a month is refused as a limit", bad_limit(1 months),
-      "wait until ... for: a month has no fixed length; give the limit in days or less")
+      "wait until ... for: the limit cannot be a month, which has no fixed length; give it in days or less")
 check("text is refused as a limit", bad_limit("soon"),
-      "wait until ... for: the limit is a duration or a number of seconds, at least 0")
+      "wait until ... for: the limit is a number of seconds or a duration (30 seconds)")
 check("an actor's reply reaches a waiting function", ask_worker("hi"), "hi!")
 check("a wait inside a watch body, inside a function", outer_wait(), ["inner done", "outer done"])
 check("and nothing is left behind", count(watchers()), 0)

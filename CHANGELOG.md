@@ -16,6 +16,13 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A time is a number of seconds or a duration everywhere** (docs/compatibility_1_0.md
+  §5.2 question 9, ruled 2026-12-03): `sleep`, `timer.after`/`every`, the
+  timeouts of webclient, `http.start`, `process.run` and `smtp.send`,
+  `http.wait` and `webserver.listen` took a number only; `receive(tag, t)`
+  a duration only. A duration holding months is refused everywhere (`receive`
+  and `process.wait` read a month as 30 days), and the refusals share one
+  wording, so several messages changed.
 - **A server block drops a body's unknown field instead of refusing it**
   (docs/compatibility_1_0.md §5.2 question 8, ruled 2026-12-03): it was a 400
   `UNKNOWN_FIELD`, so a client one field newer broke every older server. The

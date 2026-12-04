@@ -2746,7 +2746,8 @@ carries the model (`docs/multiprocessing_design.md`):
   across both forms.
 - `receive(<duration>)` — **timeout**: return the next message, or `nothing` if
   none arrives within the duration (e.g. `receive(5 seconds)`). `receive(tag,
-  <duration>)` combines a selector with a deadline. A queued message returns
+  <duration or seconds>)` combines a selector with a deadline (alone, a number
+  is a tag, so a lone timeout is a duration). A queued message returns
   immediately. (A `nothing` message is indistinguishable from a timeout; wrap
   messages if you must tell them apart.)
 - `self()` — this actor's own handle, so it can be handed to others.
@@ -4256,7 +4257,7 @@ Python's `email` package over 1200 messages made per run.
 
 `config` takes `host` (required), `port` (default 587, or 465 for `tls`),
 `security` (`"starttls"` — the default — `"tls"` or `"plain"`), `username`,
-`password`, `timeout` (seconds, default 30) and `verify` (default `true`).
+`password`, `timeout` (seconds or a duration, default 30) and `verify` (default `true`).
 `message` is what `mail.compose` returned. Returns
 `{ recipients, code, message_id }`.
 
@@ -5111,7 +5112,7 @@ watch(timer.ticks)
 end watch
 ```
 
-- `timer.every(seconds) -> timer` — repeating.
+- `timer.every(seconds) -> timer` — repeating (`seconds` a number or a duration).
 - `timer.after(seconds) -> timer` — one-shot; removes itself when it fires.
 - `timer.cancel(timer) -> boolean` — `true` if it was live, `false` if it had
   already gone. A timer going away twice is an ordinary outcome, not an error.
@@ -8097,7 +8098,7 @@ previously dropped in silence, so a misspelling looked exactly like the feature
 working until the child reported an empty variable — the same argument
 `webserver.listen` makes, with a sharper edge: an ignored option there leaves a
 server on loopback, and here it leaves a credential unset.
-- `timeout` (number, optional) — seconds; when the child outlives it, its whole
+- `timeout` (number of seconds or a duration, optional); when the child outlives it, its whole
   process group is killed. Absent or `<= 0` means no limit.
 - `launch_failure` (string, optional; *since 0.1.0-rc3*) — `"raise"` (the
   default) or `"result"`. Under `"result"`, a failed **launch** — a missing
@@ -8590,8 +8591,20 @@ every one of the twenty, in both directions.
 
 ### Timing
 
+**A time is a number of seconds or a duration, wherever a program gives one**
+(*since 2026-12-03*): `sleep(2)` and `sleep(2 seconds)` are the same, and so
+are the timeouts of `timer.after`/`timer.every`, `process.run`,
+`process.wait`, `receive(tag, t)`, `wait until ... for`, webclient's and
+`http.start`'s `timeout`, `http.wait`, `webserver.listen`'s `timeout`,
+`smtp.send`'s, and `net`'s and `gsql`'s, which always took both. A duration
+holding months or years is refused, since a month has no fixed length
+(`receive` and `process.wait` read one as 30 days); so is anything else, in
+one wording: `sleep: the time is a number of seconds or a duration (30
+seconds)`. The one exception is `receive(x)` alone, where a number is a
+message's tag, so a lone timeout there is a duration.
+
 **`sleep(seconds)`** - Blocks the current program for at least `seconds`, and
-answers `nothing`. `seconds` must be a non-negative number; fractional values
+answers `nothing`. `seconds` is a number of at least 0 or a duration; fractional values
 are honored to sub-second resolution (e.g. `sleep(0.25)` pauses a quarter
 second). `sleep(0)` returns immediately. The pause resumes across signal
 interruptions, so the full requested interval always elapses — the property

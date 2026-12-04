@@ -9296,6 +9296,33 @@ static void duration_totals(Duration d, long long *months, long long *seconds) {
                d.seconds;
 }
 
+/* A TIME GIVEN: a number of seconds or a duration, wherever a program gives a
+ * time (docs/compatibility_1_0.md §5.2 question 9, ruled 2026-12-03). Some
+ * took a number only (sleep, timer.every, webclient's and process.run's
+ * timeout, http.wait, webserver.listen, smtp), some both, each with its own
+ * words. A duration holding months or years is refused, since a month has no
+ * fixed length (it was read as 30 days by receive and process.wait). The
+ * range is the caller's. 1 with *secs set, else 0 with the refusal in why,
+ * `what` naming the time ("sleep: the time"). */
+static int time_given(const Value *v, double *secs, char *why, size_t n, const char *what) {
+    if (v->kind == VALUE_NUMBER && isfinite(v->as.num.value)) {
+        *secs = v->as.num.value;
+        return 1;
+    }
+    if (v->kind == VALUE_DURATION) {
+        long long months = 0, seconds = 0;
+        duration_totals(v->as.duration, &months, &seconds);
+        if (months == 0) {
+            *secs = (double)seconds;
+            return 1;
+        }
+        snprintf(why, n, "%s cannot be a month, which has no fixed length; give it in days or less", what);
+        return 0;
+    }
+    snprintf(why, n, "%s is a number of seconds or a duration (30 seconds)", what);
+    return 0;
+}
+
 /* Canonical decomposition: years+months from the month total, days downward
  * from the second total. Weeks are INPUT sugar (`2 weeks` = 14 days) and never
  * appear in computed results. C's truncating division keeps signs consistent:
@@ -21485,21 +21512,6 @@ static long long monotonic_ms(void) {
     return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-/* Total milliseconds in a duration used as a timeout. Calendar units use nominal
- * lengths (year = 365 days, month = 30 days); timeouts are normally seconds to
- * hours, so the approximation is immaterial. */
-static long long duration_to_ms(Duration d) {
-    long long secs = 0;
-    secs += (long long)d.years * 365 * 24 * 3600;
-    secs += (long long)d.months * 30 * 24 * 3600;
-    secs += (long long)d.weeks * 7 * 24 * 3600;
-    secs += (long long)d.days * 24 * 3600;
-    secs += (long long)d.hours * 3600;
-    secs += (long long)d.minutes * 60;
-    secs += d.seconds;
-    return secs * 1000;
-}
-
 /* --- death notification / monitors (§7.1) ----------------------------------
  * monitor(handle) registers the caller's interest in another actor's death. The
  * monitor keeps a copy of the target handle -- which holds the target's mailbox
@@ -23969,14 +23981,17 @@ static int webclient_request_from_record(Value record, WebclientRequest *request
     request->timeout = WEBCLIENT_DEFAULT_TIMEOUT_SECONDS;
     RecordField *timeout = record_find(&record, "timeout");
     if (timeout) {
-        if (timeout->value->kind != VALUE_NUMBER ||
-            !isfinite(timeout->value->as.num.value) ||
-            timeout->value->as.num.value <= 0 ||
-            timeout->value->as.num.value > (double)LONG_MAX / 1000.0) {
-            webclient_raise("webclient request timeout must be a positive number");
+        char why[200];
+        double secs = 0;
+        if (!time_given(timeout->value, &secs, why, sizeof why, "webclient: the request's timeout")) {
+            webclient_raise(why);
             return 0;
         }
-        request->timeout = timeout->value->as.num.value;
+        if (secs <= 0 || secs > (double)LONG_MAX / 1000.0) {
+            webclient_raise("webclient: the request's timeout must be more than 0");
+            return 0;
+        }
+        request->timeout = secs;
     }
 
     /* REDIRECTS ARE NOT ALWAYS PLUMBING. `follow: false` returns the 3xx
@@ -24385,14 +24400,17 @@ static int http_request_from_record(Value record, HttpRequest *request) {
     request->timeout_ms = 0;
     RecordField *timeout = record_find(&record, "timeout");
     if (timeout) {
-        if (timeout->value->kind != VALUE_NUMBER ||
-            !isfinite(timeout->value->as.num.value) ||
-            timeout->value->as.num.value <= 0 ||
-            timeout->value->as.num.value > (double)LONG_MAX / 1000.0) {
-            http_raise("http.start: request timeout must be a positive number of seconds");
+        char why[200];
+        double secs = 0;
+        if (!time_given(timeout->value, &secs, why, sizeof why, "http.start: the request's timeout")) {
+            http_raise(why);
             return 0;
         }
-        request->timeout_ms = (long)ceil(timeout->value->as.num.value * 1000.0);
+        if (secs <= 0 || secs > (double)LONG_MAX / 1000.0) {
+            http_raise("http.start: the request's timeout must be more than 0");
+            return 0;
+        }
+        request->timeout_ms = (long)ceil(secs * 1000.0);
         if (request->timeout_ms < 1) {
             request->timeout_ms = 1;
         }
@@ -24742,13 +24760,17 @@ static Value http_do_wait(AstExpr *expr) {
             value_free(owner);
             return value_null();
         }
-        if (t.kind != VALUE_NUMBER || !isfinite(t.as.num.value) || t.as.num.value < 0) {
+        char why[200];
+        if (!time_given(&t, &limit, why, sizeof why, "http.wait: the timeout")) {
             value_free(t);
             value_free(owner);
-            return http_raise("http.wait: the timeout must be a non-negative number of seconds");
+            return http_raise(why);
         }
-        limit = t.as.num.value;
         value_free(t);
+        if (limit < 0) {
+            value_free(owner);
+            return http_raise("http.wait: the timeout must be at least 0");
+        }
     }
     if (expr->as.call.args.count > 2) {
         value_free(owner);
@@ -25516,13 +25538,13 @@ static Value timer_make(AstExpr *expr, const char *label, int repeating) {
         value_free(v);
         return value_null();
     }
-    if (v.kind != VALUE_NUMBER) {
+    double interval = 0;
+    char what[120], why[240];
+    snprintf(what, sizeof what, "%s: the interval", label);
+    if (!time_given(&v, &interval, why, sizeof why, what)) {
         value_free(v);
-        char msg[200];
-        snprintf(msg, sizeof(msg), "%s expects a number of seconds", label);
-        return timer_raise(msg);
+        return timer_raise(why);
     }
-    double interval = v.as.num.value;
     value_free(v);
     /* A zero or negative interval is a busy loop wearing a timer's clothes:
      * every iteration would be due, the poll timeout would fall to nothing and
@@ -28098,13 +28120,17 @@ static int webserver_listen_options(AstExpr *expr, char *address, size_t address
             }
             snprintf(address, address_size, "%s", field->value->as.string);
         } else if (record_name_is(field, "timeout")) {
-            if (field->value->kind != VALUE_NUMBER || field->value->as.num.value <= 0 ||
-                !isfinite(field->value->as.num.value)) {
+            char why[200];
+            if (!time_given(field->value, timeout_s, why, sizeof why, "webserver.listen: the timeout")) {
                 value_free(options);
-                webserver_raise("webserver.listen timeout must be a positive number of seconds");
+                webserver_raise(why);
                 return 0;
             }
-            *timeout_s = field->value->as.num.value;
+            if (!(*timeout_s > 0)) {
+                value_free(options);
+                webserver_raise("webserver.listen: the timeout must be more than 0");
+                return 0;
+            }
         } else if (record_name_is(field, "tls")) {
             if (field->value->kind != VALUE_RECORD) {
                 value_free(options);
@@ -28381,13 +28407,18 @@ static Value webserver_eval_inherited(AstExpr *expr) {
         for (size_t i = 0; i < options.as.record.count; i++) {
             const RecordField *field = &options.as.record.fields[i];
             if (record_name_is(field, "timeout")) {
-                if (field->value->kind != VALUE_NUMBER || field->value->as.num.value <= 0 ||
-                    !isfinite(field->value->as.num.value)) {
+                char why[200];
+                if (!time_given(field->value, &timeout_s, why, sizeof why,
+                                "webserver.inherited: the timeout")) {
                     value_free(options);
-                    webserver_raise("webserver.inherited timeout must be a positive number of seconds");
+                    webserver_raise(why);
                     return value_null();
                 }
-                timeout_s = field->value->as.num.value;
+                if (!(timeout_s > 0)) {
+                    value_free(options);
+                    webserver_raise("webserver.inherited: the timeout must be more than 0");
+                    return value_null();
+                }
             } else if (record_name_is(field, "tls")) {
                 if (field->value->kind != VALUE_RECORD) {
                     value_free(options);
@@ -34994,11 +35025,12 @@ static Value process_do_run(AstExpr *expr) {
     long timeout_ms = -1;
     RecordField *to_f = record_find(&opts, "timeout");
     if (to_f) {
-        if (to_f->value->kind != VALUE_NUMBER) {
+        char why[200];
+        double secs = 0;
+        if (!time_given(to_f->value, &secs, why, sizeof why, "process.run: options.timeout")) {
             value_free(opts);
-            return process_raise("process.run: options.timeout must be a number");
+            return process_raise(why);
         }
-        double secs = to_f->value->as.num.value;
         if (secs > 0) {
             timeout_ms = (long)(secs * 1000.0);
             if (timeout_ms < 1) timeout_ms = 1;
@@ -36265,18 +36297,14 @@ static Value process_do_wait(AstExpr *expr) {
     if (argc == 2) {
         Value t = eval_expr(expr->as.call.args.items[1]);
         if (error_action_pending()) { value_free(t); value_free(owner); return value_null(); }
-        if (t.kind == VALUE_DURATION) {
-            long long ms = duration_to_ms(t.as.duration);
-            timeout_ms = ms < 0 ? 0 : (long)ms;
-        } else if (t.kind == VALUE_NUMBER) {
-            double secs = t.as.num.value;
-            timeout_ms = secs <= 0 ? 0 : (long)(secs * 1000.0);
-        } else {
+        double secs = 0;
+        char why[200];
+        if (!time_given(&t, &secs, why, sizeof why, "process.wait: the timeout")) {
             value_free(t);
             value_free(owner);
-            return process_raise("process.wait: the timeout must be a number of "
-                                 "seconds or a duration");
+            return process_raise(why);
         }
+        timeout_ms = secs <= 0 ? 0 : (long)(secs * 1000.0);
         value_free(t);
     }
     process_wait_until(h, timeout_ms);
@@ -40479,15 +40507,16 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
             value_free(seconds);
             return value_null();
         }
-        if (seconds.kind != VALUE_NUMBER) {
+        double secs = 0;
+        char why[200];
+        if (!time_given(&seconds, &secs, why, sizeof why, "sleep: the time")) {
             value_free(seconds);
-            runtime_error_raise("sleep expects a number", 1003, "invalid function call");
+            runtime_error_raise(why, 1003, "invalid function call");
             return value_null();
         }
-        double secs = seconds.as.num.value;
         value_free(seconds);
-        if (isnan(secs) || secs < 0.0) {
-            runtime_error_raise("sleep expects a non-negative number", 1003, "invalid function call");
+        if (secs < 0.0) {
+            runtime_error_raise("sleep: the time must be at least 0", 1003, "invalid function call");
             return value_null();
         }
         /* Fractional seconds via nanosleep. Resume across signal interruption so
@@ -43502,14 +43531,21 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
                 return value_null();
             }
             if (a.kind == VALUE_DURATION) {
-                long long ms = duration_to_ms(a.as.duration);
+                /* alone, only a duration is a timeout: a number is a tag */
+                double secs = 0;
+                char why[200];
+                if (!time_given(&a, &secs, why, sizeof why, "receive: the timeout")) {
+                    value_free(a);
+                    runtime_error_raise(why, 1003, "actor");
+                    return value_null();
+                }
                 value_free(a);
-                return actor_receive_impl(0, value_null(), 1, ms < 0 ? 0 : ms);
+                return actor_receive_impl(0, value_null(), 1, secs <= 0 ? 0 : (long long)(secs * 1000.0));
             }
             return actor_receive_impl(1, a, 0, 0);
         }
         if (rc == 2) {
-            /* Selective receive with a timeout: receive(tag, <duration>). */
+            /* Selective receive with a timeout: receive(tag, <seconds or duration>). */
             Value tag = eval_expr(expr->as.call.args.items[0]);
             Value timeout = eval_expr(expr->as.call.args.items[1]);
             if (error_action_pending()) {
@@ -43517,16 +43553,16 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
                 value_free(timeout);
                 return value_null();
             }
-            if (timeout.kind != VALUE_DURATION) {
+            double secs = 0;
+            char why[200];
+            if (!time_given(&timeout, &secs, why, sizeof why, "receive: the timeout")) {
                 value_free(tag);
                 value_free(timeout);
-                runtime_error_raise("receive: the second argument must be a duration timeout",
-                                    1003, "actor");
+                runtime_error_raise(why, 1003, "actor");
                 return value_null();
             }
-            long long ms = duration_to_ms(timeout.as.duration);
             value_free(timeout);
-            return actor_receive_impl(1, tag, 1, ms < 0 ? 0 : ms);
+            return actor_receive_impl(1, tag, 1, secs <= 0 ? 0 : (long long)(secs * 1000.0));
         }
         runtime_error_raise("receive expects at most a tag and a timeout",
                             1003, "actor");
@@ -55750,21 +55786,15 @@ static GB_NOINLINE EvalResult eval_stmt_case_wait(AstStmt *stmt, int previous_li
                 current_column = previous_column;
                 return eval_error_result();
             }
-            if (lv.kind == VALUE_NUMBER) {
-                limit_s = lv.as.num.value;
-            } else if (lv.kind == VALUE_DURATION) {
-                long long months = 0, seconds = 0;
-                duration_totals(lv.as.duration, &months, &seconds);
-                limit_s = months ? -2.0 : (double)seconds;
-            } else {
-                limit_s = -3.0;
-            }
+            char why[200];
+            int given = time_given(&lv, &limit_s, why, sizeof why, "wait until ... for: the limit");
             value_free(lv);
-            if (!(limit_s >= 0.0)) {
-                runtime_error_raise(limit_s == -2.0
-                                        ? "wait until ... for: a month has no fixed length; give the limit in days or less"
-                                        : "wait until ... for: the limit is a duration or a number of seconds, at least 0",
-                                    1003, "wait");
+            if (given && !(limit_s >= 0.0)) {
+                snprintf(why, sizeof why, "wait until ... for: the limit must be at least 0");
+                given = 0;
+            }
+            if (!given) {
+                runtime_error_raise(why, 1003, "wait");
                 current_line = previous_line;
                 current_column = previous_column;
                 return eval_error_result();

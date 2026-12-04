@@ -4,7 +4,7 @@ refused  an unknown option: smtp.send: unknown configuration field 'nowhere'; ex
 refused  an unknown security: smtp.send: unknown security 'ssl'; expected starttls, tls or plain
 refused  a port out of range: smtp.send: port must be a whole number from 1 to 65535
 refused  a fractional port: smtp.send: port must be a whole number from 1 to 65535
-refused  a negative timeout: smtp.send: timeout must be a positive number of seconds
+refused  a negative timeout: smtp.send: the timeout must be more than 0
 refused  verify as a string: smtp.send: verify must be true or false
 -- message
 refused  not the record compose returns: smtp.send: unknown message field 'subject'; expected one of from, recipients, text, message_id

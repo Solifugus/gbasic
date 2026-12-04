@@ -260,15 +260,19 @@ static Value smtp_eval_send(AstExpr *expr) {
     double timeout = 30.0;
     RecordField *timeout_field = record_find(&config, "timeout");
     if (timeout_field) {
-        if (timeout_field->value->kind != VALUE_NUMBER ||
-            !isfinite(timeout_field->value->as.num.value) ||
-            timeout_field->value->as.num.value <= 0) {
+        char why[200];
+        if (!time_given(timeout_field->value, &timeout, why, sizeof why, "smtp.send: the timeout")) {
             value_free(config);
             value_free(message);
-            smtp_raise("smtp.send: timeout must be a positive number of seconds");
+            smtp_raise(why);
             return value_null();
         }
-        timeout = timeout_field->value->as.num.value;
+        if (!(timeout > 0)) {
+            value_free(config);
+            value_free(message);
+            smtp_raise("smtp.send: the timeout must be more than 0");
+            return value_null();
+        }
     }
 
     int verify = 1;

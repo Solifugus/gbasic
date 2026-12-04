@@ -268,6 +268,15 @@ a working program would meet; S = suggested):
    `process.run`, `webserver.listen`) and a number or a duration in others
    (`net`, `gsql`, `process.wait`); `receive` takes a duration only. S: a
    number or a duration everywhere a time is given (an addition).
+   **Ruled 2026-12-03: as suggested** (Matthew: "yes"). Measured before:
+   number only at sleep, timer.after/every, webclient's and http.start's
+   timeout, process.run, http.wait, webserver.listen, smtp.send; both at
+   process.wait, wait until, gsql, net; `receive(tag, t)` a duration only and
+   `receive(x)` alone reads a number as a TAG (so the line above was wrong
+   about a number). receive and process.wait read a month as 30 days. Built:
+   one helper, time_given (src/eval.c), at every site, a month and text
+   refused in one wording; duration_to_ms (the 30-day month) removed.
+   tests/run_time_given.sh (every site four ways, each honoured from outside).
 
 *Names that disagree (each: rename now, old name deprecated by 2130, or keep)*
 
