@@ -159,7 +159,7 @@ program main(args)
         append(out, c)
         pos = pos + byte_count(c)
     end while
-    print "wrote " + string(bytes(out))
+    print "wrote " + string(file_size(out))
 end program
 BAS
 printf 'head\n' > "$work/mixed.bin"

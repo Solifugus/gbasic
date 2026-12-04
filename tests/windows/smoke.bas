@@ -79,7 +79,7 @@ f {file}= "smoke_tmp.txt"
 write(f, "alpha" + chr(10) + "beta" + chr(10))
 ok("write then read round-trips", read(f), "alpha" + chr(10) + "beta" + chr(10))
 ok("read_lines on LF", count(read_lines(f)), 2)
-ok("line count agrees", lines(f), 2)
+ok("line count agrees", line_count(f), 2)
 ' Removed once used: this file runs from the repository root as part of the
 ' gate (tests/run_windows_suite.sh), and a suite must not leave files behind in
 ' the tree it tests.

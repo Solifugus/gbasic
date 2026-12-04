@@ -298,7 +298,7 @@ program main(args)
     ' disk. Re-encoding would still produce a valid PDF showing the right
     ' picture, at a different size and quality, and nothing would say so.
     jf {file}= "tests/gpdf/images/photo.jpg"
-    check("the JPEG stream is the file itself", byte_count(jpg.images[0].data), bytes(jf))
+    check("the JPEG stream is the file itself", byte_count(jpg.images[0].data), file_size(jf))
 
     ' AND EVERY IDAT CHUNK, not just the first. A PNG of any size has several
     ' -- the mascot has six -- and taking one gives a truncated zlib stream
@@ -310,10 +310,10 @@ program main(args)
     big = gpdf.image(img, "docs/assets/mascot.png", 0, 0, {})
     mf {file}= "docs/assets/mascot.png"
     check("every IDAT chunk is concatenated, not just the first",
-          byte_count(big.images[0].data) > bytes(mf) * 0.9, true)
+          byte_count(big.images[0].data) > file_size(mf) * 0.9, true)
     ' The CONTROL: it is also not MORE than the file, which would mean chunk
     ' headers or trailing bytes had been swept in with the pixel data.
-    check("and no more than the file itself", byte_count(big.images[0].data) < bytes(mf), true)
+    check("and no more than the file itself", byte_count(big.images[0].data) < file_size(mf), true)
 
     ' The same file twice is stored ONCE -- a logo on forty pages is one
     ' stream, not forty.

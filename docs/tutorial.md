@@ -1192,8 +1192,8 @@ f{file}= "notes.txt"
 
 write(f, "line one\nline two\n")
 print(exists(f))            ' true
-print(bytes(f))             ' byte length
-print(lines(f))             ' line count
+print(file_size(f))         ' byte length
+print(line_count(f))        ' line count
 print(read(f))              ' whole file as a string
 append(f, "line three\n")
 

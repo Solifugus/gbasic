@@ -15,12 +15,17 @@ program main(args)
   ' list in builtins.c that nothing else keeps in step. Removing one from that
   ' list turns this test red.
   print "-- the dispatch-only names (file and directory calls)"
-  for each n in ["exists", "read", "write", "bytes", "lines", "chars", "lock", "unlock", "list", "files", "folders"]
+  for each n in ["exists", "read", "write", "line_count", "char_count", "lock", "unlock", "list", "files", "folders"]
     if not has_builtin(n) then
       print "MISSING: " + n
     end if
   end for
   print "all present"
+
+  ' renamed before 1.0 (docs/compatibility_1_0.md §5.2 question 10): calling
+  ' one is refused, naming the new name, and a program may define its own
+  print "-- bytes, lines and chars are renamed, so no longer builtins"
+  print string(has_builtin("bytes")) + " " + string(has_builtin("lines")) + " " + string(has_builtin("chars"))
 
   print "-- module-scoped names are not unqualified builtins"
   print string(has_builtin("run"))

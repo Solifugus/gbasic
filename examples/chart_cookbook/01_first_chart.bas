@@ -16,6 +16,6 @@ program main(args)
 
     f {file}= "examples/chart_cookbook/tmp_first.svg"
     write(f, svg)
-    print "saved: " + string(bytes(f)) + " bytes"
+    print "saved: " + string(file_size(f)) + " bytes"
     delete(f)
 end program

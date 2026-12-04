@@ -55,7 +55,7 @@ program main(args)
     check("and a directory's entries can be synced", fsync(dir), true)
     check("six chunks, the last short", i, 6)
     check("the file is the plaintext and a 16-byte tag per chunk",
-          bytes({file}path), byte_count(plain) + 16 * i)
+          file_size({file}path), byte_count(plain) + 16 * i)
 
     print "-- each chunk read back at its offset and opened"
     back = []

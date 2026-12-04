@@ -78,7 +78,7 @@ window app( title: "Dialogs", width: 560, height: 420 )
         if is_unknown(p) then
             note("open: cancelled")
         else
-            note("open: " + p + " (" + string(bytes({file}p)) + " bytes)")
+            note("open: " + p + " (" + string(file_size({file}p)) + " bytes)")
         end if
     end on
 
@@ -229,7 +229,7 @@ program main(args)
         g.path = g.work + "/report.txt"
         chosen = app.choose_file({ folder: g.work })
         note("chose " + file_name({file}chosen) + ", " +
-             string(bytes({file}chosen)) + " bytes")
+             string(file_size({file}chosen)) + " bytes")
 
         g.want = "cancel"
         none = app.choose_file({ folder: g.work })

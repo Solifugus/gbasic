@@ -11,7 +11,7 @@ print read(f)
 print overwrite(f, "", 0)
 print read(f)
 
-print overwrite(f, "KLM", bytes(f))
+print overwrite(f, "KLM", file_size(f))
 print read(f)
 
 print delete(f)

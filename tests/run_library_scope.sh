@@ -108,11 +108,11 @@ printf 'TIER the built-in collision note\n'
 mkdir -p "$scratch/w"
 cat >"$scratch/w/wlib.bas" <<'BAS'
 library wlib
-    function lines(t)
+    function read_lines(t)
         return split(string(t), chr(10))
     end function
 
-    function chars(t)
+    function char_count(t)
         return t
     end function
 
@@ -121,7 +121,7 @@ library wlib
     end function
 
     function count_them(t)
-        return count(lines(t))
+        return count(read_lines(t))
     end function
 end library
 BAS
@@ -129,7 +129,7 @@ cat >"$scratch/w/wuse.bas" <<'BAS'
 load wlib from "wlib.bas"
 print "inside:  " + string(wlib.count_them("a" + chr(10) + "b"))
 on error goto next
-r = lines("a" + chr(10) + "b")
+r = read_lines("a" + chr(10) + "b")
 if error then
   print "outside: builtin"
   error.clear()
@@ -149,10 +149,10 @@ else
     fail "all three shadowed built-ins warn (got $n of 3)"
 fi
 
-# EACH WARNING NAMES ITS OWN DECLARATION. `lines` is on line 2, `chars` on 6,
+# EACH WARNING NAMES ITS OWN DECLARATION. `read_lines` is on line 2, `char_count` on 6,
 # `folders` on 10 -- all in wlib.bas, none of them line 1, which is where the
 # `load` statement sits in the OTHER file.
-for pair in lines:2 chars:6 folders:10; do
+for pair in read_lines:2 char_count:6 folders:10; do
     fn=${pair%%:*}; ln=${pair##*:}
     if grep -q "'$fn' from library 'wlib'.*wlib\.bas:$ln:" "$scratch/w/err"; then
         pass "the warning for '$fn' names wlib.bas:$ln, its own declaration"
@@ -191,7 +191,7 @@ fi
 # play, not a hazard -- so `on warning stop` must not turn a rule of the
 # language into an error. It is still silenced by `on warning ignore`, because
 # an author who turned the noise off meant all of it.
-if grep -q "^note: function 'lines' from library 'wlib'" "$scratch/w/err"; then
+if grep -q "^note: function 'read_lines' from library 'wlib'" "$scratch/w/err"; then
     pass "the diagnostic is a note, not a warning"
 else
     fail "the diagnostic is a note, not a warning"

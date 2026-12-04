@@ -106,12 +106,11 @@
       <item>byte_count</item>
       <item>byte_find</item>
       <item>byte_slice</item>
-      <item>bytes</item>
       <item>bytes_equal</item>
       <item>bytes_xor</item>
       <item>ceil</item>
       <item>chacha20</item>
-      <item>chars</item>
+      <item>char_count</item>
       <item>chmod</item>
       <item>chr</item>
       <item>code</item>
@@ -208,7 +207,7 @@
       <item>len</item>
       <item>lgamma</item>
       <item>library_collisions</item>
-      <item>lines</item>
+      <item>line_count</item>
       <item>list</item>
       <item>list_files</item>
       <item>lock</item>

@@ -269,6 +269,7 @@ examples=(
     program_test.bas
     args_test.bas
     has_builtin_test.bas
+    renamed_own_lines_test.bas
     library_test.bas
     load_test.bas
     load_from_test.bas

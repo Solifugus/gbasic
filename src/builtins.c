@@ -319,9 +319,8 @@ int gbasic_has_builtin(const char *name) {
         "exists",
         "read",
         "write",
-        "bytes",
-        "lines",
-        "chars",
+        "line_count",
+        "char_count",
         "lock",
         "unlock",
         /* directory calls (eval_dir_call) */

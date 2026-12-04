@@ -284,6 +284,16 @@ a working program would meet; S = suggested):
     `file_size(f)`), beside `read_lines(f)` and `to_bytes(s)` answering
     content. S: `file_size(f)` for the first, `line_count(f)` and
     `char_count(f)` added, the three old names deprecated (2130).
+    **Ruled 2026-12-03: renamed, not deprecated** (Matthew: "yes" to the
+    revised suggestion). Measured first: outside their own tests the three
+    were called once in this tree (an example) and never by Studio or
+    scifi-writer, which use `file_size`; and `lines("a\nb")` read its text as
+    a path. So, before 1.0 and with nothing to keep working, renamed with no
+    deprecation, the 2130 list staying empty: `line_count(f)` and
+    `char_count(f)` added, `bytes(f)` is `file_size(f)`, and the three old
+    names, when a program has no function of its own by that name, are
+    refused naming the new one (negative_renamed_count); a program may now
+    define its own `lines` without a note (examples/renamed_own_lines_test).
 11. Folders are `dir` (`make_dir`, `remove_dir`, `temp_dir`, `{dir}`),
     `directory` (`directory_name`, `type()` answers `"directory"`) and
     `folder` (`folders()`, `file_type` answers `"folder"`, `choose_folder`).

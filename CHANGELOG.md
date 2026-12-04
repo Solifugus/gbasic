@@ -16,6 +16,11 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`bytes(f)`, `lines(f)` and `chars(f)` are renamed** `file_size(f)`,
+  `line_count(f)` and `char_count(f)` (docs/compatibility_1_0.md §5.2
+  question 10, ruled 2026-12-03): they answered counts under names that read
+  like content. The old names are refused, naming the new one, and are free
+  for a program's own functions.
 - **A time is a number of seconds or a duration everywhere** (docs/compatibility_1_0.md
   §5.2 question 9, ruled 2026-12-03): `sleep`, `timer.after`/`every`, the
   timeouts of webclient, `http.start`, `process.run` and `smtp.send`,

@@ -1926,7 +1926,7 @@ a[0] {USD}= 5
 **prefix on an expression**, wherever an expression is allowed:
 
 ```basic
-print bytes({file}"/etc/hostname")
+print file_size({file}"/etc/hostname")
 total = {USD}19.99
 due = { when: {date}"2026-01-31" }
 ```
@@ -10798,10 +10798,17 @@ and the other two were taken for the array verb and refused.
   than stopping at the first one. Before rc9 `write` was binary-safe and `read`
   was not, so a file holding binary — a `serialize` payload, an image — could
   be written and silently read back short.
-- `bytes(f)` / `lines(f)` / `chars(f)` — the file's **size** in bytes, its line
-  count, and its count of **codepoints**. These are counts, not content; use
-  `read` for the content. `bytes` is answered by `stat` on a regular file, so it
-  costs nothing on a large one; `lines` and `chars` read it.
+- `file_size(f)` / `line_count(f)` / `char_count(f)` — the file's **size** in
+  bytes, its line count, and its count of **codepoints**. These are counts, not
+  content; use `read` for the content. `file_size` is answered by `stat`, so it
+  costs nothing on a large file; `line_count` and `char_count` read it.
+
+  **Renamed before 1.0** (*2026-12-03*, docs/compatibility_1_0.md §5.2
+  question 10): they were `bytes(f)`, `lines(f)` and `chars(f)`, names that
+  read like content beside `read_lines(f)` and `to_bytes(s)`, and `lines("a\nb")`
+  read its text as a path. The old names are refused, naming the new one
+  (`` `lines(f)` is now `line_count(f)` ``), unless a program defines a
+  function of that name itself, which it now may without a note.
 
   **`chars` counted BYTES until 2026-10-02**, sharing a branch with `bytes`
   under a `TODO` in the source, so the two verbs returned the identical number
@@ -10816,7 +10823,7 @@ and the other two were taken for the array verb and refused.
 - `read_lines(f)` — the file's lines as an array of **strings**, without their
   line endings. A UTF-8 byte-order mark at the start is skipped and said once,
   2132 (*since 2026-12-02*; it was kept on line 0, so a header check failed
-  unseen); `read(f)` keeps it, being the file's bytes. `lines(f)` counts them; this returns them. It holds the whole
+  unseen); `read(f)` keeps it, being the file's bytes. `line_count(f)` counts them; this returns them. It holds the whole
   file: for a large one use `for each line in f`, which streams. A line is
   **counted bytes**, so an interior NUL is content *(fixed in 0.9.1; before that
   each line was built as a C string and truncated at the first NUL, while

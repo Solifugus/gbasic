@@ -1,0 +1,1 @@
+runtime error at tests/negative_renamed_count.bas:4:1: `lines(f)` is now `line_count(f)`: renamed before 1.0 so a count's name says it counts

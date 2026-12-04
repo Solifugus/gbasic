@@ -66,9 +66,8 @@ check("read_lines(string)", read_lines(p), read_lines({file}p))
 check("and it is the lines", read_lines(p), [ "one", "two", "three" ])
 
 print "-- counts and metadata"
-check("bytes(string)", bytes(p), bytes({file}p))
-check("lines(string)", lines(p), 3)
-check("chars(string)", chars(p), chars({file}p))
+check("line_count(string)", line_count(p), 3)
+check("char_count(string)", char_count(p), char_count({file}p))
 check("file_size(string)", file_size(p), file_size({file}p))
 check("file_mtime(string)", file_mtime(p), file_mtime({file}p))
 check("exists(string) of a file", exists(p), true)

@@ -11800,9 +11800,8 @@ static const GbCapability gb_capability_table[] = {
     { "exists",    "fs:read" },
     { "read",      "fs:read" },
     { "write",     "fs:write" },
-    { "bytes",     "fs:read" },
-    { "lines",     "fs:read" },
-    { "chars",     "fs:read" },
+    { "line_count", "fs:read" },
+    { "char_count", "fs:read" },
     { "lock",      "fs:write" },
     { "unlock",    "fs:write" },
     { "list",      "fs:read" },
@@ -13810,7 +13809,7 @@ static int make_dir_parents(const char *path, char *why, size_t why_size) {
  * direction the author can SEE, as a line in `list` they can `delete`. */
 static int file_call_only_asks(const char *name) {
     static const char *asks[] = {
-        "exists", "read", "read_lines", "bytes", "lines", "chars",
+        "exists", "read", "read_lines", "line_count", "char_count",
         "file_size", "file_mtime", "list_files", NULL
     };
     for (size_t i = 0; asks[i]; i++) {
@@ -13929,9 +13928,8 @@ static Value eval_file_call(AstExpr *expr) {
     if (CALL_IS(expr, exists) ||
         CALL_IS(expr, read) ||
         CALL_IS(expr, read_lines) ||
-        CALL_IS(expr, bytes) ||
-        CALL_IS(expr, lines) ||
-        CALL_IS(expr, chars) ||
+        CALL_IS(expr, line_count) ||
+        CALL_IS(expr, char_count) ||
         CALL_IS(expr, lock) ||
         CALL_IS(expr, unlock)) {
         if (expr->as.call.args.count != 1) {
@@ -13990,34 +13988,6 @@ static Value eval_file_call(AstExpr *expr) {
             return value_bool(ok);
         }
 
-        if (CALL_IS(expr, bytes)) {
-            /* BY `stat`, NOT BY READING THE FILE. `bytes` shared the
-             * read-the-whole-thing path with `read`, `read_lines`, `lines` and
-             * `chars` and then used only the SIZE -- so asking how large a file
-             * is allocated and copied every byte of it, which on a log or a
-             * database dump is gigabytes of work and memory for a question the
-             * kernel answers for free, and an OOM where there should be a
-             * number. Reported by the gbasic-books session 2026-10-02.
-             *
-             * ONLY FOR A REGULAR FILE, and that guard is about keeping the
-             * EXISTING answer rather than about `stat` being wrong elsewhere.
-             * `read_whole_file` sizes a file with fseek/ftell, so a FIFO
-             * ALREADY raises (`Illegal seek`) and anything in /proc already
-             * answers 0 -- both measured. `stat` would hand a FIFO a size of 0
-             * and so turn that raise into a number, which is a NEW answer for
-             * a file this interpreter cannot read; falling through to the read
-             * path keeps the refusal. The two sources agree only for a regular
-             * file, so that is where the shortcut is taken. `exists` already
-             * asks `stat` rather than opening, for the neighbouring reason:
-             * ask the question you mean. */
-            struct stat info;
-            if (gb_stat(file_value.as.file_path, &info) == 0 &&
-                S_ISREG(info.st_mode)) {
-                value_free(file_value);
-                return value_number_exact((long long)info.st_size);
-            }
-        }
-
         long size = 0;
         char *text = read_whole_file(file_value.as.file_path, &size);
         if (!text) {
@@ -14056,14 +14026,7 @@ static Value eval_file_call(AstExpr *expr) {
             value_free(file_value);
             return result;
         }
-        if (CALL_IS(expr, bytes)) {
-            /* Reached only for a non-regular file; the regular case answered
-             * from `stat` above without reading anything. */
-            free(text);
-            value_free(file_value);
-            return value_number_exact((long long)size);
-        }
-        if (CALL_IS(expr, chars)) {
+        if (CALL_IS(expr, char_count)) {
             /* CODEPOINTS, which is what the name says and what it did not do.
              * The line this replaces was a `TODO: chars currently counts
              * bytes, not Unicode code points.` sharing a branch with `bytes`,
@@ -45812,10 +45775,26 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         CALL_IS(expr, read_at) ||
         CALL_IS(expr, lock) ||
         CALL_IS(expr, unlock) ||
-        CALL_IS(expr, bytes) ||
-        CALL_IS(expr, lines) ||
-        CALL_IS(expr, chars)) {
+        CALL_IS(expr, line_count) ||
+        CALL_IS(expr, char_count)) {
         return eval_file_call(expr);
+    }
+    /* RENAMED BEFORE 1.0 (docs/compatibility_1_0.md §5.2 question 10, ruled
+     * 2026-12-03): `bytes(f)`, `lines(f)` and `chars(f)` answered COUNTS
+     * beside `read_lines(f)` and `to_bytes(s)` answering content, and
+     * `lines("a\nb")` read its text as a path. Refused, naming the new name,
+     * rather than deprecated: nothing outside this tree called them. A
+     * program's own function of the name is reached before this. */
+    if (!expr->as.call.library &&
+        (CALL_IS(expr, bytes) || CALL_IS(expr, lines) || CALL_IS(expr, chars))) {
+        const char *now = CALL_IS(expr, bytes) ? "file_size" : CALL_IS(expr, lines) ? "line_count"
+                                                                                       : "char_count";
+        char message[300];
+        snprintf(message, sizeof message,
+                 "`%s(f)` is now `%s(f)`: renamed before 1.0 so a count's name says it counts",
+                 expr->as.call.name, now);
+        runtime_error_raise(message, 1003, "renamed");
+        return value_null();
     }
     if (CALL_IS(expr, list) ||
         CALL_IS(expr, files) ||

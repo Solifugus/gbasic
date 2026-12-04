@@ -66,6 +66,7 @@ cases=(
     negative_env_type
     negative_sleep_arity
     negative_sleep_type
+    negative_renamed_count
     negative_sleep_negative
     negative_edgar_unset_identify
     negative_edgar_offline_miss

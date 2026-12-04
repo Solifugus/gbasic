@@ -105,7 +105,7 @@ program main(args)
     ' `mid` would call it character 1.
     acc {file}= root + "/acc.txt"
     write(acc, "é" + "X")
-    check("the accent is two bytes", bytes(acc), 3)
+    check("the accent is two bytes", file_size(acc), 3)
     check("read_at 2 is the letter after it", read_at(acc, 2, 1), "X")
     check("and byte_at agrees with it",
           byte_at(read_at(acc, 0, 3), 2), byte_at("é" + "X", 2))
@@ -118,7 +118,7 @@ program main(args)
     ' full of NULs, and a C string would stop at the first one.
     b {file}= root + "/nul.bin"
     write(b, "ab" + chr(0) + "cd" + chr(0) + "ef")
-    check("the file is eight bytes", bytes(b), 8)
+    check("the file is eight bytes", file_size(b), 8)
     whole = read_at(b, 0, 8)
     check("and read_at returns all eight", len(whole), 8)
     check("with the NULs where they were", hex_encode(whole), "6162006364006566")
@@ -163,7 +163,7 @@ program main(args)
         i2 = i2 + 1
     end while
     write(m, wide)
-    check("the file is 100 bytes", bytes(m), 100)
+    check("the file is 100 bytes", file_size(m), 100)
     check("and 50 codepoints", len(read(m)), 50)
     piece64 = read_at(m, 0, 64)
     check("a 64-byte chunk really is 64 bytes", byte_count(piece64), 64)

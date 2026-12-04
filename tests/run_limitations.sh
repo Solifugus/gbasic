@@ -558,7 +558,7 @@ control_inline_modifier() {
     # where the modifier was never applied (measured).
     # README.md, relative to the repo root this suite runs in: a file that is
     # always there on every platform, where /etc/hostname is not on Windows.
-    printf 'p = "README.md"\nprint type({file}p)\nprint bytes({file}p) > 0\n' > "$WORK/c.bas"
+    printf 'p = "README.md"\nprint type({file}p)\nprint file_size({file}p) > 0\n' > "$WORK/c.bas"
     out=$(run "$WORK/c.bas")
     if [ "$(printf '%s' "$out" | head -1)" = "file" ] \
        && [ "$(printf '%s' "$out" | tail -1)" = "true" ]; then

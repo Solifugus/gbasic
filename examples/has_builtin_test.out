@@ -6,6 +6,8 @@ true
 true
 -- the dispatch-only names (file and directory calls)
 all present
+-- bytes, lines and chars are renamed, so no longer builtins
+false false false
 -- module-scoped names are not unqualified builtins
 false
 false

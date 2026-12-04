@@ -141,7 +141,7 @@ check("a parenthesised subject is still available", {number}("12" + "1"), 121)
 
 print ""
 print "-- POSITIONS: everywhere an expression may go"
-check("as an argument", bytes({file}"README.md") > 0, true)
+check("as an argument", file_size({file}"README.md") > 0, true)
 arr = [ {USD}1.50, {USD}2.50 ]
 check("as an array element", string(arr[0] + arr[1]), "4.00")
 rec = { due: {date}"2026-01-31" }
