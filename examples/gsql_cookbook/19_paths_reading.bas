@@ -6,7 +6,7 @@
 load gsql
 
 if exists({dir}"cookbook_paths.gsql") then
-    remove_tree({dir}"cookbook_paths.gsql")
+    delete_tree({dir}"cookbook_paths.gsql")
 end if
 
 database shop( file: "cookbook_paths.gsql", create: true )
@@ -54,4 +54,4 @@ next
 print shop.customer[3].invoice.sql()
 
 shop.close()
-remove_tree({dir}"cookbook_paths.gsql")
+delete_tree({dir}"cookbook_paths.gsql")

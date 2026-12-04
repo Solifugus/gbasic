@@ -5,7 +5,7 @@
 load gsql
 
 if exists({dir}"cookbook_live.gsql") then
-    remove_tree({dir}"cookbook_live.gsql")
+    delete_tree({dir}"cookbook_live.gsql")
 end if
 
 database live( file: "cookbook_live.gsql", create: true )
@@ -58,5 +58,5 @@ end if
 
 report.close()
 live.close()
-remove_tree(work)
-remove_tree({dir}"cookbook_live.gsql")
+delete_tree(work)
+delete_tree({dir}"cookbook_live.gsql")

@@ -6,7 +6,7 @@
 load gsql
 
 if exists({dir}"cookbook_load.gsql") then
-    remove_tree({dir}"cookbook_load.gsql")
+    delete_tree({dir}"cookbook_load.gsql")
 end if
 
 database readings( file: "cookbook_load.gsql", create: true )
@@ -52,4 +52,4 @@ print string(r.n) + " rows in " + string(commits) + " commits"
 print string(from_sensor_3.query()[0].n) + " readings from sensor 3"
 
 readings.close()
-remove_tree({dir}"cookbook_load.gsql")
+delete_tree({dir}"cookbook_load.gsql")

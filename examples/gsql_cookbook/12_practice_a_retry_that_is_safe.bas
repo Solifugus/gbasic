@@ -5,7 +5,7 @@
 load gsql
 
 if exists({dir}"cookbook_pay.gsql") then
-    remove_tree({dir}"cookbook_pay.gsql")
+    delete_tree({dir}"cookbook_pay.gsql")
 end if
 
 database pay_db( file: "cookbook_pay.gsql", create: true )
@@ -44,4 +44,4 @@ r = paid_in_all.query()[0]
 print string(r.n) + " payments, " + string(r.s) + " in all"
 
 pay_db.close()
-remove_tree({dir}"cookbook_pay.gsql")
+delete_tree({dir}"cookbook_pay.gsql")

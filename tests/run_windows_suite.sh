@@ -143,15 +143,15 @@ ro {file}= "$rm_/ftree/readonly.txt"
 write(ro, "locked")
 chmod(ro, "0400")
 print "premise file " + string(not permissions(ro).writable)
-print "file " + string(remove_tree(ftree)) + " " + string(not exists(ftree))
+print "file " + string(delete_tree(ftree)) + " " + string(not exists(ftree))
 inner {dir}= "$rm_/dtree/inner"
 chmod(inner, "0400")
 dtree {dir}= "$rm_/dtree"
-print "dir " + string(remove_tree(dtree)) + " " + string(not exists(dtree))
+print "dir " + string(delete_tree(dtree)) + " " + string(not exists(dtree))
 jl {dir}= "$rm_/jtree/jlink"
 print "premise link " + string(is_symlink(jl))
 jtree {dir}= "$rm_/jtree"
-print "junction " + string(remove_tree(jtree)) + " " + string(not exists(jtree))
+print "junction " + string(delete_tree(jtree)) + " " + string(not exists(jtree))
 keep {file}= "$rm_/precious/keep.txt"
 print "target " + read(keep)
 BAS
@@ -240,7 +240,7 @@ for each e in list(d)
 end for
 print "listed " + join(names, ",")
 top {dir}= "$lpm"
-print "removed " + string(remove_tree(top)) + " " + string(not exists(top))
+print "removed " + string(delete_tree(top)) + " " + string(not exists(top))
 BAS
 lout="$(./gbasic "$lprog" 2>&1)"
 rm -f "$lprog"

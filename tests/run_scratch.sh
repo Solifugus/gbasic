@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SCRATCH SPACE: `temp_file`, `temp_dir` and `remove_tree`.
+# SCRATCH SPACE: `temp_file`, `temp_dir` and `delete_tree`.
 #
 # The three shipped together because they are one job -- make somewhere to
 # work, and get rid of it afterwards -- and before them a program had NEITHER
@@ -8,7 +8,7 @@
 # temp name; and `remove_dir` removes only an EMPTY directory, so nothing in
 # the language could remove a tree it had just built.
 #
-# `remove_tree` gets its own name rather than an option on `remove_dir`, and
+# `delete_tree` gets its own name rather than an option on `remove_dir`, and
 # that was decided before this increment: the comment above `remove_dir` says
 # the option it would be offered is a recursive delete, which "belongs to a
 # decision nobody should make by passing a flag".
@@ -24,7 +24,7 @@
 # Tiers:
 #   SEMANTICS   tests/scratch_test.bas -- 39 checks: a temp file that EXISTS,
 #               two calls giving two names, `in:` and the safe-write pattern
-#               end to end, a temp directory removed by `remove_tree`, and 12
+#               end to end, a temp directory removed by `delete_tree`, and 12
 #               refusals beside the three controls that must still work.
 #   SYMLINK     a link INSIDE the tree is unlinked, its target survives with
 #               its content; a link given AS the top path is refused by name.
@@ -117,13 +117,13 @@ program main(args)
     print "premise file_link: " + string(is_symlink(root + "/tree/file_link"))
     print "premise top_link:  " + string(is_symlink(root + "/top_link"))
     t {dir}= args[0] + "/tree"
-    print "tree: " + string(remove_tree(t))
+    print "tree: " + string(delete_tree(t))
     if error then
         print "RAISED: " + error.message
         error.clear()
     end if
     l {dir}= args[0] + "/top_link"
-    r = remove_tree(l)
+    r = delete_tree(l)
     if error then
         print "top refused: " + error.message
         error.clear()
@@ -143,7 +143,7 @@ elif ! grep -qx 'premise dir_link:  true' "$work/sl.out" \
      || ! grep -qx 'premise top_link:  true' "$work/sl.out"; then
     # A LINK-MAKER THAT COPIES SATISFIES EVERY CONCLUSION BELOW, so the premise
     # is a failure rather than a skip: the tier would otherwise report that
-    # remove_tree does not follow links having never been given one.
+    # delete_tree does not follow links having never been given one.
     cat "$work/sl.out"; fail "the links are not links, so this tier measured nothing"
 else
     if [ -d "$work/sl/tree" ]; then
@@ -261,7 +261,7 @@ cat > "$work/depth.bas" <<'BAS'
 program main(args)
     on error goto next
     d {dir}= args[0] + "/deep"
-    r = remove_tree(d)
+    r = delete_tree(d)
     if error then
         print "deep refused: " + error.message
         error.clear()
@@ -270,7 +270,7 @@ program main(args)
     end if
     print "deep still there: " + string(exists(d))
     s {dir}= args[0] + "/shallow"
-    print "shallow: " + string(remove_tree(s))
+    print "shallow: " + string(delete_tree(s))
     if error then
         print "shallow RAISED: " + error.message
         error.clear()
@@ -307,10 +307,10 @@ program main(args)
         error.clear()
     end if
     t {dir}= args[0] + "/tree"
-    print string(remove_tree(t))
+    print string(delete_tree(t))
     f = temp_file({ in: {dir}args[0], prefix: "vg-" })
     d = temp_dir({ in: {dir}args[0] })
-    print string(remove_tree(d))
+    print string(delete_tree(d))
     delete(f)
     r = temp_file({ prefx: "typo" })
     if error then

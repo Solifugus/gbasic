@@ -83,6 +83,6 @@ program main(args)
     end if
 
     cancelled = timer.cancel(beat)
-    gone = remove_tree({dir}work)
+    gone = delete_tree({dir}work)
     ui.stop()
 end program

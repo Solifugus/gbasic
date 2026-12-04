@@ -2,6 +2,6 @@ path = "examples/phase2_directory_management_test"
 folder{dir}= path
 
 print make_dir(path)
-print remove_dir(folder)
+print delete(folder)
 print make_dir(folder)
-print remove_dir(path)
+print delete(path)

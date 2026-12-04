@@ -138,7 +138,7 @@ check("a missing file through a string says what {file} says",
       refusal("read", {file}join_path(scratch, "absent.txt"), nothing))
 
 delete(p)
-remove_tree(scratch)
+delete_tree(scratch)
 
 print ""
 print ("checks: " + string(tally.checks))

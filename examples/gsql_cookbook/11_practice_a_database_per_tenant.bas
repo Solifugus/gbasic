@@ -53,4 +53,4 @@ print "the average of the averages (wrong): " + string((averages[0] + averages[1
 for each t in tenants
     dbs[t].close()
 next
-remove_tree(work)
+delete_tree(work)

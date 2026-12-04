@@ -1,1 +1,1 @@
-runtime error at tests/negative_remove_dir_nonempty.bas:1:1: could not remove directory: examples/file_management_fixture
+runtime error at tests/negative_remove_dir_nonempty.bas:1:1: delete: examples/file_management_fixture is a folder with something in it; delete_tree(examples/file_management_fixture) removes it and everything inside

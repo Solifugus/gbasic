@@ -49,4 +49,4 @@ end function
 wrong_verb()
 
 db.close()
-remove_tree(work)
+delete_tree(work)

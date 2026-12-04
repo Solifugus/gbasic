@@ -2,4 +2,4 @@
 ' The file is this test itself, so it exists on every platform (it named
 ' /etc/hostname, which Windows does not have -- there the case answered "No such
 ' file or directory" and never reached the refusal it exists to pin).
-print remove_tree({file}"tests/negative_remove_tree_file.bas")
+print delete_tree({file}"tests/negative_remove_tree_file.bas")

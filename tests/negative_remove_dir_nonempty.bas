@@ -1,1 +1,1 @@
-remove_dir("examples/file_management_fixture")
+delete("examples/file_management_fixture")

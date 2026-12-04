@@ -4,7 +4,7 @@
 load gsql
 
 if exists({dir}"cookbook_views.gsql") then
-    remove_tree({dir}"cookbook_views.gsql")
+    delete_tree({dir}"cookbook_views.gsql")
 end if
 
 database shop( file: "cookbook_views.gsql", create: true )
@@ -68,4 +68,4 @@ print careful()
 print read_cheap.query()
 
 shop.close()
-remove_tree({dir}"cookbook_views.gsql")
+delete_tree({dir}"cookbook_views.gsql")

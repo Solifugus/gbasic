@@ -7,7 +7,7 @@ load gsql
 
 for each f in ["cookbook_dump.gsql", "cookbook_dump_v2.gsql"]
     if exists({dir}f) then
-        remove_tree({dir}f)
+        delete_tree({dir}f)
     end if
 next
 
@@ -73,6 +73,6 @@ end if
 
 v2.close()
 shop.close()
-remove_tree(work)
-remove_tree({dir}"cookbook_dump.gsql")
-remove_tree({dir}"cookbook_dump_v2.gsql")
+delete_tree(work)
+delete_tree({dir}"cookbook_dump.gsql")
+delete_tree({dir}"cookbook_dump_v2.gsql")

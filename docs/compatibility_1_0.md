@@ -308,6 +308,17 @@ a working program would meet; S = suggested):
     the table of which word goes where.
 12. `delete(f)` for a file, `remove_dir`/`remove_tree` for folders,
     `remove(array, i)` for arrays.
+    **Ruled 2026-12-03: one rule, `delete` the disk verb and `remove` the
+    collection verb** (Matthew: "keeping the vocabulary slim has value", then
+    "yes, build it that way"). Measured first: Studio calls delete 12 times,
+    scifi-writer remove_tree 10 and remove 9; every wrong verb was refused, but
+    only remove_tree's refusal named the right one. Built: `delete(p)` takes a
+    file or an EMPTY folder (one that holds anything is refused naming
+    delete_tree), remove_dir is gone into it, remove_tree is `delete_tree`,
+    and remove_dir, remove_tree, remove_file, remove_folder, delete_dir and
+    delete_folder are refused naming the verb; remove(x) with one argument
+    names delete. The apps adjust (Studio 2 remove_tree, 1 remove_dir;
+    scifi-writer 10 remove_tree).
 13. `list_files(path)` and `files(d)` both list files, in different shapes.
 14. `process.run` answers `success` where every other result says `ok`; the
     reason beside it is `why`, `message`, `problem` or `reason`.

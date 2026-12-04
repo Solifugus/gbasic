@@ -13675,7 +13675,7 @@ static int path_open_errno(const char *path, int err) {
  * matters more here than anywhere else in this file: by then it has already
  * removed things, so a bare false would leave a half-removed tree
  * indistinguishable from a removed one. */
-static int remove_tree_path(const char *path, const char *top, int depth,
+static int delete_tree_path(const char *path, const char *top, int depth,
                             char *why, size_t why_size) {
     if (depth > 256) {
         /* NAME THE TOP, NOT THE BOTTOM. The path 256 levels down is 512 bytes
@@ -13684,14 +13684,14 @@ static int remove_tree_path(const char *path, const char *top, int depth,
          * truncated mid-way with its reason cut off the end. What the author
          * needs is which tree and how deep this goes. */
         snprintf(why, why_size,
-                 "remove_tree: %s is nested more than 256 directories deep, which"
-                 " is further than remove_tree will descend; nothing below that"
+                 "delete_tree: %s is nested more than 256 directories deep, which"
+                 " is further than delete_tree will descend; nothing below that"
                  " depth was removed", top);
         return -1;
     }
     GbDir *dir = gb_opendir(path);
     if (!dir) {
-        snprintf(why, why_size, "remove_tree: could not read %s (%s)",
+        snprintf(why, why_size, "delete_tree: could not read %s (%s)",
                  path, strerror(errno));
         return -1;
     }
@@ -13703,7 +13703,7 @@ static int remove_tree_path(const char *path, const char *top, int depth,
         char *child = join_path(path, entry);
         if (!child) {
             gb_closedir(dir);
-            snprintf(why, why_size, "remove_tree: out of memory under %s", path);
+            snprintf(why, why_size, "delete_tree: out of memory under %s", path);
             return -1;
         }
         int failed = 0;
@@ -13717,7 +13717,7 @@ static int remove_tree_path(const char *path, const char *top, int depth,
                  * is the outcome we wanted anyway. */
                 failed = (errno != ENOENT);
             } else if (S_ISDIR(info.st_mode)) {
-                if (remove_tree_path(child, top, depth + 1, why, why_size) != 0) {
+                if (delete_tree_path(child, top, depth + 1, why, why_size) != 0) {
                     free(child);
                     gb_closedir(dir);
                     return -1;
@@ -13728,7 +13728,7 @@ static int remove_tree_path(const char *path, const char *top, int depth,
             }
         }
         if (failed) {
-            snprintf(why, why_size, "remove_tree: could not remove %s (%s)",
+            snprintf(why, why_size, "delete_tree: could not remove %s (%s)",
                      child, strerror(errno));
             free(child);
             gb_closedir(dir);
@@ -13738,7 +13738,7 @@ static int remove_tree_path(const char *path, const char *top, int depth,
     }
     gb_closedir(dir);
     if (gb_remove_dir(path) != 0) {
-        snprintf(why, why_size, "remove_tree: could not remove %s (%s)",
+        snprintf(why, why_size, "delete_tree: could not remove %s (%s)",
                  path, strerror(errno));
         return -1;
     }
@@ -14061,8 +14061,16 @@ static Value eval_file_call(AstExpr *expr) {
     }
 
     if (CALL_IS(expr, delete)) {
+        /* THE DISK VERB (docs/compatibility_1_0.md §5.2 question 12, ruled
+         * 2026-12-03): a file, or an EMPTY folder, which can lose nothing --
+         * remove_dir's work until then. A folder with anything in it is
+         * delete_tree's, by name; `remove` is the collection verb. */
         if (expr->as.call.args.count != 1) {
-            runtime_error_raise("delete expects one file argument", 1004, "file operation");
+            runtime_error_raise(expr->as.call.args.count == 2
+                                    ? "delete takes one path, a file or an empty folder; an array's "
+                                      "element is removed with remove(array, i)"
+                                    : "delete takes one path, a file or an empty folder",
+                                1004, "file operation");
             return value_null();
         }
         Value file_value = eval_expr(expr->as.call.args.items[0]);
@@ -14073,14 +14081,49 @@ static Value eval_file_call(AstExpr *expr) {
         if (!file_arg_from_path(name, &file_value)) {
             return value_null();
         }
-        if (file_value.kind != VALUE_FILE) {
-            runtime_error_raise("delete expects a path string or file reference", 1004, "file operation");
+        const char *target = file_value.kind == VALUE_FILE ? file_value.as.file_path
+                           : file_value.kind == VALUE_DIR ? directory_path(file_value) : NULL;
+        if (!target) {
+            char message[300];
+            snprintf(message, sizeof message,
+                     "delete takes a path, a file or an empty folder, not %s%s",
+                     value_kind_name(file_value.kind),
+                     file_value.kind == VALUE_ARRAY || file_value.kind == VALUE_RECORD
+                         ? "; an array's element is removed with remove(array, i)" : "");
+            runtime_error_raise(message, 1004, "file operation");
+            value_free(file_value);
+            return value_null();
+        }
+        struct stat seen;
+        if (lstat(target, &seen) == 0 && S_ISDIR(seen.st_mode)) {
+            if (gb_remove_dir(target) != 0) {
+                char message[600];
+                if (errno == ENOTEMPTY || errno == EEXIST) {
+                    snprintf(message, sizeof message,
+                             "delete: %s is a folder with something in it; delete_tree(%s) "
+                             "removes it and everything inside", target, target);
+                } else {
+                    snprintf(message, sizeof message, "could not delete folder: %s (%s)",
+                             target, strerror(errno));
+                }
+                runtime_error_raise(message, 1004, "file operation");
+                value_free(file_value);
+                return value_null();
+            }
+            value_free(file_value);
+            return value_bool(1);
+        }
+        if (file_value.kind == VALUE_DIR) {
+            char message[600];
+            snprintf(message, sizeof message, "could not delete folder: %s (%s)", target,
+                     errno ? strerror(errno) : "not a folder");
+            runtime_error_raise(message, 1004, "file operation");
             value_free(file_value);
             return value_null();
         }
         if (unlink(file_value.as.file_path) != 0) {
             char message[512];
-            snprintf(message, sizeof(message), "could not delete file: %s (%s)",
+            snprintf(message, sizeof(message), "could not delete %s (%s)",
                      file_value.as.file_path, strerror(errno));
             runtime_error_raise(message, 1004, "file operation");
             value_free(file_value);
@@ -14412,9 +14455,9 @@ static Value eval_file_call(AstExpr *expr) {
         return value_array(items, count);
     }
 
-    if (CALL_IS(expr, remove_tree)) {
+    if (CALL_IS(expr, delete_tree)) {
         if (expr->as.call.args.count != 1) {
-            runtime_error_raise("remove_tree expects one path argument", 1004,
+            runtime_error_raise("delete_tree expects one path argument", 1004,
                                 "file operation");
             return value_null();
         }
@@ -14429,7 +14472,7 @@ static Value eval_file_call(AstExpr *expr) {
         }
         const char *path = directory_path(path_value);
         if (!path) {
-            runtime_error_raise("remove_tree expects a string, file reference, or"
+            runtime_error_raise("delete_tree expects a string, file reference, or"
                                 " directory reference",
                                 1004, "file operation");
             value_free(path_value);
@@ -14437,12 +14480,12 @@ static Value eval_file_call(AstExpr *expr) {
         }
         /* A SYMLINK GIVEN AS THE TOP PATH IS REFUSED, naming it. `rm -rf` on a
          * link removes the link and stops, which is safe and silent -- and a
-         * function called `remove_tree` answering "done" having removed no
+         * function called `delete_tree` answering "done" having removed no
          * tree is worse than a refusal. `delete()` already removes a link. */
         if (gb_is_symlink(path)) {
             char message[512];
             snprintf(message, sizeof(message),
-                     "remove_tree: %s is a symlink, not a tree. Following it would"
+                     "delete_tree: %s is a symlink, not a tree. Following it would"
                      " remove whatever it points at; use delete() to remove the"
                      " link itself.", path);
             runtime_error_raise(message, 1004, "file operation");
@@ -14452,7 +14495,7 @@ static Value eval_file_call(AstExpr *expr) {
         struct stat info;
         if (gb_stat(path, &info) != 0) {
             char message[512];
-            snprintf(message, sizeof(message), "remove_tree: could not remove %s (%s)",
+            snprintf(message, sizeof(message), "delete_tree: could not remove %s (%s)",
                      path, strerror(errno));
             runtime_error_raise(message, 1004, "file operation");
             value_free(path_value);
@@ -14461,7 +14504,7 @@ static Value eval_file_call(AstExpr *expr) {
         if (!S_ISDIR(info.st_mode)) {
             char message[512];
             snprintf(message, sizeof(message),
-                     "remove_tree: %s is not a directory; use delete() for a file",
+                     "delete_tree: %s is not a folder; delete removes a file",
                      path);
             runtime_error_raise(message, 1004, "file operation");
             value_free(path_value);
@@ -14469,7 +14512,7 @@ static Value eval_file_call(AstExpr *expr) {
         }
         char why[512];
         why[0] = '\0';
-        if (remove_tree_path(path, path, 0, why, sizeof(why)) != 0) {
+        if (delete_tree_path(path, path, 0, why, sizeof(why)) != 0) {
             runtime_error_raise(why, 1004, "file operation");
             value_free(path_value);
             return value_null();
@@ -14774,7 +14817,7 @@ static Value eval_file_call(AstExpr *expr) {
 
     if (CALL_IS(expr, is_symlink)) {
         /* `file_type` FOLLOWS a link -- measured, a link to a file answers
-         * "file" -- so it cannot answer this, and `remove_tree` has just made
+         * "file" -- so it cannot answer this, and `delete_tree` has just made
          * the distinction user-visible ("is a symlink, not a tree"). The
          * platform body has existed since the glob needed a cycle guard;
          * nothing exposed it. */
@@ -14866,7 +14909,7 @@ static Value eval_file_call(AstExpr *expr) {
          * IT ANSWERS A REFERENCE, not a path string, so the next thing a
          * caller wants composes with no modifier: `write(t, text)` then
          * `atomic_replace(t, dest)` for a file, `files(d, "*.csv")` and
-         * `remove_tree(d)` for a directory. `string(t)` still gives the path.
+         * `delete_tree(d)` for a directory. `string(t)` still gives the path.
          *
          * `in:` IS WHAT MAKES IT USABLE FOR A SAFE WRITE, and it was MEASURED
          * rather than guessed: `atomic_replace` is same-filesystem only, and
@@ -14881,7 +14924,7 @@ static Value eval_file_call(AstExpr *expr) {
          * pattern the temp file is MEANT to outlive the call that made it, it
          * becomes the destination. An interpreter that swept temp files at exit
          * would break exactly that. A temp directory is cleaned with
-         * `remove_tree`, which is why the two shipped together. */
+         * `delete_tree`, which is why the two shipped together. */
         int want_dir = CALL_IS(expr, temp_dir);
         if (expr->as.call.args.count > 1) {
             char message[256];
@@ -15044,12 +15087,12 @@ static Value eval_file_call(AstExpr *expr) {
         return want_dir ? value_dir(path) : value_file(path);
     }
 
-    if (CALL_IS(expr, make_dir) || CALL_IS(expr, remove_dir)) {
-        int is_make = CALL_IS(expr, make_dir);
-        /* `make_dir` takes an options record; `remove_dir` does not, because
-         * the option it would be offered -- remove what is inside -- is a
-         * recursive delete and belongs to a decision nobody should make by
-         * passing a flag. */
+    if (CALL_IS(expr, make_dir)) {
+        int is_make = 1;
+        /* An empty folder is removed by `delete` (remove_dir until 2026-12-03,
+         * docs/compatibility_1_0.md §5.2 question 12); a folder with anything in
+         * it only by `delete_tree`, a recursive delete being a decision nobody
+         * should make by passing a flag. */
         size_t max_args = is_make ? 2u : 1u;
         if (expr->as.call.args.count < 1 || expr->as.call.args.count > max_args) {
             char message[256];
@@ -45454,7 +45497,10 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
 
     if (CALL_IS(expr, remove)) {
         if (expr->as.call.args.count != 2) {
-            runtime_error_raise("remove expects two arguments", 1003, "invalid function call");
+            runtime_error_raise(expr->as.call.args.count == 1
+                                    ? "remove takes an array and a position, remove(array, i); a "
+                                      "file or a folder is removed with delete"
+                                    : "remove expects two arguments", 1003, "invalid function call");
             return value_null();
         }
         int index = 0;
@@ -45761,8 +45807,7 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         CALL_IS(expr, move) ||
         CALL_IS(expr, list_files) ||
         CALL_IS(expr, make_dir) ||
-        CALL_IS(expr, remove_dir) ||
-        CALL_IS(expr, remove_tree) ||
+        CALL_IS(expr, delete_tree) ||
         CALL_IS(expr, permissions) ||
         CALL_IS(expr, disk_space) ||
         CALL_IS(expr, chmod) ||
@@ -45797,6 +45842,23 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         snprintf(message, sizeof message,
                  "`%s(f)` is now `%s(f)`: renamed before 1.0 so a count's name says it counts",
                  expr->as.call.name, now);
+        runtime_error_raise(message, 1003, "renamed");
+        return value_null();
+    }
+    /* `delete` is the disk verb, `remove` the collection verb (§5.2 question
+     * 12, ruled 2026-12-03): remove_dir is `delete`, remove_tree is
+     * `delete_tree`, and the names a person reaches for are answered too. */
+    if (!expr->as.call.library &&
+        (CALL_IS(expr, remove_dir) || CALL_IS(expr, remove_tree) || CALL_IS(expr, remove_file) ||
+         CALL_IS(expr, remove_folder) || CALL_IS(expr, delete_dir) || CALL_IS(expr, delete_folder))) {
+        int tree = CALL_IS(expr, remove_tree);
+        char message[300];
+        snprintf(message, sizeof message,
+                 "%s is %s: `delete` removes a file or an empty folder, `delete_tree` a folder "
+                 "and everything in it%s",
+                 expr->as.call.name,
+                 tree ? "now `delete_tree`" : CALL_IS(expr, remove_dir) ? "now `delete`" : "`delete`",
+                 CALL_IS(expr, remove_dir) || tree ? " (renamed before 1.0)" : "");
         runtime_error_raise(message, 1003, "renamed");
         return value_null();
     }

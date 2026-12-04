@@ -127,6 +127,7 @@
       <item>decode</item>
       <item>default</item>
       <item>delete</item>
+      <item>delete_tree</item>
       <item>demonitor</item>
       <item>deserialize</item>
       <item>dh_keypair</item>
@@ -268,9 +269,7 @@
       <item>record</item>
       <item>regex</item>
       <item>remove</item>
-      <item>remove_dir</item>
       <item>remove_key</item>
-      <item>remove_tree</item>
       <item>remove_value</item>
       <item>repeat</item>
       <item>replace</item>

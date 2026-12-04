@@ -3,7 +3,7 @@
 load gsql
 
 if exists({dir}"cookbook_log.gsql") then
-    remove_tree({dir}"cookbook_log.gsql")
+    delete_tree({dir}"cookbook_log.gsql")
 end if
 
 database log( file: "cookbook_log.gsql", create: true )
@@ -66,4 +66,4 @@ plan(by_user_and_kind)
 print string(user_count.query()[0].n) + " events for user 7"
 
 log.close()
-remove_tree({dir}"cookbook_log.gsql")
+delete_tree({dir}"cookbook_log.gsql")

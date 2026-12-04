@@ -5,7 +5,7 @@ load gsql
 ' opens itself the first time a statement uses it. This recipe cleans up
 ' after itself, before and after.
 if exists({dir}"cookbook_first.gsql") then
-    remove_tree({dir}"cookbook_first.gsql")
+    delete_tree({dir}"cookbook_first.gsql")
 end if
 
 database shop( file: "cookbook_first.gsql", create: true )
@@ -48,4 +48,4 @@ for each row in under
 next
 
 shop.close()
-remove_tree({dir}"cookbook_first.gsql")
+delete_tree({dir}"cookbook_first.gsql")

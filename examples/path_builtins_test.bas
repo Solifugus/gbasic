@@ -24,7 +24,7 @@ end function
 ' which is the hole the builtin fills.
 home {dir}= "examples/tmp_pathprobe"
 if not is_unknown(file_type("examples/tmp_pathprobe")) and file_type("examples/tmp_pathprobe") = "folder" then
-    remove_dir(home)
+    delete(home)
 end if
 make_dir(home)
 inner {dir}= "examples/tmp_pathprobe/sub"
@@ -65,8 +65,8 @@ loop_back = real_path("examples/tmp_pathprobe/sub/../sub")
 append(results, check("out and back is where you started", real_path("examples/tmp_pathprobe/sub"), loop_back))
 
 delete(note)
-remove_dir(inner)
-remove_dir(home)
+delete(inner)
+delete(home)
 append(results, check("the probe cleaned up after itself", true, is_unknown(file_type("examples/tmp_pathprobe"))))
 
 ' ---------------------------------------------------------------------------

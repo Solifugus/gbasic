@@ -251,7 +251,7 @@ program main(args)
         end for
     end if
 
-    remove_tree(out)
+    delete_tree(out)
     print "checks: " + string(checks.n)
     print "mismatches: " + string(checks.bad)
 end program

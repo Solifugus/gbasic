@@ -2,7 +2,7 @@
 load gsql
 
 if exists({dir}"cookbook_values.gsql") then
-    remove_tree({dir}"cookbook_values.gsql")
+    delete_tree({dir}"cookbook_values.gsql")
 end if
 
 database vals( file: "cookbook_values.gsql", create: true )
@@ -54,4 +54,4 @@ gap = second_note.query()[0].note
 print "a missing note is unknown: " + string(is_unknown(gap))
 
 vals.close()
-remove_tree({dir}"cookbook_values.gsql")
+delete_tree({dir}"cookbook_values.gsql")

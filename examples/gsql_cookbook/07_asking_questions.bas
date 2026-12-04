@@ -3,7 +3,7 @@
 load gsql
 
 if exists({dir}"cookbook_sales.gsql") then
-    remove_tree({dir}"cookbook_sales.gsql")
+    delete_tree({dir}"cookbook_sales.gsql")
 end if
 
 database sales( file: "cookbook_sales.gsql", create: true )
@@ -65,4 +65,4 @@ for each row in above_average_in_steps
 next
 
 sales.close()
-remove_tree({dir}"cookbook_sales.gsql")
+delete_tree({dir}"cookbook_sales.gsql")

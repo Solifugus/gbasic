@@ -53,4 +53,4 @@ error.clear()
 h = process.start({ command: "sh", args: ["-c", "true"], stdout: {file}"/nonexistent/dir/x.log" })
 print "a file that cannot be opened: " + error.message
 error.clear()
-remove_tree(d)
+delete_tree(d)

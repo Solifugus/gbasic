@@ -2,7 +2,7 @@
 load gsql
 
 if exists({dir}"cookbook_bank.gsql") then
-    remove_tree({dir}"cookbook_bank.gsql")
+    delete_tree({dir}"cookbook_bank.gsql")
 end if
 
 database bank( file: "cookbook_bank.gsql", create: true )
@@ -79,4 +79,4 @@ insert_twice()
 print "now " + string(how_many.query()[0].n) + " accounts"
 
 bank.close()
-remove_tree({dir}"cookbook_bank.gsql")
+delete_tree({dir}"cookbook_bank.gsql")

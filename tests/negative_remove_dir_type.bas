@@ -1,1 +1,1 @@
-remove_dir(42)
+delete(42)

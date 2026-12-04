@@ -4,7 +4,7 @@
 load gsql
 
 if exists({dir}"cookbook_rollup.gsql") then
-    remove_tree({dir}"cookbook_rollup.gsql")
+    delete_tree({dir}"cookbook_rollup.gsql")
 end if
 
 database sales( file: "cookbook_rollup.gsql", create: true )
@@ -40,4 +40,4 @@ for each r in report
 next
 
 sales.close()
-remove_tree({dir}"cookbook_rollup.gsql")
+delete_tree({dir}"cookbook_rollup.gsql")

@@ -181,7 +181,7 @@ program main(args)
     ro {file}= join_path(string(tree), "readonly.txt")
     write(ro, "locked")
     chmod(ro, "0400")
-    removed = remove_tree(tree)
+    removed = delete_tree(tree)
     if error then
         report("remove_tree over a read-only file REFUSED", error.message)
         error.clear()
@@ -210,7 +210,7 @@ program main(args)
         report("could not create the directory link, so this case was NOT measured", error.message)
         error.clear()
     else
-        r2 = remove_tree(tree2)
+        r2 = delete_tree(tree2)
         if error then
             report("remove_tree over a directory link REFUSED", error.message)
             error.clear()
@@ -263,7 +263,7 @@ program main(args)
             error.clear()
         end if
     end if
-    cleaned = remove_tree(work)
+    cleaned = delete_tree(work)
     if error then
         report("the fixture could not remove its own workspace", error.message)
         error.clear()
@@ -274,7 +274,7 @@ program main(args)
                 error.clear()
             end if
         end for
-        cleaned = remove_tree(work)
+        cleaned = delete_tree(work)
         if error then
             report("...and could not after clearing read-only attributes either",
                    error.message)

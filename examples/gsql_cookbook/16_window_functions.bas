@@ -4,7 +4,7 @@
 load gsql
 
 if exists({dir}"cookbook_windows.gsql") then
-    remove_tree({dir}"cookbook_windows.gsql")
+    delete_tree({dir}"cookbook_windows.gsql")
 end if
 
 database books( file: "cookbook_windows.gsql", create: true )
@@ -79,4 +79,4 @@ for each r in ranked
 next
 
 books.close()
-remove_tree({dir}"cookbook_windows.gsql")
+delete_tree({dir}"cookbook_windows.gsql")

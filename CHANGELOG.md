@@ -16,6 +16,11 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`delete` is the disk verb, `remove` the collection verb**
+  (docs/compatibility_1_0.md §5.2 question 12, ruled 2026-12-03): `delete(p)`
+  now removes an empty folder too (`remove_dir` is gone into it), and
+  `remove_tree` is `delete_tree`. The old names are refused, naming the new
+  verb. Apps calling remove_tree or remove_dir change.
 - **`type()` of a `{dir}` value answers `"dir"`** (docs/compatibility_1_0.md
   §5.2 question 11, ruled 2026-12-03), the word `x:dir` and `{dir}` use; it
   answered `"directory"`. The reference now says which of dir, folder and

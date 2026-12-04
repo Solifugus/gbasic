@@ -5,7 +5,7 @@
 load gsql
 
 if exists({dir}"cookbook_paths_write.gsql") then
-    remove_tree({dir}"cookbook_paths_write.gsql")
+    delete_tree({dir}"cookbook_paths_write.gsql")
 end if
 
 database shop( file: "cookbook_paths_write.gsql", create: true )
@@ -36,4 +36,4 @@ print "deleted " + string(shop.customer[7].delete()) + " customer, and its invoi
 print "invoices left: " + string(shop.invoice.count())
 
 shop.close()
-remove_tree({dir}"cookbook_paths_write.gsql")
+delete_tree({dir}"cookbook_paths_write.gsql")

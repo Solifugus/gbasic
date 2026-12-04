@@ -212,7 +212,7 @@ function _images(p, n)
     r = _run("pdftohtml", ["-xml", "-zoom", "1", "-q", "-f", string(n), "-l", string(n),
                            "-stdout", p, join_path(d, "img")])
     if r.exit_code != 0 then
-        remove_tree(d)
+        delete_tree(d)
         error "pdf: pdftohtml could not read page " + string(n) + ": " + _first_line(r.stderr)
     end if
     out = []
@@ -225,7 +225,7 @@ function _images(p, n)
                           pixels_wide: px.wide, pixels_high: px.high })
         end if
     end for
-    remove_tree(d)
+    delete_tree(d)
     return out
 end function
 
@@ -322,7 +322,7 @@ function _ocr_page(p, n, page, o)
     r = _run("pdfimages", ["-f", string(n), "-l", string(n), "-png", p, join_path(d, "scan")])
     shots = files(d)
     if r.exit_code != 0 or count(shots) != 1 then
-        remove_tree(d)
+        delete_tree(d)
         return { ok: false, n: n, how: unknown, words: [], images: page.images,
                  why: "the picture on page " + string(n) + " could not be taken out: "
                       + _first_line(r.stderr) }
@@ -332,11 +332,11 @@ function _ocr_page(p, n, page, o)
     if error then
         why = error.message
         error.clear()
-        remove_tree(d)
+        delete_tree(d)
         return { ok: false, n: n, how: unknown, words: [], images: page.images, why: why }
     end if
     on error stop
-    remove_tree(d)
+    delete_tree(d)
     if not q.ok then
         return { ok: false, n: n, how: unknown, words: [], images: page.images, why: q.why }
     end if
@@ -460,18 +460,18 @@ function image(path, n, index, dir)
     t = temp_dir()
     r = _run("pdfimages", ["-f", string(n), "-l", string(n), "-all", p, join_path(t, "im")])
     if r.exit_code != 0 then
-        remove_tree(t)
+        delete_tree(t)
         error "pdf.image: " + _first_line(r.stderr)
     end if
     got = sort(files(t), { by: "name" })
     if index < 0 or index >= count(got) then
-        remove_tree(t)
+        delete_tree(t)
         error ("pdf.image: page " + string(n) + " has " + string(count(got))
                + " pictures, so there is no picture " + string(index))
     end if
     dest = join_path(string(dir), "page" + string(n) + "_" + string(index) + "." + extension(got[index].path))
     copy(got[index].path, dest)
-    remove_tree(t)
+    delete_tree(t)
     return dest
 end function
 

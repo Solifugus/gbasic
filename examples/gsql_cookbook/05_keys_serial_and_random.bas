@@ -2,7 +2,7 @@
 load gsql
 
 if exists({dir}"cookbook_keys.gsql") then
-    remove_tree({dir}"cookbook_keys.gsql")
+    delete_tree({dir}"cookbook_keys.gsql")
 end if
 
 database keys( file: "cookbook_keys.gsql", create: true )
@@ -74,4 +74,4 @@ for each row in members
 next
 
 keys.close()
-remove_tree({dir}"cookbook_keys.gsql")
+delete_tree({dir}"cookbook_keys.gsql")

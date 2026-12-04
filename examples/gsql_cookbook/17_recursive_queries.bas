@@ -4,7 +4,7 @@
 load gsql
 
 if exists({dir}"cookbook_recursive.gsql") then
-    remove_tree({dir}"cookbook_recursive.gsql")
+    delete_tree({dir}"cookbook_recursive.gsql")
 end if
 
 database plant( file: "cookbook_recursive.gsql", create: true )
@@ -64,4 +64,4 @@ for each r in loops
 next
 
 plant.close()
-remove_tree({dir}"cookbook_recursive.gsql")
+delete_tree({dir}"cookbook_recursive.gsql")

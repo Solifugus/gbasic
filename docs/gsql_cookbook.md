@@ -38,7 +38,7 @@ load gsql
 ' opens itself the first time a statement uses it. This recipe cleans up
 ' after itself, before and after.
 if exists({dir}"cookbook_first.gsql") then
-    remove_tree({dir}"cookbook_first.gsql")
+    delete_tree({dir}"cookbook_first.gsql")
 end if
 
 database shop( file: "cookbook_first.gsql", create: true )
@@ -81,7 +81,7 @@ for each row in under
 next
 
 shop.close()
-remove_tree({dir}"cookbook_first.gsql")
+delete_tree({dir}"cookbook_first.gsql")
 ```
 
 <!--OUT:01_first_database-->
@@ -113,7 +113,7 @@ SQL's `NULL` reads back as gBASIC's `unknown`, which is a different thing from `
 load gsql
 
 if exists({dir}"cookbook_values.gsql") then
-    remove_tree({dir}"cookbook_values.gsql")
+    delete_tree({dir}"cookbook_values.gsql")
 end if
 
 database vals( file: "cookbook_values.gsql", create: true )
@@ -165,7 +165,7 @@ gap = second_note.query()[0].note
 print "a missing note is unknown: " + string(is_unknown(gap))
 
 vals.close()
-remove_tree({dir}"cookbook_values.gsql")
+delete_tree({dir}"cookbook_values.gsql")
 ```
 
 <!--OUT:02_values_that_stay_themselves-->
@@ -190,7 +190,7 @@ Outside `gsql.begin` … `gsql.commit`, every statement is its own transaction. 
 load gsql
 
 if exists({dir}"cookbook_bank.gsql") then
-    remove_tree({dir}"cookbook_bank.gsql")
+    delete_tree({dir}"cookbook_bank.gsql")
 end if
 
 database bank( file: "cookbook_bank.gsql", create: true )
@@ -267,7 +267,7 @@ insert_twice()
 print "now " + string(how_many.query()[0].n) + " accounts"
 
 bank.close()
-remove_tree({dir}"cookbook_bank.gsql")
+delete_tree({dir}"cookbook_bank.gsql")
 ```
 
 <!--OUT:03_transactions-->
@@ -294,7 +294,7 @@ load gsql
 ' A `database` block's file is a literal, found from the current directory.
 ' This recipe cleans up after itself, before and after.
 if exists({dir}"cookbook_blocks.gsql") then
-    remove_tree({dir}"cookbook_blocks.gsql")
+    delete_tree({dir}"cookbook_blocks.gsql")
 end if
 
 database shop( file: "cookbook_blocks.gsql", create: true )
@@ -334,7 +334,7 @@ for each row in priced          ' a statement block is iterated a batch at a tim
 next
 
 shop.close()
-remove_tree({dir}"cookbook_blocks.gsql")
+delete_tree({dir}"cookbook_blocks.gsql")
 ```
 
 <!--OUT:04_database_and_sql_blocks-->
@@ -360,7 +360,7 @@ Three kinds:
 load gsql
 
 if exists({dir}"cookbook_keys.gsql") then
-    remove_tree({dir}"cookbook_keys.gsql")
+    delete_tree({dir}"cookbook_keys.gsql")
 end if
 
 database keys( file: "cookbook_keys.gsql", create: true )
@@ -432,7 +432,7 @@ for each row in members
 next
 
 keys.close()
-remove_tree({dir}"cookbook_keys.gsql")
+delete_tree({dir}"cookbook_keys.gsql")
 ```
 
 <!--OUT:05_keys_serial_and_random-->
@@ -464,7 +464,7 @@ Each rule refuses with its own code in `error.details.code`, so a program can te
 load gsql
 
 if exists({dir}"cookbook_orders.gsql") then
-    remove_tree({dir}"cookbook_orders.gsql")
+    delete_tree({dir}"cookbook_orders.gsql")
 end if
 
 database shop( file: "cookbook_orders.gsql", create: true )
@@ -536,7 +536,7 @@ attempt(text_customer)          ' TYPE: text is not an integer
 print string(order_count.query()[0].n) + " order kept"
 
 shop.close()
-remove_tree({dir}"cookbook_orders.gsql")
+delete_tree({dir}"cookbook_orders.gsql")
 ```
 
 <!--OUT:06_constraints-->
@@ -566,7 +566,7 @@ Every operator is gBASIC's own, so `sum` of money stays money and keeps its curr
 load gsql
 
 if exists({dir}"cookbook_sales.gsql") then
-    remove_tree({dir}"cookbook_sales.gsql")
+    delete_tree({dir}"cookbook_sales.gsql")
 end if
 
 database sales( file: "cookbook_sales.gsql", create: true )
@@ -628,7 +628,7 @@ for each row in above_average_in_steps
 next
 
 sales.close()
-remove_tree({dir}"cookbook_sales.gsql")
+delete_tree({dir}"cookbook_sales.gsql")
 ```
 
 <!--OUT:07_asking_questions-->
@@ -663,7 +663,7 @@ A schema change is never blocked. What it did to a view is warning 2118, which `
 load gsql
 
 if exists({dir}"cookbook_views.gsql") then
-    remove_tree({dir}"cookbook_views.gsql")
+    delete_tree({dir}"cookbook_views.gsql")
 end if
 
 database shop( file: "cookbook_views.gsql", create: true )
@@ -727,7 +727,7 @@ print careful()
 print read_cheap.query()
 
 shop.close()
-remove_tree({dir}"cookbook_views.gsql")
+delete_tree({dir}"cookbook_views.gsql")
 ```
 
 <!--OUT:08_views_and_changing_the_schema-->
@@ -752,7 +752,7 @@ rolled back: 2118
 load gsql
 
 if exists({dir}"cookbook_log.gsql") then
-    remove_tree({dir}"cookbook_log.gsql")
+    delete_tree({dir}"cookbook_log.gsql")
 end if
 
 database log( file: "cookbook_log.gsql", create: true )
@@ -815,7 +815,7 @@ plan(by_user_and_kind)
 print string(user_count.query()[0].n) + " events for user 7"
 
 log.close()
-remove_tree({dir}"cookbook_log.gsql")
+delete_tree({dir}"cookbook_log.gsql")
 ```
 
 <!--OUT:09_indexes_and_explain-->
@@ -894,7 +894,7 @@ end function
 wrong_verb()
 
 db.close()
-remove_tree(work)
+delete_tree(work)
 ```
 
 <!--OUT:10_when_sql_says_no-->
@@ -977,7 +977,7 @@ print "the average of the averages (wrong): " + string((averages[0] + averages[1
 for each t in tenants
     dbs[t].close()
 next
-remove_tree(work)
+delete_tree(work)
 ```
 
 <!--OUT:11_practice_a_database_per_tenant-->
@@ -1003,7 +1003,7 @@ the average of the averages (wrong): 160.00
 load gsql
 
 if exists({dir}"cookbook_pay.gsql") then
-    remove_tree({dir}"cookbook_pay.gsql")
+    delete_tree({dir}"cookbook_pay.gsql")
 end if
 
 database pay_db( file: "cookbook_pay.gsql", create: true )
@@ -1042,7 +1042,7 @@ r = paid_in_all.query()[0]
 print string(r.n) + " payments, " + string(r.s) + " in all"
 
 pay_db.close()
-remove_tree({dir}"cookbook_pay.gsql")
+delete_tree({dir}"cookbook_pay.gsql")
 ```
 
 <!--OUT:12_practice_a_retry_that_is_safe-->
@@ -1071,7 +1071,7 @@ Create indexes before or after loading, whichever suits: building one over rows 
 load gsql
 
 if exists({dir}"cookbook_load.gsql") then
-    remove_tree({dir}"cookbook_load.gsql")
+    delete_tree({dir}"cookbook_load.gsql")
 end if
 
 database readings( file: "cookbook_load.gsql", create: true )
@@ -1117,7 +1117,7 @@ print string(r.n) + " rows in " + string(commits) + " commits"
 print string(from_sensor_3.query()[0].n) + " readings from sensor 3"
 
 readings.close()
-remove_tree({dir}"cookbook_load.gsql")
+delete_tree({dir}"cookbook_load.gsql")
 ```
 
 <!--OUT:13_practice_load_in_batches-->
@@ -1145,7 +1145,7 @@ remove_tree({dir}"cookbook_load.gsql")
 load gsql
 
 if exists({dir}"cookbook_live.gsql") then
-    remove_tree({dir}"cookbook_live.gsql")
+    delete_tree({dir}"cookbook_live.gsql")
 end if
 
 database live( file: "cookbook_live.gsql", create: true )
@@ -1198,8 +1198,8 @@ end if
 
 report.close()
 live.close()
-remove_tree(work)
-remove_tree({dir}"cookbook_live.gsql")
+delete_tree(work)
+delete_tree({dir}"cookbook_live.gsql")
 ```
 
 <!--OUT:14_practice_backup_and_a_reporting_copy-->
@@ -1232,7 +1232,7 @@ load gsql
 
 for each f in ["cookbook_dump.gsql", "cookbook_dump_v2.gsql"]
     if exists({dir}f) then
-        remove_tree({dir}f)
+        delete_tree({dir}f)
     end if
 next
 
@@ -1298,9 +1298,9 @@ end if
 
 v2.close()
 shop.close()
-remove_tree(work)
-remove_tree({dir}"cookbook_dump.gsql")
-remove_tree({dir}"cookbook_dump_v2.gsql")
+delete_tree(work)
+delete_tree({dir}"cookbook_dump.gsql")
+delete_tree({dir}"cookbook_dump_v2.gsql")
 ```
 
 <!--OUT:15_practice_dump_to_read_and_upgrade_a_design-->
@@ -1345,7 +1345,7 @@ Windows over a grouped query see the groups, so `rank() OVER (ORDER BY sum(amoun
 load gsql
 
 if exists({dir}"cookbook_windows.gsql") then
-    remove_tree({dir}"cookbook_windows.gsql")
+    delete_tree({dir}"cookbook_windows.gsql")
 end if
 
 database books( file: "cookbook_windows.gsql", create: true )
@@ -1420,7 +1420,7 @@ for each r in ranked
 next
 
 books.close()
-remove_tree({dir}"cookbook_windows.gsql")
+delete_tree({dir}"cookbook_windows.gsql")
 ```
 
 <!--OUT:16_window_functions-->
@@ -1464,7 +1464,7 @@ A hierarchy of unknown depth, such as parts within parts, managers over managers
 load gsql
 
 if exists({dir}"cookbook_recursive.gsql") then
-    remove_tree({dir}"cookbook_recursive.gsql")
+    delete_tree({dir}"cookbook_recursive.gsql")
 end if
 
 database plant( file: "cookbook_recursive.gsql", create: true )
@@ -1524,7 +1524,7 @@ for each r in loops
 next
 
 plant.close()
-remove_tree({dir}"cookbook_recursive.gsql")
+delete_tree({dir}"cookbook_recursive.gsql")
 ```
 
 <!--OUT:17_recursive_queries-->
@@ -1555,7 +1555,7 @@ In a total, a column it leaves out reads NULL. `GROUPING(region, product)` says 
 load gsql
 
 if exists({dir}"cookbook_rollup.gsql") then
-    remove_tree({dir}"cookbook_rollup.gsql")
+    delete_tree({dir}"cookbook_rollup.gsql")
 end if
 
 database sales( file: "cookbook_rollup.gsql", create: true )
@@ -1591,7 +1591,7 @@ for each r in report
 next
 
 sales.close()
-remove_tree({dir}"cookbook_rollup.gsql")
+delete_tree({dir}"cookbook_rollup.gsql")
 ```
 
 <!--OUT:18_subtotals_with_rollup-->
@@ -1627,7 +1627,7 @@ Grand total            3875.50  (6 sales)
 load gsql
 
 if exists({dir}"cookbook_paths.gsql") then
-    remove_tree({dir}"cookbook_paths.gsql")
+    delete_tree({dir}"cookbook_paths.gsql")
 end if
 
 database shop( file: "cookbook_paths.gsql", create: true )
@@ -1675,7 +1675,7 @@ next
 print shop.customer[3].invoice.sql()
 
 shop.close()
-remove_tree({dir}"cookbook_paths.gsql")
+delete_tree({dir}"cookbook_paths.gsql")
 ```
 
 <!--OUT:19_paths_reading-->
@@ -1709,7 +1709,7 @@ $1 = 3
 load gsql
 
 if exists({dir}"cookbook_paths_write.gsql") then
-    remove_tree({dir}"cookbook_paths_write.gsql")
+    delete_tree({dir}"cookbook_paths_write.gsql")
 end if
 
 database shop( file: "cookbook_paths_write.gsql", create: true )
@@ -1740,7 +1740,7 @@ print "deleted " + string(shop.customer[7].delete()) + " customer, and its invoi
 print "invoices left: " + string(shop.invoice.count())
 
 shop.close()
-remove_tree({dir}"cookbook_paths_write.gsql")
+delete_tree({dir}"cookbook_paths_write.gsql")
 ```
 
 <!--OUT:20_paths_writing-->

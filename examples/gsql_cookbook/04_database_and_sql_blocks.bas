@@ -4,7 +4,7 @@ load gsql
 ' A `database` block's file is a literal, found from the current directory.
 ' This recipe cleans up after itself, before and after.
 if exists({dir}"cookbook_blocks.gsql") then
-    remove_tree({dir}"cookbook_blocks.gsql")
+    delete_tree({dir}"cookbook_blocks.gsql")
 end if
 
 database shop( file: "cookbook_blocks.gsql", create: true )
@@ -44,4 +44,4 @@ for each row in priced          ' a statement block is iterated a batch at a tim
 next
 
 shop.close()
-remove_tree({dir}"cookbook_blocks.gsql")
+delete_tree({dir}"cookbook_blocks.gsql")

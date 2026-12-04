@@ -3,7 +3,7 @@
 load gsql
 
 if exists({dir}"cookbook_orders.gsql") then
-    remove_tree({dir}"cookbook_orders.gsql")
+    delete_tree({dir}"cookbook_orders.gsql")
 end if
 
 database shop( file: "cookbook_orders.gsql", create: true )
@@ -75,4 +75,4 @@ attempt(text_customer)          ' TYPE: text is not an integer
 print string(order_count.query()[0].n) + " order kept"
 
 shop.close()
-remove_tree({dir}"cookbook_orders.gsql")
+delete_tree({dir}"cookbook_orders.gsql")

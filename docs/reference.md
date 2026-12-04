@@ -10767,7 +10767,7 @@ written down so none has to be guessed.
 
 | word | where |
 |---|---|
-| `dir` | the value: `{dir}`, the lock `x:dir`, `type(d)` answering `"dir"`, and the verbs that make or remove one, `make_dir`, `remove_dir`, `temp_dir` |
+| `dir` | the value: `{dir}`, the lock `x:dir`, `type(d)` answering `"dir"`, and the verbs that make one, `make_dir`, `temp_dir` |
 | `folder` | what a path IS: `file_type(p)` and a listing entry's `.type` answer `"folder"`; `folders(d)`, `choose_folder` |
 | `directory` | the path's own part: `directory_name(p)` |
 
@@ -10884,15 +10884,19 @@ and the other two were taken for the array verb and refused.
   what makes a very small chunk size wasteful: measured over 32 MB, 8,192 calls
   of 4 KB cost 46 ms against 20 ms for 512 calls of 64 KB. 64 KB or more is the
   advice. A directory is refused, like the whole-file readers.
-- `delete(f)` — remove a file.
+- `delete(p)` — remove a file, or an **empty** folder, and answer `true`. A
+  folder with anything in it is refused, naming `delete_tree`; a link is
+  removed itself, never what it points at. **`delete` is the disk verb and
+  `remove` the collection verb** (docs/compatibility_1_0.md §5.2 question 12,
+  ruled 2026-12-03): `remove_dir(d)` was renamed into `delete` and
+  `remove_tree(d)` to `delete_tree(d)` before 1.0, and each old name, like
+  `remove_file`, `delete_folder` and the rest a person reaches for, is
+  refused naming its verb. `remove(array, i)` given a file says to use `delete`.
 - `copy(source, target)` — copy a file's bytes to `target`, replacing a file
   already there, and answer `true`; the source is left as it was. Either may be
   a path string or a `{file}`. A source that is not there, or a target that
   cannot be written, raises `could not copy file: SOURCE -> TARGET`. (`move`
   renames instead; see below.)
-- `remove_dir(d)` — remove an **empty** directory and answer `true`; one that
-  holds anything is refused (`could not remove directory: d`). To remove a tree,
-  `remove_tree`. `make_dir(d)` creates one.
 - `make_dir(d, { parents: true })` *(since 0.2.3)* — create `d` **and any
   missing parents**, treating a directory that already exists as success. A
   component of the path that is taken by something that is **not** a directory
@@ -10903,11 +10907,12 @@ and the other two were taken for the array verb and refused.
   processes without one, and an existing directory has to stay an error for
   that to keep working. The two spellings answer two different questions —
   *create this* and *make sure this exists*.
-- `remove_tree(d)` — remove a directory **and everything in it**
-  *(since 0.11.0)*. `remove_dir` removes only an empty one, so until this
-  nothing in the language could remove a tree it had just built.
+- `delete_tree(d)` — remove a folder **and everything in it**
+  *(since 0.11.0, as `remove_tree` until 2026-12-03)*. `delete` removes only an
+  empty one, so until this nothing in the language could remove a tree it had
+  just built.
 
-  **Its own name rather than an option on `remove_dir`**, because the option it
+  **Its own name rather than an option on `delete`**, because the option it
   would be offered is a recursive delete and that belongs to a decision nobody
   should make by passing a flag. The two calls are two different acts.
 
@@ -10918,7 +10923,7 @@ and the other two were taken for the array verb and refused.
     tree containing a link to a directory outside it.
   - **A symlink given as the top path is refused, naming it.** `rm -rf` on a
     link removes the link and stops, which is safe and silent; a function
-    called `remove_tree` answering "done" having removed no tree is worse than
+    called `delete_tree` answering "done" having removed no tree is worse than
     a refusal. Use `delete(p)` to remove a link.
   - **A file is refused** (use `delete`), and so is a missing path, with the
     OS reason.
@@ -10937,7 +10942,7 @@ and the other two were taken for the array verb and refused.
   merely named**: a function that hands back an unused name hands back a race,
   where two programs asking at the same moment are told the same name and the
   second overwrites the first. Answers a **file** or **directory reference**,
-  so `write`, `read`, `atomic_replace`, `files` and `remove_tree` compose with
+  so `write`, `read`, `atomic_replace`, `files` and `delete_tree` compose with
   no modifier; `string(t)` gives the path.
 
   Options, both optional, each refused by name if misspelled:
@@ -10977,7 +10982,7 @@ and the other two were taken for the array verb and refused.
   temp file is *meant* to outlive the call that made it, since it becomes the
   destination. A program that made one in the system directory is the only
   thing that knows when it is finished with it — `delete(t)` for a file,
-  `remove_tree(d)` for a directory, which is why the two shipped together.
+  `delete_tree(d)` for a directory, which is why the two shipped together.
 - `exists(ref)` accepts a **directory** reference as well as a file one
   *(since 0.2.3)*, because it asks about a **path** rather than about a file's
   contents. `read`, `lock` and the rest of that family still take a file

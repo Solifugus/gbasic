@@ -1,19 +1,19 @@
 ' SPDX-License-Identifier: Apache-2.0
 ' Copyright 2026 Matthew C. Tedder. See LICENSE and LICENSING.md.
 '
-' SCRATCH SPACE: `temp_file`, `temp_dir` and `remove_tree`.
+' SCRATCH SPACE: `temp_file`, `temp_dir` and `delete_tree`.
 '
 ' The three shipped together because they are one job: make somewhere to work,
 ' and get rid of it afterwards. Before them a program had neither end -- there
 ' was no way to ask for a unique name, so `persist.bas` writes `path + ".tmp"`
 ' beside its destination and two writers of one file share one temp name; and
-' `remove_dir` removes only an EMPTY directory, so nothing in the language
+' `delete` removes only an EMPTY folder, so nothing in the language
 ' could remove a tree it had just built.
 '
 ' SELF-CHECKING RATHER THAN GOLDEN, and here that is forced: every defect in
 ' this family produces AN ORDINARY-LOOKING SUCCESS. A `temp_file` that answers
 ' a name without creating the file looks identical until two programs collide;
-' a `remove_tree` that FOLLOWS a symlink reports the same `true` while removing
+' a `delete_tree` that FOLLOWS a symlink reports the same `true` while removing
 ' somebody else's data; a prefix that escapes its directory puts the file
 ' somewhere the caller did not name and says nothing. A golden would record
 ' every one of those as expected and defend it.
@@ -118,7 +118,7 @@ program main(args)
     check("two calls give two directories", string(d) != string(d2), true)
 
     ' COMPOSITION IS WHY THE TWO SHIPPED TOGETHER: `temp_dir` makes the scratch
-    ' space and `remove_tree` is the only thing in the language that can remove
+    ' space and `delete_tree` is the only thing in the language that can remove
     ' it once anything has been written into it.
     inner {file}= join_path(string(d), "note.txt")
     write(inner, "working")
@@ -127,14 +127,14 @@ program main(args)
     buried {file}= join_path(string(deeper), "buried.txt")
     write(buried, "down here")
     check("PREMISE: the tree has content", exists(buried), true)
-    check("remove_tree removes it", remove_tree(d), true)
+    check("delete_tree removes it", delete_tree(d), true)
     check("the tree is gone", exists(d), false)
     check("and so is what was inside it", exists(buried), false)
 
     ' THE CONTROL that separates "removes a tree" from "removes anything that
     ' happens to be a directory with things in it": an EMPTY directory is still
-    ' removed, so `remove_tree` is not a function that needs content to work.
-    check("an empty directory is removed too", remove_tree(d2), true)
+    ' removed, so `delete_tree` is not a function that needs content to work.
+    check("an empty directory is removed too", delete_tree(d2), true)
 
     print "-- refusals, each beside its nearest legal neighbour"
 
@@ -195,16 +195,16 @@ program main(args)
 
     keeper {file}= join_path(root, "keeper.txt")
     write(keeper, "do not remove me")
-    r = remove_tree(keeper)
-    refused("remove_tree refuses a FILE", error)
+    r = delete_tree(keeper)
+    refused("delete_tree refuses a FILE", error)
     if error then
         error.clear()
     end if
     check("and the file is still there", read(keeper), "do not remove me")
 
     gone {dir}= join_path(root, "never-existed")
-    r = remove_tree(gone)
-    refused("remove_tree refuses a missing path", error)
+    r = delete_tree(gone)
+    refused("delete_tree refuses a missing path", error)
     if error then
         error.clear()
     end if
@@ -215,7 +215,7 @@ program main(args)
     check("CONTROL: an ordinary temp_file still works", exists(ok_file), true)
     ok_dir = temp_dir({ in: work })
     check("CONTROL: an ordinary temp_dir still works", exists(ok_dir), true)
-    check("CONTROL: an ordinary remove_tree still works", remove_tree(ok_dir), true)
+    check("CONTROL: an ordinary delete_tree still works", delete_tree(ok_dir), true)
 
     ' THE FIXTURE CLEANS UP AFTER ITSELF, which is not housekeeping but the
     ' rule this family states: nothing is removed automatically, so a program

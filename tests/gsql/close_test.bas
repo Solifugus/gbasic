@@ -33,7 +33,7 @@ db = gsql.connect(dir + "/a", { create: true, linger: 0 })
 db.exec("create table t (k number primary key)")
 r = db.insert("t", [{ k: 1 }, { k: 2 }])
 check("the owner stopped, and the close says so", gsql.close(db, { wait: 10 }), true)
-x = remove_tree(dir + "/a")
+x = delete_tree(dir + "/a")
 check("so the database can be deleted at once", exists(dir + "/a"), false)
 
 ' a second connection keeps the owner: the wait runs out, and says so

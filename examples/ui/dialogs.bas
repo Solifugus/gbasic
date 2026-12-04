@@ -244,12 +244,12 @@ program main(args)
         note("rejected: " + string(edit.open_modal()))
 
         cancelled = timer.cancel(beat)
-        gone = remove_tree({dir}g.work)
+        gone = delete_tree({dir}g.work)
         ui.stop()
         return
     end if
 
     print "Press a button. Close the window or press Quit to finish."
     ui.run()
-    gone = remove_tree({dir}g.work)
+    gone = delete_tree({dir}g.work)
 end program

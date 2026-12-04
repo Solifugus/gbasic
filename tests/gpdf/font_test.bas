@@ -134,7 +134,7 @@ program main(args)
     check("a second, different font under a name already used", contains(error.message, "already has a font called 'FixtureSans'"), true)
     error.clear()
     on error stop
-    remove_tree(scratch)
+    delete_tree(scratch)
 
     print ""
     print "-- and what is allowed"
