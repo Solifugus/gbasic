@@ -39,7 +39,7 @@ check("{file} on a file value is a no-op", string(h), "stdlib/frame.bas")
 
 ' {dir} likewise.
 e {dir}= d
-check("{dir} passes a dir value through", type(e), "directory")
+check("{dir} passes a dir value through", type(e), "dir")
 check("and keeps its path", string(e), "stdlib")
 
 ' The passthrough must not weaken the refusals: a wrong type is still refused.

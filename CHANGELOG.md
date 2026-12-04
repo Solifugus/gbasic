@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`type()` of a `{dir}` value answers `"dir"`** (docs/compatibility_1_0.md
+  §5.2 question 11, ruled 2026-12-03), the word `x:dir` and `{dir}` use; it
+  answered `"directory"`. The reference now says which of dir, folder and
+  directory goes where.
 - **`bytes(f)`, `lines(f)` and `chars(f)` are renamed** `file_size(f)`,
   `line_count(f)` and `char_count(f)` (docs/compatibility_1_0.md §5.2
   question 10, ruled 2026-12-03): they answered counts under names that read

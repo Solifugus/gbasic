@@ -171,7 +171,7 @@ library notation
         if t = "file" then
             return "file"
         end if
-        if t = "directory" then
+        if t = "dir" then
             return "dir"
         end if
         return ""

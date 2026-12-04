@@ -109,7 +109,7 @@ program main(args)
     print "-- a temporary directory, and getting rid of it"
 
     d = temp_dir({ in: work, prefix: "scratch-" })
-    check("it is a directory reference", type(d), "directory")
+    check("it is a directory reference", type(d), "dir")
     check("it exists", exists(d), true)
     check("it is empty", count(list(d)), 0)
     check("it lands where asked", directory_name(d), root)

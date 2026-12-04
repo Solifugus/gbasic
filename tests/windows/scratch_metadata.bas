@@ -43,7 +43,7 @@ program main(args)
     ' do before today: this file runs from the repository root and must leave
     ' nothing behind, and there is no shell here to make a scratch directory.
     work = temp_dir({ prefix: "gbwin-" })
-    ok("temp_dir answers a directory reference", type(work), "directory")
+    ok("temp_dir answers a directory reference", type(work), "dir")
     ok("...which exists", exists(work), true)
     report("the system temporary directory", directory_name(work))
 

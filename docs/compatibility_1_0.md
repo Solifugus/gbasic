@@ -297,6 +297,15 @@ a working program would meet; S = suggested):
 11. Folders are `dir` (`make_dir`, `remove_dir`, `temp_dir`, `{dir}`),
     `directory` (`directory_name`, `type()` answers `"directory"`) and
     `folder` (`folders()`, `file_type` answers `"folder"`, `choose_folder`).
+    **Ruled 2026-12-03: as suggested** (Matthew: "yes"). Measured first:
+    scifi-writer calls make_dir 13 times and directory_name 15, Studio and
+    scifi-writer use temp_dir, remove_tree and choose_folder, and Studio
+    tests `entry.type = "folder"` five times; `"directory"` from type() was
+    used 5 times in this tree and never outside it (notation.bas translated
+    it back to its tag "dir"). So the verbs keep their names, "folder" stays
+    what a path is, and `type()` of a `{dir}` value answers `"dir"`, the word
+    its lock and modifier use, as every other kind's does. The reference has
+    the table of which word goes where.
 12. `delete(f)` for a file, `remove_dir`/`remove_tree` for folders,
     `remove(array, i)` for arrays.
 13. `list_files(path)` and `files(d)` both list files, in different shapes.

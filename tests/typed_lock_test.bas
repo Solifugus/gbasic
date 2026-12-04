@@ -88,7 +88,7 @@ check("duration holds a duration", du, 3 days)
 f:file = "/etc/hostname"
 check("file from text", type(f), "file")
 g:dir = "/tmp"
-check("dir from text", type(g), "directory")
+check("dir from text", type(g), "dir")
 
 print ""
 print "-- ABSENCE IS ALLOWED"

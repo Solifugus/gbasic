@@ -18821,7 +18821,11 @@ static const char *builtin_type_name(Value value) {
     case VALUE_FILE:
         return "file";
     case VALUE_DIR:
-        return "directory";
+        /* the word its lock and modifier use, `x:dir` and `{dir}`, as every
+           other kind's answer is (docs/compatibility_1_0.md §5.2 question 11,
+           ruled 2026-12-03): it answered "directory", so type(x) = "dir" was
+           false for a value declared x:dir */
+        return "dir";
     case VALUE_POSTGRES_CONNECTION:
         return "postgres_connection";
     case VALUE_SQLITE_CONNECTION:

@@ -9035,22 +9035,23 @@ cannot keep a paragraph on this page either.
 | | `type` answers |
 |---|---|
 | core | `number`, `string`, `boolean`, `array`, `record`, `nothing`, `unknown` |
-| typed values | `datetime`, `duration`, `money`, `file`, `directory`, `vector`, `column` |
+| typed values | `datetime`, `duration`, `money`, `file`, `dir`, `vector`, `column` |
 | language | `function`, `regex`, `watcher`, `actor`, `process` |
 | handles | `postgres_connection`, `sqlite_connection`, `odbc_connection`, `ldap_connection`, `gsql_connection`, `gsql_statement`, `csv_source`, `xml_reader`, `http`, `net`, `workbook` |
 <!--/TYPEKINDS-->
 
-**Two answers are not the word you wrote**, and both read as a bug in your own
+**One answer is not the word you wrote**, and it reads as a bug in your own
 program rather than as a fact about the language:
 
 ```basic
 type({date}"2026-10-02")   ' "datetime", NOT "date"
-type({dir}"/tmp")          ' "directory", NOT "dir"
 ```
 
 A `{date}` modifier builds a **datetime** whose time-of-day is midnight — there
-is no separate date kind — and `{dir}` is the short spelling of a value `type`
-calls `directory`. So `type(d) = "date"` is `false` with nothing wrong anywhere.
+is no separate date kind. So `type(d) = "date"` is `false` with nothing wrong
+anywhere. (`type({dir}"/tmp")` answered `"directory"` until 2026-12-03, when it
+became `"dir"`, the word `x:dir` and `{dir}` use: docs/compatibility_1_0.md
+§5.2 question 11.)
 
 **Type predicates** - Return `true` or `false`:
 - `is_string(value)` - checks if value is a string
@@ -10760,6 +10761,16 @@ the output is decode-compatible, `decode(quote(text))` round-trips strings.
 
 ### Files and Directories
 
+**Three words for a folder, each in its own place** (docs/compatibility_1_0.md
+§5.2 question 11, ruled 2026-12-03): kept, since programs use all three, and
+written down so none has to be guessed.
+
+| word | where |
+|---|---|
+| `dir` | the value: `{dir}`, the lock `x:dir`, `type(d)` answering `"dir"`, and the verbs that make or remove one, `make_dir`, `remove_dir`, `temp_dir` |
+| `folder` | what a path IS: `file_type(p)` and a listing entry's `.type` answer `"folder"`; `folders(d)`, `choose_folder` |
+| `directory` | the path's own part: `directory_name(p)` |
+
 File functions (see also the file/directory value types):
 
 **Every file function takes a path string or a `{file}` reference**
@@ -10768,7 +10779,7 @@ interior NUL refused the same way. So
 `read(join_path(directory_name(program_file()), "spec.txt"))` needs no
 conversion, though `join_path` answers text. Before 0.11.0 the whole-file
 verbs (`read`, `write`, `exists`, `delete`, `read_lines`, `bytes`, `lines`,
-`chars`, `overwrite`, `read_at`, `file_size`, `file_mtime`, `lock`, `unlock`,
+`chars` (now `file_size`, `line_count`, `char_count`), `overwrite`, `read_at`, `file_size`, `file_mtime`, `lock`, `unlock`,
 `copy` and `move`'s source, and `with lock`) refused a string while every
 path function beside them took one.
 
