@@ -8,9 +8,9 @@
 program main(args)
   r = process.run({ command: "gbasic-test-no-such-tool", launch_failure: "result" })
   print "launch_failed: " + string(r.launch_failed)
-  print "success: " + string(r.success)
+  print "ok: " + string(r.ok)
   print "exit_code: " + string(r.exit_code)
-  print "why mentions the tool: " + string(find(r.why, "gbasic-test-no-such-tool") != nothing)
+  print "message mentions the tool: " + string(find(r.message, "gbasic-test-no-such-tool") != nothing)
 
   ' A child that RAN and exited 127 stays distinguishable from one that never
   ' started — the reason the exec-error pipe exists, preserved in this mode.

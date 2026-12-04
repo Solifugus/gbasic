@@ -16,6 +16,14 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Every result says `ok`, and `message` for why not** (docs/compatibility_1_0.md
+  §5.2 question 14, ruled 2026-12-03): `process.run` and `process.poll`
+  answer `ok` (was `success`) and a launch failure's `message` (was `why`);
+  pdf, ocr, web's worker pool, ari_discover's infer and variants, mcp,
+  finio_rates, finio_nacha and finio_watch's observed record say `message`
+  (was `why`); csv's location record `message` (was `problem`); discovery
+  `message` (was `reason`); otp's answer `code` (was `reason`). Callers
+  reading the old names change; Studio reads `.success` 15 times.
 - **`list_files(d)` is gone into `files(d)`** (docs/compatibility_1_0.md §5.2
   question 13, ruled 2026-12-03): the same entries as records; an entry's
   `.path` is the file. The old name is refused, naming it.

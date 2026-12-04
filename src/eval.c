@@ -34751,9 +34751,11 @@ static Value process_make_result_ex(int exit_code, ProcBuf *out, ProcBuf *err,
     if (!fields) {
         abort();
     }
+    /* `ok` and `message`, the shape every result has (docs/compatibility_1_0.md
+     * §5.2 question 14, ruled 2026-12-03): they were `success` and `why` */
     const char *names[] = {"exit_code", "stdout", "stderr",
-                           "success", "signal", "timed_out",
-                           "launch_failed", "why"};
+                           "ok", "signal", "timed_out",
+                           "launch_failed", "message"};
     for (size_t i = 0; i < n; i++) {
         fields[i].name = field_name_new(names[i]);
         fields[i].value = cell_alloc();
@@ -35695,7 +35697,7 @@ static Value process_make_status(ProcessHandle *h) {
     if (!fields) {
         abort();
     }
-    const char *names[] = {"running", "exit_code", "signal", "success"};
+    const char *names[] = {"running", "exit_code", "signal", "ok"};   /* `success` until §5.2 question 14 */
     for (size_t i = 0; i < 4; i++) {
         fields[i].name = field_name_new(names[i]);
         fields[i].value = cell_alloc();

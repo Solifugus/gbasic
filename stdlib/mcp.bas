@@ -449,9 +449,9 @@ library mcp
         if error then
             why = error.message
             error.clear()
-            return { ok: false, value: nothing, why: why }
+            return { ok: false, value: nothing, message: why }
         end if
-        return { ok: true, value: v, why: "" }
+        return { ok: true, value: v, message: "" }
     end function
 
     ' ...under the request's principal, as a tool runs
@@ -576,7 +576,7 @@ library mcp
         end if
         got = _under(opts, caller, hit, vars)
         if not got.ok then
-            return _err(id, -32603, "the resource failed: " + got.why)
+            return _err(id, -32603, "the resource failed: " + got.message)
         end if
         c = {}
         c["uri"] = uri
@@ -635,7 +635,7 @@ library mcp
         end for
         got = _under(opts, caller, hit, args)
         if not got.ok then
-            return _err(id, -32603, "the prompt failed: " + got.why)
+            return _err(id, -32603, "the prompt failed: " + got.message)
         end if
         said = got.value
         if is_string(said) then

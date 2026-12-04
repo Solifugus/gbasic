@@ -329,6 +329,18 @@ a working program would meet; S = suggested):
     listing verbs are list, files and folders.
 14. `process.run` answers `success` where every other result says `ok`; the
     reason beside it is `why`, `message`, `problem` or `reason`.
+    **Ruled 2026-12-03: `ok`, `message` and `code`, the shape an error
+    record has** (Matthew: "yes"). Measured first: `ok` in ~140 stdlib
+    results and 7 native ones, `success` only in process (Studio reads it 15
+    times); the reason `message` in 59+ results, `why` in pdf, ocr,
+    finio_nacha's sequence check, finio_watch's observed record, ari_discover's
+    infer and variants, web's worker pool, mcp and finio_rates, `problem` in
+    csv's location record, `reason` in discovery (a sentence) and otp (a
+    code). Built: process.run/poll `ok` and `message`; every one of those
+    `why`s, csv's `problem` and discovery's `reason` is `message`; otp's
+    `reason` is `code`. Left as they are: records that are not results
+    (finio values' `why`, finio_watch findings and queue entries, ari's
+    field explanations, discovery's gap entries, mail's internal parts).
 15. gsql's `wait:` is what every other module calls `timeout:`.
 16. `file_mtime`/`set_mtime` beside the `modified` field everywhere else.
 17. `epoch(dt)` beside `from_epoch(n)` (other pairs are `to_`/`from_`).

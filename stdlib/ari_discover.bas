@@ -2792,7 +2792,7 @@ function variants(sources, options = nothing)
                  one: { served: one_served, sources: count(sources),
                         ok: one.ok, spec: _spec_or_blank(one) },
                  split: unknown,
-                 why: ("every source in this corpus has the same detail row"
+                 message: ("every source in this corpus has the same detail row"
                        + " grammar (" + groups[0].grammar + "), so there is only"
                        + " one report form here. The differences between sources"
                        + " -- notation, layout, label wording, pagination -- are"
@@ -2846,12 +2846,12 @@ function variants(sources, options = nothing)
                             spec: _spec_or_blank(one) },
                      split: { served: 0, sources: count(sources),
                               per_group: per },
-                     why: ("there is nothing here to split. "
+                     message: ("there is nothing here to split. "
                            + string(count(groups)) + " distinct detail grammars"
                            + " across " + string(count(sources)) + " sources, and"
                            + " NO arrangement serves a single source -- neither"
                            + " one specification for the corpus nor one per"
-                           + " grammar. " + one.why) }
+                           + " grammar. " + one.message) }
         end if
     end if
 
@@ -2863,7 +2863,7 @@ function variants(sources, options = nothing)
                         ok: one.ok, spec: _spec_or_blank(one) },
                  split: { served: split_served, sources: count(sources),
                           per_group: per },
-                 why: ("this corpus holds " + string(count(groups))
+                 message: ("this corpus holds " + string(count(groups))
                        + " distinct detail row grammars, but "
                        + string(count(small)) + " of them "
                        + _is_are(count(small)) + " carried by fewer"
@@ -2902,7 +2902,7 @@ function variants(sources, options = nothing)
                     ok: one.ok, spec: _spec_or_blank(one) },
              split: { served: split_served, sources: count(sources),
                       per_group: per },
-             why: why }
+             message: why }
 end function
 
 function _section_pattern(sect)
@@ -3047,7 +3047,7 @@ function _infer_from(sources, held, options = nothing, corpus_in = nothing, deci
         ' §14's "insufficient variation" outcome, and is the RIGHT answer on a
         ' corpus with no structure in it.
         return { ok: false,
-                 why: ("no row family is both DOMINANT within a source (at least "
+                 message: ("no row family is both DOMINANT within a source (at least "
                        + string(floor(o.minimum_family_share * 100))
                        + "% of its content lines) and present in at least "
                        + string(floor(o.minimum_support * 100)) + "% of the "
@@ -3597,7 +3597,7 @@ function _explain_proposal(p, o)
     out = []
     if not p.ok then
         append(out, "NO SPECIFICATION WAS PROPOSED")
-        append(out, "  " + p.why)
+        append(out, "  " + p.message)
         return join(out, "\n")
     end if
 

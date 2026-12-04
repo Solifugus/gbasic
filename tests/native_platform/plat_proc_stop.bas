@@ -9,5 +9,5 @@ s = process.stop(h, { force_after: 5 })
 print "running-after-stop=" + s.running
 print "signal=" + s.signal
 print "exit_code=" + s.exit_code
-print "success=" + s.success
+print "ok=" + s.ok
 process.release(h)

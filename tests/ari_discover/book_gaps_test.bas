@@ -40,7 +40,7 @@ mixed = ["N","Y","N","Y","Y","N","Y","N","Y","N"]
 p31 = ari_discover.infer([ flag_src("oct", mostly_n), flag_src("nov", mixed), flag_src("dec", mostly_n),
                            flag_src("jan", mixed), flag_src("feb", mixed) ])
 check("G31 the refusal stands", p31.ok, false)
-check("G31 and names the near miss", contains(p31.why, "differ only at token 5 (`N` against `<TEXT>`)"), true)
+check("G31 and names the near miss", contains(p31.message, "differ only at token 5 (`N` against `<TEXT>`)"), true)
 
 ' ---- G32: the heading is not a row ------------------------------------------
 function call_src(id)

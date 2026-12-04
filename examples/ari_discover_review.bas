@@ -44,7 +44,7 @@ function report(label, v)
                + string(v.split.sources))
     end if
     print ("     ANSWER          " + v.recommendation)
-    print ("     " + v.why)
+    print ("     " + v.message)
     print ""
     return nothing
 end function

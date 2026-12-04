@@ -49,7 +49,7 @@ program main()
     moved = finio_watch.check(seen, { ok: true, content: "record codes 01 02 03 16 49 88 90 98 99" }, today)
     print ("  " + moved.finding + ": " + moved.means)
 
-    gone = finio_watch.check(seen, { ok: false, why: "HTTP 403" }, today)
+    gone = finio_watch.check(seen, { ok: false, message: "HTTP 403" }, today)
     print ("  " + gone.finding + " (" + gone.why + "): " + gone.means)
     print ""
 

@@ -41,7 +41,7 @@ program main(args)
         print at.ok
         print inv.customer
         print inv.amount
-        print starts_with(at.problem, "line 2 (record 1), column 'amount': amount is locked to money")
+        print starts_with(at.message, "line 2 (record 1), column 'amount': amount is locked to money")
     end for
 
     ' writing: the header from the shape, in declared order, even with no rows

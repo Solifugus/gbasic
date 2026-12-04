@@ -33,7 +33,7 @@ acc = acc + c.stdout
 print "running-after-wait=" + s.running
 print "exit_code=" + s.exit_code
 print "signal=" + s.signal
-print "success=" + s.success
+print "ok=" + s.ok
 print "all=<" + acc + ">"
 
 ' A read after exit yields nothing more -- bytes are delivered exactly once.

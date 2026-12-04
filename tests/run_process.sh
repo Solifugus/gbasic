@@ -334,7 +334,7 @@ limits Max core file size        0                    0                    bytes
 limited status 150000000 true
 tight false 6 true
 roomy true 3000000
-plain {"running":false,"exit_code":0,"signal":0,"success":true}
+plain {"running":false,"exit_code":0,"signal":0,"ok":true}
 refused process.start: unknown limit '"'"'memroy'"'"' (the limits are: memory)
 refused process.start: limits.memory must be a whole number of bytes, at least 1
 refused process.start: options.limits must be a record, such as { memory: 200000000 }'

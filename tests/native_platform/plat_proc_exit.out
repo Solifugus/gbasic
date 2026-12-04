@@ -1,6 +1,6 @@
 running=false
 exit_code=3
-success=false
+ok=false
 signal=0
 out=<to-stdout
 >

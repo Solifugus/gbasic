@@ -374,7 +374,7 @@ function recognise(text)
     end if
     seq = _sequence_ok(recs, n)
     if not seq.ok then
-        append(reasons, seq.why)
+        append(reasons, seq.message)
         return { classification: "possible",
                  framing: framing, record_length: reclen, reasons: reasons }
     end if
@@ -415,7 +415,7 @@ function _sequence_ok(recs, n)
         t = byte_slice(recs[i], 0, 1)
         if state = "start" then
             if t != "1" then
-                return { ok: false, why: "record " + string(i) + " is type " + t + " where a file header was due" }
+                return { ok: false, message: "record " + string(i) + " is type " + t + " where a file header was due" }
             end if
             state = "in_file"
         else
@@ -426,7 +426,7 @@ function _sequence_ok(recs, n)
                     if t = "9" then
                         state = "after_file"
                     else
-                        return { ok: false, why: "record " + string(i) + " is type " + t + " where a batch header or file control was due" }
+                        return { ok: false, message: "record " + string(i) + " is type " + t + " where a batch header or file control was due" }
                     end if
                 end if
             else
@@ -437,7 +437,7 @@ function _sequence_ok(recs, n)
                         if t = "8" then
                             state = "in_file"
                         else
-                            return { ok: false, why: "record " + string(i) + " is type " + t + " where an entry or batch control was due" }
+                            return { ok: false, message: "record " + string(i) + " is type " + t + " where an entry or batch control was due" }
                         end if
                     end if
                 else
@@ -448,12 +448,12 @@ function _sequence_ok(recs, n)
                             if t = "8" then
                                 state = "in_file"
                             else
-                                return { ok: false, why: "record " + string(i) + " is type " + t + " where an entry, addenda or batch control was due" }
+                                return { ok: false, message: "record " + string(i) + " is type " + t + " where an entry, addenda or batch control was due" }
                             end if
                         end if
                     else
                         if t != "9" then
-                            return { ok: false, why: "record " + string(i) + " is type " + t + " after the file control record" }
+                            return { ok: false, message: "record " + string(i) + " is type " + t + " after the file control record" }
                         end if
                     end if
                 end if
@@ -462,9 +462,9 @@ function _sequence_ok(recs, n)
         i = i + 1
     end while
     if state != "after_file" then
-        return { ok: false, why: "the file ends without a file control record" }
+        return { ok: false, message: "the file ends without a file control record" }
     end if
-    return { ok: true, why: "" }
+    return { ok: true, message: "" }
 end function
 
 ' --- reading ---------------------------------------------------------------
@@ -794,7 +794,7 @@ function validate_doc(doc)
     seq = _sequence_ok(_raws(recs), n)
     if not seq.ok then
         append(issues, { code: "record_sequence", severity: "error",
-                         message: "the record types do not run in a valid order: " + seq.why })
+                         message: "the record types do not run in a valid order: " + seq.message })
     end if
     ent = doc.entities
     if is_unknown(ent.header) then

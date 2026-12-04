@@ -63,16 +63,16 @@ end function
 ' The document
 ' ---------------------------------------------------------------------------
 
-' `pdf.info(path)` -> { ok, why, pages, title, producer, creator, encrypted,
+' `pdf.info(path)` -> { ok, message, pages, title, producer, creator, encrypted,
 ' sizes: [ { width, height, rotation } ] }, sizes in points, one per page.
 function info(path)
     _need("info")
     p = string(path)
     r = _run("pdfinfo", [p])
     if r.exit_code != 0 then
-        return { ok: false, why: _first_line(r.stderr), pages: 0, sizes: [] }
+        return { ok: false, message: _first_line(r.stderr), pages: 0, sizes: [] }
     end if
-    out = { ok: true, why: "", pages: 0, title: "", producer: "", creator: "",
+    out = { ok: true, message: "", pages: 0, title: "", producer: "", creator: "",
             encrypted: false, sizes: [] }
     for each l in split(r.stdout, chr(10))
         if starts_with(l, "Pages:") then
@@ -256,7 +256,7 @@ end function
 ' A page
 ' ---------------------------------------------------------------------------
 
-' `pdf.read_page(path, n [, options])` -> { ok, why, n, how, width, height,
+' `pdf.read_page(path, n [, options])` -> { ok, message, n, how, width, height,
 ' rotation, words, images, text_layer, text_layer_set_aside, skew, units,
 ' scan_rotation, scan_rotation_confidence }. `how` is text, scan, ocr or
 ' blank. Words and pictures are in points from the top-left. On an ocr page
@@ -268,7 +268,7 @@ function read_page(path, n, options = nothing)
     p = string(path)
     d = info(p)
     if not d.ok then
-        return { ok: false, why: d.why, n: n, how: unknown, words: [], images: [] }
+        return { ok: false, message: d.message, n: n, how: unknown, words: [], images: [] }
     end if
     _page_number("read_page", d, n)
     return _read(p, d, n, o)
@@ -276,7 +276,7 @@ end function
 
 function _read(p, d, n, o)
     sz = d.sizes[n - 1]
-    page = { ok: true, why: "", n: n, how: "", width: sz.width, height: sz.height,
+    page = { ok: true, message: "", n: n, how: "", width: sz.width, height: sz.height,
              rotation: sz.rotation, words: _text_words(p, n), images: _images(p, n),
              text_layer: false, text_layer_set_aside: false, skew: unknown,
              units: "points", scan_rotation: unknown, scan_rotation_confidence: unknown }
@@ -288,7 +288,7 @@ function _read(p, d, n, o)
     end for
     if big > 1 then
         return { ok: false, n: n, how: unknown, words: [], images: page.images,
-                 why: "page " + string(n) + " holds " + string(big)
+                 message: "page " + string(n) + " holds " + string(big)
                       + " pictures the size of the page, so which is the page is not decided" }
     end if
     if big = 0 then
@@ -296,7 +296,7 @@ function _read(p, d, n, o)
             page.how = "text"
         else if count(page.images) > 0 then
             return { ok: false, n: n, how: unknown, words: [], images: page.images,
-                     why: "page " + string(n) + " holds no text and only pictures smaller "
+                     message: "page " + string(n) + " holds no text and only pictures smaller "
                           + "than the page, which is not a page this reads" }
         else
             page.how = "blank"
@@ -324,21 +324,21 @@ function _ocr_page(p, n, page, o)
     if r.exit_code != 0 or count(shots) != 1 then
         delete_tree(d)
         return { ok: false, n: n, how: unknown, words: [], images: page.images,
-                 why: "the picture on page " + string(n) + " could not be taken out: "
+                 message: "the picture on page " + string(n) + " could not be taken out: "
                       + _first_line(r.stderr) }
     end if
     on error goto next
     q = ocr.read_page(shots[0].path, { languages: o.languages })
     if error then
-        why = error.message
+        message = error.message
         error.clear()
         delete_tree(d)
-        return { ok: false, n: n, how: unknown, words: [], images: page.images, why: why }
+        return { ok: false, n: n, how: unknown, words: [], images: page.images, message: message }
     end if
     on error stop
     delete_tree(d)
     if not q.ok then
-        return { ok: false, n: n, how: unknown, words: [], images: page.images, why: q.why }
+        return { ok: false, n: n, how: unknown, words: [], images: page.images, message: q.message }
     end if
     im = page.images[0]
     for each m in page.images
@@ -407,7 +407,7 @@ function _turned(b, turn, w, h)
     return b
 end function
 
-' `pdf.read(path [, options])` -> { ok, why, pages: [ page ] }: every page, in
+' `pdf.read(path [, options])` -> { ok, message, pages: [ page ] }: every page, in
 ' order. A page that could not be read is in the list with its own ok: false.
 function read(path, options = nothing)
     _need("read")
@@ -415,13 +415,13 @@ function read(path, options = nothing)
     p = string(path)
     d = info(p)
     if not d.ok then
-        return { ok: false, why: d.why, pages: [] }
+        return { ok: false, message: d.message, pages: [] }
     end if
     pages = []
     for i = 1 to d.pages
         append(pages, _read(p, d, i, o))
     next
-    return { ok: true, why: "", pages: pages }
+    return { ok: true, message: "", pages: pages }
 end function
 
 ' ---------------------------------------------------------------------------
@@ -436,7 +436,7 @@ function text(path, n)
     p = string(path)
     d = info(p)
     if not d.ok then
-        error "pdf.text: " + d.why
+        error "pdf.text: " + d.message
     end if
     _page_number("text", d, n)
     r = _run("pdftotext", ["-f", string(n), "-l", string(n), "-layout", p, "-"])
@@ -454,7 +454,7 @@ function image(path, n, index, dir)
     p = string(path)
     d = info(p)
     if not d.ok then
-        error "pdf.image: " + d.why
+        error "pdf.image: " + d.message
     end if
     _page_number("image", d, n)
     t = temp_dir()

@@ -87,7 +87,7 @@ check("a fresh code is accepted", r1.ok, true)
 check("and reports the counter to store", r1.counter, 37037036)
 r2 = otp.check(s, code, r1.counter, at)
 check("THE SAME CODE IS THEN REFUSED", r2.ok, false)
-check("and says why", r2.reason, "replayed")
+check("and says why", r2.code, "replayed")
 ' THE CONTROL: the next step's code still works, so the guard is a guard and
 ' not a wall.
 r3 = otp.check(s, otp.totp(s, at + 30), r1.counter, at + 30)
@@ -105,8 +105,8 @@ check("and skew 0 accepts only the current step", otp.check(s, otp.totp(s, at - 
 print ""
 print "-- what a user actually types"
 check("spaces are stripped", otp.check(s, "081 804", 0, at).ok, true)
-check("a short code is malformed, not a miss", otp.check(s, "0818", 0, at).reason, "malformed")
-check("a wrong code is a miss", otp.check(s, "000000", 0, at).reason, "no_match")
+check("a short code is malformed, not a miss", otp.check(s, "0818", 0, at).code, "malformed")
+check("a wrong code is a miss", otp.check(s, "000000", 0, at).code, "no_match")
 
 print ""
 print "-- enrollment"

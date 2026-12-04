@@ -36,7 +36,7 @@ program main( args )
         p = ari_discover.infer(sources, { allow_fixed_columns: allow })
         print ("=== allow_fixed_columns: " + string(allow) + " ===")
         if not p.ok then
-            print ("  refused: " + p.why)
+            print ("  refused: " + p.message)
             print ""
             continue
         end if

@@ -2033,18 +2033,18 @@ library discovery
             end if
         end for
         if count(cands) = 1 then
-            return { ok: true, column: cands[0], reason: "" }
+            return { ok: true, column: cands[0], message: "" }
         end if
         if count(cands) = 0 then
             if len(ref.qualifier) > 0 then
                 return { ok: false, column: "",
-                         reason: "'" + ref.qualifier + _sep() + ref.name + "': nothing this statement reads is an object of that name with that column" }
+                         message: "'" + ref.qualifier + _sep() + ref.name + "': nothing this statement reads is an object of that name with that column" }
             end if
             return { ok: false, column: "",
-                     reason: "'" + ref.name + "': none of the objects this statement reads has a column of that name (it may be a variable, a parameter, or a function this parser does not know)" }
+                     message: "'" + ref.name + "': none of the objects this statement reads has a column of that name (it may be a variable, a parameter, or a function this parser does not know)" }
         end if
         return { ok: false, column: "",
-                 reason: "'" + ref.name + "' is unqualified and " + string(count(cands)) + " of the objects this statement reads have a column of that name; which one it is cannot be decided from the statement" }
+                 message: "'" + ref.name + "' is unqualified and " + string(count(cands)) + " of the objects this statement reads have a column of that name; which one it is cannot be decided from the statement" }
     end function
 
     ' discovery.lineage(catalog, modules, dbms, column_id, options)
@@ -2111,7 +2111,7 @@ library discovery
                                         end if
                                     else
                                         append(unresolved, { column: cid, module: w.module,
-                                                             reason: r.reason })
+                                                             reason: r.message })
                                     end if
                                 end for
                                 append(steps, { hops: hops, column: cid, via: w.module,

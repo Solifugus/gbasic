@@ -77,10 +77,10 @@ print("-- streams and exit codes --")
 r = run_child(["streams"])
 ok("stdout captured", trim(r.stdout), "out")
 ok("stderr captured separately", trim(r.stderr), "oops")
-ok("a clean exit is success", r.success, true)
+ok("a clean exit is success", r.ok, true)
 r = run_child(["exit", "3"])
 ok("exit code carried", r.exit_code, 3)
-ok("a nonzero exit is not success", r.success, false)
+ok("a nonzero exit is not success", r.ok, false)
 ok("no signal", r.signal, 0)
 
 print("-- big: both streams past the pipe buffer at once --")
@@ -107,7 +107,7 @@ started = epoch(now())
 r = process.run({ command: me.interpreter, args: [child, "sleep", "30"], timeout: 1 })
 elapsed = epoch(now()) - started
 ok("timed_out reported", r.timed_out, true)
-ok("a timed-out run is not success", r.success, false)
+ok("a timed-out run is not success", r.ok, false)
 ok("and it did not wait the 30 seconds", elapsed < 10, true)
 
 print("-- launch failure: raised by default, a record on request --")
@@ -122,7 +122,7 @@ r = process.run({ command: "gbasic-no-such-program-xyz", launch_failure: "result
 ok("launch_failure result: launch_failed", r.launch_failed, true)
 ok("launch_failure result: exit_code -1", r.exit_code, -1)
 ok("launch_failure result: why names the command",
-   contains(r.why, "gbasic-no-such-program-xyz"), true)
+   contains(r.message, "gbasic-no-such-program-xyz"), true)
 
 print("-- which: asking first must agree with running --")
 ' THE ORACLE, and it holds on either platform whatever is installed: for each

@@ -19,5 +19,5 @@ print "after-polite-signal=" + s.signal
 s = process.stop(h, { force_after: 1 })
 print "after-force-running=" + s.running
 print "after-force-signal=" + s.signal
-print "after-force-success=" + s.success
+print "after-force-ok=" + s.ok
 process.release(h)

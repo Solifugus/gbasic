@@ -200,7 +200,7 @@ function fetch(source_id, options = nothing)
     if not parsed.ok then
         return { ok: false, source: s.id, publisher: s.publisher,
                  observations: [],
-                 why: "the publisher's response was not JSON: " + parsed.message }
+                 message: "the publisher's response was not JSON: " + parsed.message }
     end if
 
     obs = []
@@ -352,7 +352,7 @@ function _fetch_fx(s, o)
         if not has(r, "OBS_VALUE") or not has(r, "CURRENCY") then
             return { ok: false, source: s.id, publisher: s.publisher, kind: "fx",
                      observations: [], excluded: [],
-                     why: "the publisher's response has no CURRENCY and OBS_VALUE columns" }
+                     message: "the publisher's response has no CURRENCY and OBS_VALUE columns" }
         end if
         if r.OBS_COM = "Indicative rate" then
             if not contains(excluded, r.CURRENCY) then

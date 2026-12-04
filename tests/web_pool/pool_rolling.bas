@@ -41,7 +41,7 @@ program main(args)
   rb = web.pool_reload(p)
   p = rb.pool
   print "broken deploy ok: " + string(rb.ok) + " rolled=" + string(rb.rolled)
-  print "  why mentions exit: " + string(find(rb.why, "exited before ready") != nothing)
+  print "  message mentions exit: " + string(find(rb.message, "exited before ready") != nothing)
   c = process.run({ command: "curl", args: ["-s", "-m", "5", "http://127.0.0.1:" + port + "/"] })
   print "  still serving: <" + c.stdout + ">"
 
@@ -50,7 +50,7 @@ program main(args)
   rd = web.pool_reload(p)
   p = rd.pool
   print "dying deploy ok: " + string(rd.ok)
-  print "  why names probation: " + string(find(rd.why, "probation") != nothing)
+  print "  message names probation: " + string(find(rd.message, "probation") != nothing)
   c = process.run({ command: "curl", args: ["-s", "-m", "5", "http://127.0.0.1:" + port + "/"] })
   print "  still serving: <" + c.stdout + ">"
 

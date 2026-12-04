@@ -579,7 +579,7 @@ rather than the file — measured flat at 31 MB over 40,000 and 400,000 records.
 ```basic
 for each item, at in csv.records({file}"catalog.csv")
     if not at.ok then
-        print to error "line " + string(at.line) + ": " + at.problem
+        print to error "line " + string(at.line) + ": " + at.message
         continue
     end if
     take(item.sku, item.price)
@@ -596,7 +596,7 @@ end for
   are content and kept. With `header: false` it is an array of text. Nothing
   is typed: `"25"` stays text, and the program or G-SQL decides what it is.
 - **The second name is where the record came from**: `{ line, offset, record, ok,
-  problem }`. `line` is the line the record **starts** on counted from **1**, as an
+  message }` (`message` was `problem` until 2026-12-03). `line` is the line the record **starts** on counted from **1**, as an
   editor counts, since a record can span lines — unlike `n` in
   `for each line, n in f`, which counts from 0. `offset` is the byte, from 0;
   `record` the data record's number, from 1.
@@ -605,7 +605,7 @@ end for
   `error.details.line`, `.offset` and `.record`. A short record is never padded and
   a long one never dropped. Text after a closing quote (`"abc"def`) is the same kind
   of problem. With `problems: "deliver"` such a record reaches the loop instead,
-  `at.ok` false, `at.problem` saying why and `at.fields` holding every field read;
+  `at.ok` false, `at.message` saying why and `at.fields` holding every field read;
   the element then lacks the missing names, so reading one raises.
 - **An empty field is not a missing one**: `a,,c` has a middle field `""`.
 - An unterminated quote always raises, naming the line it opened on, and so does a
@@ -8103,7 +8103,7 @@ server on loopback, and here it leaves a credential unset.
 - `launch_failure` (string, optional; *since 0.1.0-rc3*) — `"raise"` (the
   default) or `"result"`. Under `"result"`, a failed **launch** — a missing
   executable, an unenterable `cwd` — returns a record instead of raising, with
-  two extra fields: `launch_failed` (boolean) and `why` (the message the raise
+  two extra fields: `launch_failed` (boolean) and `message` (the message the raise
   would have carried). A successful run under this option carries
   `launch_failed: false`, so callers can branch without `has()`. The default
   record shape is unchanged for everyone who does not opt in. This was
@@ -8120,8 +8120,9 @@ Result record:
   was terminated by a signal or killed by `timeout`.
 - `stdout`, `stderr` (strings) — captured output, **binary-safe** (arbitrary bytes,
   including interior NULs, are preserved; use `byte_count`/`byte_at` for raw bytes).
-- `success` (boolean) — `true` only when the child exited normally with code `0` and
-  was not timed out.
+- `ok` (boolean) — `true` only when the child exited normally with code `0` and
+  was not timed out. (`success` until 2026-12-03: every result says `ok`, and
+  `message` for why not, docs/compatibility_1_0.md §5.2 question 14.)
 - `signal` (number) — the terminating signal number, or `0` if none.
 - `timed_out` (boolean) — `true` when the child was killed for exceeding `timeout`.
 
@@ -8273,7 +8274,7 @@ if s.signal = 6 and s.peak_memory > s.memory_limit / 2 then
 end if
 ```
 
-**`handle.poll()`** → `{running, exit_code, signal, success}`. Never blocks.
+**`handle.poll()`** → `{running, exit_code, signal, ok}`. Never blocks.
 
 **`handle.read()`** → `{stdout, stderr}` — everything that has arrived since
 the previous read, and nothing else. Never blocks.
@@ -13646,17 +13647,17 @@ whole program without needing a call site.
   poppler is GPL. `pdf.available()` says whether they are installed, and every
   other verb raises naming the package without them.
 
-  `pdf.info(path)` is `{ ok, why, pages, title, producer, creator, encrypted,
+  `pdf.info(path)` is `{ ok, message, pages, title, producer, creator, encrypted,
   sizes }`, with one `{ width, height, rotation }` per page in points.
   `pdf.read_page(path, n [, options])` reads page `n` (from 1) as a **page**:
-  `{ ok, why, n, how, width, height, rotation, words, images, text_layer,
+  `{ ok, message, n, how, width, height, rotation, words, images, text_layer,
   text_layer_set_aside, skew, units, scan_rotation, scan_rotation_confidence }`.
   `rotation` is the PDF's own (`/Rotate`); `units` is `"points"`. Words are `ocr.read_page`'s shape (`text`,
   `left`, `top`, `width`, `height`, `block`, `paragraph`, `line`,
   `confidence`), so **`ocr.grid` lays out a PDF page as it lays out a scan**.
   Words and `images` (`left`, `top`, `width`, `height`, `pixels_wide`,
   `pixels_high`) are in points from the top-left corner. `pdf.read(path [,
-  options])` is `{ ok, why, pages }`, every page in order.
+  options])` is `{ ok, message, pages }`, every page in order.
   `pdf.text(path, n)` is the page's own text laid out as printed.
   `pdf.image(path, n, index, dir)` writes that page's `index`-th picture
   (from 0) into `dir` as it is stored, a JPEG staying a JPEG, and answers its

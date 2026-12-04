@@ -1061,7 +1061,9 @@ static int csv_cursor_next(CsvCursor *c, Value *element, Value *where) {
     record_set(where, "offset", value_number_exact((long long)gb_csv_offset(r)));
     record_set(where, "record", value_number_exact((long long)c->record));
     record_set(where, "ok", value_bool(problem[0] == '\0'));
-    record_set(where, "problem", value_string(problem));
+    /* `message`, as every result says why (docs/compatibility_1_0.md §5.2
+     * question 14, ruled 2026-12-03); it was `problem` */
+    record_set(where, "message", value_string(problem));
     if (problem[0]) {
         Value *items = malloc(sizeof(Value) * (n ? n : 1));
         if (!items) {

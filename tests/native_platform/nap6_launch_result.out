@@ -1,7 +1,7 @@
 launch_failed: true
-success: false
+ok: false
 exit_code: -1
-why mentions the tool: true
+message mentions the tool: true
 ran-and-127 launch_failed: false
 ran-and-127 exit_code: 127
 ok launch_failed: false

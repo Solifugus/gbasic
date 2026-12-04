@@ -8,7 +8,7 @@ function show(label, text, opts)
     for each r, at in csv.parse(text, opts)
         line = "  line " + string(at.line) + " @" + string(at.offset) + " #" + string(at.record) + " " + string(r)
         if not at.ok then
-            line = line + " PROBLEM " + at.problem + " fields " + string(at.fields)
+            line = line + " PROBLEM " + at.message + " fields " + string(at.fields)
         end if
         print(line)
     end for

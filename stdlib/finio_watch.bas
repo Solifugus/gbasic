@@ -61,7 +61,7 @@ function finding_kinds()
 end function
 
 ' `observed` is what the caller's fetch produced:
-'   { ok: true, content: "..." }   or   { ok: false, why: "HTTP 403" }
+'   { ok: true, content: "..." }   or   { ok: false, message: "HTTP 403" }
 '
 ' UNREACHABLE IS ITS OWN OUTCOME AND NOT A QUIET `unchanged`. A source that has
 ' 403'd for six months is not a stable format, it is a watch that stopped
@@ -70,14 +70,14 @@ end function
 ' Nacha's own developer guide returned 403 to an automated fetch during the
 ' first survey, and an `unchanged` there would have been a lie about ACH.
 function check(src, observed, today)
-    checked = _options(observed, [ "ok", "content", "why" ], "finio_watch.check observed")
+    checked = _options(observed, [ "ok", "content", "message" ], "finio_watch.check observed")
     ok = _required(observed, "ok", "finio_watch.check observed")
     if ok != true then
         return { finding: "unreachable",
                  reference: src.reference,
                  watching: src.watching,
                  checked: today,
-                 why: _default(observed, "why", "the caller did not say why"),
+                 why: _default(observed, "message", "the caller did not say why"),
                  means: ("this watch is not working; it says nothing about whether "
                          + string(src.reference) + " has moved") }
     end if

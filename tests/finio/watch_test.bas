@@ -75,7 +75,7 @@ print "-- UNREACHABLE IS ITS OWN ANSWER, NOT A QUIET `unchanged`"
 ' fetch during the first survey, and an `unchanged` there would have been a lie
 ' about ACH. Asserted as a DIFFERENCE, because either answer alone is satisfied
 ' by a mechanism that always gives it.
-f4 = finio_watch.check(seen, { ok: false, why: "HTTP 403" }, "2026-12-15")
+f4 = finio_watch.check(seen, { ok: false, message: "HTTP 403" }, "2026-12-15")
 check("a fetch that failed is unreachable", f4.finding, "unreachable")
 check("and it is NOT unchanged", f4.finding != "unchanged", true)
 check("it says the watch is broken rather than that the format is still",

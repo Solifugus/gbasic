@@ -200,7 +200,7 @@ end function
 ' `ocr.read(path [, options])` -> a PAGE.
 '
 ' { ok, words, width, height, units, rotation, rotation_confidence, script,
-'   script_confidence, languages, skew, why }
+'   script_confidence, languages, skew, message }
 '
 ' `width` and `height` are the page as read, in `units` ("pixels"): a page the
 ' engine turned a quarter to read is as tall as its picture is wide.
@@ -213,7 +213,7 @@ function read_page(path, options = nothing)
     p = string(path)
 
     if not available() then
-        return { ok: false, why: "tesseract is not installed or not on PATH",
+        return { ok: false, message: "tesseract is not installed or not on PATH",
                  words: [], skew: unknown, languages: o.languages }
     end if
 
@@ -237,7 +237,7 @@ function read_page(path, options = nothing)
     r = process.run({ command: "tesseract",
                       args: [p, tmp, "--psm", string(o.psm), "-l", o.languages, "tsv"] })
     if r.exit_code != 0 then
-        return { ok: false, why: trim(r.stderr), words: [],
+        return { ok: false, message: trim(r.stderr), words: [],
                  skew: unknown, languages: o.languages }
     end if
 

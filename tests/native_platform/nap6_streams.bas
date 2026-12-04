@@ -2,6 +2,6 @@
 ' (no runtime error raised).
 r = process.run({ command: "tests/native_platform/helpers/streams.sh" })
 print r.exit_code
-print r.success
+print r.ok
 print "out=<" + r.stdout + ">"
 print "err=<" + r.stderr + ">"

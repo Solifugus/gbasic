@@ -1692,7 +1692,7 @@ library web
                    count: sv.options.workers })
         r = pool_start(p)
         if not r.ok then
-            error "serve: worker pool failed to start: " + r.why
+            error "serve: worker pool failed to start: " + r.message
         end if
         ' The pool is a VALUE, and a function cannot write back into its
         ' caller's copy: pool_start and pool_tick RETURN the updated pool and
@@ -2204,13 +2204,13 @@ library web
             c = process.read(h)
             seen = seen + c.stdout
             if find(seen, p.ready) != nothing then
-                return { ok: true, handle: h, why: "" }
+                return { ok: true, handle: h, message: "" }
             end if
             st = process.poll(h)
             if not st.running then
                 process.release(h)
                 return { ok: false, handle: nothing,
-                         why: "worker exited before ready (" + string(st.exit_code) + "); what it said is on standard error" }
+                         message: "worker exited before ready (" + string(st.exit_code) + "); what it said is on standard error" }
             end if
             sleep(0.05)
             waited = waited + 0.05
@@ -2218,7 +2218,7 @@ library web
         process.stop(h, { force_after: 1 })
         process.release(h)
         return { ok: false, handle: nothing,
-                 why: "worker did not report ready within " + string(p.ready_timeout) + "s" }
+                 message: "worker did not report ready within " + string(p.ready_timeout) + "s" }
     end function
 
     ' Bring the pool to strength. Returns { ok, pool, why }; on failure the
@@ -2228,11 +2228,11 @@ library web
         while count(p.workers) < p.count
             r = web._spawn(p)
             if not r.ok then
-                return { ok: false, pool: p, why: r.why }
+                return { ok: false, pool: p, message: r.message }
             end if
             p.workers = append(p.workers, r.handle)
         end while
-        return { ok: true, pool: p, why: "" }
+        return { ok: true, pool: p, message: "" }
     end function
 
     ' One supervision pass: respawn anything that died. Call it from the
@@ -2255,7 +2255,7 @@ library web
                     respawned = respawned + 1
                     p.restarts = p.restarts + 1
                 else
-                    print to error "web.pool: restart failed: " + r.why
+                    print to error "web.pool: restart failed: " + r.message
                     failed = failed + 1
                 end if
             end if
@@ -2288,7 +2288,7 @@ library web
             r = web._spawn(p)
             if not r.ok then
                 return { ok: false, pool: p, rolled: rolled,
-                         why: "deploy failed, old workers kept: " + r.why }
+                         message: "deploy failed, old workers kept: " + r.message }
             end if
             ' Probation: a replacement that comes up and promptly dies must not
             ' cost the worker it was replacing.
@@ -2306,14 +2306,14 @@ library web
             if not alive then
                 process.release(r.handle)
                 return { ok: false, pool: p, rolled: rolled,
-                         why: "replacement died during probation; old workers kept" }
+                         message: "replacement died during probation; old workers kept" }
             end if
             web._drain(p, p.workers[i])
             p.workers[i] = r.handle
             rolled = rolled + 1
             i = i + 1
         end while
-        return { ok: true, pool: p, rolled: rolled, why: "" }
+        return { ok: true, pool: p, rolled: rolled, message: "" }
     end function
 
     ' Stop everything, draining each worker. The pool record comes back empty

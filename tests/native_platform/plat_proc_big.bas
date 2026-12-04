@@ -6,7 +6,7 @@ h = process.start({ command: "tests/native_platform/helpers/big_streams.sh" })
 s = process.wait(h)
 c = process.read(h)
 print "exit_code=" + s.exit_code
-print "success=" + s.success
+print "ok=" + s.ok
 print "out_bytes=" + byte_count(c.stdout)
 print "err_bytes=" + byte_count(c.stderr)
 process.release(h)

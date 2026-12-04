@@ -857,7 +857,7 @@ for each src in ntruth.sources
 end for
 nres = ari_discover.infer(nulls)
 check("no specification is proposed for structureless sources", nres.ok, false)
-check("and it says why", contains(nres.why, "no row family"), true)
+check("and it says why", contains(nres.message, "no row family"), true)
 check("the spec is empty rather than a plausible-looking one", nres.spec, "")
 
 ' ===========================================================================
@@ -962,7 +962,7 @@ mv6 = ari_discover.variants(mixed, { minimum_variant_sources: 6 })
 check("a form with too few samples is not declared a variant",
       mv6.recommendation, "more_samples")
 check("and the reason names the shortfall",
-      contains(mv6.why, "fewer than 6"), true)
+      contains(mv6.message, "fewer than 6"), true)
 
 ' --- the null corpus: there is nothing to split ------------------------------
 nv = ari_discover.variants(nulls)

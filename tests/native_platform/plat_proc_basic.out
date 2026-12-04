@@ -6,7 +6,7 @@ first=<CHUNK-ONE
 running-after-wait=false
 exit_code=0
 signal=0
-success=true
+ok=true
 all=<CHUNK-ONE
 CHUNK-TWO
 >

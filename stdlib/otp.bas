@@ -155,7 +155,7 @@ library otp
     ' ---- verification ------------------------------------------------------
 
     ' otp.check(secret, typed, last_counter, at [, options])
-    '     -> { ok, counter, reason }
+    '     -> { ok, counter, code }  (`code` was `reason` until 2026-12-03)
     '
     ' `last_counter` HAS NO DEFAULT, deliberately. Replay is the defect this
     ' library most exists to prevent, and a caller cannot reach this function
@@ -173,7 +173,7 @@ library otp
         end if
         given = _normalise(typed)
         if len(given) != o.digits then
-            return { ok: false, counter: last_counter, reason: "malformed" }
+            return { ok: false, counter: last_counter, code: "malformed" }
         end if
         here = counter_at(at, options)
         first = here - o.skew
@@ -191,15 +191,15 @@ library otp
             end if
         end for
         if matched < 0 then
-            return { ok: false, counter: last_counter, reason: "no_match" }
+            return { ok: false, counter: last_counter, code: "no_match" }
         end if
         ' THE REPLAY REFUSAL. A code already spent is refused even though it is
         ' arithmetically correct, which is exactly why this cannot be left to
         ' the caller to remember.
         if matched <= last_counter then
-            return { ok: false, counter: last_counter, reason: "replayed" }
+            return { ok: false, counter: last_counter, code: "replayed" }
         end if
-        return { ok: true, counter: matched, reason: "ok" }
+        return { ok: true, counter: matched, code: "ok" }
     end function
 
     ' Authenticator apps display "123 456". Spaces are stripped so a user
