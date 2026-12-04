@@ -8604,6 +8604,14 @@ one wording: `sleep: the time is a number of seconds or a duration (30
 seconds)`. The one exception is `receive(x)` alone, where a number is a
 message's tag, so a lone timeout there is a duration.
 
+**`timeout:` and `wait:` are two different limits** (docs/compatibility_1_0.md
+§5.2 question 15, ruled 2026-12-04): `timeout:` is how long **the operation
+itself** may take (webclient's and `http.start`'s request, `process.run`'s
+child, `net`'s connect, `webserver.listen`, `smtp.send`); `wait:` is how long to
+wait for **something else to let go** (another writer's lock in
+`sqlite.connect`, a database's owner in `gsql.connect` and `gsql.close`, a file
+lock in `lock(f, { wait: false })`). Both take a number of seconds or a duration.
+
 **`sleep(seconds)`** - Blocks the current program for at least `seconds`, and
 answers `nothing`. `seconds` is a number of at least 0 or a duration; fractional values
 are honored to sub-second resolution (e.g. `sleep(0.25)` pauses a quarter

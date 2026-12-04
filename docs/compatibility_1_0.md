@@ -342,6 +342,12 @@ a working program would meet; S = suggested):
     (finio values' `why`, finio_watch findings and queue entries, ari's
     field explanations, discovery's gap entries, mail's internal parts).
 15. gsql's `wait:` is what every other module calls `timeout:`.
+    **Ruled 2026-12-04: both kept, the difference written down** (Matthew:
+    "as you suggest"). Measured first: every `timeout:` (webclient, http,
+    process.run, webserver.listen, smtp, net) bounds the operation itself,
+    and every `wait:` (gsql.connect, gsql.close, lock, sqlite.connect since
+    question 6) bounds waiting for something else to let go. The reference's
+    Timing section says so. Nothing changed in the language.
 16. `file_mtime`/`set_mtime` beside the `modified` field everywhere else.
 17. `epoch(dt)` beside `from_epoch(n)` (other pairs are `to_`/`from_`).
 18. Smaller: `bytes_equal`/`bytes_xor` beside `byte_*`; `vector_bytes`
