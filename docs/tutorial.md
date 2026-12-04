@@ -1202,7 +1202,8 @@ for each line in read_lines(f)
 end for
 ```
 
-`list_files(dir)` returns the files in a directory; `make_dir`, `join_path`,
+`files(dir)` returns the files in a directory, each a record whose `.path` is
+the file; `make_dir`, `join_path`,
 `file_name`, `directory_name`, and `extension` handle paths. Advisory locking
 uses a block:
 

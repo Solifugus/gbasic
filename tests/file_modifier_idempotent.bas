@@ -26,8 +26,8 @@ end function
 d {dir}= "stdlib"
 
 ' The case that cut the reporter: an element straight out of a listing.
-entry = list_files(d)[0]
-check("list_files yields file values", type(entry), "file")
+entry = {file}files(d)[0].path
+check("a listing's path made a file value", type(entry), "file")
 f {file}= entry
 check("{file} passes a file value through", type(f), "file")
 check("and it is the same path", string(f), string(entry))

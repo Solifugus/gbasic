@@ -16,6 +16,9 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`list_files(d)` is gone into `files(d)`** (docs/compatibility_1_0.md §5.2
+  question 13, ruled 2026-12-03): the same entries as records; an entry's
+  `.path` is the file. The old name is refused, naming it.
 - **`delete` is the disk verb, `remove` the collection verb**
   (docs/compatibility_1_0.md §5.2 question 12, ruled 2026-12-03): `delete(p)`
   now removes an empty folder too (`remove_dir` is gone into it), and

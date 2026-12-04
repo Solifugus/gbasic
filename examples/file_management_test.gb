@@ -22,11 +22,11 @@ print move(copied, folder_path + "/phase1_moved.txt")
 print exists(copied)
 print read(moved)
 
-entries = list_files(folder)
+entries = files(folder)
 for each entry in entries
-    path = string(entry)
+    path = entry.path
     if starts_with(path, folder_path + "/phase1_") then
-        print type(entry) + ": " + path
+        print entry.type + ": " + path
     end if
 end for
 

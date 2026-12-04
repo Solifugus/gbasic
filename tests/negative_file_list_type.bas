@@ -1,1 +1,1 @@
-list_files(42)
+files(42)

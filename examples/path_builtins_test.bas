@@ -23,8 +23,9 @@ end function
 ' `exists` takes a FILE reference, so it cannot answer this; `file_type` can,
 ' which is the hole the builtin fills.
 home {dir}= "examples/tmp_pathprobe"
+' a run cut short leaves the probe behind, sub-folder and all
 if not is_unknown(file_type("examples/tmp_pathprobe")) and file_type("examples/tmp_pathprobe") = "folder" then
-    delete(home)
+    delete_tree(home)
 end if
 make_dir(home)
 inner {dir}= "examples/tmp_pathprobe/sub"

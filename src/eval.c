@@ -13567,12 +13567,6 @@ static int move_file_path(const char *source_path, const char *target_path) {
     return 0;
 }
 
-static int file_value_compare(const void *left, const void *right) {
-    const Value *a = left;
-    const Value *b = right;
-    return strcmp(a->as.file_path, b->as.file_path);
-}
-
 /* `mkdir -p`, with the two failures a caller cannot see from a bare return
  * value reported BY NAME. Writes through a private copy of the path, so the
  * caller's string is untouched. Returns 0 on success; on failure `why` holds a
@@ -13810,7 +13804,7 @@ static int make_dir_parents(const char *path, char *why, size_t why_size) {
 static int file_call_only_asks(const char *name) {
     static const char *asks[] = {
         "exists", "read", "read_lines", "line_count", "char_count",
-        "file_size", "file_mtime", "list_files", NULL
+        "file_size", "file_mtime", NULL
     };
     for (size_t i = 0; asks[i]; i++) {
         if (strcmp(name, asks[i]) == 0) {
@@ -14375,84 +14369,6 @@ static Value eval_file_call(AstExpr *expr) {
         value_free(source);
         value_free(target);
         return value_bool(1);
-    }
-
-    if (CALL_IS(expr, list_files)) {
-        if (expr->as.call.args.count != 1) {
-            runtime_error_raise("list_files expects one path argument", 1004, "file operation");
-            return value_null();
-        }
-        Value path_value = eval_expr(expr->as.call.args.items[0]);
-        if (error_action_pending()) {
-            value_free(path_value);
-            return value_null();
-        }
-        const char *path = NULL;
-        if (path_value.kind == VALUE_STRING) {
-            path = path_value.as.string;
-        } else if (path_value.kind == VALUE_DIR) {
-            path = path_value.as.dir_path;
-        }
-        if (!path) {
-            runtime_error_raise("list_files expects a string or directory reference",
-                                1004,
-                                "file operation");
-            value_free(path_value);
-            return value_null();
-        }
-
-        GbDir *dir = gb_opendir(path);
-        if (!dir) {
-            char message[512];
-            snprintf(message, sizeof(message), "could not list files: %s (%s)",
-                     path, strerror(errno));
-            runtime_error_raise(message, 1004, "file operation");
-            value_free(path_value);
-            return value_null();
-        }
-
-        Value *items = NULL;
-        size_t count = 0;
-        int read_failed = 0;
-        for (;;) {
-            errno = 0;
-            const char *entry = gb_readdir(dir);
-            if (!entry) {
-                read_failed = errno != 0;
-                break;
-            }
-            if (strcmp(entry, ".") == 0 || strcmp(entry, "..") == 0) {
-                continue;
-            }
-            char *entry_path = join_path(path, entry);
-            struct stat st;
-            if (gb_stat(entry_path, &st) == 0 && S_ISREG(st.st_mode)) {
-                Value *next = realloc(items, sizeof(Value) * (count + 1));
-                if (!next) {
-                    abort();
-                }
-                items = next;
-                items[count++] = value_file(entry_path);
-            }
-            free(entry_path);
-        }
-        if (gb_closedir(dir) != 0 || read_failed) {
-            for (size_t i = 0; i < count; i++) {
-                value_free(items[i]);
-            }
-            free(items);
-            char message[512];
-            snprintf(message, sizeof(message), "could not list files: %s", path);
-            runtime_error_raise(message, 1004, "file operation");
-            value_free(path_value);
-            return value_null();
-        }
-
-        if (count > 1) {
-            qsort(items, count, sizeof(Value), file_value_compare);
-        }
-        value_free(path_value);
-        return value_array(items, count);
     }
 
     if (CALL_IS(expr, delete_tree)) {
@@ -16094,7 +16010,7 @@ static Value eval_dir_call(AstExpr *expr) {
         return value_null();
     }
     /* A plain string path is accepted as well as a `{dir}` reference, matching
-     * `list_files`, which has always taken either. Requiring the modifier here
+     * `list_files` (gone since 2026-12-03), which took either. Requiring the modifier here
      * bought nothing: `{dir}=` is a LABELLING operation, not a validation --
      * it accepts a missing path and even a file's path -- so `d {dir}= p` in
      * front of every listing was ceremony that checked nothing. */
@@ -45805,7 +45721,6 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         CALL_IS(expr, delete) ||
         CALL_IS(expr, copy) ||
         CALL_IS(expr, move) ||
-        CALL_IS(expr, list_files) ||
         CALL_IS(expr, make_dir) ||
         CALL_IS(expr, delete_tree) ||
         CALL_IS(expr, permissions) ||
@@ -45848,6 +45763,13 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
     /* `delete` is the disk verb, `remove` the collection verb (§5.2 question
      * 12, ruled 2026-12-03): remove_dir is `delete`, remove_tree is
      * `delete_tree`, and the names a person reaches for are answered too. */
+    /* the listing verbs are list, files and folders, one record each (§5.2
+     * question 13, ruled 2026-12-03); list_files answered bare file values */
+    if (!expr->as.call.library && CALL_IS(expr, list_files)) {
+        runtime_error_raise("`list_files(d)` is now `files(d)`: each entry is a record whose "
+                            "`.path` is the file (renamed before 1.0)", 1003, "renamed");
+        return value_null();
+    }
     if (!expr->as.call.library &&
         (CALL_IS(expr, remove_dir) || CALL_IS(expr, remove_tree) || CALL_IS(expr, remove_file) ||
          CALL_IS(expr, remove_folder) || CALL_IS(expr, delete_dir) || CALL_IS(expr, delete_folder))) {
@@ -52754,8 +52676,8 @@ static Value apply_one_assignment_modifier(AstModifierUse modifier, Value value,
          * should be a no-op rather than an error -- the same reasoning that
          * makes `{USD}` idempotent on money.
          *
-         * It matters most where the value came from a listing: `list_files`
-         * yields file values, so `f {file}= entry` raised, and the error
+         * It mattered most where the value came from a listing: `list_files`
+         * (gone since 2026-12-03) yielded file values, so `f {file}= entry` raised, and the error
          * surfaced AT THE MODIFIER -- reading as "the modifier is broken"
          * rather than "the listing returned a type you did not expect".
          * Reported by the Transward build, and it is also what de-risks any

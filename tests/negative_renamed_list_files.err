@@ -1,0 +1,1 @@
+runtime error at tests/negative_renamed_list_files.bas:2:1: `list_files(d)` is now `files(d)`: each entry is a record whose `.path` is the file (renamed before 1.0)

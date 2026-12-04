@@ -106,7 +106,8 @@ library screener
     function ingest_limited(db_path, facts_dir, cap)
         db = _open(db_path)
         processed = 0
-        for each f in list_files(facts_dir)
+        for each e in files(facts_dir)
+            f = e.path
             cik = _cik_from_filename(f)
             if cik != "" then
                 existing = sqlite.query(db, "select 1 as present from universe where cik = ?", [cik])
@@ -253,7 +254,8 @@ library screener
     function score_limited(db_path, facts_dir, cap)
         db = _open_scores(db_path)
         processed = 0
-        for each f in list_files(facts_dir)
+        for each e in files(facts_dir)
+            f = e.path
             cik = _cik_from_filename(f)
             if cik != "" then
                 existing = sqlite.query(db, "select 1 as present from scores where cik = ?", [cik])

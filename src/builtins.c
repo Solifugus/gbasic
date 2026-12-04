@@ -206,7 +206,6 @@ int gbasic_builtin_function(const char *name) {
         "delete",
         "copy",
         "move",
-        "list_files",
         "make_dir",
         "delete_tree",
         "permissions",

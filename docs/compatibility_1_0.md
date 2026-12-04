@@ -320,6 +320,13 @@ a working program would meet; S = suggested):
     names delete. The apps adjust (Studio 2 remove_tree, 1 remove_dir;
     scifi-writer 10 remove_tree).
 13. `list_files(path)` and `files(d)` both list files, in different shapes.
+    **Ruled 2026-12-03: `list_files` goes** (Matthew: "yes"). Measured first:
+    called 6 times in this tree and never by Studio or scifi-writer; files(d)
+    lists the same entries, hidden files and links included, in the same
+    order, as records whose `.path` every file verb takes. So `list_files` is
+    refused naming `files(d)` and `.path` (negative_renamed_list_files), its
+    callers (screener, finio, two tests, an example) use files(d), and the
+    listing verbs are list, files and folders.
 14. `process.run` answers `success` where every other result says `ok`; the
     reason beside it is `why`, `message`, `problem` or `reason`.
 15. gsql's `wait:` is what every other module calls `timeout:`.

@@ -141,7 +141,8 @@ program main( args )
     ' today there are no fields to name, and that would stop being true the
     ' moment the engine reported low confidence instead of refusing.
     nulls = []
-    for each nf in list_files("examples/fixtures/ari_discover/null")
+    for each listed in files("examples/fixtures/ari_discover/null")
+        nf = listed.path
         append(nulls, { id: file_name(nf), text: read(nf) })
     end for
     np = ari_discover.infer(nulls)

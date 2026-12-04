@@ -11185,15 +11185,12 @@ cannot be opened, and every answer here is used to build another path. Before
 0.9.1 only `real_path` and `file_type` refused, and the other five truncated —
 `file_name` of that string answered `"b"`, the basename of `/a/b`.
 
-Listing a directory — two functions, and the difference matters:
+Listing a folder — `list`, `files` and `folders`, each answering the same
+record. (`list_files(path)` answered bare file references beside them; it was
+renamed into `files(path)` before 1.0, docs/compatibility_1_0.md §5.2 question
+13, and is refused naming it. An entry's `.path` goes straight into `read`,
+`file_size` and the rest, since every file verb takes a path.)
 
-- `list_files(path)` — the **files** in one directory, as **file references**
-  (not strings, though one renders as its full path). Use `file_name` on an
-  entry for the bare name and `extension` for its suffix; `{file}` is an
-  idempotent passthrough, so an entry also flows straight into `read`, `bytes`
-  and the rest. It does **not** recurse, and it does **not** report
-  subdirectories at all, so it cannot by itself drive a walk: a directory is
-  invisible to it.
 - `list(d [, pattern])` — every entry of a directory, as
   `{name, path, type, size, modified, relative}` records where `type` is `"file"` or
   `"folder"`. `name` is the bare entry name and `path` is the path to it.

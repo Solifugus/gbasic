@@ -1120,8 +1120,9 @@ function scan(reg, directory)
     unknown_files = []
     ambiguous_files = []
     unreadable = []
-    for each entry in list_files(directory)
-        name = string(entry)
+    for each listed in files(directory)
+        entry = listed.path
+        name = entry
         append(files, name)
         ' A FILE WHOSE BYTES CANNOT BE READ IS ITS OWN OUTCOME. Letting it
         ' raise would end a scan over an archive because of one file, and
