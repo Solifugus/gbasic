@@ -8457,23 +8457,23 @@ Traversal (composable, lazy — each returns a copy of one child):
 
 Scope and semantics:
 
-- **Environment scope**: v1 reflects the current evaluator's scope only. Enumerating
-  **paused call frames**, other interpreters, or the full enclosing chain is deferred
-  to a future interpreter-context refactor. Because builtins run in the caller's
-  environment, `reflect.variables()` inside a function does see that function's own
-  locals.
+- **Environment scope**: `reflect.variables()` and `reflect.get` see the scope
+  they are called in, and only it, for good: the globals at the top level, a
+  function's own locals inside a function. They never reach an enclosing frame
+  or the call stack; a view of those would be a new verb, not a widening of
+  these (docs/compatibility_1_0.md §5.2 question 24).
 - **Ordering**: `variables()` is **sorted by name** (stable/deterministic);
   `fields()` follows the record's declaration order (matching `keys()`).
 - **Records**: reflection sees a record's **own materialized fields**. PBI derivation
   copies inherited fields into the instance at construction, so derived fields appear
-  as own fields; per-field derivation *policy* metadata is not exposed in v1.
-- **Foreign values** are identified safely (kind + GType name) without dereferencing
+  as own fields; per-field derivation *policy* metadata is not exposed.
+- **Foreign values** are identified safely (by kind) without dereferencing
   internals or exposing pointers, and report `serializable = false`.
 - **Cycles**: gBASIC's value/copy semantics prevent records/arrays from forming true
   cycles, and `inspect` is shallow, so reflection cannot loop; the recursive
   `serializable` predicate is additionally depth-guarded.
 - **Identity**: a stable cross-read identity token (for cycle-detection or
-  change-tracking caches) is **not** provided in v1 — under copy semantics a value read
+  change-tracking caches) is **not** provided — under copy semantics a value read
   from a variable is a fresh copy, so no stable record/array identity exists to expose.
 - **Errors** are explicit and recoverable (`error.source = "reflect"`): unknown
   variable, `count`/`fields`/`field`/`element` on the wrong kind, index out of range,

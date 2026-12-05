@@ -457,6 +457,12 @@ a working program would meet; S = suggested):
     request carrying `query_text`, the query as received.
 24. `reflect.variables()` sees the current frame only ("v1"). S: confirm;
     a wider view is a new verb. (`reflect` added to §3's module list.)
+    **Ruled 2026-12-05: the current frame only, for good** (Matthew: "yes").
+    Measured first: Studio's two calls (lib/studio_session.bas) list a
+    session's variables, which is this behaviour; widening would change what
+    they show. The reference drops "v1" and "deferred" and says a call-stack
+    view would be a new verb; its stale "GType name" (GTK, removed
+    2026-10-23) is gone.
 25. Actor names (`spawn`, `send`, `receive`, `self`, `monitor`,
     `demonitor`) are still marked "placeholders. Confirm". S: confirm.
 26. `frame.join` is an inner join with a `_right` suffix on a clash, its
