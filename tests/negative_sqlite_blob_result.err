@@ -1,1 +1,1 @@
-runtime error at tests/negative_sqlite_blob_result.bas:3:1: SQLite blob results are not supported
+runtime error at tests/negative_sqlite_blob_result.bas:3:1: column payload holds a BLOB, which sqlite does not read yet; select it as text (CAST(payload AS TEXT)) or hex(payload)

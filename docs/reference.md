@@ -3132,9 +3132,16 @@ The module provides:
 
 Parameters are arrays and are bound separately through sqlite3. Use SQLite
 positional placeholders such as `?`. SQL `NULL` maps to `nothing`. Query
-results are arrays of records; duplicate column names are errors. SQLite blob
-parameters and results are not currently supported. SQLite errors use
-`error.source = "sqlite"`.
+results are arrays of records; duplicate column names are errors. SQLite errors
+use `error.source = "sqlite"`.
+
+**BLOB is a 1.x limitation** (docs/compatibility_1_0.md §5.2 question 32). A
+string is always written as TEXT, and since a string is counted bytes, binary
+content (`hex_decode`, `random_bytes`, a NUL inside) round-trips exactly through
+any column -- stored as TEXT, which another tool reading the file sees as text.
+A BLOB value another program wrote is refused, naming its column; select
+`hex(col)` or `CAST(col AS TEXT)` instead. Reading BLOBs may be added in a 1.x
+release; how a string is written will not change.
 
 SQLite type mapping:
 
@@ -3144,7 +3151,7 @@ SQLite type mapping:
 | `INTEGER` | number | **exact**, all 64 bits (*since 0.11.0*; past 2^53 it came back as the nearest double, `9007199254740993` as `...992`) |
 | `REAL` | number | Stored as a gBASIC number |
 | `TEXT` | string | No date/time guessing is applied |
-| `BLOB` | runtime error | Native blob values are future work |
+| `BLOB` | refused, naming the column | see *BLOB is a 1.x limitation* above |
 
 Parameters support `nothing`, booleans, numbers, strings, and date/time
 values. Booleans bind as integer `1` or `0` because SQLite has no separate

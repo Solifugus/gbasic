@@ -29680,7 +29680,19 @@ static Value sqlite_column_value(sqlite3_stmt *statement, int column) {
             return value_string_n((const char *)text, bytes > 0 ? (size_t)bytes : 0);
         }
     case SQLITE_BLOB:
-        sqlite_raise_message("SQLite blob results are not supported");
+        /* A 1.x limitation, named (docs/compatibility_1_0.md §5.2 question 32):
+         * reading one can come later without a break, a refusal becoming a
+         * value. The column is named, since a query of many columns otherwise
+         * leaves the reader to find which. */
+        {
+            const char *col = sqlite3_column_name(statement, column);
+            char m[600];
+            snprintf(m, sizeof m,
+                     "column %.120s holds a BLOB, which sqlite does not read yet; select it as "
+                     "text (CAST(%.120s AS TEXT)) or hex(%.120s)",
+                     col ? col : "?", col ? col : "x", col ? col : "x");
+            sqlite_raise_message(m);
+        }
         return value_null();
     default:
         sqlite_raise_message("unsupported SQLite result type");

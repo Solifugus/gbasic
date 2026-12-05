@@ -543,6 +543,14 @@ a working program would meet; S = suggested):
     says it. Nothing to rule.
 32. sqlite has no BLOB either way. S: a 1.x limitation, added later without
     a break.
+    **Ruled 2026-12-05: a 1.x limitation, stated exactly** (Matthew: "yes").
+    Measured first: binary content written as a parameter round-trips (a
+    string is counted bytes) but is stored as TEXT, even in a BLOB column; a
+    BLOB another tool wrote was refused without naming its column. Neither
+    app uses BLOB. The refusal now names the column and the way round it
+    (hex(col) or a CAST); the reference says what is stored and what is
+    refused. Reading BLOBs can come in 1.x (a refusal becomes a value); how a
+    string is written will not change.
 33. The absence-coercion warning, "pending a ruling", was withdrawn
     2026-10-03 (bulk_data_design.md) and the ledger never struck it. S:
     decline it formally; 2111 covers the aggregates.
