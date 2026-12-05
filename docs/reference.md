@@ -5339,6 +5339,7 @@ Each request record contains:
 - `method`: uppercase method
 - `path`: request path
 - `query`: record of percent-decoded string parameters
+- `query_text`: the query string as received, after the `?` (`""` when none)
 - `headers`: record with lowercase names
 - `cookies`: record parsed from the `Cookie` header
 - `body`: request body string
@@ -5356,8 +5357,13 @@ Each request record contains:
 - `remote_port`: peer port number
 - `timestamp`: UTC ISO 8601 string
 
-Invalid JSON leaves `body` unchanged and omits `json`. Duplicate query
-parameters and request headers use last-wins behavior.
+Invalid JSON leaves `body` unchanged and omits `json`. A name given more than
+once in the query, a form or the headers keeps its **last** value, one text a
+field, for good. For every value — a group of checkboxes or a multi-select
+sends one name many times (`tag=a&tag=b`) — the `web` library has
+`web.query_all(req, name)` and `web.form_all(req, name)`: each value in order,
+decoded as `query` and `form` decode, `[]` for a name not given; `form_all`
+reads the body only when `form` was decoded from it.
 
 Application code appends response records to `server.responses`:
 

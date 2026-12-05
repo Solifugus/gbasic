@@ -987,6 +987,17 @@ static Value web_native_eval_call(AstExpr *expr) {
         return slash ? value_string_n(path, (size_t)(slash - path) + (slash == path))
                      : value_string(".");
     }
+    if (CALL_IS(expr, all)) {
+        /* every value a name has in a query string or a form body, in order,
+           through the parser `query` and `form` use, so the two cannot decode
+           apart (web.query_all, web.form_all) */
+        Value out = a.kind == VALUE_STRING && b.kind == VALUE_STRING
+                  ? webserver_query_all(a.as.string, b.as.string, string_length(b.as.string))
+                  : value_array(NULL, 0);
+        value_free(a);
+        value_free(b);
+        return out;
+    }
     if (CALL_IS(expr, raised)) {
         return web_native_raised(a, b);
     }

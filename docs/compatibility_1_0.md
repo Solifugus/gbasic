@@ -446,6 +446,15 @@ a working program would meet; S = suggested):
     refuses them, naming the form's and table's `to edit` / `to show`.
 23. Webserver duplicate query parameters and headers: last wins, "arrays
     later". S: last wins for good; an array form would be a new field.
+    **Ruled 2026-12-05: last wins for good, every value by a call, built
+    now** (Matthew: "yes"). Measured first: `req.form` shares the query
+    parser and dropped repeats too, and the raw query string was kept
+    nowhere, so a checkbox group or multi-select lost all but its last value
+    with no way back. `req.query`, `req.form` and `req.headers` keep one text
+    a field; `web.query_all(req, name)` and `web.form_all(req, name)` (the
+    mail.header_all pattern) answer every value in order through the same C
+    walk (`webserver_query_walk`, so the two cannot decode apart), the
+    request carrying `query_text`, the query as received.
 24. `reflect.variables()` sees the current frame only ("v1"). S: confirm;
     a wider view is a new verb. (`reflect` added to §3's module list.)
 25. Actor names (`spawn`, `send`, `receive`, `self`, `monitor`,

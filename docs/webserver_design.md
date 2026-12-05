@@ -292,7 +292,9 @@ Request header names should be lowercase ASCII.
 Duplicate request headers should use last-wins behavior in Phase 1. This
 matches the implemented WebClient Phase 1 representation and keeps header
 values consistently string-typed. It does lose information for some headers,
-so a later phase may introduce arrays for repeated values.
+so a later phase may introduce arrays for repeated values. *(Settled
+2026-12-05, docs/compatibility_1_0.md §5.2 question 23: last wins for good;
+every value is `web.query_all`/`web.form_all`, over `req.query_text`.)*
 
 Response headers default to an empty record. Header names and values must be
 strings and must reject carriage returns, newlines, and invalid header names.

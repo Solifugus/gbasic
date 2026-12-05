@@ -2148,6 +2148,26 @@ library web
     ' The pool sends the polite form, grants drain_timeout through process.wait,
     ' and only then escalates.
 
+    ' ---- A NAME GIVEN MORE THAN ONCE ----------------------------------------
+    ' `req.query` and `req.form` keep a repeated name's LAST value, one text a
+    ' field, which is what almost every handler wants (docs/compatibility_1_0.md
+    ' §5.2 question 23). A group of checkboxes or a multi-select sends one name
+    ' many times (`tag=a&tag=b`); these answer every value, in order, `[]` for
+    ' a name not given -- through the parser `query` and `form` use, so the
+    ' two cannot decode apart.
+    function query_all(req, name)
+        return _web.all(req.query_text, name)
+    end function
+
+    ' The body only when `req.form` was decoded from it: a JSON body is not a
+    ' form, and `req.form` is then empty.
+    function form_all(req, name)
+        if len(keys(req.form)) = 0 then
+            return []
+        end if
+        return _web.all(req.body, name)
+    end function
+
     ' Build the pool spec, checked the way `routes` is checked: at build time,
     ' where a mistake is a message naming itself.
     '   { listener, command, args, count, ready, ready_timeout, probation,

@@ -172,6 +172,71 @@ else
     kill "$nul_pid" 2>/dev/null
 fi
 
+printf 'TIER repeated: web.query_all and web.form_all\n'
+# docs/compatibility_1_0.md §5.2 question 23 (2026-12-05): `req.query` and
+# `req.form` keep a repeated name's LAST value, for good; a checkbox group or
+# a multi-select sends one name many times, and these answer every value in
+# order. The text/plain and JSON probes are the control that form_all reads a
+# body only when `req.form` was decoded from it.
+cat >"$scratch/all.bas" <<'EOF'
+load webserver
+load web
+server = webserver.listen(0)
+print "PORT " + string(server.port)
+watch(server.requests)
+    while count(server.requests) > 0
+        req = take_first(server.requests)
+        last = "-"
+        if has(req.query, "tag") then
+            last = req.query.tag
+        end if
+        out = "q=[" + join(web.query_all(req, "tag"), "|") + "] f=[" +
+              join(web.form_all(req, "tag"), "|") + "] last=" + last
+        append(server.responses, { id: req.id, status: 200, body: out })
+    end while
+end watch
+EOF
+GBASIC_PATH=stdlib ./gbasic --line-buffered "$scratch/all.bas" >"$scratch/all.log" 2>"$scratch/all.err" &
+all_pid=$!
+all_port=""
+for _ in $(seq 1 100); do
+    all_port=$(sed -n 's/^PORT //p' "$scratch/all.log" 2>/dev/null | head -1)
+    [ -n "$all_port" ] && break
+    sleep 0.05
+done
+if [ -z "$all_port" ]; then
+    fail "the repeated-name server published a port ($(head -1 "$scratch/all.err"))"
+else
+    all_probe() { # label query content-type body expected
+        local got
+        if [ -n "$3" ]; then
+            got=$(curl -s -m 5 -X POST "http://127.0.0.1:$all_port/x?$2" \
+                        -H "Content-Type: $3" --data-raw "$4" 2>/dev/null)
+        else
+            got=$(curl -s -m 5 "http://127.0.0.1:$all_port/x?$2" 2>/dev/null)
+        fi
+        if [ "$got" = "$5" ]; then
+            pass "$1"
+        else
+            fail "$1 (got '$got', want '$5')"
+        fi
+    }
+    all_probe "every value of a repeated query name, in order; the record keeps the last" \
+              'tag=a&x=1&tag=b+c&tag=d%26e' '' '' 'q=[a|b c|d&e] f=[] last=d&e'
+    all_probe "a name given once is a list of one" 'tag=a' '' '' 'q=[a] f=[] last=a'
+    all_probe "a name not given is an empty list" 'x=1' '' '' 'q=[] f=[] last=-'
+    all_probe "names are matched exactly" 'Tag=a&tags=b' '' '' 'q=[] f=[] last=-'
+    all_probe "a form's repeated name, apart from the query's" 'tag=z' \
+              'application/x-www-form-urlencoded' 'tag=a&tag=b%40c' 'q=[z] f=[a|b@c] last=z'
+    all_probe "a text/plain body is not a form" '' 'text/plain' 'tag=a&tag=b' \
+              'q=[] f=[] last=-'
+    all_probe "nor is JSON" '' 'application/json' '{"tag":"a"}' 'q=[] f=[] last=-'
+    kill "$all_pid" 2>/dev/null
+    if [ -s "$scratch/all.err" ]; then
+        fail "the repeated-name server wrote nothing to stderr ($(head -1 "$scratch/all.err"))"
+    fi
+fi
+
 printf 'TIER the server survived\n'
 probe "and still serves after all of that" \
       "application/x-www-form-urlencoded" 'z=9' 'fields: z=[9]'

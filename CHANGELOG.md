@@ -16,6 +16,11 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`web.query_all(req, name)` and `web.form_all(req, name)`**
+  (docs/compatibility_1_0.md §5.2 question 23, ruled 2026-12-05): every value
+  of a name given more than once (a checkbox group, a multi-select), in order;
+  `req.query`, `req.form` and `req.headers` keep the last, for good. A request
+  record carries `query_text`, the query string as received.
 - **`show:` and `edit:` refused as a ui part's options** (docs/compatibility_1_0.md
   §5.2 question 22, ruled 2026-12-05): they were accepted and did nothing (a
   field declared `show: acct.balance` opened empty). A part is bound by its

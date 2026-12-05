@@ -26290,8 +26290,12 @@ static char *webserver_percent_decode(const char *text, size_t length,
  * about where the bytes go, which is its own piece of work. */
 static Value webserver_form_record(Value *headers, const char *body);
 
-static Value webserver_query_record(const char *query) {
-    Value record = value_record(NULL, 0);
+/* ONE WALK OVER `a=1&b=2`, percent-decoded, for `query`, `form` and
+ * web.query_all/form_all, so the record and the list cannot decode apart.
+ * `each` is given each pair with a nonempty name, in order. */
+static void webserver_query_walk(const char *query,
+                                 void (*each)(void *, char *, size_t, char *, size_t),
+                                 void *context) {
     const char *cursor = query;
     while (*cursor) {
         const char *amp = strchr(cursor, '&');
@@ -26305,11 +26309,7 @@ static Value webserver_query_record(const char *query) {
             char *name = webserver_percent_decode(cursor, name_length, &name_bytes);
             char *value = webserver_percent_decode(eq ? eq + 1 : "", value_length,
                                                    &value_bytes);
-            /* A counted NAME as well as a counted value: a `%00` in the name
-             * would otherwise collapse two distinct fields into one, which is
-             * the record-field-name defect this ledger already fixed at the
-             * storage level, reintroduced at this door. */
-            record_set_n(&record, name, name_bytes, value_string_n(value, value_bytes));
+            each(context, name, name_bytes, value, value_bytes);
             free(name);
             free(value);
         }
@@ -26318,7 +26318,52 @@ static Value webserver_query_record(const char *query) {
         }
         cursor = amp + 1;
     }
+}
+
+static void webserver_query_into_record(void *context, char *name, size_t name_bytes,
+                                        char *value, size_t value_bytes) {
+    /* A counted NAME as well as a counted value: a `%00` in the name would
+     * otherwise collapse two distinct fields into one, which is the
+     * record-field-name defect this ledger already fixed at the storage
+     * level, reintroduced at this door. Last wins (§5.2 question 23). */
+    record_set_n((Value *)context, name, name_bytes, value_string_n(value, value_bytes));
+}
+
+static Value webserver_query_record(const char *query) {
+    Value record = value_record(NULL, 0);
+    webserver_query_walk(query, webserver_query_into_record, &record);
     return record;
+}
+
+typedef struct {
+    const char *name;
+    size_t name_bytes;
+    Value *items;
+    size_t count;
+    size_t capacity;
+} WebserverQueryAll;
+
+static void webserver_query_into_list(void *context, char *name, size_t name_bytes,
+                                      char *value, size_t value_bytes) {
+    WebserverQueryAll *all = context;
+    if (name_bytes != all->name_bytes || memcmp(name, all->name, name_bytes) != 0) {
+        return;
+    }
+    if (all->count == all->capacity) {
+        all->capacity = all->capacity ? all->capacity * 2 : 4;
+        all->items = realloc(all->items, all->capacity * sizeof *all->items);
+        if (!all->items) {
+            abort();
+        }
+    }
+    all->items[all->count++] = value_string_n(value, value_bytes);
+}
+
+/* every value `name` has, in order: web.query_all and web.form_all */
+static Value webserver_query_all(const char *query, const char *name, size_t name_bytes) {
+    WebserverQueryAll all = { name, name_bytes, NULL, 0, 0 };
+    webserver_query_walk(query, webserver_query_into_list, &all);
+    return value_array(all.items, all.count);   /* the array owns the items */
 }
 
 static Value webserver_form_record(Value *headers, const char *body) {
@@ -26438,6 +26483,9 @@ static Value webserver_make_request(WebServerClient *client,
     record_set(&request, "method", value_string(method));
     record_set(&request, "path", value_string(path));
     record_set(&request, "query", webserver_query_record(query));
+    /* THE QUERY AS RECEIVED: `query` keeps a repeated name's last value, so
+     * web.query_all reads every one from here (§5.2 question 23). */
+    record_set(&request, "query_text", value_string(query ? query : ""));
     record_set(&request, "headers", headers);
     record_set(&request, "cookies", webserver_cookie_record(webserver_field(&request, "headers")));
     record_set(&request, "body", value_string_n(body, body_length));
@@ -27259,6 +27307,7 @@ static int webserver_render_error(WebServer *server, size_t index, int status, V
     record_set(&request, "method", value_string(""));
     record_set(&request, "path", value_string(path));
     record_set(&request, "query", value_record(NULL, 0));
+    record_set(&request, "query_text", value_string(""));
     Value headers = value_record(NULL, 0);
     if (accept[0]) {
         record_set(&headers, "accept", value_string(accept));
