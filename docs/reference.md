@@ -8669,7 +8669,7 @@ or `/etc/localtime`). An unknown name is refused.
 **Every instant is UTC** *(since 0.11.0)*. A gBASIC datetime carries no
 zone, so the language fixes one: a datetime that stands for a moment is in
 UTC. `now()`, `from_epoch(n)`, `file_modified(f)` and a directory entry's
-`modified` all answer UTC; `epoch(dt)`, `number(dt)` and `set_modified(f, dt)`
+`modified` all answer UTC; `to_epoch(dt)`, `number(dt)` and `set_modified(f, dt)`
 read their datetime as UTC; a text with an offset (`"…T07:52:00-05:00"`) is
 converted to UTC on the way in; and the `pg` module sends a datetime
 parameter with `+00`, so a `timestamptz` column stores the same moment.
@@ -8705,7 +8705,7 @@ seconds: `10:00.5` is half a minute, and is refused rather than read as
 
 **AN OFFSET IS HONOURED BY CONVERTING TO UTC**, and the type forces that rather
 than taste. A gBASIC `datetime` is **civil** and carries no zone — which is why
-`epoch(dt, zone)` exists — while `14:05:09+02:00` denotes an **instant**.
+`to_epoch(dt, zone)` exists — while `14:05:09+02:00` denotes an **instant**.
 Turning an instant into a civil time needs a zone, and UTC is the only one the
 text implies. Keeping the wall clock and dropping the offset would make
 `14:05:09+02:00` and `14:05:09Z` the *same value* when they are two hours apart,
@@ -8816,15 +8816,15 @@ When nothing fits, the message names **the text and every layout tried**,
 because "could not parse" alone cannot tell you whether the data is wrong or
 your list is short.
 
-**`epoch()`** returns the current instant as Unix seconds. **`epoch(dt)`**
-places a datetime on the timeline by reading it as **UTC** *(since 0.11.0;
-it read local before)*; **`epoch(dt, zone)`** reads it as civil time in that
-zone, for a value that came from somewhere in local time:
+**`to_epoch(dt)`** places a datetime on the timeline as Unix seconds by
+reading it as **UTC** *(since 0.11.0; it read local before)*;
+**`to_epoch(dt, zone)`** reads it as civil time in that zone, for a value that
+came from somewhere in local time:
 
 ```basic
-stamp = epoch(now())                ' == epoch(), the real instant
+stamp = to_epoch(now())             ' the real instant, as a number
 wall  = now("local")                ' this machine's clock
-same  = epoch(wall, "local")        ' == epoch() too
+same  = to_epoch(wall, "local")     ' == stamp
 ```
 
 DST gaps and repeats resolve by the same policy `from_zone` uses, so both doors
@@ -8932,16 +8932,38 @@ Unknown zones raise (a typo must not become quietly-UTC arithmetic), and
 all-day values raise (`… an all-day value has no instant`). Worked example:
 recipe 11 of `docs/datetime_cookbook.md`.
 
-**`epoch(datetime)`** converts a `datetime` to a number of seconds since the
-Unix epoch, and **`from_epoch(number)`** converts such a number back to a
-`datetime`. These bridge to systems that speak epoch seconds (for example JWT
-`exp` claims). `number(datetime)` is equivalent to `epoch(datetime)`.
+**The epoch is for the edges** *(since 2026-12-04, docs/compatibility_1_0.md
+§5.2 question 17)*: **`to_epoch(datetime)`** converts a `datetime` to a number
+of seconds since the Unix epoch, and **`from_epoch(number)`** converts such a
+number back. They bridge to what speaks epoch seconds: a database column, a
+file, a JWT `exp` claim. Inside a program a time stays a `datetime` and a gap a
+duration, and neither needs a second count (below). `number(datetime)` is
+equivalent to `to_epoch(datetime)`. The pair was `epoch(dt)` and
+`from_epoch(n)`, and `epoch()` answered the current time; `epoch` is refused
+now, naming `now()`, `monotonic()` and `to_epoch`.
 
 ```basic
 issued = now()
-exp = epoch(issued + 1 hour)     ' seconds since 1970 for the token deadline
+exp = to_epoch(issued + 1 hour)  ' seconds since 1970 for the token deadline
 when = from_epoch(exp)           ' back to a datetime
 ```
+
+**How many days, hours or weeks: divide one duration by another.** A
+duration divided by a duration is a number, so nothing needs to know how many
+seconds a day holds:
+
+```basic
+gap = {datetime}"2026-12-04 21:00:00" - {datetime}"2026-12-01 09:00:00"
+print gap                        ' 3 days 12 hours
+print gap / 1 days               ' 3.5
+print floor(gap / 1 days)        ' 3 whole days
+print (90 minutes) / (1 hours)   ' 1.5
+print (2 years) / (1 months)     ' 24
+```
+
+Both must be plain time (days and smaller) or both whole months: a month has no
+fixed length, so `(1 months) / (1 days)` is refused, naming
+`dates.between(a, b, "months")`, which counts months between two dates.
 
 #### Measuring how long something took
 
@@ -8956,18 +8978,18 @@ t0 = monotonic()
 elapsed = monotonic() - t0       ' seconds, fractional
 ```
 
-Use it instead of `epoch()` for any duration, for two reasons:
+Use it instead of `now()` for timing work, for two reasons:
 
-- **It cannot go backwards.** `epoch()` reads the wall clock, which NTP can step
+- **It cannot go backwards.** `now()` reads the wall clock, which NTP can step
   and a DST change can shift, so a duration computed by subtracting two
   wall-clock readings can come out *negative*. `monotonic()` is guaranteed
   non-decreasing.
-- **It has sub-second resolution.** `epoch()` is whole seconds, so anything
+- **It has sub-second resolution.** `now()` is whole seconds, so anything
   faster than a second measures as `0`.
 
 Do not store it, print it as a date, or compare readings taken by different
 processes or either side of a reboot — the origin is arbitrary and is not shared.
-`epoch()` and `now()` remain the answer for "what time is it".
+`now()` remains the answer for "what time is it".
 
 One caveat, stated because it is easy to be caught by: on Linux the monotonic
 clock does not advance while the system is suspended. An interval spanning a
@@ -11226,7 +11248,7 @@ renamed into `files(path)` before 1.0, docs/compatibility_1_0.md §5.2 question
 
   Because `modified` is a `datetime`, **an entry does not go through `encode`**,
   which refuses typed values. Use `notation.to_text`, which keeps every type and
-  round-trips a whole entry, or `epoch(e.modified)` for a number. (It is a
+  round-trips a whole entry, or `to_epoch(e.modified)` for a number. (It is a
   `datetime` rather than an epoch number so that it agrees with `file_modified`,
   and because `if e.modified > last_run` is what an incremental load asks.)
 

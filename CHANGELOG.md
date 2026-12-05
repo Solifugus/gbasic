@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A duration divided by a duration is a number, and the epoch is for the
+  edges** (docs/compatibility_1_0.md §5.2 question 17, ruled 2026-12-04):
+  `gap / 1 days` answers how many days, so nothing needs seconds or 86400.
+  `epoch(dt)` is `to_epoch(dt)`, the pair of `from_epoch(n)`, and `epoch()`
+  is gone (the time is `now()`; timing work is `monotonic()`); `epoch` is
+  refused, naming them. Rules card rule 17.
 - **`file_mtime` and `set_mtime` are `file_modified` and `set_modified`**
   (docs/compatibility_1_0.md §5.2 question 16, ruled 2026-12-04), the word a
   listing entry's `.modified` uses. The old names are refused, naming the new.

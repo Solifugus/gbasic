@@ -4,11 +4,11 @@
 ' rendering (from_epoch's fields) IS timezone-dependent and is deliberately not
 ' printed here.
 program demo(args)
-    ' epoch() is an integer number of seconds
-    e = epoch()
+    ' to_epoch(now()) is an integer number of seconds
+    e = to_epoch(now())
     print("epoch_int " + string(e = floor(e)))
 
-    ' number(now()) agrees with epoch() (allow a 1-2s boundary)
+    ' number(now()) agrees with to_epoch(now()) (allow a 1-2s boundary)
     d = number(now()) - e
     print("now_matches " + string(d >= 0 - 2 and d <= 2))
 

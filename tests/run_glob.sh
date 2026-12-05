@@ -232,7 +232,7 @@ printf 'TIER encode: the cost of `modified` being a datetime, stated\n'
 #
 # So the two routes out are asserted beside the refusal, or "encode refuses"
 # would read as data loss rather than as a choice: `notation` keeps every type
-# and round-trips the whole entry, and `epoch(e.modified)` is the number for a
+# and round-trips the whole entry, and `to_epoch(e.modified)` is the number for a
 # caller that wants `encode`.
 cat > "$work/enc.bas" <<'EOF'
 program main( args )
@@ -246,7 +246,7 @@ program main( args )
     else
         print "MISMATCH encode accepted a datetime"
     end if
-    print "epoch is a number: " + type(epoch(e.modified))
+    print "epoch is a number: " + type(to_epoch(e.modified))
     print "without modified: " + string(count(keys(remove_key(e, "modified")))) + " fields encode"
     plain = encode(remove_key(e, "modified"))
     print "and they do: " + string(len(plain) > 0)
@@ -257,7 +257,7 @@ if grep -q 'encode refuses an entry' <<<"$got" \
    && grep -q 'epoch is a number: number' <<<"$got" \
    && grep -q 'and they do: true' <<<"$got" \
    && ! grep -q MISMATCH <<<"$got"; then
-    pass "encode refuses a typed entry; CONTROL: epoch() gives a number and the rest still encodes"
+    pass "encode refuses a typed entry; CONTROL: to_epoch(now()) gives a number and the rest still encodes"
 else
     printf '%s\n' "$got"; fail "the encode cost is not what is documented"
 fi

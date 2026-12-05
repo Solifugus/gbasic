@@ -173,7 +173,7 @@ library edgar
             if row.immutable = 1 then
                 fresh = true
             else
-                if epoch() - row.fetched_at < _ttl_seconds() then
+                if to_epoch(now()) - row.fetched_at < _ttl_seconds() then
                     fresh = true
                 end if
             end if
@@ -186,7 +186,7 @@ library edgar
         ' cache miss (or stale): perform transport, count it, store it.
         body = _transport(e, url)
         _bump_transport(db)
-        sqlite.exec(db, "insert or replace into cache (url, body, fetched_at, immutable) values (?, ?, ?, ?)", [url, body, epoch(), immutable])
+        sqlite.exec(db, "insert or replace into cache (url, body, fetched_at, immutable) values (?, ?, ?, ?)", [url, body, to_epoch(now()), immutable])
         sqlite.close(db)
         return body
     end function

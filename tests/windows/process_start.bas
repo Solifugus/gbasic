@@ -46,8 +46,8 @@ end function
 ' Read until `needle` has arrived or `seconds` pass; returns everything read.
 function read_until(h, needle, seconds)
     got = ""
-    started = epoch(now())
-    while not contains(got, needle) and epoch(now()) - started < seconds
+    started = to_epoch(now())
+    while not contains(got, needle) and to_epoch(now()) - started < seconds
         c = process.read(h)
         got = got + c.stdout
         sleep(0.02)
@@ -84,11 +84,11 @@ end if
 h = start_child(["gate", here + "start_gate2.tmp"])
 seen = read_until(h, "first", 10)
 ok("the child is parked at its gate", contains(seen, "first"), true)
-t0 = epoch(now())
+t0 = to_epoch(now())
 for i = 1 to 20
     c = process.read(h)
 next
-ok("twenty reads with nothing to read returned at once", epoch(now()) - t0 < 3, true)
+ok("twenty reads with nothing to read returned at once", to_epoch(now()) - t0 < 3, true)
 ok("and gave back nothing", c.stdout, "")
 
 print("-- wait with a timeout gives up and says so --")
@@ -145,11 +145,11 @@ process.wait(h, 10)
 
 print("-- stop: ended, not waited for --")
 h = start_child(["sleep", "30"])
-t0 = epoch(now())
+t0 = to_epoch(now())
 s = process.stop(h, { force_after: 2 })
 ok("stop with force_after ends a sleeping child", s.running, false)
 ok("a stopped child is not success", s.ok, false)
-ok("and it did not take the 30 seconds", epoch(now()) - t0 < 10, true)
+ok("and it did not take the 30 seconds", to_epoch(now()) - t0 < 10, true)
 
 h = start_child(["sleep", "30"])
 process.stop(h)
@@ -169,20 +169,20 @@ if contains(lower(me.interpreter), ".exe") then
     process.stop(h)
     s = process.wait(h, 1)
     ok("the polite stop did NOT kill a child that refused it", s.running, true)
-    t0 = epoch(now())
+    t0 = to_epoch(now())
     s = process.stop(h, { force_after: 1 })
     ok("force_after ended it", s.running, false)
     ok("ended, not success", s.ok, false)
-    ok("and promptly", epoch(now()) - t0 < 10, true)
+    ok("and promptly", to_epoch(now()) - t0 < 10, true)
 else
     print("SKIP polite-versus-force (run_process.sh holds it on POSIX)")
 end if
 
 print("-- release: done with a child that is still running --")
 h = start_child(["sleep", "30"])
-t0 = epoch(now())
+t0 = to_epoch(now())
 process.release(h)
-ok("release returns at once", epoch(now()) - t0 < 3, true)
+ok("release returns at once", to_epoch(now()) - t0 < 3, true)
 
 print("-- launch failure --")
 on error goto next

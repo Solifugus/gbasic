@@ -1,6 +1,6 @@
 ' THE DIFFERENCE OF TWO CIVIL DATETIMES DOES NOT DEPEND ON A TIMEZONE.
 '
-' A gBASIC `datetime` is CIVIL and carries no zone -- which is why `epoch(dt,
+' A gBASIC `datetime` is CIVIL and carries no zone -- which is why `to_epoch(dt,
 ' zone)` exists and takes one. So `b - a` is calendar arithmetic and the machine's
 ' zone has no business in it. It was in it: the subtraction went through `mktime`
 ' with `tm_isdst = -1`, so an interval spanning a spring-forward transition came

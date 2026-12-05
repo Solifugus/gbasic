@@ -117,7 +117,7 @@ library agent
             pending: [],
             results: [],
             usage: { input: 0, output: 0, cache_read: 0, cache_write: 0 },
-            expires_at: epoch(now()) + 3600
+            expires_at: to_epoch(now()) + 3600
         }
     end function
 

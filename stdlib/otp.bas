@@ -147,7 +147,7 @@ library otp
         o = _opts(options)
         _check_opts(o)
         if not is_number(at) then
-            error "otp: `at` must be epoch seconds (use epoch(now()))"
+            error "otp: `at` must be epoch seconds (use to_epoch(now()))"
         end if
         return floor((at - o.t0) / o.period)
     end function

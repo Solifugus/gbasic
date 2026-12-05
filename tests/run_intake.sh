@@ -617,7 +617,7 @@ fi
 
 printf 'TIER retention has no calendar in it, under a timezone that has DST\n'
 # THE BUG THIS TIER EXISTS FOR WAS MINE, and the suite as a whole cannot see it:
-# `keep: 180 days` was first turned into seconds as `epoch(from_epoch(0) + d)`,
+# `keep: 180 days` was first turned into seconds as `to_epoch(from_epoch(0) + d)`,
 # which is datetime arithmetic in LOCAL time, so adding 180 days across a DST
 # boundary answered 15548400 -- an hour short of 15552000, a plausible number
 # nobody would question. Every other tier runs under the `TZ=UTC` this file

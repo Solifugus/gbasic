@@ -175,7 +175,7 @@ lib_rc="$(cd tests/exit_shapes/lib && ../../../gbasic library.bas >/dev/null 2>&
 [[ "$lib_rc" -eq 70 && "$lib_got" == "before" ]]
 check "exit(70) from a library function stops there (got [$lib_got], status $lib_rc)" $?
 
-# --- now(zone) and epoch(dt, zone) against the SYSTEM clock -----------------
+# --- now(zone) and to_epoch(dt, zone) against the SYSTEM clock -----------------
 # Facts about the world, which is why they live here: the assertion is against
 # `date`, not against a string gBASIC printed. This is the check that would
 # have caught the trap that prompted it -- `to_zone(now(), "UTC")` is a no-op,
@@ -184,9 +184,9 @@ check "exit(70) from a library function stops there (got [$lib_got], status $lib
 tz_prog="$(mktemp --suffix=.bas)"
 cat > "$tz_prog" <<'EOF'
 print string(now("UTC"))
-print string(epoch())
-print string(epoch(now("UTC"), "UTC"))
-print string(epoch(now()))
+print string(to_epoch(now()))
+print string(to_epoch(now("UTC"), "UTC"))
+print string(to_epoch(now()))
 EOF
 tz_out="$(./gbasic "$tz_prog" 2>/dev/null)"
 gb_utc="$(printf '%s\n' "$tz_out" | sed -n 1p | cut -c1-16)"
@@ -194,14 +194,14 @@ sys_utc="$(date -u +'%Y-%m-%d %H:%M')"
 [[ "$gb_utc" == "$sys_utc" ]]
 check "now(\"UTC\") matches the system UTC clock ($gb_utc vs $sys_utc)" $?
 
-# The three instants must agree: epoch() now, the UTC civil value read back as
+# The three instants must agree: to_epoch(now()) now, the UTC civil value read back as
 # UTC, and the local civil value read back as local. Disagreement means one of
 # them is silently applying an offset.
 e_now="$(printf '%s\n' "$tz_out" | sed -n 2p)"
 e_utc="$(printf '%s\n' "$tz_out" | sed -n 3p)"
 e_loc="$(printf '%s\n' "$tz_out" | sed -n 4p)"
 [[ "$e_now" == "$e_utc" && "$e_now" == "$e_loc" ]]
-check "epoch(), epoch(utc,\"UTC\") and epoch(local) are the same instant" $?
+check "epoch(), to_epoch(utc,\"UTC\") and to_epoch(local) are the same instant" $?
 
 # And that instant is the real one.
 sys_epoch="$(date +%s)"

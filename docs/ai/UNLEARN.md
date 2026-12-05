@@ -617,7 +617,7 @@ day — so assume you will hit them too.
 
 - **`now()` is UTC, not your wall clock** *(since 2026-11-10)*. So are
   `from_epoch(n)`, `file_modified(f)` and a directory entry's `modified`; and
-  `epoch(dt)`, `number(dt)` and `set_modified` read a datetime as UTC. Store
+  `to_epoch(dt)`, `number(dt)` and `set_modified` read a datetime as UTC. Store
   that. To show a person a time, convert at that edge: `to_zone(dt, "local")`
   or a named zone, or `now("local")` for the wall clock. `{day}= now()` is
   today's date in UTC, which after 19:00 in New York is tomorrow; use

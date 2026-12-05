@@ -40916,23 +40916,23 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
      * timestamps hours in the future. With UTC the default the plain form is
      * right for every instant gBASIC makes; the zone form is for civil time
      * that came from somewhere else. */
-    if (CALL_IS(expr, epoch)) {
+    /* THE EPOCH IS FOR THE EDGES: a time stored as a number in a database or a
+     * file, or exchanged with another system, so to_epoch(dt) and
+     * from_epoch(n) are a pair (docs/compatibility_1_0.md §5.2 question 17,
+     * ruled 2026-12-04). `epoch` until then, and epoch() answered the current
+     * time, which now() does better: durations need no seconds. */
+    if (CALL_IS(expr, to_epoch)) {
         if (expr->as.call.args.count > 2) {
-            runtime_error_raise("epoch expects no arguments, a datetime, or a datetime and a zone name",
+            runtime_error_raise("to_epoch expects a datetime, or a datetime and a zone name",
                                 1003, "invalid function call");
             return value_null();
         }
         if (expr->as.call.args.count == 0) {
-            time_t raw = time(NULL);
-            if (raw == (time_t)-1) {
-                runtime_error_raise("could not read the current time", 1003, "clock");
-                return value_null();
-            }
-            /* A WHOLE NUMBER OF SECONDS IS EXACT, which is the whole point for
-             * this one: `epoch(b) - epoch(a)` is an interval a program then does
-             * arithmetic with, and an inexact second count poisons every
-             * expression it reaches. */
-            return value_number_exact((long long)raw);
+            /* the current time is now(); its number is to_epoch(now()) */
+            runtime_error_raise("to_epoch takes a datetime: to_epoch(now()) is the current time's "
+                                "number, and now() itself is usually what is wanted",
+                                1003, "invalid function call");
+            return value_null();
         }
         Value when = eval_expr(expr->as.call.args.items[0]);
         if (error_action_pending()) {
@@ -40941,13 +40941,13 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         }
         if (when.kind != VALUE_DATETIME) {
             value_free(when);
-            runtime_error_raise("epoch expects a datetime", 1003, "invalid function call");
+            runtime_error_raise("to_epoch expects a datetime", 1003, "invalid function call");
             return value_null();
         }
         DateTime dt = when.as.datetime;
         value_free(when);
         if (dt.time_only) {
-            runtime_error_raise("epoch: a time-only value has no date and cannot be placed on the timeline",
+            runtime_error_raise("to_epoch: a time-only value has no date and cannot be placed on the timeline",
                                 1003, "datetime");
             return value_null();
         }
@@ -40955,7 +40955,7 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
             int ok = 1;
             long long e = datetime_to_epoch(dt, &ok);
             if (!ok) {
-                runtime_error_raise("epoch: this datetime cannot be placed on the timeline",
+                runtime_error_raise("to_epoch: this datetime cannot be placed on the timeline",
                                     1003, "datetime");
                 return value_null();
             }
@@ -40968,7 +40968,7 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         }
         if (zv.kind != VALUE_STRING) {
             value_free(zv);
-            runtime_error_raise("epoch expects a zone name as a string", 1003, "invalid function call");
+            runtime_error_raise("to_epoch expects a zone name as a string", 1003, "invalid function call");
             return value_null();
         }
         char *zone = copy_string(zv.as.string ? zv.as.string : "");
@@ -45765,6 +45765,16 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
     /* `delete` is the disk verb, `remove` the collection verb (§5.2 question
      * 12, ruled 2026-12-03): remove_dir is `delete`, remove_tree is
      * `delete_tree`, and the names a person reaches for are answered too. */
+    if (!expr->as.call.library && CALL_IS(expr, epoch)) {
+        runtime_error_raise(expr->as.call.args.count == 0
+                                ? "`epoch()` is gone: the time is now(), and a duration needs no "
+                                  "seconds (now() - t0, gap / 1 days); to time work, monotonic(); "
+                                  "to_epoch(now()) is the time as a number (renamed before 1.0)"
+                                : "`epoch(dt)` is now `to_epoch(dt)`, the pair of from_epoch(n) "
+                                  "(renamed before 1.0)",
+                            1003, "renamed");
+        return value_null();
+    }
     /* file_X(p) answers what a listing entry calls .X (§5.2 question 16,
      * ruled 2026-12-04): mtime was Unix's word, `modified` everyone else's */
     if (!expr->as.call.library && (CALL_IS(expr, file_mtime) || CALL_IS(expr, set_mtime))) {
@@ -48071,6 +48081,45 @@ static GB_NOINLINE Value binary_apply(AstExpr *expr, Value left, Value right, in
         current_line = previous_line;
         current_column = previous_column;
         return value_duration(out);
+    }
+
+    /* HOW MANY OF ONE IN THE OTHER: duration / duration is a number, so "how
+     * many days is this gap" is `gap / 1 days` and nobody has to know there
+     * are 86,400 seconds in a day (docs/compatibility_1_0.md §5.2 question 17,
+     * ruled 2026-12-04; the datetime cookbook taught total_seconds / 86400).
+     * Both plain time, or both whole months: a month has no fixed length, so
+     * a month against days has no answer and is refused. Exact when it
+     * divides, the double otherwise, as `/` on two numbers is. */
+    if (opc == OP_DIV && left.kind == VALUE_DURATION && right.kind == VALUE_DURATION) {
+        long long lm, ls, rm, rs;
+        duration_totals(left.as.duration, &lm, &ls);
+        duration_totals(right.as.duration, &rm, &rs);
+        value_free(left);
+        value_free(right);
+        current_line = previous_line;
+        current_column = previous_column;
+        long long num, den;
+        if (lm == 0 && rm == 0) {
+            num = ls;
+            den = rs;
+        } else if (ls == 0 && rs == 0) {
+            num = lm;
+            den = rm;
+        } else {
+            runtime_error_raise("a month has no fixed length, so a duration with months has no "
+                                "ratio to one with days or less; dates.between(a, b, \"months\") "
+                                "counts months between two dates",
+                                1003, "duration");
+            return value_null();
+        }
+        if (den == 0) {
+            runtime_error_raise("division by zero", 1003, "duration");
+            return value_null();
+        }
+        if (num % den == 0) {
+            return value_number_exact(num / den);
+        }
+        return value_number((double)num / (double)den);
     }
 
     if ((opc == OP_MUL &&

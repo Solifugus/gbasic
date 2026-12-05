@@ -321,15 +321,15 @@ program main( args )
     check("byte_count               ", byte_count("a") + b, 9007199254740994)
     check("a found index            ", find([7, 8], 8) + b, 9007199254740994)
     check("a found string index     ", find("abc", "c") + b, 9007199254740995)
-    ' epoch IS THE ONE THAT MOTIVATES THE RULE: `epoch(b) - epoch(a)` is an
+    ' epoch IS THE ONE THAT MOTIVATES THE RULE: `to_epoch(b) - to_epoch(a)` is an
     ' interval a program does arithmetic with, so an inexact second count poisons
     ' every expression it reaches.
     ' THE ZONE IS NAMED, because the one-argument form reads the machine's local
     ' time and a constant written against it is a fact about this machine. 1791849600
     ' is 2026-10-13T00:00:00Z computed OUTSIDE gBASIC, in python's datetime.
     d {datetime}= "2026-10-13 00:00:00"
-    check("epoch is exact           ", epoch(d, "UTC") + b, 9007201046590593)
-    check("and differences are too  ", (epoch(d, "UTC") + b) - epoch(d, "UTC"), b)
+    check("epoch is exact           ", to_epoch(d, "UTC") + b, 9007201046590593)
+    check("and differences are too  ", (to_epoch(d, "UTC") + b) - to_epoch(d, "UTC"), b)
     ' ALL THREE OF epoch's DOORS, because it has three return paths -- the
     ' CLOCK, a datetime in LOCAL time, and a datetime in a NAMED zone -- and a
     ' perturbation of the local one left this tier green while only the named one
@@ -340,11 +340,11 @@ program main( args )
     ' is a fact about this machine's zone. So they are asserted as a DIFFERENCE,
     ' and DOUBLED first on purpose -- an even operand is representable above
     ' 2^53, so the broken arithmetic lands on ...992 whatever second it is run,
-    ' where a bare `epoch()` would make the check depend on the parity of the
+    ' where a bare `to_epoch(now())` would make the check depend on the parity of the
     ' current second and fail half the time.
-    clock = epoch()
+    clock = to_epoch(now())
     check("the clock door is exact  ", (2 * clock + b) - 2 * clock, b)
-    local = epoch(d)
+    local = to_epoch(d)
     check("the local door is exact  ", (2 * local + b) - 2 * local, b)
 
     print "-- `decode` IS THE THIRD STRING-TO-NUMBER DOOR, and it was left behind"

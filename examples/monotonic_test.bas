@@ -3,7 +3,7 @@
 ' Every assertion here is a derived FACT, never a measured value: a golden that
 ' printed a time would differ on every run. The properties are what matter.
 '
-' Why it exists: `epoch()` is whole seconds of WALL-CLOCK time, so it cannot
+' Why it exists: `to_epoch(now())` is whole seconds of WALL-CLOCK time, so it cannot
 ' measure a sub-second interval at all, and a duration computed by subtracting
 ' two wall-clock readings can come out negative when NTP corrects the clock or a
 ' DST shift lands between them. monotonic() never steps backwards.
@@ -14,8 +14,8 @@ program main(args)
   print "is_number=" + is_number(t)
   ' The origin is unspecified (in practice, boot), NOT 1970 -- so the value is
   ' far smaller than wall-clock seconds. This is what proves it is a different
-  ' clock rather than epoch() with decimals bolted on.
-  print "origin_is_not_1970=" + (t < epoch())
+  ' clock rather than to_epoch(now()) with decimals bolted on.
+  print "origin_is_not_1970=" + (t < to_epoch(now()))
 
   print "-- never goes backwards"
   ' 2000 samples; any single backwards step fails this.
@@ -32,17 +32,17 @@ program main(args)
   end while
   print "non_decreasing_over_2000_samples=" + ok
 
-  print "-- resolves what epoch() cannot"
+  print "-- resolves what the wall clock cannot"
   ' Look for an interval that monotonic() measures as greater than zero while
-  ' epoch() measures as exactly zero. That is the whole point of the builtin.
+  ' to_epoch(now()) measures as exactly zero. That is the whole point of the builtin.
   ' Bounded retries so a straddled second boundary cannot make this flaky.
   found = false
   tries = 0
   while tries < 1000
-    e0 = epoch()
+    e0 = to_epoch(now())
     m0 = monotonic()
     m1 = monotonic()
-    e1 = epoch()
+    e1 = to_epoch(now())
     ' Bound to variables first: `if (` is lexed as the start of a modifier
     ' clause (MOD_LPAREN), so a parenthesised expression cannot open an `if`.
     mdelta = m1 - m0

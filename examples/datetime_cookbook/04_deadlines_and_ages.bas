@@ -13,11 +13,12 @@ program main(args)
     print "exact gap    : " + (b - a)
     print "backwards    : " + (a - b)
 
-    ' Days until a deadline -- exact division of an exact duration.
+    ' Days until a deadline -- one duration divided by another is a number,
+    ' so nothing here needs to know how many seconds a day holds.
     today {date}= "2026-08-17"
     deadline {date}= "2026-09-30"
     gap = deadline - today
-    print "days left    : " + (gap.total_seconds / 86400)
+    print "days left    : " + (gap / 1 days)
     print "same, direct : " + dates.between(today, deadline, "days")
 
     ' Ages and anniversaries are calendar arithmetic.

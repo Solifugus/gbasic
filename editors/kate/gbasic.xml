@@ -147,7 +147,6 @@
       <item>encode</item>
       <item>ends_with</item>
       <item>env</item>
-      <item>epoch</item>
       <item>erf</item>
       <item>erfc</item>
       <item>exists</item>
@@ -320,6 +319,7 @@
       <item>temp_dir</item>
       <item>temp_file</item>
       <item>to_bytes</item>
+      <item>to_epoch</item>
       <item>to_zone</item>
       <item>transcode</item>
       <item>trim</item>

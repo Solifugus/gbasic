@@ -370,7 +370,7 @@ library intake
             if is_unknown(entry.modified) then
                 stamp = stamp + "?"
             else
-                stamp = stamp + string(epoch(entry.modified))
+                stamp = stamp + string(to_epoch(entry.modified))
             end if
             return "stamp:" + stamp
         end if
@@ -566,11 +566,11 @@ library intake
             error { message: "intake.taken: meta must be representable as JSON --"
                              + " numbers, text, booleans, nothing, arrays and"
                              + " records. A datetime or a duration is refused;"
-                             + " store epoch(when) and seconds instead, which is"
+                             + " store to_epoch(when) and seconds instead, which is"
                              + " what this library does with its own times.",
                     code: 1004, source: "intake" }
         end if
-        record = { at: epoch(now()),
+        record = { at: to_epoch(now()),
                    path: entry.path,
                    relative: entry.relative,
                    size: entry.size,
@@ -635,7 +635,7 @@ library intake
         if is_unknown(when) then
             return nothing
         end if
-        return epoch(when)
+        return to_epoch(when)
     end function
 
     ' ---- archiving ---------------------------------------------------------
@@ -764,7 +764,7 @@ library intake
         end if
         _move_checked("intake.archive", entry, target, collide)
 
-        row.archived_at = epoch(now())
+        row.archived_at = to_epoch(now())
         row.archived_to = target
         row.keep_seconds = keep_seconds
         _journal(led, entry.identity, row)
@@ -839,7 +839,7 @@ library intake
     ' authored as `180 days` and stored as 15552000 -- the unit is checked at
     ' the door and then there is no unit left to misread.
     '
-    ' THE FIRST VERSION OF THIS WAS `epoch(from_epoch(0) + d)` AND IT WAS WRONG
+    ' THE FIRST VERSION OF THIS WAS `to_epoch(from_epoch(0) + d)` AND IT WAS WRONG
     ' BY AN HOUR: `from_epoch(0)` is a datetime in LOCAL time, and adding 180
     ' days to it crosses a DST boundary, so wall-clock arithmetic answered
     ' 15548400 -- 3600 short, which is a plausible number and the kind that is
@@ -918,7 +918,7 @@ library intake
             end if
             as_of = opts.as_of
         end if
-        cutoff = epoch(as_of)
+        cutoff = to_epoch(as_of)
 
         ' THE REPORT CARRIES THE LEDGER, and this is a correction found by
         ' running it: the first version returned the report alone, so a real
@@ -963,7 +963,7 @@ library intake
                         ' the row keeps its identity and its archived path and
                         ' drops `meta`, the one field whose size a caller
                         ' controls.
-                        row.purged_at = epoch(now())
+                        row.purged_at = to_epoch(now())
                         row.meta = {}
                         _journal(led, id, row)
                         led.taken[id] = row

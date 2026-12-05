@@ -103,9 +103,9 @@ r = process.run({ command: me.interpreter, args: [child, "cat", "process_child.b
 ok("the child read a file by a relative name", contains(r.stdout, "A child process for"), true)
 
 print("-- timeout: the child is ended, not waited for --")
-started = epoch(now())
+started = to_epoch(now())
 r = process.run({ command: me.interpreter, args: [child, "sleep", "30"], timeout: 1 })
-elapsed = epoch(now()) - started
+elapsed = to_epoch(now()) - started
 ok("timed_out reported", r.timed_out, true)
 ok("a timed-out run is not success", r.ok, false)
 ok("and it did not wait the 30 seconds", elapsed < 10, true)

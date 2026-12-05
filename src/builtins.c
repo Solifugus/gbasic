@@ -24,7 +24,7 @@ int gbasic_builtin_function(const char *name) {
         "password_verify",
 #endif
         "secure_token",
-        "epoch",
+        "to_epoch",
         "from_epoch",
         "to_zone",
         "from_zone",

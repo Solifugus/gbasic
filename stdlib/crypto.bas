@@ -396,7 +396,7 @@ library crypto
 
     ' ---- JWT (HS256) -------------------------------------------------------
     ' jwt_encode signs a flat payload record; jwt_verify checks the signature
-    ' (constant time), enforces the `exp` claim (Unix seconds) against epoch()
+    ' (constant time), enforces the `exp` claim (Unix seconds) against to_epoch(now())
     ' when present, and returns the decoded payload record, or `unknown` on a bad
     ' signature / malformed token / expired token. The header is fixed:
     ' {"alg":"HS256","typ":"JWT"}.
@@ -469,7 +469,7 @@ library crypto
         ' Enforce the exp claim (Unix seconds) when present.
         if has(payload, "exp") then
             if is_number(payload["exp"]) then
-                if payload["exp"] < epoch() then
+                if payload["exp"] < to_epoch(now()) then
                     return unknown
                 end if
             end if

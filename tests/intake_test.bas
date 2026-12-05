@@ -316,7 +316,7 @@ program main(args)
     check("and when, as a datetime", type(arow.archived), "datetime")
     check("and the retention, as a duration", type(arow.keep), "duration")
     ' 180 days is 15552000 seconds EXACTLY. The first implementation computed
-    ' it as `epoch(from_epoch(0) + d)`, which is local-time arithmetic across a
+    ' it as `to_epoch(from_epoch(0) + d)`, which is local-time arithmetic across a
     ' DST boundary and answered 15548400 -- an hour short, and a plausible
     ' number nobody would question.
     check("retention is exact, with no calendar in it",

@@ -356,6 +356,22 @@ a working program would meet; S = suggested):
     `file_X(p)` answers what a listing entry calls `.X`. The old names are
     refused naming the new (negative_renamed_mtime).
 17. `epoch(dt)` beside `from_epoch(n)` (other pairs are `to_`/`from_`).
+    **Ruled 2026-12-04, widened by Matthew** ("What I would really like to
+    see is that working with time (and dates) is more natural and intuitive.
+    Having to know how many seconds are in a day or even knowing what the
+    epoch means are more than is ideal"; then "yes"). Measured first: adding,
+    comparing, subtracting, calendar months, weekday and dayname, layouts and
+    `dates.between` already needed no seconds; the one gap was "how many
+    days is this", which a duration could not answer, so the datetime
+    cookbook taught `gap.total_seconds / 86400`. Built: (1) a duration divided
+    by a duration is a number (`gap / 1 days`, both plain time or both whole
+    months, a month against days refused naming dates.between); (2) the epoch
+    is for the edges, `to_epoch(dt)` the pair of `from_epoch(n)`, and `epoch`
+    refused naming now(), monotonic() and to_epoch (epoch() is gone: the time
+    is now()); (3) the natural forms taught first: the cookbook recipe, the
+    reference, docs/ai/COOKBOOK.md and rules-card rule 17. Left for its own
+    question: `today{day}= now()` answers the UTC date, the next day for an
+    American evening.
 18. Smaller: `bytes_equal`/`bytes_xor` beside `byte_*`; `vector_bytes`
     beside `vector_from_bytes`; `rsa_generate` beside `*_keypair`;
     `mcp.disconnect` beside every `close`; `timer.cancel` beside `stop`;

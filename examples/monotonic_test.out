@@ -3,7 +3,7 @@ is_number=true
 origin_is_not_1970=true
 -- never goes backwards
 non_decreasing_over_2000_samples=true
--- resolves what epoch() cannot
+-- resolves what the wall clock cannot
 sub_second_interval_epoch_reports_as_zero=true
 -- measures real work
 work_len=20000

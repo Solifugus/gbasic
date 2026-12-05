@@ -114,7 +114,7 @@ library screener
                 if count(existing) = 0 then
                     data = decode(join(read_lines(f), "\n"))
                     s = _summarize(data)
-                    sqlite.exec(db, "insert or replace into universe (cik, name, latest_period, fact_count, ingested_at) values (?, ?, ?, ?, ?)", [cik, _txt(s["name"]), _txt(s["latest_period"]), s["fact_count"], epoch()])
+                    sqlite.exec(db, "insert or replace into universe (cik, name, latest_period, fact_count, ingested_at) values (?, ?, ?, ?, ?)", [cik, _txt(s["name"]), _txt(s["latest_period"]), s["fact_count"], to_epoch(now())])
                     processed = processed + 1
                     if cap > 0 and processed >= cap then
                         break
@@ -262,7 +262,7 @@ library screener
                 if count(existing) = 0 then
                     data = decode(join(read_lines(f), "\n"))
                     s = _score_row(data)
-                    sqlite.exec(db, "insert or replace into scores (cik, name, latest_period, piotroski, mscore, mscore_flag, accrual_ratio, fcf, unknown_concepts, scored_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [cik, _txt(data["entityName"]), _txt(_latest_period(data)), _bind(s["piotroski"]), _bind(s["mscore"]), _bind(s["mscore_flag"]), _bind(s["accrual_ratio"]), _bind(s["fcf"]), s["unknown_concepts"], epoch()])
+                    sqlite.exec(db, "insert or replace into scores (cik, name, latest_period, piotroski, mscore, mscore_flag, accrual_ratio, fcf, unknown_concepts, scored_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [cik, _txt(data["entityName"]), _txt(_latest_period(data)), _bind(s["piotroski"]), _bind(s["mscore"]), _bind(s["mscore_flag"]), _bind(s["accrual_ratio"]), _bind(s["fcf"]), s["unknown_concepts"], to_epoch(now())])
                     processed = processed + 1
                     if cap > 0 and processed >= cap then
                         break

@@ -231,8 +231,13 @@ for error handling, `ERRORS.md`.
   asserted by `tests/run_stridx.sh`. Build strings with an array plus `join`, not
   repeated `+`. → `tests/stridx_test.bas`
 - **Timing an operation** — `monotonic()` returns fractional seconds from an
-  arbitrary origin; subtract two readings. Never `epoch()`, which is whole
-  seconds and can step backwards when the wall clock is corrected.
+  arbitrary origin; subtract two readings. Never `now()` arithmetic for this,
+  which is whole seconds and can step backwards when the wall clock is corrected.
+- **Days, hours, weeks between two times** — subtract them for a duration and
+  divide by a duration: `(b - a) / 1 days`, `(b - a) / 1 hours`. Never
+  `total_seconds / 86400`. Months and years between two dates are calendar
+  questions: `dates.between(a, b, "months")`. The epoch (`to_epoch`,
+  `from_epoch`) is only for storing or exchanging a time as a number.
   → `examples/monotonic_test.bas`
 - **Bitwise** — `band`/`bor`/`bxor`/`bnot`/`shl`/`shr`/`rotl`/`rotr` on 32-bit
   unsigned integers. → `examples/bitwise_test.bas`
@@ -276,11 +281,11 @@ for error handling, `ERRORS.md`.
 ## Dates, durations, calendars
 
 - **UTC** — `now()`. Every instant gBASIC makes is UTC (since 2026-11-10):
-  `now()`, `from_epoch`, file times; `epoch(dt)` and `number(dt)` read UTC.
+  `now()`, `from_epoch`, file times; `to_epoch(dt)` and `number(dt)` read UTC.
   → `tests/run_utc_clock.sh`
 - **A time for a person** — `to_zone(dt, "local")` (this machine) or
   `to_zone(dt, "Europe/Berlin")`; `now("local")` for the wall clock. Civil
-  time from elsewhere goes on the timeline with `epoch(dt, zone)` or
+  time from elsewhere goes on the timeline with `to_epoch(dt, zone)` or
   `from_zone(dt, zone)`. → `examples/datetime_zone_test.bas`
 - **Exit status** — `exit(code)`, 0-255, unwinds out of everything. Wider
   values are refused, not truncated. → `tests/run_core.sh`

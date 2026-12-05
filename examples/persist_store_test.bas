@@ -156,9 +156,9 @@ program main(args)
     print "index_bytes_over_100k=" + (file_size(f) > 100000)
     print "records=" + count(recs)
 
-    t0 = epoch()
+    t0 = to_epoch(now())
     st = persist.read_status(p)
-    elapsed = epoch() - t0
+    elapsed = to_epoch(now()) - t0
     print "status=" + st.status + " restored=" + count(st.value.results)
     print "open_under_5s=" + (elapsed < 5)
   end if

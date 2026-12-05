@@ -763,7 +763,7 @@ library mcp
         if has(opts, "session_seconds") then
             seconds = opts.session_seconds
         end if
-        claims = { c: client, v: version, e: epoch() + seconds, n: hex_encode(random_bytes(8)) }
+        claims = { c: client, v: version, e: to_epoch(now()) + seconds, n: hex_encode(random_bytes(8)) }
         payload = base64url_encode(json_encode(claims))
         return payload + "." + base64url_encode(hmac_sha256(opts.session_secret, payload))
     end function
@@ -802,7 +802,7 @@ library mcp
         if not is_number(c.e) then
             return nothing
         end if
-        if c.e <= epoch() then
+        if c.e <= to_epoch(now()) then
             return nothing
         end if
         return c

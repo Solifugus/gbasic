@@ -1,6 +1,6 @@
 # The rules card
 
-Sixteen things a model writing gBASIC gets wrong first, one line and one
+Seventeen things a model writing gBASIC gets wrong first, one line and one
 example each. `gbasic --rules` prints this card from the build you are
 using. Every block below is run by `tests/run_rules_card.sh`: a `' wrong ->`
 block must fail with that message, and a `' right ->` block must print
@@ -268,4 +268,22 @@ kept = ["b", "a", "b"]
 s = kept
 s = unique(s)
 print kept
+```
+
+**17. Times stay times; durations divide.** Subtract two datetimes for a
+duration and divide it by a duration for a count: never seconds, never
+`86400`. The epoch is only for storing a time as a number: `to_epoch(dt)` and
+`from_epoch(n)`.
+
+```basic
+' wrong -> `epoch()` is gone
+print epoch()
+```
+
+```basic
+' right -> 3 days 12 hours|3.5|1.5
+gap = {datetime}"2026-12-04 21:00:00" - {datetime}"2026-12-01 09:00:00"
+print gap
+print gap / 1 days
+print (90 minutes) / (1 hours)
 ```

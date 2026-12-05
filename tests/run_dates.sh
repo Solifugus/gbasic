@@ -7,7 +7,7 @@
 # zone the developer's box is set to; CI runs UTC; nobody compared them.
 #
 # WHAT IT PINS: a gBASIC `datetime` is CIVIL and carries no zone, which is why
-# `epoch(dt, zone)` exists and takes one. So `b - a` is calendar arithmetic and
+# `to_epoch(dt, zone)` exists and takes one. So `b - a` is calendar arithmetic and
 # the machine's zone has no business in it. It was in it -- the subtraction used
 # `mktime` with `tm_isdst = -1` -- so an interval spanning a spring-forward
 # transition came out AN HOUR SHORT:

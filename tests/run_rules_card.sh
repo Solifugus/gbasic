@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# docs/ai/RULES.md, the rules card (2026-11-26, the fourth AI aid): sixteen
+# docs/ai/RULES.md, the rules card (2026-11-26, the fourth AI aid): seventeen
 # traps a model writing gBASIC meets first, one line and one example each.
 # The card is executable, so it cannot drift from the binary.
 #
@@ -8,7 +8,7 @@
 #            the program must fail (exit nonzero) and its first stderr line
 #            hold TEXT. `' right -> OUT`: it must exit 0, write nothing to
 #            stderr, and print exactly OUT (`|` separating lines).
-#   shape    16 numbered rules, each with a right block; a block with no
+#   shape    17 numbered rules, each with a right block; a block with no
 #            expectation fails (a control, planted, must be caught).
 #   binary   `gbasic --rules` prints the card byte for byte as this tree has it.
 # Headless, no network, never skips.
@@ -81,8 +81,8 @@ fi
 echo "--- TIER shape ---"
 rules=$(grep -cE '^\*\*[0-9]+\. ' "$CARD")
 rights=$(grep -c "^' right -> " "$CARD")
-if [ "$rules" = 16 ] && [ "$rights" -ge "$rules" ]; then
-    pass "16 numbered rules, $rights right blocks"
+if [ "$rules" = 17 ] && [ "$rights" -ge "$rules" ]; then
+    pass "17 numbered rules, $rights right blocks"
 else
     fail "shape: $rules rules, $rights right blocks"
 fi

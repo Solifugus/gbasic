@@ -1,6 +1,6 @@
-ok   epoch(now()) is the current instant
-ok   epoch(now("UTC"), "UTC") is the SAME instant
-ok   number(dt) and epoch(dt) read a value the same way
+ok   to_epoch(now()) is the current instant
+ok   to_epoch(now("UTC"), "UTC") is the SAME instant
+ok   number(dt) and to_epoch(dt) read a value the same way
 ok   ...and both read it as UTC
 ok   now("local") read in "local" is the instant
 ok   to_zone(now(), "local") read in "local" is now()

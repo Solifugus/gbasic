@@ -2,7 +2,7 @@
 ' Copyright 2026 Matthew C. Tedder. See LICENSE and LICENSING.md.
 '
 ' Every instant gBASIC makes is UTC (2026-11-10): now(), from_epoch(), file
-' times, and epoch(dt)/number(dt) read a datetime as UTC. now(zone),
+' times, and to_epoch(dt)/number(dt) read a datetime as UTC. now(zone),
 ' to_zone(dt, zone) and zone_offset(dt) are the edges, and "local" names the
 ' system's own zone. tests/run_utc_clock.sh runs this under several TZ
 ' settings; every value under "-- stable" must print the same bytes in all of
@@ -28,11 +28,11 @@ program main(args)
     want_offset = number(args[1])
 
     print "-- the clock"
-    gap = epoch(now()) - epoch()
+    gap = to_epoch(now()) - to_epoch(now())
     check("epoch(now()) is the current epoch (within a second)", gap >= -1 and gap <= 0, true)
-    gap = epoch(now()) - epoch(now("UTC"))
+    gap = to_epoch(now()) - to_epoch(now("UTC"))
     check("now() is now(\"UTC\")", gap >= -1 and gap <= 1, true)
-    gap = epoch(now("local"), "local") - epoch()
+    gap = to_epoch(now("local"), "local") - to_epoch(now())
     check("now(\"local\") read in \"local\" is the same instant", gap >= -1 and gap <= 0, true)
     t = now()
     gap = (now("local") - t - zone_offset(t)).total_seconds
@@ -45,7 +45,7 @@ program main(args)
           zone_offset(d) = (1 minute) * want_offset, true)
     check("to_zone(dt, \"local\") is dt plus that offset", to_zone(d, "local") = d + (1 minute) * want_offset, true)
     check("from_zone(..., \"local\") undoes it", from_zone(to_zone(d, "local"), "local") = d, true)
-    check("epoch(civil, \"local\") reads local civil time", epoch(to_zone(d, "local"), "local"), epoch(d))
+    check("epoch(civil, \"local\") reads local civil time", to_epoch(to_zone(d, "local"), "local"), to_epoch(d))
 
     print ""
     print "-- files, held to stat by the runner"
@@ -57,21 +57,21 @@ program main(args)
     for each e in files(dir, "stamped.txt")
         check("a directory entry's modified agrees", e.modified = stamp, true)
     next
-    print "stamped " + string(epoch(stamp))
+    print "stamped " + string(to_epoch(stamp))
 
     print ""
     print "-- stable"
     print from_epoch(0)
     print from_epoch(1700000000)
     print from_epoch(1772951400)                   ' 2026-03-08 06:30 UTC, New York's spring-forward hour
-    print epoch({datetime}"2000-01-01 00:00:00")
+    print to_epoch({datetime}"2000-01-01 00:00:00")
     print number({datetime}"2026-03-08 07:30:00")
-    print epoch({datetime}"2026-11-01 06:30:00")   ' New York's repeated hour, in UTC
-    print epoch(from_epoch(1793511000))
+    print to_epoch({datetime}"2026-11-01 06:30:00")   ' New York's repeated hour, in UTC
+    print to_epoch(from_epoch(1793511000))
     print {datetime}"2027-04-06T07:52:00-05:00"
     print to_zone(d, "Asia/Tokyo")
     print zone_offset(d, "America/New_York")
-    print epoch(stamp)
+    print to_epoch(stamp)
     print file_modified(f)
     load mail
     print mail.format_date(d, "UTC")
