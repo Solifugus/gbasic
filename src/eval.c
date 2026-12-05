@@ -43326,7 +43326,8 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
             abort();
         }
         int ch = 0;
-        while ((ch = fgetc(stdin)) != EOF && ch != '\n') {
+        int got_any = 0;
+        while ((ch = fgetc(stdin)) != EOF && (got_any = 1) && ch != '\n') {
             if (length + 1 >= capacity) {
                 capacity *= 2;
                 char *next = realloc(line, capacity);
@@ -43341,7 +43342,16 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
             length--;
         }
         line[length] = '\0';
-        Value result = value_string(line);
+        /* THE END OF INPUT IS `nothing`, a blank line "" (docs/compatibility_1_0.md
+         * §5.2 question 30, ruled 2026-12-05): both were "", so a
+         * loop reading to the end could not tell a blank line from it, and
+         * `do line = input() until line != ""` never ended. A last line with
+         * no newline is still that line. */
+        if (!got_any) {
+            free(line);
+            return value_null();
+        }
+        Value result = value_string_n(line, length);
         free(line);
         return result;
     }

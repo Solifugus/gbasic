@@ -16,6 +16,11 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`input()` answers `nothing` at the end of input** (docs/compatibility_1_0.md
+  §5.2 question 30, ruled 2026-12-05): it answered `""` there as for a blank
+  line, so a loop could not tell them apart. `while line != nothing` reads to
+  the end. A NUL inside a line is kept. `mcp`'s stdio transport skips a blank
+  line and ends at the end of input (a blank line ended it).
 - **`pg.commit` raises when nothing was committed** (docs/compatibility_1_0.md
   §5.2 question 29, ruled 2026-12-05): after a failed statement inside a
   transaction, Postgres turns the COMMIT into a rollback, and `pg.commit`

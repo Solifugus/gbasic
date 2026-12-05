@@ -196,7 +196,9 @@ check("an id may be text, sent back as written", done(k.ask({"id": "cell-3", "op
 # ---- isolation: the program cannot touch the protocol --------------------
 r = k.run('print "{\\"id\\": 999, \\"done\\": true}"\nprint "not json at all"')
 check("program text that looks like a reply is framed as output", out(r), '{"id": 999, "done": true}\nnot json at all\n')
-r = k.run("line = input()\nprint is_unknown(line) or line = \"\"")
+# a cell's standard input is /dev/null: input() is at the end of input at
+# once, which it answers as `nothing` (docs/compatibility_1_0.md §5.2 q. 30)
+r = k.run("line = input()\nprint is_nothing(line)")
 check("input() reads nothing, never a protocol line", out(r), "true\n")
 check("and the next request is still read", out(k.run('print "after input"')), "after input\n")
 r = k.run('h = process.start({ command: "sh", args: ["-c", "printf child; printf child-err >&2"], stdout: "inherit", stderr: "inherit" })\ns = h.wait()')

@@ -382,4 +382,32 @@ if [ -r /proc/version ] && [ "$(stat -c %s /proc/version 2>/dev/null)" = "0" ]; 
 else
     printf 'ok   SKIP reading a size-0 file with content (no procfs here -- NOT measured)\n'
 fi
+# input() (docs/compatibility_1_0.md §5.2 question 30, ruled 2026-12-05): ""
+# for a blank line and `nothing` at the end of input, which were both "" so a
+# loop reading to the end could not stop on it. A last line without a newline
+# is that line, a CRLF loses its CR, and a NUL inside a line is kept (hex).
+ip="$(mktemp -d)"
+cat > "$ip/i.bas" <<'EOF'
+line = input()
+while line != nothing
+    print "[" + hex_encode(line) + "]"
+    line = input()
+end while
+print "end " + type(line)
+EOF
+# bounded: a reader that never sees the end loops forever, which is the defect
+got="$(printf 'ab\n\nc\r\nd\000e\nlast' | timeout 10 ./gbasic "$ip/i.bas" 2>&1 | head -c 2000)"
+want="$(printf '[6162]\n[]\n[63]\n[640065]\n[6c617374]\nend nothing')"
+if [ "$got" = "$want" ]; then
+    printf 'ok   input(): a blank line is "", the end of input nothing, the last unended line read, CR dropped, a NUL kept\n'
+else
+    printf 'FAIL input(): got [%s], want [%s]\n' "$got" "$want"; core_fail=1
+fi
+got="$(timeout 10 ./gbasic "$ip/i.bas" < /dev/null 2>&1 | head -c 2000)"
+if [ "$got" = "end nothing" ]; then
+    printf 'ok   input() with no input at all is nothing at once\n'
+else
+    printf 'FAIL input() on empty input: got [%s]\n' "$got"; core_fail=1
+fi
+rm -rf "$ip"
 [ "$core_fail" = "0" ] || exit 1

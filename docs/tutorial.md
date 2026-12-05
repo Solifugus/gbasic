@@ -256,21 +256,21 @@ non-matching line propagates as absence, the same policy misses follow
 everywhere else. Capture groups arrive in `m.groups`, where a group that did
 not participate is `unknown` while a group that matched the empty string is
 `""` (the two are different facts). Flags: `"i"` (caseless), `"s"` (dot
-matches newline), `"m"` (`^`/`$` per line). The engine is POSIX ERE, so
-Perl shorthands like `\d` are rejected with a clear message rather than
-silently matching something else.
+matches newline), `"m"` (`^`/`$` per line). The engine is PCRE2, so Perl's
+shorthands such as `\d` and `\w` work as they do there.
 
 ## Modifiers and lenses
 
 A **modifier** attaches domain meaning to an *assignment* or a *comparison*. It
 is gBASIC's most distinctive everyday feature.
 
-Assignment modifiers transform the value being stored. They use parentheses:
+Assignment modifiers transform the value being stored. They are written in
+braces before the `=`:
 
 ```basic
 price{USD}= 19.95          ' money value, stored as cents
 due{date}= "2026-05-15"    ' a date value
-command{trimmed}= input(">")
+command{trimmed}= "  Help "
 command{lowered}= command
 code{uppered}= "abc"
 words{split}= "apple banana orange"   ' -> ["apple","banana","orange"]

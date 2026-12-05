@@ -5365,6 +5365,12 @@ orders freely.
   change), or an `eof()` predicate beside it (additive). The second is the
   smaller move and matches how `try_decode` reports failure as a value rather
   than changing what `decode` returns.
+- **RESOLVED 2026-12-05** (docs/compatibility_1_0.md §5.2 question 30,
+  Matthew: "yes"): `input()` answers `nothing` at the end of input and `""`
+  for a blank line, the breaking change taken before 1.0 rather than an
+  `eof()` beside it. `stdlib/mcp.bas` now ends its stdio session at the end of
+  input and skips a blank line. Held by `tests/run_core.sh` (input tier) and
+  `tests/run_mcp.sh` (a request answered after a blank line).
 
 ## 2026-09-07 — CC — a missing record key is `unknown`, so `= ""` does not catch it
 - **Type:** language-surprise

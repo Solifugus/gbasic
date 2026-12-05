@@ -1049,16 +1049,19 @@ library mcp
     ' buffer while the client waits for it and this loop waits for the client:
     ' a deadlock, not slowness.
     '
-    ' A BLANK LINE ENDS THE SESSION, because gBASIC's `input()` returns "" for
-    ' both a blank line and end of input and offers no way to tell them apart.
-    ' JSON-RPC never sends a blank line, so this is correct for the protocol --
-    ' but it is the language deciding, not this library (see DOGFOOD.md).
+    ' THE END OF INPUT ENDS THE SESSION: `input()` answers `nothing` there and
+    ' "" for a blank line (docs/compatibility_1_0.md §5.2 question 30), which
+    ' JSON-RPC never sends, so a stray one from a sloppy client is skipped. It
+    ' used to end the session, since the two could not be told apart.
     function serve_stdio(ts, opts)
         check_options(opts)
         while true
             line = input()
-            if line = "" then
+            if line = nothing then
                 return nothing
+            end if
+            if trim(line) = "" then
+                continue
             end if
             reply = handle(ts, opts, line)
             if reply != "" then

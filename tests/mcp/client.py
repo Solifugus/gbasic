@@ -77,9 +77,18 @@ who = rpc({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
            "params": {"name": "whoami", "arguments": {}}})
 show("principal", who)
 
+# A BLANK LINE NO LONGER ENDS THE SESSION (docs/compatibility_1_0.md §5.2
+# question 30): input() answers "" for it and nothing at the end of input, so
+# the server skips it, and this request after it is still answered. The end of
+# input -- stdin closed -- is what ends the session.
+proc.stdin.write(b"\n")
+proc.stdin.flush()
+after = rpc({"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+             "params": {"name": "whoami", "arguments": {}}})
+show("after a blank line", after)
+
 try:
-    proc.stdin.write(b"\n")
-    proc.stdin.flush()
+    proc.stdin.close()
     proc.wait(timeout=5)
 except Exception:
     proc.kill()

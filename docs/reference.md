@@ -452,7 +452,7 @@ Post-test loop — the body always runs at least once:
 <!--needs-context-->
 ```basic
 do
-    line = input()
+    line = input("Name: ")
 until line != ""
 
 do
@@ -547,8 +547,9 @@ end for
 It is closed when the loop ends, on `break`, on a `break` or `continue` naming an
 *outer* loop, on a `return` from inside it, and when a raise passes through — all
 six asserted under `valgrind --track-fds`. And there is no end-of-input sentinel
-to misread, which is a real trap in this language: `input()` answers `""` for
-both a blank line and end of input with no way to tell them apart.
+to test: `input()` answers `""` for a blank line and `nothing` at the end of
+input, which a loop reading standard input must check (`while line !=
+nothing`).
 
 **A read error raises** rather than ending the loop. A truncated read reported as
 end-of-file is the file-reading form of *"a directory that cannot be read is not
@@ -10773,9 +10774,22 @@ argument the call supplied and the child fills the rest itself.
 
 ### Input
 
-- `input(prompt)` — read a line; always returns a **string**. Wrap it with
-  `(number)` when you want numeric input. Arithmetic operand rules are in
-  [Expressions](#expressions).
+- `input([prompt])` — read a line of standard input, without its line end:
+  a **string**, `""` for a blank line, and **`nothing` at the end of input**
+  (*since 2026-12-05*; it was `""`, so a loop could not tell the two apart). A
+  last line with no line end is still that line. `number(input("Age: "))` when
+  you want a number. To read every line:
+
+  ```basic
+  line = input()
+  while line != nothing
+      print "got " + line
+      line = input()
+  end while
+  ```
+
+  A program on the event loop reads its lines with `watch(stdin.lines)`
+  instead.
 
 ### Serialization and Display
 

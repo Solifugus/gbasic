@@ -74,8 +74,9 @@ else
            grep -q '^tools: get_balance,whoami,boom$' "$work/s.out" &&
            grep -q '42.00 for a1' "$work/s.out" &&
            grep -q '"text": "alice"' "$work/s.out" &&
+           grep -q '^after a blank line: .*"id": 5.*alice' "$work/s.out" &&
            grep -q '^exit: 0$' "$work/s.out"; then
-            pass "initialize, tools/list, tools/call, the mapped principal, clean exit"
+            pass "initialize, tools/list, tools/call, the mapped principal, a blank line skipped, exit at the end of input"
         else
             cat "$work/s.out" "$work/s.err"
             fail "the stdio session did not complete"

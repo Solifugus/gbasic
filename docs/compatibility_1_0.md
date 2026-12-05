@@ -521,6 +521,18 @@ a working program would meet; S = suggested):
 
 30. `input()` cannot tell a blank line from the end of input. S: keep it;
     bless `for each line in stdin`, and add `input_ended()` if wanted.
+    **Ruled 2026-12-05: `input()` answers `nothing` at the end of input**
+    (Matthew: "yes"; my suggestion changed on measuring). Measured first:
+    `printf 'x\n\n'` read as `[x] [] []`; the reference's own `do line =
+    input() until line != ""` never ended at the end of input; `for each line
+    in stdin` was "undefined variable: stdin"; only stdlib/mcp.bas read to
+    the end, ending its session on any blank line. Now a blank line is "",
+    the end nothing, a last unended line that line, and an interior NUL kept
+    (it cut the line). No `input_ended()` and no `for each line in stdin`:
+    `while line != nothing` reads to the end, `watch(stdin.lines)` serves the
+    event loop. mcp's stdio skips a blank line and ends at the end of input.
+    The tutorial's two stale lines (modifiers "use parentheses", the engine
+    "POSIX ERE") fixed on the way.
 31. A watcher's `principal()` is whatever scope is open when the loop
     drains, so bob's write can be audited as alice. S: a deferred body runs
     under the principal of the write that queued it.
