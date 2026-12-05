@@ -465,6 +465,11 @@ a working program would meet; S = suggested):
     2026-10-23) is gone.
 25. Actor names (`spawn`, `send`, `receive`, `self`, `monitor`,
     `demonitor`) are still marked "placeholders. Confirm". S: confirm.
+    **Ruled 2026-12-05: confirmed for good** (Matthew: "yes"). Measured
+    first: in this tree receive 129, send 107, spawn 66, self 60, monitor 9,
+    demonitor 1; neither app uses actors (Studio's own `send` in its
+    studio_kernel library is its own function, qualified by callers). The
+    design doc's open question is marked resolved.
 26. `frame.join` is an inner join with a `_right` suffix on a clash, its
     kinds "an open question". S: confirm; other kinds as an option later.
 27. xml drops white space between elements by default, and its attribute

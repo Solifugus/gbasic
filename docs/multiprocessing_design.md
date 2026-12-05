@@ -815,7 +815,10 @@ clocks, fixed interleavings, bounded retries) rather than relying on timing.
 
 ## 9. Open questions (non-blocking; do not gate Phase 0–1)
 
-1. **Primitive names.** `spawn`/`send`/`receive`/`self` are placeholders. Confirm
+1. **Primitive names. RESOLVED 2026-12-05 — confirmed for good**
+   (docs/compatibility_1_0.md §5.2 question 25): `spawn`, `send`, `receive`,
+   `self`, `monitor` and `demonitor`, Erlang's names. The original note:
+   `spawn`/`send`/`receive`/`self` were placeholders. Confirm
    each against the builtin registry and the contextual-keyword rules (`new` is
    the precedent); `send`/`receive` in particular must not collide with a future
    module verb. Phase 3 adds `monitor`/`demonitor` — checked free of the `link`
