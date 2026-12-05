@@ -999,7 +999,7 @@ static int qt_bindable_word(const char *word) {
 /* THE SUBJECT, WITHOUT RAISING. `env_get` raises `undefined variable: cust`,
  * which is true and says nothing about the form that wanted it -- so the walk
  * is done here and the message names the declaration. */
-static Value *qt_subject_slot(const char *name) {
+static Value *qt_subject_slot_one(const char *name) {
     for (Env *env = current_env; env; env = env->parent) {
         Symbol *symbol = env_find_in_frame(env, name);
         if (symbol) {
@@ -1007,6 +1007,43 @@ static Value *qt_subject_slot(const char *name) {
         }
     }
     return NULL;
+}
+
+/* A SUBJECT MAY BE A FIELD (`g.rows`, docs/compatibility_1_0.md §5.2 question
+ * 35): the variable, then each field in turn; a step that is not a record, or
+ * a field it lacks, is no subject, which the callers already say by name.
+ * Read only: every caller copies what it finds. */
+static Value *qt_subject_slot(const char *name) {
+    const char *dot = name ? strchr(name, '.') : NULL;
+    if (!dot) {
+        return qt_subject_slot_one(name);
+    }
+    char head[256];
+    size_t n = (size_t)(dot - name);
+    if (n == 0 || n >= sizeof head) {
+        return NULL;
+    }
+    memcpy(head, name, n);
+    head[n] = '\0';
+    Value *v = qt_subject_slot_one(head);
+    const char *step = dot + 1;
+    while (v && *step) {
+        if (v->kind != VALUE_RECORD) {
+            return NULL;
+        }
+        const char *next = strchr(step, '.');
+        size_t len = next ? (size_t)(next - step) : strlen(step);
+        char field[256];
+        if (len == 0 || len >= sizeof field) {
+            return NULL;
+        }
+        memcpy(field, step, len);
+        field[len] = '\0';
+        RecordField *f = record_find(v, field);
+        v = f ? f->value : NULL;
+        step = next ? next + 1 : step + len;
+    }
+    return v;
 }
 
 /* A FIELD'S TYPE IS gBASIC'S OWN MODIFIER (§2.3), recorded by the declaration

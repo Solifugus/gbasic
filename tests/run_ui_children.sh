@@ -193,6 +193,27 @@ else
 fi
 fi   # tier semantics
 
+# -------------------------------------------------------------- SUBJECT PATH
+# A subject may be a field, `table parts to show g.rows` (docs/compatibility_1_0.md
+# §5.2 question 35): a handler replaces g.rows and refreshes, where a list in
+# main's variable had to be emptied and refilled in place. The same lines on
+# every backend, read by hand; a path naming no field is refused by its text.
+printf 'TIER [C] path: a subject that is a field of a record\n'
+if true; then   # one window open at a time, so no group is needed
+    set +e
+    QT_QPA_PLATFORM=offscreen GBASIC_TUI_SCREEN=80x24 timeout -k 5 60 \
+        ./gbasic tests/qt_subject_path_test.bas > "$work/path.out" 2> "$work/path.err"
+    rc=$?
+    if grep -q NODISPLAY "$work/path.out"; then
+        printf '  SKIP (no display and no offscreen platform)\n'
+    elif [ "$rc" = 0 ] && diff -u tests/qt_subject_path_test.out "$work/path.out" &&
+         ! grep -vqE "This plugin does not support|^$" "$work/path.err"; then
+        pass "g.rows replaced by a handler and by main, g.story folded back, g.rowz refused"
+    else
+        head -3 "$work/path.err"; fail "the subject-path fixture (exit $rc)"
+    fi
+fi   # tier path
+
 # -------------------------------------------------------------- VALGRIND
 printf 'TIER [C] valgrind: no invalid access across a reconcile that deletes\n'
 if ui_tier_needs windows; then   # needs windows

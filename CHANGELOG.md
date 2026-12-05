@@ -16,6 +16,10 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A window's table or form may bind to a field** (docs/compatibility_1_0.md
+  §5.2 question 35, ruled 2026-12-05): `table parts to show g.rows`, `form to
+  edit g.story`, so a handler replaces a table's list with `g.rows = ...` and a
+  refresh.
 - **`llm.request` and `llm.answer`** (docs/compatibility_1_0.md §5.2 question
   34, ruled 2026-12-05): the request `llm.chat` would send, as a record
   `http.start` takes, and what `chat` answers read from the response that came

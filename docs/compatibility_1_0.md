@@ -579,6 +579,16 @@ frontmatter (after 1.0, S).
     (function_value_resolve: a value with no library is the root's), held
     by run_library_scope's owner tier in both lanes; DOGFOOD entry.
 
+35. **Ruled 2026-12-05: a subject may be a field, and no `clear(array)`**
+    (Matthew: "yes"). Measured first: `tree parts to show g.rows` was "unexpected
+    `.`", so scifi-writer's handlers emptied and refilled a list in place
+    (its replace_rows); `xs = []` already says "empty" wherever the variable
+    can be reached, so reach was the problem, not a verb. The grammar's
+    subject is a dotted path (window_subject, still zero conflicts); ui.c's
+    one lookup walks it field by field; a missing step is refused naming the
+    path. run_ui_children tier path, on every backend and the withheld pass:
+    a handler and main each replace g.rows, a form folds into g.story.
+
 **Looked at and left alone, with the reason:** names mirroring an outside
 standard (`exec`/`query`, HTTP's `reason`, Python's `stdev`, BASIC's
 `left`/`mid`); `len` and `count` (both too widely used; documented as the

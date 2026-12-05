@@ -1079,7 +1079,7 @@ static void shape_decl_note(gb_parse_ctx *ctx, const char *name) {
 
 %type <expr> not_expression
 %type <stmt_list> program statement_list consider_statement_list consider_else_opt if_block_tail if_inline_tail
-%type <text> for_end
+%type <text> for_end window_subject
 %type <op_char> compound_op
 %type <type_lock> type_lock
 %type <window_item> window_item
@@ -1922,10 +1922,33 @@ window_block
      * never inherits it -- a table wants a list where this is one record, so
      * inheriting there would be a guess dressed as a shorthand. Validation
      * owns that rule; the grammar only carries the words. */
-    | WINDOW_OPEN IDENT LPAREN record_field_list RPAREN TO IDENT IDENT NEWLINE window_item_list END IDENT NEWLINE {
+    | WINDOW_OPEN IDENT LPAREN record_field_list RPAREN TO IDENT window_subject NEWLINE window_item_list END IDENT NEWLINE {
         ctx->window_depth--;
         $$ = ast_window($2, $4, $10, $12, copy_const("to"), $7, $8,
                         @1.first_line, @1.first_column);
+      }
+    ;
+
+/* A SUBJECT IS A VARIABLE OR A FIELD OF ONE: `to show rows`, or `to show
+ * g.rows` (docs/compatibility_1_0.md §5.2 question 35, scifi-writer's ask).
+ * State lives in one record a handler changes, and a handler cannot rebind
+ * main's variable, so a table over `g.rows` is replaced by `g.rows = ...`
+ * where a list in a variable had to be emptied and refilled in place. Kept
+ * as the text `g.rows`; ui.open reads it from the frame, then field by field. */
+window_subject
+    : IDENT { $$ = $1; }
+    | window_subject DOT IDENT {
+        size_t a = strlen($1), b = strlen($3);
+        char *joined = malloc(a + b + 2);
+        if (!joined) {
+            abort();
+        }
+        memcpy(joined, $1, a);
+        joined[a] = '.';
+        memcpy(joined + a + 1, $3, b + 1);
+        free($1);
+        free($3);
+        $$ = joined;
       }
     ;
 
@@ -2019,7 +2042,7 @@ window_item
      * better rather than worse: the shape is unmistakable and cannot collide
      * with a leaf or a container head. The infinitive carries the DIRECTION
      * (`edit` or `show`), which is the decision §2.2 records. */
-    | IDENT TO IDENT IDENT NEWLINE window_item_list END IDENT NEWLINE {
+    | IDENT TO IDENT window_subject NEWLINE window_item_list END IDENT NEWLINE {
         $$ = ast_window_form($1, copy_const("to"), $3, $4, $6, $8,
                              @1.first_line, @1.first_column);
       }
@@ -2034,7 +2057,7 @@ window_item
      * the spelling §7 records rather than a nameless `table to show lines`:
      * `TO` is a hard keyword, so after `IDENT IDENT` one token of lookahead
      * separates this from the named LEAF's `LPAREN`. */
-    | IDENT IDENT TO IDENT IDENT NEWLINE window_item_list END IDENT NEWLINE {
+    | IDENT IDENT TO IDENT window_subject NEWLINE window_item_list END IDENT NEWLINE {
         $$ = ast_window_named_form($1, $2, copy_const("to"), $4, $5, $7, $9,
                                    @1.first_line, @1.first_column);
       }
@@ -2047,7 +2070,7 @@ window_item
      * one token of lookahead separates them -- MEASURED AT ZERO CONFLICTS
      * before it was written, where §0.8's wall is two heads both ending in
      * NEWLINE. */
-    | IDENT IDENT LPAREN record_field_list RPAREN TO IDENT IDENT NEWLINE window_item_list END IDENT NEWLINE {
+    | IDENT IDENT LPAREN record_field_list RPAREN TO IDENT window_subject NEWLINE window_item_list END IDENT NEWLINE {
         $$ = ast_window_named_form($1, $2, copy_const("to"), $7, $8, $10, $12,
                                    @1.first_line, @1.first_column);
         $$->options = $4;

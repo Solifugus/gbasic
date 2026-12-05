@@ -6476,6 +6476,15 @@ empty rather than refused, which is what a form filling in a *new* record needs
 the field the author meant keeps its captured value, so typing into the
 misspelled part changes nothing.
 
+**A subject may be a field** *(since 2026-12-05)*: `form to edit g.story`,
+`table parts to show g.rows`. When a window's state is one record its handlers
+change, a handler replaces the list with `g.rows = load_rows(path)` and then
+`ui.refresh(win, "parts")` (a handler cannot rebind a variable of `main`'s, so a
+table over a plain variable had to be emptied and refilled in place). The path
+is read field by field from the frame that calls `ui.open` or `ui.refresh`; a
+step that is no record or lacks the field is refused, naming the whole path.
+`ui.subject(win, "g.story")` takes the path as written.
+
 `to show` and `to edit` differ in two ways. A `show` form's parts take no
 typing — a field is read-only, a check box disabled — because the alternative is
 a silent discard: someone types, nothing complains, and nothing ever reports it.

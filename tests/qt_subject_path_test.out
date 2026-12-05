@@ -1,0 +1,6 @@
+declared: true
+rows 2, the first a, title First
+after a handler replaced g.rows: 3, the first c
+after main replaced it: 1, the first z
+the form folds back: Second
+window `missing`: `table parts to show g.rowz` found no `g.rowz` -- ui.open reads the subject from the frame that calls it
