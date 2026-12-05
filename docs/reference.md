@@ -10426,8 +10426,13 @@ print array(q)            ' an ordinary array again
 
 ### Bitwise
 
-Bitwise functions operate on 32-bit unsigned integers and raise on non-integer
-or out-of-range input:
+Bitwise functions operate on 32-bit unsigned integers, for all of 1.x: each
+operand is a whole number from 0 to 4294967295 (2^32 - 1), anything else is
+refused, and a shift or rotate count is 0 to 31. Results are unsigned 32-bit
+arithmetic's, so `shl(4294967295, 4)` is 4294967280 (bits shifted past the top
+are gone) and `bnot(0)` is 4294967295. The width will not change: a hash built
+on these (stdlib's xorshift seeds) gives the same numbers in every 1.x release.
+If a wider width is ever added it will be under new names.
 
 - `band(a, b)` / `bor(a, b)` / `bxor(a, b)` — bitwise AND / OR / XOR.
 - `bnot(a)` — bitwise NOT (32-bit complement).

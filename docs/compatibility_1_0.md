@@ -423,6 +423,15 @@ a working program would meet; S = suggested):
 21. The bitwise builtins are 32-bit on a reason exact integers removed
     (`bnot(0)` is 4294967295). S: 32-bit kept and said so for 1.x (64-bit
     later as new names), or widen now -- it cannot widen later.
+    **Ruled 2026-12-05: 32-bit for all of 1.x, said so** (Matthew: "yes.
+    And, honestly, gBASIC is primarily an application language. That kind
+    of detail is generally more important in a systems language"). Measured
+    first: no use in Studio or scifi-writer; in stdlib, xorshift32 hashes
+    (insight, automation) that depend on the wrap at 32 bits, otp's RFC 4226
+    code, small hashes (llm, nlq, finio_watch) and gpdf's font flags.
+    Widening would have changed every such hash's numbers. The reference
+    states the range, the refusals and the wrap; a wider width, if ever,
+    comes as new names.
 22. `type:`, `show:` and `edit:` on a ui part are carried and not acted on, so
     building them later changes what a program that wrote them does. S:
     refuse them until built.

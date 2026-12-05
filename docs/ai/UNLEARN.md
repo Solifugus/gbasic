@@ -342,6 +342,11 @@ the standing ones.
   appears (`1e+20`), because past that point the digits a full form would print
   are not all real.
 
+- **The bitwise builtins are unsigned 32-bit** (`band`, `bor`, `bxor`, `bnot`,
+  `shl`, `shr`, `rotl`, `rotr`): an operand outside 0 to 2^32 - 1, or a
+  negative one, is refused rather than masked, and `bnot(0)` is 4294967295,
+  not -1.
+
 - **Scientific notation is a literal** *(since 0.2.3)* — `1e20`, `6.02e23`,
   `1.5e-3`, `2E10`. Before that it was not, and the failure was worse than a
   missing feature: `1e20` lexed as the number 1 beside the "duration unit"
