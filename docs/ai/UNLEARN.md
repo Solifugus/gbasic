@@ -158,7 +158,8 @@ the standing ones.
 - Strings are binary-safe, and `len`, `mid`, `find` and every position count
   CODEPOINTS, not bytes (`len("a—b")` is 3; its bytes are 5) -- this line said
   "length counts bytes" until 2026-12-02, which was wrong. `byte_*` builtins
-  count bytes. Case folding (`upper`/`lower`) is ASCII-only.
+  count bytes. Case (`upper`, `lower`, `{caseless}`) is Unicode's, in every
+  locale: `upper("straße")` is `"STRASSE"`, and `"Émile" {caseless}= "émile"`.
 
 - **Scanning a string per character is fine.** `while i < len(s)` with
   `mid(s, i, 1)` is O(n), forward or backward, ASCII or multibyte. This was

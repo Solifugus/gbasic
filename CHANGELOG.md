@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Case is Unicode's** (docs/compatibility_1_0.md §5.2 question 36, ruled
+  2026-12-05): `upper`, `lower` and `{caseless}` folded ASCII alone; they use
+  Unicode's full case mappings and folding now, in every locale, as Python's
+  do. `upper("straße")` is `"STRASSE"`, `"Émile" {caseless}= "émile"` is true.
+  A program that relied on a non-ASCII letter passing through unchanged sees
+  it change.
 - **A window's table or form may bind to a field** (docs/compatibility_1_0.md
   §5.2 question 35, ruled 2026-12-05): `table parts to show g.rows`, `form to
   edit g.story`, so a handler replaces a table's list with `g.rows = ...` and a

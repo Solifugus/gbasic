@@ -589,6 +589,19 @@ frontmatter (after 1.0, S).
     path. run_ui_children tier path, on every backend and the withheld pass:
     a handler and main each replace g.rows, a form folds into g.story.
 
+36. **Ruled 2026-12-05: Unicode case, no is_upper/is_letter** (Matthew:
+    "yes"). Measured first: upper("straße émile ΑΒΓ αβγ") was "STRAßE éMILE
+    ΑΒΓ αβγ", "Émile" {caseless}= "émile" false, and the reference's own
+    example claimed upper("café") was "CAFÉ" (it was "CAFé"). upper/lower
+    now use the full case mappings and {caseless} the full folding, from
+    src/unicode_case.h (tools/make_unicode_case.py, UCD 16.0.0 pinned),
+    Final_Sigma the one context rule, malformed bytes kept. New suite
+    run_unicode_case: the tables regenerated, by hand, an oracle of 9981
+    cases against Python (5904 of them ones an ASCII fold gets wrong),
+    compiled, valgrind. examples/unicode_case_test, which pinned the ASCII
+    rule, rewritten. `c != lower(c)` answers "a capital"; is_* can come in
+    1.x without a break.
+
 **Looked at and left alone, with the reason:** names mirroring an outside
 standard (`exec`/`query`, HTTP's `reason`, Python's `stdev`, BASIC's
 `left`/`mid`); `len` and `count` (both too widely used; documented as the

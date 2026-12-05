@@ -217,10 +217,10 @@ from_bytes([0, 255])   ' a two-byte binary string
 > awkward). gBASIC keeps both views over the *same* binary-safe storage. Text
 > code stays codepoint-correct without a separate type, while protocol/file code
 > can drop to bytes when it needs to. Comparison is by byte sequence (which is
-> also correct codepoint order for valid UTF-8). Case folding (`upper`, `lower`,
-> `{caseless}`) is **ASCII-only** by design in v0.1: `A–Z`↔`a–z` fold and every
-> other byte is left exactly as-is, so `upper("café")` is `"CAFÉ"` with `é`
-> unchanged. Full Unicode case folding and normalization are future work.
+> also correct codepoint order for valid UTF-8). Case (`upper`, `lower`,
+> `{caseless}`) is **Unicode's**, the same in every locale: `upper("café")` is
+> `"CAFÉ"`, `upper("straße")` is `"STRASSE"`, and `"Émile" {caseless}= "émile"`
+> is true. Normalization is future work.
 
 ## Regular expressions
 

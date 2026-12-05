@@ -127,9 +127,13 @@ blast radius is small; call it out in the changelog.
 - **Ordering / equality** is by **byte sequence** (`memcmp` over `length`). This
   is well-defined, binary-safe, and stable; codepoint order equals byte order for
   UTF-8, so it is also correct codepoint ordering for valid text.
-- **Case folding** (`caseless`, `upper`, `lower`) is **ASCII-only in v1** — `A–Z`
-  ↔ `a–z`, every other byte unchanged. Full Unicode case folding needs tables and
-  is **future work** (§9). Document the limit; do not silently mis-fold non-ASCII.
+- **Case** (`caseless`, `upper`, `lower`) was **ASCII-only in v1** — `A–Z`
+  ↔ `a–z`, every other byte unchanged. **Since 2026-12-05 it is Unicode's**
+  (docs/compatibility_1_0.md §5.2 question 36): full case mappings for `upper`
+  and `lower`, full case folding for `caseless`, from tables generated from the
+  UCD (src/unicode_case.h, tools/make_unicode_case.py), locale-independent,
+  with Final_Sigma the one context rule; held to Python by
+  tests/run_unicode_case.sh.
 - **Normalization (NFC/NFD) is out of scope for v1.** Strings are stored exactly
   as authored/received. A decomposed `e`+◌́ therefore counts as 2 codepoints; an
   NFC `é` counts as 1. This is a documented consequence of "codepoint, not

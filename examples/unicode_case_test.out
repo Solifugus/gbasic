@@ -1,7 +1,7 @@
 HELLO
 hello
-CAFé
-cafÉ
-Ω GREEK ß
+CAFÉ
+café
+Ω GREEK SS
 caseless ascii match
-ascii part folds, non-ascii exact
+non-ascii folded too

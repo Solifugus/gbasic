@@ -2546,18 +2546,39 @@ static char ascii_toupper(unsigned char c) {
 /* Binary-safe ASCII-caseless equality of two runtime string values. Honors the
  * full byte length (interior NULs compare), folds ASCII letters, compares all
  * other bytes exactly. */
+static char *case_map_utf8(const char *s, size_t len, int which, size_t *out_len);
+
+/* `{caseless}`: equal after Unicode's full case folding (§5.2 question 36), so
+ * "Émile" and "émile" are, and "STRASSE" and "straße". Binary-safe; all
+ * ASCII on both sides takes the old byte loop. */
 static int string_value_equal_caseless(const char *a, const char *b) {
     size_t la = string_length(a);
     size_t lb = string_length(b);
-    if (la != lb) {
-        return 0;
+    int ascii = 1;
+    for (size_t i = 0; i < la && ascii; i++) {
+        ascii = (unsigned char)a[i] < 0x80;
     }
-    for (size_t i = 0; i < la; i++) {
-        if (ascii_tolower((unsigned char)a[i]) != ascii_tolower((unsigned char)b[i])) {
+    for (size_t i = 0; i < lb && ascii; i++) {
+        ascii = (unsigned char)b[i] < 0x80;
+    }
+    if (ascii) {
+        if (la != lb) {
             return 0;
         }
+        for (size_t i = 0; i < la; i++) {
+            if (ascii_tolower((unsigned char)a[i]) != ascii_tolower((unsigned char)b[i])) {
+                return 0;
+            }
+        }
+        return 1;
     }
-    return 1;
+    size_t fa, fb;
+    char *x = case_map_utf8(a, la, 2, &fa);
+    char *y = case_map_utf8(b, lb, 2, &fb);
+    int equal = fa == fb && memcmp(x, y, fa) == 0;
+    free(x);
+    free(y);
+    return equal;
 }
 
 /* Binary-safe ordering of two runtime string values (string_new buffers).
@@ -2634,6 +2655,158 @@ static size_t utf8_decode_first(const char *s, size_t len, unsigned *cp) {
     }
     *cp = value;
     return need + 1;
+}
+
+/* UNICODE CASE (docs/compatibility_1_0.md §5.2 question 36, ruled 2026-12-05):
+ * `upper` and `lower` use Unicode's full case mappings and `{caseless}` its
+ * full case folding, from src/unicode_case.h (tools/make_unicode_case.py, the
+ * UCD pinned there) -- the same answers on every machine and in every locale,
+ * which are Python's str.upper/lower/casefold. They folded ASCII alone, so
+ * "Émile" {caseless}= "émile" was false. One context rule is kept, Final_Sigma
+ * (language-independent): a capital sigma ending a word lowers to U+03C2.
+ * A byte that is not well-formed UTF-8 is copied as it is. */
+#include "unicode_case.h"
+
+enum { CASE_UPPER, CASE_LOWER, CASE_FOLD };
+
+static const GbCaseMap *case_find(const GbCaseMap *t, size_t n, unsigned cp) {
+    size_t lo = 0, hi = n;
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        if (t[mid].cp < cp) {
+            lo = mid + 1;
+        } else if (t[mid].cp > cp) {
+            hi = mid;
+        } else {
+            return &t[mid];
+        }
+    }
+    return NULL;
+}
+
+static int case_in_ranges(const unsigned int (*r)[2], size_t n, unsigned cp) {
+    size_t lo = 0, hi = n;
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        if (r[mid][1] < cp) {
+            lo = mid + 1;
+        } else if (r[mid][0] > cp) {
+            hi = mid;
+        } else {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* One well-formed codepoint at s[0..len), or 0 (a byte to copy as it is): an
+ * overlong form re-encoded would change the bytes, so it is copied too. */
+static size_t case_decode(const char *s, size_t len, unsigned *cp) {
+    size_t n = utf8_decode_first(s, len, cp);
+    if (n == 1 && (unsigned char)s[0] >= 0x80) {
+        return 0;
+    }
+    char tmp[4];
+    if (*cp > 0x10FFFF || (*cp >= 0xD800 && *cp <= 0xDFFF) ||
+        utf8_encode_codepoint(*cp, tmp) != n) {
+        return 0;
+    }
+    return n;
+}
+
+static int case_is_cased(unsigned cp) {
+    return case_in_ranges(case_cased, sizeof case_cased / sizeof case_cased[0], cp);
+}
+
+static int case_ignorable_cp(unsigned cp) {
+    return case_in_ranges(case_ignorable, sizeof case_ignorable / sizeof case_ignorable[0], cp);
+}
+
+/* Final_Sigma: a cased letter before (case-ignorables skipped), and none
+ * after. */
+static int case_final_sigma(const char *s, size_t len, size_t at, size_t n) {
+    int before = 0;
+    size_t i = at;
+    while (i > 0) {
+        size_t j = i - 1;
+        while (j > 0 && ((unsigned char)s[j] & 0xC0u) == 0x80u && i - j < 4) {
+            j--;
+        }
+        unsigned cp;
+        if (case_decode(s + j, i - j, &cp) != i - j) {
+            break;
+        }
+        if (case_ignorable_cp(cp)) {
+            i = j;
+            continue;
+        }
+        before = case_is_cased(cp);
+        break;
+    }
+    if (!before) {
+        return 0;
+    }
+    for (size_t k = at + n; k < len;) {
+        unsigned cp;
+        size_t m = case_decode(s + k, len - k, &cp);
+        if (m == 0) {
+            return 1;
+        }
+        if (!case_ignorable_cp(cp)) {
+            return !case_is_cased(cp);
+        }
+        k += m;
+    }
+    return 1;
+}
+
+/* `s` (len bytes) in the case asked for, in a new buffer; *out_len its bytes.
+ * A mapping is at most three codepoints of at most three bytes for a source of
+ * at least two, so five times the length is room enough. */
+static char *case_map_utf8(const char *s, size_t len, int which, size_t *out_len) {
+    char *out = malloc(len * 5 + 1);
+    if (!out) {
+        abort();
+    }
+    size_t o = 0;
+    const GbCaseMap *table = which == CASE_UPPER ? case_upper
+                           : which == CASE_LOWER ? case_lower : case_fold;
+    size_t count = which == CASE_UPPER ? sizeof case_upper / sizeof case_upper[0]
+                 : which == CASE_LOWER ? sizeof case_lower / sizeof case_lower[0]
+                 : sizeof case_fold / sizeof case_fold[0];
+    for (size_t i = 0; i < len;) {
+        unsigned char b = (unsigned char)s[i];
+        if (b < 0x80) {
+            out[o++] = which == CASE_UPPER ? ascii_toupper(b) : ascii_tolower(b);
+            i++;
+            continue;
+        }
+        unsigned cp;
+        size_t n = case_decode(s + i, len - i, &cp);
+        if (n == 0) {
+            out[o++] = (char)b;
+            i++;
+            continue;
+        }
+        if (which == CASE_LOWER && cp == 0x3A3 && case_final_sigma(s, len, i, n)) {
+            o += utf8_encode_codepoint(0x3C2, out + o);
+            i += n;
+            continue;
+        }
+        const GbCaseMap *m = case_find(table, count, cp);
+        if (!m) {
+            memcpy(out + o, s + i, n);
+            o += n;
+        } else {
+            for (unsigned k = 0; k < m->n; k++) {
+                o += utf8_encode_codepoint(m->to[k], out + o);
+            }
+        }
+        i += n;
+    }
+    out[o] = '\0';
+    *out_len = o;
+    return out;
 }
 
 /* The byte offset of the first sequence that is not well-formed UTF-8 as RFC
@@ -17930,15 +18103,9 @@ static Value builtin_lower_value(Value value) {
         return value_null();
     }
     size_t len = string_length(value.as.string);
-    char *text = malloc(len + 1);
-    if (!text) {
-        abort();
-    }
-    for (size_t i = 0; i < len; i++) {
-        text[i] = ascii_tolower((unsigned char)value.as.string[i]);
-    }
-    text[len] = '\0';
-    Value result = value_string_n(text, len);
+    size_t out_len = 0;
+    char *text = case_map_utf8(value.as.string, len, CASE_LOWER, &out_len);
+    Value result = value_string_n(text, out_len);
     free(text);
     value_free(value);
     return result;
@@ -17951,15 +18118,9 @@ static Value builtin_upper_value(Value value) {
         return value_null();
     }
     size_t len = string_length(value.as.string);
-    char *text = malloc(len + 1);
-    if (!text) {
-        abort();
-    }
-    for (size_t i = 0; i < len; i++) {
-        text[i] = ascii_toupper((unsigned char)value.as.string[i]);
-    }
-    text[len] = '\0';
-    Value result = value_string_n(text, len);
+    size_t out_len = 0;
+    char *text = case_map_utf8(value.as.string, len, CASE_UPPER, &out_len);
+    Value result = value_string_n(text, out_len);
     free(text);
     value_free(value);
     return result;

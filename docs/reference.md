@@ -1398,10 +1398,15 @@ end if
 ```
 
 **Comparison** is by byte sequence (binary-safe, and correct codepoint order for
-valid UTF-8). **Case folding** (`upper`, `lower`, and the `{caseless}` comparison
-modifier) is **ASCII-only**: `A–Z` ↔ `a–z` fold and every other byte, including
-all non-ASCII characters, is left exactly as-is (`upper("café")` is `"CAFÉ"` with
-the `é` unchanged). Full Unicode case folding, normalization, and grapheme
+valid UTF-8). **Case is Unicode's** *(since 2026-12-05; it was ASCII-only)*:
+`upper` and `lower` use the full case mappings and the `{caseless}` comparison
+the full case folding, the same on every machine and in every locale (no
+Turkish dotless-i rule) and the same answers as Python's `str.upper`, `lower` and
+`casefold`. So `upper("café")` is `"CAFÉ"`, `upper("straße")` is `"STRASSE"` (one
+character becoming two), `lower("ΟΔΟΣ")` is `"οδος"` (a capital sigma ending a
+word is `ς`), and `"Émile" {caseless}= "émile"` and `"STRASSE" {caseless}=
+"straße"` are true. A byte that is not well-formed UTF-8 is kept as it is. To ask
+whether a character is a capital, `c != lower(c)`. Normalization and grapheme
 clusters are future work.
 
 **Literals** are UTF-8 from the source file. The escape `\u{...}` inserts a
