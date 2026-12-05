@@ -480,6 +480,16 @@ a working program would meet; S = suggested):
     join's rules stated.
 27. xml drops white space between elements by default, and its attribute
     order on encode is unwritten. S: confirm both, document insertion order.
+    **Ruled 2026-12-05: insertion order, and white space dropped only where
+    it is indentation** (Matthew: "yes ... In the context here, however, I
+    think business data doesn't care"; he noted that parsers he has used
+    kept neither attribute order nor the text between, which is why he wrote
+    his own). Measured first: attribute order was already the document's,
+    new ones last, on read and encode; it is now written down. The default
+    drop also ran words together in mixed content (`<p>a <b>b</b> <i>c</i>
+    d</p>` encoded `<b>b</b><i>c</i>`); a white-space run is now dropped only
+    in an element holding no other text. Data XML parses as before (every
+    suite unchanged); examples/xml_parse_test pins both cases.
 28. `rules` is in tier 1 with open decisions (its operator matrix, unused
     `template`); `intake`'s name was "noted rather than closed". S: `rules`
     to tier 2; `intake` confirmed.

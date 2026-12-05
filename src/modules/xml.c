@@ -480,7 +480,18 @@ static int xml_element_to_record(xmlNode *elem, int depth, int keep_space,
 
     /* children: ordered list of element records and coalesced text strings.
      * Adjacent text/CDATA runs are merged; a whitespace-only run is dropped
-     * unless keep_space. Comments and PIs are skipped. */
+     * unless keep_space, and only in an element holding no other text: that
+     * run is indentation between child elements. In MIXED content (`<p>a
+     * <b>b</b> <i>c</i> d</p>`) the space between two elements separates
+     * words, and dropping it ran "b c" into "bc" (docs/compatibility_1_0.md
+     * §5.2 question 27). Comments and PIs are skipped. */
+    int keep_here = keep_space;
+    for (xmlNode *c = elem->children; c && !keep_here; c = c->next) {
+        if ((c->type == XML_TEXT_NODE || c->type == XML_CDATA_SECTION_NODE) &&
+            c->content && !xml_all_whitespace((const char *)c->content)) {
+            keep_here = 1;
+        }
+    }
     Value *items = NULL;
     size_t count = 0, cap = 0;
     char *textbuf = NULL;
@@ -489,7 +500,7 @@ static int xml_element_to_record(xmlNode *elem, int depth, int keep_space,
     for (xmlNode *c = elem->children; c; c = c->next) {
         if (c->type == XML_ELEMENT_NODE) {
             if (textbuf) {
-                if (keep_space || !xml_all_whitespace(textbuf)) {
+                if (keep_here || !xml_all_whitespace(textbuf)) {
                     xml_items_push(&items, &count, &cap, value_string(textbuf));
                 }
                 free(textbuf);
@@ -541,7 +552,7 @@ static int xml_element_to_record(xmlNode *elem, int depth, int keep_space,
         /* other node types (comment, PI, ...) are dropped */
     }
     if (textbuf) {
-        if (keep_space || !xml_all_whitespace(textbuf)) {
+        if (keep_here || !xml_all_whitespace(textbuf)) {
             xml_items_push(&items, &count, &cap, value_string(textbuf));
         }
         free(textbuf);

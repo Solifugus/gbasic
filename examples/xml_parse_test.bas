@@ -23,6 +23,13 @@ program main(args)
     ' whitespace-only text dropped by default; retained with keep_space=true
     print("ws_default " + string(count(xml.parse("<p> <x/> <y/> </p>")["children"])))
     print("ws_keep " + string(count(xml.parse("<p> <x/> <y/> </p>", true)["children"])))
+    ' ...but only between child elements: in MIXED content the space between two
+    ' elements separates words (§5.2 question 27), so it is kept
+    mixed = xml.parse("<p>a <b>b</b> <i>c</i> d</p>")
+    print("ws_mixed " + string(count(mixed["children"])) + " " + mixed.encode())
+    ' and an indented element inside it still loses its indentation
+    nest = xml.parse("<p>a <q>  <x/>  </q> b</p>")
+    print("ws_nested " + nest.encode())
 
     ' no namespace -> ns is nothing; empty element -> no children
     plain = xml.parse("<plain/>")

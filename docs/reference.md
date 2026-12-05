@@ -6015,10 +6015,13 @@ print(xml.text(doc.find("item")))  ' Widget
 Parsing:
 
 - `xml.parse(text[, keep_whitespace | options])` — parse an XML string. The
-  second argument is either the historical `keep_whitespace` boolean (`true`
-  keeps inter-element whitespace text nodes; the default drops them) or an
+  second argument is either the historical `keep_whitespace` boolean or an
   **options record** `{ keep_space:, positions: }`. An unknown option is refused
-  by name.
+  by name. By default a run of white space is dropped where it is indentation:
+  in an element holding no other text, between its child elements. In mixed
+  content it is kept, since there it separates words: `<p>a <b>b</b> <i>c</i>
+  d</p>` keeps the space between `b` and `c`. `keep_space: true` keeps every
+  run.
 - `xml.parse_file(path[, keep_whitespace | options])` — parse from a file path,
   with the same options.
 
@@ -6084,6 +6087,9 @@ Navigation (a *path* is a `/`-separated chain of child element names):
 - `node.text()` (`xml.text`) — the node's text content, trimmed. Given `unknown`, which is what a missed find answers, it raises rather than answering `""`. It also raises for anything that is not an element or a text child.
 - `node.encode([pretty])` (`xml.encode`) — serialize a node back to an XML string; pass
   `true` to pretty-print.
+
+A node's `attrs` keep the document's order, and `encode` writes them in that
+order, one set or added later after them.
 
 A node is a record (`name`, `qname`, `ns`, `attrs`, `children`) that the
 module made, so it takes these as methods, on any receiver: `doc.find("box").find("item").text()`,

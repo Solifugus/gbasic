@@ -16,6 +16,11 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **xml keeps the space between words in mixed content**
+  (docs/compatibility_1_0.md §5.2 question 27, ruled 2026-12-05): white space
+  is dropped by default only where it is indentation, in an element holding no
+  other text; `<p>a <b>b</b> <i>c</i> d</p>` no longer runs `b` and `c`
+  together. Attributes keep the document's order, on read and on `encode`.
 - **`web.query_all(req, name)` and `web.form_all(req, name)`**
   (docs/compatibility_1_0.md §5.2 question 23, ruled 2026-12-05): every value
   of a name given more than once (a checkbox group, a multi-select), in order;

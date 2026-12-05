@@ -7,5 +7,7 @@ leaf local=leaf qname=a:leaf
 entity [5 < 10 & 3 > 1  raw <b> ]
 ws_default 2
 ws_keep 5
+ws_mixed 5 <p>a <b>b</b> <i>c</i> d</p>
+ws_nested <p>a <q><x/></q> b</p>
 plain_ns_nothing true
 plain_children 0
