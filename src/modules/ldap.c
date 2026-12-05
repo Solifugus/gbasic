@@ -245,7 +245,17 @@ static Value ldap_eval_connect(AstExpr *expr) {
         ldap_raise("ldap.connect: verify must be true or false");
         return value_null();
     }
-    if (!ldap_record_string(&config, "ca_file", &ca_file, NULL)) {
+    /* `ca`, the word net, pg and the webserver use for the authority's file
+     * (§5.2 question 18, ruled 2026-12-04; `ca_file` until then). Refused by
+     * name, since this record takes fields it does not know in silence and a
+     * dropped CA would turn into a verification failure with no cause named. */
+    if (ldap_field(&config, "ca_file")) {
+        free(host); free(security);
+        value_free(config);
+        ldap_raise("ldap.connect: `ca_file` is now `ca`, as net's and pg's (renamed before 1.0)");
+        return value_null();
+    }
+    if (!ldap_record_string(&config, "ca", &ca_file, NULL)) {
         free(host); free(security);
         value_free(config);
         return value_null();

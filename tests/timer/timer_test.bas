@@ -29,11 +29,11 @@ check("every is repeating", a.repeating, true)
 check("after is not", b.repeating, false)
 check("the interval comes back", a.interval, 0.5)
 check("ids differ", a.id != b.id, true)
-check("cancel a live timer answers true", timer.cancel(a), true)
+check("cancel a live timer answers true", timer.stop(a), true)
 ' AN ORDINARY OUTCOME, NOT A MISTAKE: a timer going away twice is what a
 ' program that cancels defensively does, unlike the refusals below.
-check("cancelling it again answers false", timer.cancel(a), false)
-check("and so does the other one", timer.cancel(b), true)
+check("cancelling it again answers false", timer.stop(a), false)
+check("and so does the other one", timer.stop(b), true)
 
 print ""
 print "-- refusals, each beside its nearest legal neighbour"
@@ -47,7 +47,7 @@ error.clear()
 timer.every("half")
 check("a non-number is refused", contains(error.message, "is a number of seconds or a duration"), true)
 error.clear()
-timer.cancel(5)
+timer.stop(5)
 check("cancelling a non-timer is refused", contains(error.message, "expects a timer"), true)
 error.clear()
 timer.nosuch(1)
@@ -58,10 +58,10 @@ on error stop
 ' refuses everything.
 tiny = timer.every(0.001)
 check("CONTROL: a very small interval is accepted", tiny.interval, 0.001)
-c = timer.cancel(tiny)
+c = timer.stop(tiny)
 big = timer.after(3600)
 check("CONTROL: a long one too", big.repeating, false)
-c = timer.cancel(big)
+c = timer.stop(big)
 
 print ""
 print "checks: " + string(tally.checks)

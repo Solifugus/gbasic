@@ -64,6 +64,6 @@ program main(args)
     told = app.inform("Customer deleted.")
     print "inform returned " + string(told)
 
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
     ui.stop()
 end program

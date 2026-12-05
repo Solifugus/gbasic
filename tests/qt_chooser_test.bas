@@ -212,6 +212,6 @@ nothing_open:
     nope = ui.choose_file(app, { folder: work })
     check("refused, naming the remedy", contains(g.refusal, "give ui.answer the path"), true)
 
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
     ui.stop()
 end program

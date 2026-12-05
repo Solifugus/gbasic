@@ -186,7 +186,7 @@ library otp
         ' matched, which is a smaller leak than a byte-wise compare and is
         ' free to avoid.
         for c = first to here + o.skew
-            if bytes_equal(hotp(secret, c, options), given) then
+            if byte_equal(hotp(secret, c, options), given) then
                 matched = c
             end if
         end for

@@ -74,5 +74,5 @@ program main()
         end while
     end watch
     print "a modal, Escape in its memo: " + string(ui.open_modal(box))
-    c = timer.cancel(beat)
+    c = timer.stop(beat)
 end program

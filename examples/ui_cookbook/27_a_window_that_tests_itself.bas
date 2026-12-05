@@ -76,6 +76,6 @@ program main(args)
     self_test()
 
     ' A REPEATING TIMER KEEPS THE PROGRAM RUNNING, so cancel it at the end.
-    stopped = timer.cancel(t)
+    stopped = timer.stop(t)
     app.close()
 end program

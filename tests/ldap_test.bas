@@ -152,7 +152,7 @@ check("a search that matches nothing is an empty array", count(none), 0)
 ' The control for the untrusted case above: without it, a module that failed
 ' every TLS connection would pass.
 trusted = ldap.connect({ host: "127.0.0.1", port: ldaps_port,
-                           security: "ldaps", ca_file: ca_file })
+                           security: "ldaps", ca: ca_file })
 ok_tls = ldap.bind(trusted, alice, "correct horse")
 check("naming the CA makes the same certificate acceptable", ok_tls.ok, true)
 

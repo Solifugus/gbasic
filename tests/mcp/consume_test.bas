@@ -63,7 +63,7 @@ check("and every block, an image decoded to its bytes",
       [pr.blocks[0], pr.blocks[1]["type"], hex_encode(pr.blocks[1].bytes), pr.blocks[1].mime_type],
       [{ type: "text", text: "a picture" }, "image", "89504e4700ff0a0d", "image/png"])
 check("a text-only result has no blocks field, the shape it always had", has(r, "blocks"), false)
-mcp.disconnect(hp)
+mcp.close(hp)
 
 b = mcp.call(h, "boom", {})
 check("a tool that failed remotely is an error result", b.is_error, true)
@@ -72,7 +72,7 @@ check("carrying what the far side said", contains(b.content, "the tool raised"),
 u = mcp.call(h, "nosuch", {})
 check("an unknown tool is an error result too", u.is_error, true)
 
-mcp.disconnect(h)
+mcp.close(h)
 
 ' ---- http: the same server behind a socket ------------------------------
 ' `env` returns UNKNOWN for a variable that is not set, not "" -- and
@@ -85,7 +85,7 @@ if is_string(env("MCP_URL")) then
     hr = mcp.call(hh, "get_balance", { id: "a1" })
     check("and calls", hr.content, "42.00 for a1")
     check("with the same result shape as stdio", hr.type, r.type)
-    mcp.disconnect(hh)
+    mcp.close(hh)
 end if
 
 ' ---- THE DECLARATION MEETS THE SERVER ----------------------------------
@@ -109,7 +109,7 @@ ok = mcp.connect({ transport: "stdio", command: "./gbasic",
                    expect: ["get_balance", "whoami", "boom"] })
 check("the control: a declaration the server MEETS connects",
       names_of(ok), "get_balance,whoami,boom")
-mcp.disconnect(ok)
+mcp.close(ok)
 
 ' ---- refusals, before anything is launched -----------------------------
 x = mcp.connect({ transport: "carrier-pigeon", command: "x" })
@@ -161,12 +161,12 @@ child_env["MCP_CHILD_TOKEN"] = "tok-from-the-parent"
 ce = mcp.connect({ transport: "stdio", command: "./gbasic", env: child_env,
                    args: ["--line-buffered", "tests/mcp/env_server.bas"] })
 check("env in the spec reaches the child", mcp.call(ce, "token", {}).content, "tok-from-the-parent")
-x = mcp.disconnect(ce)
+x = mcp.close(ce)
 cn = mcp.connect({ transport: "stdio", command: "./gbasic",
                    args: ["--line-buffered", "tests/mcp/env_server.bas"] })
 ' env() of a variable that is not set is unknown, rendered as text by the tool
 check("and without it the child has only its own", mcp.call(cn, "token", {}).content, "unknown")
-x = mcp.disconnect(cn)
+x = mcp.close(cn)
 
 print "checks: " + string(tally.checks)
 print "mismatches: " + string(tally.mismatches)

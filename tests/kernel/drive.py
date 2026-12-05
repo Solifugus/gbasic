@@ -353,7 +353,7 @@ check("the old one is gone", get(port).startswith("refused"), True)
 
 k.run('G = { n: 0, t: nothing }\nG.t = timer.every(0.05)\nwatch(timer.ticks)\n'
       '    while count(timer.ticks) > 0\n        ev = take_first(timer.ticks)\n        G.n = G.n + 1\n'
-      '        if G.n = 5 then\n            c = timer.cancel(G.t)\n            print "five ticks"\n        end if\n'
+      '        if G.n = 5 then\n            c = timer.stop(G.t)\n            print "five ticks"\n        end if\n'
       '    end while\nend watch')
 m = k._next(lambda m: m.get("id") is None and m.get("text") == "five ticks\n", 20)
 check("a timer ticks between chunks", (m or {}).get("text"), "five ticks\n")

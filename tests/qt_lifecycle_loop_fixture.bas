@@ -70,5 +70,5 @@ program main(args)
     print "TICKS " + string(g.ticks)
     print "FIRST OPEN " + string(ui.is_open(first))
     print "OTHER OPEN " + string(ui.is_open(other))
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
 end program

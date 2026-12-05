@@ -35,10 +35,10 @@ program demo(args)
     print("hmac512 " + hex_encode(hmac_sha512("key", m)))
 
     ' --- constant-time compare ---
-    print("eq_same " + string(bytes_equal("secret", "secret")))
-    print("eq_diff " + string(bytes_equal("secret", "secrduh")))
-    print("eq_len " + string(bytes_equal("secret", "secret!")))
-    print("eq_dig " + string(bytes_equal(sha256(m), sha256("hello world"))))
+    print("eq_same " + string(byte_equal("secret", "secret")))
+    print("eq_diff " + string(byte_equal("secret", "secrduh")))
+    print("eq_len " + string(byte_equal("secret", "secret!")))
+    print("eq_dig " + string(byte_equal(sha256(m), sha256("hello world"))))
 
     ' --- random_bytes: length only (non-deterministic content) ---
     print("rb16 " + string(byte_count(random_bytes(16))))

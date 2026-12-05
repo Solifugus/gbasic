@@ -92,7 +92,7 @@ program main()
             if not ui.read(app, "ed", "focused") then
                 g.unfocused = g.unfocused + 1
                 if g.unfocused >= 200 then
-                    timer.cancel(beat)
+                    timer.stop(beat)
                     ui.stop()
                 end if
                 continue
@@ -102,7 +102,7 @@ program main()
             ui.capture(app, p, { part: "ed" })
             append(g.steady, read(p))
             if g.n >= 12 then
-                timer.cancel(beat)
+                timer.stop(beat)
                 ui.stop()
             end if
         end while

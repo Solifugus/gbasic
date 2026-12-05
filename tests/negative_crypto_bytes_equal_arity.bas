@@ -1,1 +1,1 @@
-print(bytes_equal("a"))
+print(byte_equal("a"))

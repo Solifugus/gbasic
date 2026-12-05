@@ -45,7 +45,7 @@ program main(args)
             g.ticks = g.ticks + 1
             if g.ticks >= 2 then
                 ' ONLY `ui.stop()`. Nothing here closes anything.
-                c = timer.cancel(beat)
+                c = timer.stop(beat)
                 ui.stop()
             end if
         end while

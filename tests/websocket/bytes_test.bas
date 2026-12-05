@@ -1,4 +1,4 @@
-' valid_utf8 and bytes_xor against cases Python decided
+' valid_utf8 and byte_xor against cases Python decided
 ' (tests/websocket/bytes_cases.py). Run by tests/run_websocket.sh.
 '
 '   gbasic bytes_test.bas CASES_FILE
@@ -22,9 +22,9 @@ program main(args)
             bad = bad + 1
             print "MISMATCH valid_utf8 " + p[0] + ": got " + string(valid_utf8(b)) + ", Python says " + p[1]
         end if
-        if bytes_xor(b, unhex(p[2])) != unhex(p[3]) then
+        if byte_xor(b, unhex(p[2])) != unhex(p[3]) then
             bad = bad + 1
-            print "MISMATCH bytes_xor " + p[0] + " key " + p[2]
+            print "MISMATCH byte_xor " + p[0] + " key " + p[2]
         end if
     end for
     print "checks: " + string(n * 2)

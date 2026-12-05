@@ -258,6 +258,6 @@ program main()
           string(ui.pane(paned, "code").index), "0")
     ui.close(paned)
 
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
     check("the timer was cancelled, so the program can end", cancelled, true)
 end program

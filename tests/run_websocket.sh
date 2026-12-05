@@ -3,7 +3,7 @@
 # server, and the webserver's upgrade hand-off (docs/networking_design.md §6, N4).
 #
 # Tiers:
-#   1. BYTES -- valid_utf8 and bytes_xor against 3000-odd cases Python decided
+#   1. BYTES -- valid_utf8 and byte_xor against 3000-odd cases Python decided
 #      (tests/websocket/bytes_cases.py): strict UTF-8 is Python's decoder's
 #      answer, never this interpreter's.
 #   2. BOTH ENDS IN ONE PROGRAM -- tests/websocket/ws_pair.bas: a watched
@@ -84,7 +84,7 @@ fixture() {
 # --- Tier 1 and 2 -------------------------------------------------------------
 if command -v python3 >/dev/null 2>&1; then
     python3 -I tests/websocket/bytes_cases.py "$work/cases.txt"
-    fixture "valid_utf8 and bytes_xor agree with Python on every case" 6000 \
+    fixture "valid_utf8 and byte_xor agree with Python on every case" 6000 \
         ./gbasic tests/websocket/bytes_test.bas "$work/cases.txt"
 else
     printf 'SKIP bytes: no python3, so valid_utf8 was not checked against another decoder\n'

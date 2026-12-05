@@ -82,7 +82,7 @@ program main(args)
         print "cancelled, but got " + none
     end if
 
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
     gone = delete_tree({dir}work)
     ui.stop()
 end program

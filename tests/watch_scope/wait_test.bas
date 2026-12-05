@@ -35,7 +35,7 @@ function count_ticks(n)
         end while
     end watch
     wait until seen >= n for 10 seconds
-    timer.cancel(t)
+    timer.stop(t)
     return seen
 end function
 
@@ -57,7 +57,7 @@ function times_out()
     on error goto next
     wait until false for 0.2
     e = error
-    timer.cancel(t)
+    timer.stop(t)
     return message_of(e)
 end function
 
@@ -177,7 +177,7 @@ watch(timer.ticks)
 end watch
 check("a function's wait, with a top-level watch beside it", count_ticks(3) >= 3, true)
 check("and the top-level watch was delivered to as well", bg.ticks >= 3, true)
-timer.cancel(bt)
+timer.stop(bt)
 
 ' a top-level wait
 done = { ticks: 0 }
@@ -189,7 +189,7 @@ watch(timer.ticks)
     end while
 end watch
 wait until done.ticks >= 2 for 10 seconds
-timer.cancel(t)
+timer.stop(t)
 check("a top-level wait", done.ticks >= 2, true)
 
 ' `wait` is still a name everywhere `until` does not follow it

@@ -380,6 +380,15 @@ a working program would meet; S = suggested):
     PNG; the ui getter/setter shapes (`caret`/`caret_to`,
     `selection`/`select_text`) and event getters (`ui.gutter_click()`,
     `ui.block_event()`, `ui.link()`).
+    **Ruled 2026-12-04 (all but the ui shapes, which are their own
+    question):** Matthew agreed to a-h, asking of `ca_file` whether it took a
+    file reference (it is a path as text in all three modules, so `ca`).
+    Built: byte_equal, byte_xor, vector_to_bytes, rsa_keypair, mcp.close,
+    timer.stop, pg `username`, ldap `ca`, mail.header_all; each old name is
+    refused naming the new (ldap's ca_file by name, since ldap.connect took
+    unknown fields in silence). ui.render_svg kept. The apps: Studio 1
+    mcp.disconnect, 4 timer.cancel, and its pg records' "user" key
+    (lib/studio_sql.bas); scifi-writer 5 timer.cancel.
 19. 0-based and 1-based through one word: `ui.current` answers `{row,
     column}` from 0, `ui.caret` `{line, column}` from 1, `term.put` from 1.
     S: write the rule (positions into data from 0, a line and a column a

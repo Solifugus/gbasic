@@ -252,7 +252,7 @@ static Value eval_vector_family(AstExpr *expr) {
     if (argc < lo || argc > hi) {
         static const char *const wants[] = {
             "vector", "an array of numbers, the text of one, or a vector",
-            "vector_bytes", "a vector",
+            "vector_to_bytes", "a vector",
             "vector_from_bytes", "the bytes of float32s, four an element, little-endian",
             "dot", "two vectors", "cosine", "two vectors",
             "distance", "two vectors and an optional metric (\"l2\", \"cosine\" or \"ip\")",
@@ -323,7 +323,7 @@ static Value eval_vector_family(AstExpr *expr) {
     if (!a) {
         return value_null();
     }
-    if (CALL_IS(expr, vector_bytes)) {
+    if (CALL_IS(expr, vector_to_bytes)) {
         char *bytes = malloc(a->dim * 4 + 1);
         if (!bytes) {
             abort();

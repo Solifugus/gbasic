@@ -92,5 +92,5 @@ program main(args)
         print "cancelled, and the form read anyway: " + g.typed.who
     end if
 
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
 end program

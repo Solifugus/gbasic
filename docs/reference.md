@@ -894,7 +894,7 @@ function count_ticks(n)
         end while
     end watch
     wait until seen >= n for 10 seconds
-    timer.cancel(t)
+    timer.stop(t)
     return seen
 end function
 ```
@@ -1350,7 +1350,7 @@ family has its own search rather than sharing `find`.
   on a miss, as `find` answers. An **empty needle is refused**: it matches
   everywhere and answering 0 invites a scan that never advances.
 - `to_bytes(s)` — an array of byte values 0–255, the inverse of `from_bytes`.
-- `bytes_xor(data, key)` — `data` with each byte XORed against `key`, the key
+- `byte_xor(data, key)` — `data` with each byte XORed against `key`, the key
   repeated; `key` must be at least one byte. WebSocket masking is this with a
   4-byte key, and it is native because a per-byte loop over a megabyte frame is
   not.
@@ -3632,7 +3632,7 @@ db.close()
 Connections are opaque `postgres_connection` values. They close explicitly
 with `pg.close` and automatically during interpreter cleanup.
 
-`pg.connect`'s record takes `host`, `port`, `database`, `user`, `password`,
+`pg.connect`'s record takes `host`, `port`, `database`, `username` (libpq's `user`, as `smtp.send` names it; `user` is refused naming it since 2026-12-04), `password`,
 `sslmode`, `ca` (the file of the certificate authority to check the server
 against, libpq's `sslrootcert`, named as `net`'s is), `connect_timeout` and
 `application_name`; anything left out is libpq's, or its `PG*` environment
@@ -4246,7 +4246,7 @@ unmoved.
 | | |
 |---|---|
 | `mail.header(m, name)` | the first header of a message or part with that name, in any case, or `unknown` |
-| `mail.headers_named(m, name)` | every one, in order (`Received`) |
+| `mail.header_all(m, name)` | every one, in order (`Received`) |
 | `mail.unflow(text [, delsp])` | RFC 3676 `format=flowed` read: soft breaks joined, space-stuffing removed, quote depths kept apart |
 | `mail.own_text(text)` | `{ text, quoted, by, line, uncertain }`: the text above the first line that begins a quotation (`>`, an `On … wrote:` line, or `-----Original Message-----`). It is a convention, not a fact about who wrote what, so `by` names the convention and `uncertain` names unquoted lines below the cut. |
 
@@ -5114,7 +5114,7 @@ end watch
 
 - `timer.every(seconds) -> timer` — repeating (`seconds` a number or a duration).
 - `timer.after(seconds) -> timer` — one-shot; removes itself when it fires.
-- `timer.cancel(timer) -> boolean` — `true` if it was live, `false` if it had
+- `timer.stop(timer) -> boolean` — `true` if it was live, `false` if it had
   already gone. A timer going away twice is an ordinary outcome, not an error.
 - `timer.ticks` — the delivery queue.
 
@@ -5136,7 +5136,7 @@ backwards and fires every interval it crossed on a step forwards, both silently.
 **What keeps the program running, and what lets it stop.** The loop runs while a
 watcher on `timer.ticks` exists *and* at least one timer is live. So a program
 whose only timer is `timer.after(...)` **exits by itself** once it fires, and one
-holding a repeating timer runs until `timer.cancel` or `unwatch` — the same
+holding a repeating timer runs until `timer.stop` or `unwatch` — the same
 bargain `watch(inbox.messages)` makes, and for the same reason: a clock has no
 completion of its own, so the program says when it is done.
 
@@ -7866,7 +7866,7 @@ Encoding:
 Random and comparison:
 
 - `random_bytes(n)` — `n` cryptographically random bytes.
-- `bytes_equal(a, b)` — constant-time string comparison (use for secrets/MACs).
+- `byte_equal(a, b)` — constant-time string comparison (use for secrets/MACs).
 
 Hashing and HMAC:
 
@@ -7950,7 +7950,7 @@ For SSH and other protocols that carry their own key formats (since 0.11.0,
 - RSA keys are **records of big-endian byte strings**: `{ n, e }` public,
   `{ n, e, d, p, q, iqmp }` private, the six parts SSH and OpenSSH key files
   carry (an SSH `mpint` without its sign byte).
-- `rsa_generate(bits)` — a private key; `bits` is a multiple of 8 from 2048 to
+- `rsa_keypair(bits)` — a private key; `bits` is a multiple of 8 from 2048 to
   16384.
 - `rsa_public(key)` — `{ n, e }`.
 - `rsa_sign(private, message, hash)` — PKCS#1 v1.5, `hash` `"sha256"` or
@@ -10329,7 +10329,7 @@ next
   refused by its index, and so is an empty array. Each number is rounded to
   the nearest float32: `vector([0.1])[0]` is 0.10000000149011612, and prints as
   `0.1`.
-- `vector_bytes(v)` — its float32s, little-endian, four bytes each: what
+- `vector_to_bytes(v)` — its float32s, little-endian, four bytes each: what
   OpenAI's `encoding_format: "base64"` sends once base64-decoded.
 - `vector_from_bytes(b)` — the reverse; refused unless the bytes are a whole,
   non-zero number of float32s, none of them NaN or infinite.
@@ -12053,7 +12053,7 @@ whole program without needing a call site.
   `"starttls"` or `"plain"`. A default would make a cleartext bind either
   silent or accidental; requiring it means a cleartext bind is a word somebody
   typed and is greppable in a configuration review. `verify` is **true** unless
-  explicitly set false, and `ca_file` names an intranet CA, which is the normal
+  explicitly set false, and `ca` names an intranet CA (`ca_file` until 2026-12-04, refused now), which is the normal
   case here rather than an exotic one. **Referral chasing is disabled and is
   not configurable**: a referral is the server telling the client to go and ask
   a different server, which on an authentication path is an instruction to send

@@ -29,8 +29,8 @@ program main(args)
     print vector([0.1])
     print vector([0.1])[0]
     print vector([-0.0, 16777217])
-    print len(vector_bytes(a))
-    print vector_from_bytes(vector_bytes(a)) = a
+    print len(vector_to_bytes(a))
+    print vector_from_bytes(vector_to_bytes(a)) = a
     print vector_from_bytes(hex_decode("0000c03f000000c0"))
 
     ' -- reading one (§3)

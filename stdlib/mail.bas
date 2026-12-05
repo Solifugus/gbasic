@@ -863,8 +863,10 @@ library mail
         return unknown
     end function
 
-    ' mail.headers_named(m, name): every header with that name, in order.
-    function headers_named(m, name)
+    ' mail.header_all(m, name): every header with that name, in order -- the
+    ' match/match_all pattern beside mail.header (mail.headers_named until
+    ' docs/compatibility_1_0.md §5.2 question 18, 2026-12-04)
+    function header_all(m, name)
         want = lower(name)
         out = []
         for each h in m.headers
@@ -873,6 +875,10 @@ library mail
             end if
         next
         return out
+    end function
+
+    function headers_named(m, name)
+        error "mail.headers_named is now mail.header_all (renamed before 1.0)"
     end function
 
     ' ------------------------------------------------------------ parameters

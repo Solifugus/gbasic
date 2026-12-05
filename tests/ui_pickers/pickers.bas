@@ -63,6 +63,6 @@ program main( args )
     z = ui.choose_font(w, { size: -1 })
     print "  " + error.message
     error.clear()
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
     ui.close(w)
 end program

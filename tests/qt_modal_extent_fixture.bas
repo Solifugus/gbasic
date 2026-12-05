@@ -76,7 +76,7 @@ program main(args)
     ' drained (`server.draining = true` stops it accepting and lets the loop
     ' run out of work). A fixture the suite has to kill is one that can be left
     ' behind, which is the leak run_ui_dialog.sh had to be fixed for.
-    c = timer.cancel(beat)
+    c = timer.stop(beat)
     sv.draining = true
     print "DONE"
 end program

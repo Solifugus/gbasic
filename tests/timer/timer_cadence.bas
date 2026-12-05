@@ -16,7 +16,7 @@ watch(timer.ticks)
         G.n = G.n + 1
         G.skipped = G.skipped + ev.skipped
         if G.n >= 10 then
-            c = timer.cancel(G.t)
+            c = timer.stop(G.t)
             print "DELIVERED " + string(G.n) + " SKIPPED " + string(G.skipped)
         end if
     end while

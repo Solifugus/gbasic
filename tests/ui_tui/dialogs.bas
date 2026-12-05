@@ -127,6 +127,6 @@ program main(args)
     steps(["type:Amy", "key:Escape"])
     print "modal, Escape: " + string(ui.open_modal(ed))
 
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
     print "done"
 end program

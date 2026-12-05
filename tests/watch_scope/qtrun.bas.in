@@ -24,7 +24,7 @@ program main(args)
             ev = take_first(timer.ticks)
             seen = seen + 1
             if seen >= 2 then
-                cancelled = timer.cancel(beat)
+                cancelled = timer.stop(beat)
                 ui.stop()
             end if
         end while

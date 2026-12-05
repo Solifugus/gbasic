@@ -4,7 +4,7 @@
 ' crypto.bas — ergonomic cryptography compositions in gBASIC.
 '
 ' Built entirely on the crypto C builtins (docs/crypto_design.md Phases 1-2-4):
-' base64url/hex encoders, hmac_sha256, sha256/sha512, bytes_equal, random_bytes,
+' base64url/hex encoders, hmac_sha256, sha256/sha512, byte_equal, random_bytes,
 ' and aes_gcm_encrypt/decrypt. This is the Phase 3 layer — the safe-to-compose
 ' conveniences (hex digests, signed cookies, CSRF tokens, JWT/HS256, and
 ' nonce-managing symmetric encryption) that web apps reach for.
@@ -56,7 +56,7 @@ library crypto
             return unknown
         end if
         expected = base64url_encode(hmac_sha256(secret, parts[0]))
-        if not bytes_equal(expected, parts[1]) then
+        if not byte_equal(expected, parts[1]) then
             return unknown
         end if
         ' The BUILTIN raises on malformed base64, and rightly: a decode that
@@ -84,7 +84,7 @@ library crypto
     end function
 
     function csrf_check(token, secret, session)
-        return bytes_equal(token, csrf_token(secret, session))
+        return byte_equal(token, csrf_token(secret, session))
     end function
 
     ' ---- symmetric encryption (AES-GCM, random nonce packed in) ------------
@@ -448,7 +448,7 @@ library crypto
         end if
         signing_input = parts[0] + "." + parts[1]
         expected = base64url_encode(hmac_sha256(secret, signing_input))
-        if not bytes_equal(expected, parts[2]) then
+        if not byte_equal(expected, parts[2]) then
             return unknown
         end if
         ' As in `unsign`: a malformed JWT is attacker input, so this answers

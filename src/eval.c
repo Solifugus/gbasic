@@ -25507,14 +25507,14 @@ static Value timer_make(AstExpr *expr, const char *label, int repeating) {
     return timer_descriptor(t);
 }
 
-/* timer.cancel(t) -> was it live?
+/* timer.stop(t) (timer.cancel until 2026-12-04) -> was it live?
  *
  * FALSE RATHER THAN A RAISE for an unknown or already-cancelled id: a timer
  * going away twice is an ordinary outcome, unlike the refusals above it, which
  * are mistakes in the program. A non-record argument IS a mistake. */
 static Value timer_do_cancel(AstExpr *expr) {
     if (expr->as.call.args.count != 1) {
-        return timer_raise("timer.cancel expects one argument: a timer");
+        return timer_raise("timer.stop expects one argument: a timer");
     }
     Value v = eval_expr(expr->as.call.args.items[0]);
     if (error_action_pending()) {
@@ -25523,12 +25523,12 @@ static Value timer_do_cancel(AstExpr *expr) {
     }
     if (v.kind != VALUE_RECORD) {
         value_free(v);
-        return timer_raise("timer.cancel expects a timer from timer.every or timer.after");
+        return timer_raise("timer.stop expects a timer from timer.every or timer.after");
     }
     RecordField *id_field = record_find(&v, "id");
     if (!id_field || id_field->value->kind != VALUE_NUMBER) {
         value_free(v);
-        return timer_raise("timer.cancel expects a timer from timer.every or timer.after");
+        return timer_raise("timer.stop expects a timer from timer.every or timer.after");
     }
     unsigned long id = (unsigned long)id_field->value->as.num.value;
     value_free(v);
@@ -25547,8 +25547,12 @@ static Value timer_eval_call(AstExpr *expr) {
     if (CALL_IS(expr, after)) {
         return timer_make(expr, "timer.after", 0);
     }
-    if (CALL_IS(expr, cancel)) {
+    if (CALL_IS(expr, stop)) {
         return timer_do_cancel(expr);
+    }
+    if (CALL_IS(expr, cancel)) {
+        /* stop, as process.stop and http.stop (§5.2 question 18) */
+        return timer_raise("timer.cancel is now timer.stop (renamed before 1.0)");
     }
     char message[200];
     module_unknown_verb(message, sizeof(message), "timer", expr->as.call.name);
@@ -32282,7 +32286,7 @@ static int pg_config_field_allowed(const char *name) {
         "host",
         "port",
         "database",
-        "user",
+        "username",
         "password",
         "sslmode",
         "ca",
@@ -32298,8 +32302,12 @@ static int pg_config_field_allowed(const char *name) {
 }
 
 static const char *pg_config_keyword(const char *name) {
+    /* gBASIC's words where libpq's differ: `database`, `username` (smtp's word
+     * for a login; pg's `user` until §5.2 question 18, 2026-12-04), and `ca`,
+     * as net's */
     return strcmp(name, "database") == 0 ? "dbname"
-         : strcmp(name, "ca") == 0 ? "sslrootcert" : name;   /* `ca`, as net's */
+         : strcmp(name, "username") == 0 ? "user"
+         : strcmp(name, "ca") == 0 ? "sslrootcert" : name;
 }
 
 /* Was the connection made on this machine: through a socket directory, or
@@ -32396,18 +32404,21 @@ static Value pg_eval_connect(AstExpr *expr) {
         if (!pg_config_field_allowed(field->name)) {
             /* libpq's own word, which every psql user types, and a near miss
              * (DOGFOOD 2026-11-19): the field set is small enough to list */
-            static const char *const fields[] = { "host", "port", "database", "user", "password", "sslmode",
+            static const char *const fields[] = { "host", "port", "database", "username", "password", "sslmode",
                                                   "ca", "connect_timeout", "application_name", NULL };
-            const char *near = strcmp(field->name, "dbname") == 0 ? "database"
+            int libpq_db = strcmp(field->name, "dbname") == 0;
+            int libpq_user = strcmp(field->name, "user") == 0;
+            const char *near = libpq_db ? "database" : libpq_user ? "username"
                                : gb_nearest_word(field->name, fields);
             char message[400];
             if (near) {
                 snprintf(message, sizeof(message),
                          "unknown pg.connect config field: %s -- write `%s`%s", field->name, near,
-                         strcmp(field->name, "dbname") == 0 ? ", gBASIC's word for libpq's dbname" : "");
+                         libpq_db ? ", gBASIC's word for libpq's dbname"
+                         : libpq_user ? ", gBASIC's word for libpq's user, as smtp.send's (renamed before 1.0)" : "");
             } else {
                 snprintf(message, sizeof(message),
-                         "unknown pg.connect config field: %s -- the fields are host, port, database, user, "
+                         "unknown pg.connect config field: %s -- the fields are host, port, database, username, "
                          "password, sslmode, ca, connect_timeout and application_name", field->name);
             }
             pg_raise_message(message);
@@ -34065,7 +34076,7 @@ static Value pg_eval_call(AstExpr *expr) {
 #include "modules/ldap.c"
 
 /* ===== Cryptography (docs/crypto_design.md) ===============================
- * Phase 1 (base64/hex encoding, random_bytes, constant-time bytes_equal) is
+ * Phase 1 (base64/hex encoding, random_bytes, constant-time byte_equal) is
  * plain C and always available. Phases 2/4 (hashing, HMAC, AES-GCM, Ed25519)
  * bind OpenSSL libcrypto behind HAVE_LIBCRYPTO and raise a clean runtime error
  * when it is absent. All inputs/outputs are binary-safe gBASIC strings: read an
@@ -41488,26 +41499,26 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         free(dec);
         return r;
     }
-    if (CALL_IS(expr, bytes_equal)) {
+    if (CALL_IS(expr, byte_equal)) {
         Value a, b;
-        if (!crypto_two_strings(expr, "bytes_equal", &a, &b)) return value_null();
+        if (!crypto_two_strings(expr, "byte_equal", &a, &b)) return value_null();
         int eq = crypto_bytes_equal((const unsigned char *)a.as.string, string_length(a.as.string),
                                     (const unsigned char *)b.as.string, string_length(b.as.string));
         value_free(a);
         value_free(b);
         return value_bool(eq);
     }
-    if (CALL_IS(expr, bytes_xor)) {
+    if (CALL_IS(expr, byte_xor)) {
         /* data XOR key, the key repeated: WebSocket masking (RFC 6455 §5.3)
          * and any cipher-shaped framing, which a per-byte loop in gBASIC
          * would make quadratic-feeling on a megabyte frame. */
         Value a, b;
-        if (!crypto_two_strings(expr, "bytes_xor", &a, &b)) return value_null();
+        if (!crypto_two_strings(expr, "byte_xor", &a, &b)) return value_null();
         size_t n = string_length(a.as.string), k = string_length(b.as.string);
         if (k == 0) {
             value_free(a);
             value_free(b);
-            runtime_error_raise("bytes_xor: the key must be at least one byte", 1003, "invalid argument");
+            runtime_error_raise("byte_xor: the key must be at least one byte", 1003, "invalid argument");
             return value_null();
         }
         char *out = malloc(n + 1);
@@ -42623,7 +42634,7 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
     }
 
     if (CALL_IS(expr, vector) ||
-        CALL_IS(expr, vector_bytes) ||
+        CALL_IS(expr, vector_to_bytes) ||
         CALL_IS(expr, vector_from_bytes) ||
         CALL_IS(expr, dot) ||
         CALL_IS(expr, norm) ||
@@ -45765,6 +45776,21 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
     /* `delete` is the disk verb, `remove` the collection verb (§5.2 question
      * 12, ruled 2026-12-03): remove_dir is `delete`, remove_tree is
      * `delete_tree`, and the names a person reaches for are answered too. */
+    /* small names made to match their neighbours (§5.2 question 18, ruled
+     * 2026-12-04): byte_*, vector_to_bytes beside vector_from_bytes,
+     * rsa_keypair beside ec_keypair and dh_keypair */
+    if (!expr->as.call.library &&
+        (CALL_IS(expr, bytes_equal) || CALL_IS(expr, bytes_xor) || CALL_IS(expr, vector_bytes) ||
+         CALL_IS(expr, rsa_generate))) {
+        const char *now = CALL_IS(expr, bytes_equal) ? "byte_equal"
+                        : CALL_IS(expr, bytes_xor) ? "byte_xor"
+                        : CALL_IS(expr, vector_bytes) ? "vector_to_bytes" : "rsa_keypair";
+        char message[200];
+        snprintf(message, sizeof message, "`%s` is now `%s` (renamed before 1.0)",
+                 expr->as.call.name, now);
+        runtime_error_raise(message, 1003, "renamed");
+        return value_null();
+    }
     if (!expr->as.call.library && CALL_IS(expr, epoch)) {
         runtime_error_raise(expr->as.call.args.count == 0
                                 ? "`epoch()` is gone: the time is now(), and a duration needs no "

@@ -16,6 +16,13 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Small names made to match their neighbours** (docs/compatibility_1_0.md
+  §5.2 question 18, ruled 2026-12-04): `byte_equal`, `byte_xor` (were
+  `bytes_*`), `vector_to_bytes` (was `vector_bytes`), `rsa_keypair` (was
+  `rsa_generate`), `mcp.close` (was `disconnect`), `timer.stop` (was
+  `cancel`), pg's `username:` (was `user:`), ldap's `ca:` (was `ca_file:`),
+  `mail.header_all` (was `headers_named`). Each old name is refused, naming
+  the new.
 - **A duration divided by a duration is a number, and the epoch is for the
   edges** (docs/compatibility_1_0.md §5.2 question 17, ruled 2026-12-04):
   `gap / 1 days` answers how many days, so nothing needs seconds or 86400.

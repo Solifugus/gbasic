@@ -85,7 +85,7 @@ program main(args)
         end while
     end watch
     ui.run()
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
 
     print "cells asked for to draw a MILLION rows: " + string(g.asked)
     print "which is fewer than a thousand:         " + string(g.asked < 1000)

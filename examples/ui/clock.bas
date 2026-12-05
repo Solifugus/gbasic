@@ -89,7 +89,7 @@ program main(args)
                       string(len(split(clock.read("log"), chr(10))) - 1))
                 ' BOTH, AND IN THIS ORDER. Cancelling first would be fine too;
                 ' leaving the timer live is what does not work.
-                cancelled = timer.cancel(beat)
+                cancelled = timer.stop(beat)
                 ui.stop()
             end if
         end while
@@ -104,6 +104,6 @@ program main(args)
     if contains(args, "check") then
         print "the loop ended, after " + string(seen) + " ticks"
     else
-        done = timer.cancel(beat)
+        done = timer.stop(beat)
     end if
 end program

@@ -105,6 +105,6 @@ nothing_open:
     ' this process could answer it, so the fixture would hang rather than fail.
     ' The suite asserts that limitation from outside, with a server.
 
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
     ui.stop()
 end program

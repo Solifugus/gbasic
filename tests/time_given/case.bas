@@ -75,7 +75,7 @@ program main( args )
         wait until n > 0 for t
         e = error
         print said(e, "condition met")
-        timer.cancel(keep)
+        timer.stop(keep)
     else if which = "webclient" then
         r = webclient.request({ url: hang, timeout: t })
         e = error

@@ -39,8 +39,8 @@ function refusal(verb, a, b, c)
         else
             r = rsa_from_pem(a, b)
         end if
-    else if verb = "rsa_generate" then
-        r = rsa_generate(a)
+    else if verb = "rsa_keypair" then
+        r = rsa_keypair(a)
     else if verb = "aes_ctr" then
         r = aes_ctr(a, b, c)
     else if verb = "bcrypt_pbkdf" then
@@ -182,7 +182,7 @@ check("a key that is not a record", refusal("rsa_verify", "key", msg, sig),
       "rsa_verify: the key must be a record { n, e }")
 
 print "-- RSA: a generated key"
-gen = rsa_generate(2048)
+gen = rsa_keypair(2048)
 check("2048 bits is a 256-byte modulus", byte_count(gen.n), 256)
 check("e is 65537", hx(gen.e), "010001")
 check("it has the six parts", keys(gen), [ "n", "e", "d", "p", "q", "iqmp" ])
@@ -190,8 +190,8 @@ gsig = rsa_sign(gen, msg, "sha256")
 check("it signs, and its public half verifies", rsa_verify(rsa_public(gen), msg, gsig, "sha256"), true)
 check("its PEM reads back as the same key", key_hex(rsa_from_pem(rsa_to_pem(gen))), key_hex(gen))
 check("  as does its public PEM", key_hex(rsa_from_pem(rsa_to_pem(rsa_public(gen)))), key_hex(rsa_public(gen)))
-check("1024 bits is refused", refusal("rsa_generate", 1024, nothing, nothing),
-      "rsa_generate: expects the size in bits, a multiple of 8 from 2048 to 16384 (2048, 3072 or 4096)")
+check("1024 bits is refused", refusal("rsa_keypair", 1024, nothing, nothing),
+      "rsa_keypair: expects the size in bits, a multiple of 8 from 2048 to 16384 (2048, 3072 or 4096)")
 gb.gen = key_hex(gen)
 gb.gen_bits = 2048
 gb.gen_pem = rsa_to_pem(gen)

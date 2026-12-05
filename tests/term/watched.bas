@@ -32,7 +32,7 @@ program main(args)
                 end if
                 if e.key = "q" then
                     term.close()
-                    x = timer.cancel(t)
+                    x = timer.stop(t)
                     unwatch keys
                     unwatch tk
                 end if

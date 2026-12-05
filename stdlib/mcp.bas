@@ -779,7 +779,7 @@ library mcp
             return nothing
         end if
         expected = base64url_encode(hmac_sha256(opts.session_secret, parts[0]))
-        if not bytes_equal(expected, parts[1]) then
+        if not byte_equal(expected, parts[1]) then
             return nothing
         end if
         on error goto next
@@ -1457,7 +1457,10 @@ library mcp
         return r
     end function
 
-    function disconnect(h)
+    ' mcp.close(h): end a connection, as every other connection closes
+    ' (mcp.disconnect until docs/compatibility_1_0.md §5.2 question 18,
+    ' 2026-12-04; that name is refused below, naming this one)
+    function close(h)
         if h.transport = "stdio" then
             if not is_unknown(h.child) then
                 x = process.close_stdin(h.child)
@@ -1466,6 +1469,10 @@ library mcp
             end if
         end if
         return nothing
+    end function
+
+    function disconnect(h)
+        error "mcp.disconnect is now mcp.close (renamed before 1.0)"
     end function
 
 end library

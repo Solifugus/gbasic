@@ -243,7 +243,7 @@ program main(args)
         g.want = "reject"
         note("rejected: " + string(edit.open_modal()))
 
-        cancelled = timer.cancel(beat)
+        cancelled = timer.stop(beat)
         gone = delete_tree({dir}g.work)
         ui.stop()
         return

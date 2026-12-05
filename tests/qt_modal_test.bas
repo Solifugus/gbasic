@@ -206,5 +206,5 @@ accept_not_modal:
     error.clear()
     k = ui.close(edit)
 
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
 end program

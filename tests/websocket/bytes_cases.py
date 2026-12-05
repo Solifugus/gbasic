@@ -1,4 +1,4 @@
-"""Cases for valid_utf8 and bytes_xor, decided by Python and not by gBASIC.
+"""Cases for valid_utf8 and byte_xor, decided by Python and not by gBASIC.
 
     bytes_cases.py OUT_FILE
 

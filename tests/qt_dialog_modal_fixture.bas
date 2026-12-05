@@ -46,7 +46,7 @@ program main(args)
         while count(timer.ticks) > 0
             ev = take_first(timer.ticks)
             if exists(go) then
-                timer.cancel(poll)
+                timer.stop(poll)
                 ui.invoke(app, "ask", "press")
             end if
         end while

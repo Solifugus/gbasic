@@ -36,7 +36,7 @@ program main( args )
         end while
     end watch
     rc = ui.run()
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
     print "refused:"
     ui.open(w)
     on error goto next

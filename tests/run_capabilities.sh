@@ -254,7 +254,7 @@ ed25519_verify:"pk","m","sig"
 x25519_keypair:
 x25519_public:"short"
 x25519_shared:"a","b"
-rsa_generate:1
+rsa_keypair:1
 rsa_public:"k"
 rsa_sign:"k","m","sha256"
 rsa_verify:"k","m","s","sha256"

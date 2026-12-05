@@ -35,7 +35,7 @@ watch(timer.ticks)
             G.after = G.after + string(ev.skipped) + ","
         end if
         if G.n >= 7 then
-            c = timer.cancel(G.t)
+            c = timer.stop(G.t)
             print "DELIVERED " + string(G.n) + " SKIPPED " + string(G.skipped)
             print "AFTER " + G.after
         end if

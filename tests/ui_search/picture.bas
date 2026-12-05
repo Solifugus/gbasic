@@ -28,5 +28,5 @@ program main( args )
         end while
     end watch
     rc = ui.run()
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
 end program

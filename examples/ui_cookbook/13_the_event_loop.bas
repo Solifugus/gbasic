@@ -47,7 +47,7 @@ program main(args)
                 ' live and gBASIC's own post-main loop keeps running, so the
                 ' program never exits. Measured during the design at 197
                 ' further ticks before a timeout killed it.
-                cancelled = timer.cancel(beat)
+                cancelled = timer.stop(beat)
                 ui.stop()
             end if
         end while

@@ -665,7 +665,7 @@ static int crypto_ssh_is(AstExpr *expr) {
     case CN_x25519_keypair:
     case CN_x25519_public:
     case CN_x25519_shared:
-    case CN_rsa_generate:
+    case CN_rsa_keypair:
     case CN_rsa_public:
     case CN_rsa_sign:
     case CN_rsa_verify:
@@ -767,7 +767,7 @@ static int crypto_ssh_call(AstExpr *expr, Value *out) {
         return 1;
     }
 
-    if (CALL_IS(expr, rsa_generate)) {
+    if (CALL_IS(expr, rsa_keypair)) {
         if (!crypto_ssh_args(expr, name, 1, 1, a)) return 1;
         double bits = a[0].kind == VALUE_NUMBER ? a[0].as.num.value : 0;
         value_free(a[0]);

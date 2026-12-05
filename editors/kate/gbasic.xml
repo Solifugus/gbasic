@@ -104,10 +104,10 @@
       <item>bxor</item>
       <item>byte_at</item>
       <item>byte_count</item>
+      <item>byte_equal</item>
       <item>byte_find</item>
       <item>byte_slice</item>
-      <item>bytes_equal</item>
-      <item>bytes_xor</item>
+      <item>byte_xor</item>
       <item>ceil</item>
       <item>chacha20</item>
       <item>char_count</item>
@@ -278,7 +278,7 @@
       <item>rotr</item>
       <item>round</item>
       <item>rsa_from_pem</item>
-      <item>rsa_generate</item>
+      <item>rsa_keypair</item>
       <item>rsa_public</item>
       <item>rsa_sign</item>
       <item>rsa_to_pem</item>
@@ -335,8 +335,8 @@
       <item>values</item>
       <item>variance</item>
       <item>vector</item>
-      <item>vector_bytes</item>
       <item>vector_from_bytes</item>
+      <item>vector_to_bytes</item>
       <item>warning</item>
       <item>write</item>
       <item>x25519_keypair</item>

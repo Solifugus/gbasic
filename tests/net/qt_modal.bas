@@ -55,5 +55,5 @@ program main(args)
     print "DIALOG DOWN " + string(answered)
     srv.close()
     ui.close(app)
-    stopped = timer.cancel(beat)
+    stopped = timer.stop(beat)
 end program

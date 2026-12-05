@@ -5,7 +5,7 @@
 '
 ' docs/networking_design.md §6 (N4). Framing is gBASIC over net's take and read
 ' families; the only native parts are the webserver handing an upgraded socket
-' to `net` (a response with `upgrade: true`), `bytes_xor` for masking and
+' to `net` (a response with `upgrade: true`), `byte_xor` for masking and
 ' `valid_utf8`. The handshake needs `sha1`, so this library needs libcrypto in
 ' the build.
 '
@@ -132,7 +132,7 @@ library websocket
         end if
         if masked then
             key = random_bytes(4)
-            return head + key + bytes_xor(payload, key)
+            return head + key + byte_xor(payload, key)
         end if
         return head + payload
     end function
@@ -325,7 +325,7 @@ library websocket
         body = byte_slice(frame, f.header)
         if f.masked then
             key = byte_slice(frame, f.header - 4, 4)
-            return bytes_xor(body, key)
+            return byte_xor(body, key)
         end if
         return body
     end function

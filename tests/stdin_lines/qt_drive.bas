@@ -43,5 +43,5 @@ program main(args)
     print "run returned"
     unwatch tk
     unwatch lines
-    x = timer.cancel(t)
+    x = timer.stop(t)
 end program

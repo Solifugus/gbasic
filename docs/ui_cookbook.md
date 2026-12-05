@@ -1220,7 +1220,7 @@ program main(args)
                 ' live and gBASIC's own post-main loop keeps running, so the
                 ' program never exits. Measured during the design at 197
                 ' further ticks before a timeout killed it.
-                cancelled = timer.cancel(beat)
+                cancelled = timer.stop(beat)
                 ui.stop()
             end if
         end while
@@ -1355,7 +1355,7 @@ program main(args)
     told = app.inform("Customer deleted.")
     print "inform returned " + string(told)
 
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
     ui.stop()
 end program
 ```
@@ -1491,7 +1491,7 @@ program main(args)
         print "cancelled, but got " + none
     end if
 
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
     gone = delete_tree({dir}work)
     ui.stop()
 end program
@@ -1788,7 +1788,7 @@ program main(args)
         print "cancelled, and the form read anyway: " + g.typed.who
     end if
 
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
 end program
 ```
 
@@ -2477,7 +2477,7 @@ program main(args)
         end while
     end watch
     ui.run()
-    cancelled = timer.cancel(beat)
+    cancelled = timer.stop(beat)
 
     print "cells asked for to draw a MILLION rows: " + string(g.asked)
     print "which is fewer than a thousand:         " + string(g.asked < 1000)
@@ -3140,7 +3140,7 @@ a press of Stop stops after exactly three words, every run.
 
 A program people use calls `ui.run()` where this one calls `self_test()`; one
 that does both takes an argument to choose (`--self-test`), and its golden test
-runs that mode. A repeating timer keeps a program running, so `timer.cancel`
+runs that mode. A repeating timer keeps a program running, so `timer.stop`
 it at the end.
 
 <!--CODE:27_a_window_that_tests_itself-->
@@ -3224,7 +3224,7 @@ program main(args)
     self_test()
 
     ' A REPEATING TIMER KEEPS THE PROGRAM RUNNING, so cancel it at the end.
-    stopped = timer.cancel(t)
+    stopped = timer.stop(t)
     app.close()
 end program
 ```
