@@ -554,6 +554,9 @@ a working program would meet; S = suggested):
 33. The absence-coercion warning, "pending a ruling", was withdrawn
     2026-10-03 (bulk_data_design.md) and the ledger never struck it. S:
     decline it formally; 2111 covers the aggregates.
+    **Ruled 2026-12-05: declined** (Matthew: "yes"). It fired on correct
+    code at 8 sites of 10 (bulk_data_design.md); 2111 covers the aggregates.
+    DOGFOOD's ledger line struck.
 
 *scifi-writer's asks (§5.1), still to weigh:* 34. `llm`'s request building
 and answer parsing apart from the send, so `http` can carry it (high);
