@@ -404,6 +404,13 @@ a working program would meet; S = suggested):
     column}` from 0, `ui.caret` `{line, column}` from 1, `term.put` from 1.
     S: write the rule (positions into data from 0, a line and a column a
     person reads from 1) and hold `ui.current` to it.
+    **Ruled 2026-12-05: the rule written, nothing changed** (Matthew: "yes").
+    Measured first: every place already follows it -- arrays, the for-each
+    index, find/mid/byte_at, table rows and cells (ui.current, ui.select) and
+    tabs from 0; diagnostics, source_outline, the caret and selection, csv's
+    line and record, and term's cells from 1. ui.current is a row index into
+    the table's data, as ui.select takes, so it was never an exception. The
+    reference's Types section and UNLEARN.md state the rule.
 
 *Decisions recorded as provisional*
 

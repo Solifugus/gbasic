@@ -1277,6 +1277,16 @@ Arrays currently work best with numeric aggregate built-ins. Records hold string
 
 File and directory references are typed paths, not open handles.
 
+**Counting from 0 or from 1: one rule** (docs/compatibility_1_0.md §5.2
+question 19, ruled 2026-12-05). **An index into a value counts from 0**, as
+`a[0]` does: an array element, `for each v, i`'s `i`, a position in text
+(`find`, `mid`, `byte_at`), a table's row and cell (`ui.current`,
+`ui.select`), a tab. **A line, column or cell a person reads counts from 1**, as
+an editor shows it: a diagnostic's line and column, `source_outline`'s, a text
+editor's caret and selection, csv's `line` and `record`, and `term`'s screen
+cells. Where a number is both -- a line a person reads that a program also
+indexes -- it is the person's, from 1.
+
 Money is stored as an **exact integer** count of units — never a
 floating-point value, so accumulating `0.01` a thousand times is exactly
 `10.00`. A value carries its currency, and the scale is that currency's minor

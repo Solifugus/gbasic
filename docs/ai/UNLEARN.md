@@ -143,6 +143,10 @@ the standing ones.
 
 ## Strings
 
+- **One rule for 0 and 1:** an index into a value (an array, text, a table's
+  rows and cells, tabs) counts from **0**; a line, column or screen cell a
+  person reads (diagnostics, the caret and selection, csv's `line`, `term`)
+  counts from **1**, as an editor shows it.
 - **`mid` is 0-based**, and strings are **not indexable**. `s[0]` raises
   (`indexing expected array or record but got string; use mid for part of a
   string`); use `mid(s, 0, 1)`.
