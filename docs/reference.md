@@ -4368,6 +4368,12 @@ a raise, so a scope never outlives the work it was opened for.
 whose opener is recognised by position, so a variable, a field and a parameter
 may all be called `principal`.
 
+**A watcher body acts for whoever made the write.** A body runs at the write
+that fires it, or is queued when a drain is already running; either way it runs
+under the principal in force at that write, so an audit watcher records the
+person who changed the value, not whoever happened to open the outer block
+(*since 2026-10-07*; held by `tests/run_principal.sh`).
+
 ### Two places it deliberately does not reach
 
 **An actor does not inherit it.** `spawn` is fork and exec, so a child begins

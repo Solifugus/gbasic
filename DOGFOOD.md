@@ -11621,6 +11621,11 @@ either a watcher body to carry the scope of the write that enqueued it, or
 `principal()` inside a deferred body to refuse rather than answer with a
 scope that did not make the write.
 
+**RESOLVED 2026-10-07** (073edcba): a queued body carries the principal of the
+write that queued it, so the example above logs `{"user":"bob"}`; held by
+`tests/run_principal.sh`. Marked here 2026-12-05, when the 1.0 survey listed it
+as open (docs/compatibility_1_0.md §5.2 question 31).
+
 ## 2026-10-03 — CC — while: the Windows suite sweep (native_workbench under a build without GI)
 - **Type:** language-surprise
 - **Severity:** low

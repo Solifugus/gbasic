@@ -536,6 +536,11 @@ a working program would meet; S = suggested):
 31. A watcher's `principal()` is whatever scope is open when the loop
     drains, so bob's write can be audited as alice. S: a deferred body runs
     under the principal of the write that queued it.
+    **Found already built, 2026-12-05**: measured, DOGFOOD 41's own example
+    logs `{"user":"bob"}` -- 073edcba (2026-10-07) carries the principal per
+    queue entry, held by run_principal's queued tier. The survey read the
+    DOGFOOD entry, which had never been marked; it is now, and the reference
+    says it. Nothing to rule.
 32. sqlite has no BLOB either way. S: a 1.x limitation, added later without
     a break.
 33. The absence-coercion warning, "pending a ruling", was withdrawn
