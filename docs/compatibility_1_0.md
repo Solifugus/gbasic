@@ -416,6 +416,10 @@ a working program would meet; S = suggested):
 
 20. `print x` "still parses for now" beside `print(x)`; every program and
     most pages use it. S: both forms for good; strike "for now".
+    **Ruled 2026-12-05: both forms for good** (Matthew: "yes"). Measured
+    first: `print x` 7,829 times in this tree, 2,507 in Studio and 504 in
+    scifi-writer; `print(x)` 2,362 here and none in either app. The
+    reference says both are gBASIC for good.
 21. The bitwise builtins are 32-bit on a reason exact integers removed
     (`bnot(0)` is 4294967295). S: 32-bit kept and said so for 1.x (64-bit
     later as new names), or widen now -- it cannot widen later.

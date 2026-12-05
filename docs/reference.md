@@ -273,7 +273,8 @@ Print:
 print(expression)
 ```
 
-Compatibility note: statement-style `print expression` still parses for now.
+Both forms are gBASIC for good: `print expression` and `print(expression)` do
+the same thing.
 
 Print to standard error:
 
