@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`pg.commit` raises when nothing was committed** (docs/compatibility_1_0.md
+  §5.2 question 29, ruled 2026-12-05): after a failed statement inside a
+  transaction, Postgres turns the COMMIT into a rollback, and `pg.commit`
+  answered as though it had saved. A statement refused in a failed transaction
+  (25P02) now says to `pg.rollback(db)`; closing, or letting go of, a
+  connection with a transaction open rolls it back and warns, 2134.
 - **xml keeps the space between words in mixed content**
   (docs/compatibility_1_0.md §5.2 question 27, ruled 2026-12-05): white space
   is dropped by default only where it is indentation, in an element holding no

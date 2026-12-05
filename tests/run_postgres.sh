@@ -46,6 +46,32 @@ else
     exit 1
 fi
 
+# TRANSACTIONS (docs/compatibility_1_0.md §5.2 question 29, ruled 2026-12-05):
+# a commit Postgres turned into a rollback (an earlier statement failed and was
+# absorbed) raises rather than "succeeding" with nothing saved; a statement
+# refused with 25P02 says to roll back; a close, or the program's end, with a
+# transaction open rolls it back and says so, 2134, once. The rollback and
+# commit closes in the fixture are the control: silent.
+tx_rc=0
+out="$(GBASIC_PATH=stdlib ./gbasic tests/postgres_transaction/failed.bas 2>"$stderr_file")" || tx_rc=$?
+if [ "$tx_rc" = 0 ] && [ "$(tail -1 <<<"$out")" = done ] && [ "$(grep -c '^ok' <<<"$out")" = 6 ] &&
+   ! grep -v '^done$' <<<"$out" | grep -qv '^ok' &&
+   [ "$(grep -c '\[2134\]' "$stderr_file")" = 1 ] &&
+   grep -q 'failed.bas:61:1 \[2134\]' "$stderr_file"; then
+    printf 'PASS tests/postgres_transaction/failed.bas (%s checks; 2134 once, at the close)\n' "$(grep -c '^ok' <<<"$out")"
+else
+    printf 'FAIL tests/postgres_transaction/failed.bas\n%s\n' "$(grep -v '^ok' <<<"$out")"
+    cat "$stderr_file"
+    exit 1
+fi
+lg="$(GBASIC_PATH=stdlib ./gbasic tests/postgres_transaction/let_go.bas 2>&1)" || true
+if grep -q 'let go without pg.close.*rolled back.* \[2134\]$' <<<"$lg" && ! grep -q '?:0:0' <<<"$lg"; then
+    printf 'PASS 2134 at the program'"'"'s end, naming no place\n'
+else
+    printf 'FAIL 2134 at the program'"'"'s end\n%s\n' "$lg"
+    exit 1
+fi
+
 # CONNECTING (docs/compatibility_1_0.md §5.2 question 2, ruled 2026-12-02).
 # Warning 2131: a connection to another machine with no sslmode chosen says it
 # went unverified, once a site; a chosen sslmode, PGSSLMODE, or a local server

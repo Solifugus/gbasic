@@ -3692,6 +3692,15 @@ The module provides:
 - `connection.commit()` (`pg.commit`)
 - `connection.rollback()` (`pg.rollback`)
 
+**A transaction after a failed statement** *(since 2026-12-05)*: when a
+statement inside `pg.begin` fails, Postgres marks the transaction failed and
+refuses every later statement in it (SQLSTATE 25P02, whose message says to
+`pg.rollback(db)`). If the program absorbed the error and calls `pg.commit`,
+Postgres rolls back instead, and `pg.commit` **raises** "nothing was committed"
+rather than answering as if it had; the transaction is over either way. A
+`pg.close` with a transaction open, or a connection let go with one open (the
+program's end), rolls it back and warns, 2134.
+
 Parameters are arrays and are bound separately through libpq. SQL `NULL`
 maps to `nothing`. Query results are arrays of records; duplicate column names
 are errors. `bigint` and `numeric` results remain strings to avoid precision

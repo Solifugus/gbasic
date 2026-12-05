@@ -612,10 +612,14 @@ features must not be hidden merely because SQLite or MySQL lacks an equivalent.
   motivate a native binary value?
 - Should duplicate columns always be errors, or should a future raw mode expose
   positional values and column metadata?
-- What transaction behavior should follow an absorbed error when a
-  statement leaves PostgreSQL's transaction in the failed state?
-- Should connection cleanup warnings be emitted when a live transaction is
-  rolled back during `pg.close` or interpreter shutdown?
+- ~~What transaction behavior should follow an absorbed error when a
+  statement leaves PostgreSQL's transaction in the failed state?~~ **Settled
+  2026-12-05** (docs/compatibility_1_0.md §5.2 question 29): Postgres's own
+  (every later statement refused, 25P02, the message saying to roll back), and
+  a `pg.commit` it turns into a rollback raises "nothing was committed".
+- ~~Should connection cleanup warnings be emitted when a live transaction is
+  rolled back during `pg.close` or interpreter shutdown?~~ **Yes, 2134**,
+  settled the same day.
 
 ## Implemented Decisions
 

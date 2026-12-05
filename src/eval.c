@@ -6090,6 +6090,13 @@ static void runtime_warn_at(const char *message, int code, const char *source,
             return;
         }
     }
+    /* NO STATEMENT IS RUNNING after the program's last one (a pg connection
+     * let go at the end, 2134), so there is no place to name; `?:0:0` named
+     * none in a form that looked like one. */
+    if (line <= 0) {
+        fprintf(stderr, "warning: %s [%d]\n", message, code);
+        return;
+    }
     fprintf(stderr, "warning: %s at %s:%d:%d [%d]\n", message,
             runtime_error_path() ? runtime_error_path() : "?",
             line, column, code);
@@ -6480,6 +6487,9 @@ static Value value_copy(Value value) {
 
 static void cell_release(Value *cell_value);
 
+#if HAVE_LIBPQ
+static void pg_warn_open_transaction(PGconn *conn, const char *who);
+#endif
 static void value_free(Value value) {
     if (value.kind == VALUE_STRING) {
         string_free(value.as.string);
@@ -6503,6 +6513,8 @@ static void value_free(Value value) {
         if (connection && --connection->ref_count == 0) {
 #if HAVE_LIBPQ
             if (!connection->closed && connection->connection) {
+                pg_warn_open_transaction(connection->connection,
+                                         "a pg connection let go without pg.close");
                 PQfinish(connection->connection);
             }
 #endif
@@ -32309,6 +32321,13 @@ static void pg_raise_result_error_sql(PGconn *connection, PGresult *result,
     if (!position || !position[0]) {
         sql_append_statement(message, sizeof(message), sql);
     }
+    /* what to do about it, which Postgres's sentence does not say (§5.2
+     * question 29) */
+    if (sqlstate && strcmp(sqlstate, "25P02") == 0) {
+        size_t used = strlen(message);
+        snprintf(message + used, sizeof(message) - used,
+                 "; an earlier statement in this transaction failed: pg.rollback(db) to go on");
+    }
     pg_raise_message(message);
 }
 
@@ -32558,6 +32577,18 @@ static Value pg_eval_connect(AstExpr *expr) {
     return value_postgres_connection(connection);
 }
 
+/* CLOSING WITH A TRANSACTION OPEN ROLLS IT BACK, which is the safe way and
+ * was silent: rows a program wrote and forgot to commit were gone without a
+ * word (docs/compatibility_1_0.md §5.2 question 29). Said, 2134. */
+static void pg_warn_open_transaction(PGconn *conn, const char *who) {
+    PGTransactionStatusType st = conn ? PQtransactionStatus(conn) : PQTRANS_IDLE;
+    if (st == PQTRANS_INTRANS || st == PQTRANS_INERROR) {
+        warn_fmt(2134, "open transaction",
+                 "%s: the connection had a transaction open (pg.begin without pg.commit or "
+                 "pg.rollback); it was rolled back, so nothing it wrote was saved", who);
+    }
+}
+
 static Value pg_eval_close(AstExpr *expr) {
     if (expr->as.call.args.count != 1) {
         pg_raise_message("pg.close expects one argument");
@@ -32579,6 +32610,7 @@ static Value pg_eval_close(AstExpr *expr) {
         pg_raise_message("postgres connection is already closed");
         return value_null();
     }
+    pg_warn_open_transaction(connection->connection, "pg.close");
     PQfinish(connection->connection);
     connection->connection = NULL;
     connection->closed = 1;
@@ -33773,6 +33805,18 @@ static Value pg_eval_transaction(AstExpr *expr, const char *sql, const char *nam
         pg_raise_result_error_sql(connection->connection, result, sql);
         PQclear(result);
         value_free(connection_value);
+        return value_null();
+    }
+    /* A COMMIT OF A FAILED TRANSACTION IS A ROLLBACK, and Postgres says so
+     * only in the command tag: an earlier statement failed, the program
+     * absorbed it, and the commit "succeeded" having saved nothing
+     * (docs/compatibility_1_0.md §5.2 question 29). The transaction is over
+     * either way; the program is told. */
+    if (strcmp(name, "commit") == 0 && strcmp(PQcmdStatus(result), "ROLLBACK") == 0) {
+        PQclear(result);
+        value_free(connection_value);
+        pg_raise_message("pg.commit: nothing was committed -- the transaction was rolled back, "
+                         "because an earlier statement in it failed");
         return value_null();
     }
     PQclear(result);

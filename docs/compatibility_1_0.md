@@ -504,6 +504,18 @@ a working program would meet; S = suggested):
 29. pg after an absorbed error inside a transaction, and `pg.close` rolling
     back a live one: open in postgres_design.md. S: measure, then confirm
     what it does, with a warning on a silent rollback.
+    **Ruled 2026-12-05: a commit that saved nothing raises, a statement
+    refused in a failed transaction says to roll back, and a close with one
+    open warns** (Matthew: "yes"). Measured first, against the local
+    server: after an absorbed error every later statement was refused with
+    25P02 (Postgres's rule), and then `pg.commit` ANSWERED TRUE having saved
+    nothing -- Postgres turns a COMMIT of a failed transaction into ROLLBACK
+    and says so only in the command tag. `pg.close`, and a connection let go
+    at the end, rolled back silently. Now: pg.commit raises "nothing was
+    committed"; 25P02's message adds "pg.rollback(db) to go on"; 2134 at a
+    close or let-go with a transaction open (at the program's end a warning
+    names no place, where it printed `?:0:0`). run_postgres tiers
+    transaction and let_go.
 
 *DOGFOOD's open design entries*
 
