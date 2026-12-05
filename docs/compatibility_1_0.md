@@ -60,11 +60,13 @@ proofs). A removal is a deprecation first: it works, warns with one code
 
 1. **Platform, promised as the language is:** web, retrieval, websocket, soap, notation, persist, filetree, intake, frame,
    dbframe, chart, stats, matrix, crypto, otp, mail, dates, schedule,
-   rules, fake, gpdf, pdf, ocr, gsql_shell.
+   fake, gpdf, pdf, ocr, gsql_shell.
 2. **Domain, promised per library from its own 1.0:** finance, money's
    cookbook libraries (accounting, acctexport, lending, deposits, credit,
    scoring), the finio family, ari, ari_advisor, ari_discover, grid,
-   consolidate, market. Each carries a version line; a library may reach its
+   consolidate, market, and `rules` (ruled 2026-12-05, §5.2 question 28:
+   its operator table and explanation templates are still open). Each
+   carries a version line; a library may reach its
    1.0 after the language's. With them the AI libraries `llm`, `agent`,
    `tools` and `mcp` (ruled 2026-12-02), so the AI work of 1.1 may change
    their shape without a break.
@@ -493,6 +495,12 @@ a working program would meet; S = suggested):
 28. `rules` is in tier 1 with open decisions (its operator matrix, unused
     `template`); `intake`'s name was "noted rather than closed". S: `rules`
     to tier 2; `intake` confirmed.
+    **Ruled 2026-12-05: `rules` to tier 2, `intake` confirmed** (Matthew:
+    "yes"). Measured first: rules is loaded by two tests and neither app; its
+    own proposal still lists the operator table as partly settled and the
+    registry's `template` field as unused. intake is loaded by three files
+    here and neither app; archive and purge are the afterwards of an intake,
+    so the name stands. §4 moved; intake_design.md §13 marked settled.
 29. pg after an absorbed error inside a transaction, and `pg.close` rolling
     back a live one: open in postgres_design.md. S: measure, then confirm
     what it does, with a warning on a silent rollback.

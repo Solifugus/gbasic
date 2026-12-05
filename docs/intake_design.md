@@ -599,7 +599,8 @@ All 2026-10-15, on this machine, with the command's own output quoted.
   of an intake* rather than separate subjects; `ingest` is a synonym with no
   advantage, and `pipeline` and `etl` both claim far more than this does. Noted
   rather than closed, since the second increment is the one that would feel the
-  strain.
+  strain. **Closed 2026-12-05** (docs/compatibility_1_0.md §5.2 question 28):
+  the name stands for 1.0.
 - **Compaction policy.** The journal is compacted into the snapshot on `open`,
   and *when* is unmeasured: a line count, a byte size, or a ratio to the
   snapshot. Increment 1 will pick one and record the number it was chosen from.
