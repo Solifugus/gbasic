@@ -220,8 +220,7 @@ static const struct { const char *verb, *group; } ui_group_verbs[] = {
     {"choose_file", "file_dialogs"}, {"choose_save", "file_dialogs"},
     {"choose_folder", "file_dialogs"}, {"dialog", "file_dialogs"},
     {"blocks", "notebook"}, {"fold", "notebook"}, {"block_press", "notebook"},
-    {"block_event", "notebook"}, {"link_press", "notebook"},
-    {"link", "notebook"},
+    {"link_press", "notebook"},   /* ui.event() answers a block or link in any backend */
     {"has_icon", "icons"},
     {"choose_color", "pickers"}, {"choose_font", "pickers"},
     {NULL, NULL}
@@ -4315,19 +4314,164 @@ static Value qt_span_record(const int *span) {
  * ui.select_text, ui.selection, ui.replace_text, ui.highlight_text,
  * ui.highlights and ui.label. Every argument is evaluated before any is
  * checked, and every value is freed on every path. */
+/* A TEXT EDITOR'S CARET AND SELECTION ARE PROPERTIES, read and set as every
+ * other part property is: `win.read(part, "caret")`, `win.set(part, "caret",
+ * { line, column })`, and the same for "selection" with `{ line, column,
+ * line2, column2 }` (docs/compatibility_1_0.md §5.2 question 18, ruled
+ * 2026-12-04: one way to read or write a part's state). They were the verbs
+ * caret/caret_to and selection/select_text. Answered by the backend's own
+ * hooks, not the by-name route, because Qt's textCursor is measurably neither
+ * a property nor invokable -- so they are taken here, before the vocabulary. */
+/* THE EVENT BEING HANDLED, as one record with its `kind` (docs/
+ * compatibility_1_0.md §5.2 question 18, ruled 2026-12-04): a handler here
+ * takes no arguments, so it asks -- and it asks one verb, `ui.event()`, where
+ * it asked five (ui.wheel, ui.which_tab, ui.gutter_click, ui.block_event,
+ * ui.link); a new kind of event adds a kind rather than a verb.
+ *
+ * ALWAYS A RECORD, EVERY FIELD PRESENT: `kind` is "none" outside a handler and
+ * a field another kind carries is `unknown`, so `ui.event().tab` answers what
+ * `ui.which_tab()` did (a number, or unknown when no tab is meant) and reading
+ * a field never raises -- a field read of `unknown`, or of a field a record
+ * lacks, does. The tab hook answers for any single-number signal of a tab
+ * widget, so it is asked last. */
+static Value ui_event_value(void) {
+    static const char *const fields[] = { "dy", "dx", "dy_exact", "dx_exact", "ctrl", "shift",
+                                          "alt", "line", "id", "action", "target", "tab", NULL };
+    Value out = value_record(NULL, 0);
+    record_set(&out, "kind", value_string("none"));
+    for (size_t i = 0; fields[i]; i++) {
+        record_set(&out, fields[i], value_unknown());
+    }
+    int dy = 0, dx = 0, ctrl = 0, shift = 0, alt = 0;
+    int line = 0;
+    char *id = NULL, *action = NULL, *target = NULL;
+    char *link = NULL;
+    int tab;
+    if (ui->wheel_event(&dy, &dx, &ctrl, &shift, &alt)) {
+        double dy_exact = 0.0, dx_exact = 0.0;
+        ui->wheel_exact(&dy_exact, &dx_exact);
+        record_set(&out, "kind", value_string("wheel"));
+        record_set(&out, "dy", value_number(dy));
+        record_set(&out, "dx", value_number(dx));
+        record_set(&out, "dy_exact", value_number(dy_exact));
+        record_set(&out, "dx_exact", value_number(dx_exact));
+        record_set(&out, "ctrl", value_bool(ctrl));
+        record_set(&out, "shift", value_bool(shift));
+        record_set(&out, "alt", value_bool(alt));
+    } else if (ui->gutter_click(&line)) {
+        record_set(&out, "kind", value_string("gutter"));
+        record_set(&out, "line", value_number((double)line));
+    } else if (ui->block_event(&id, &action, &target)) {
+        record_set(&out, "kind", value_string("block"));
+        record_set(&out, "id", value_string(id));
+        record_set(&out, "action", value_string(action));
+        if (target) {
+            record_set(&out, "target", value_string(target));
+        }
+        free(id); free(action); free(target);
+    } else if ((link = ui->link_event()) != NULL) {
+        record_set(&out, "kind", value_string("link"));
+        record_set(&out, "target", value_string(link));
+        free(link);
+    } else if ((tab = ui->which_tab()) >= 0) {
+        record_set(&out, "kind", value_string("tab"));
+        record_set(&out, "tab", value_number((double)tab));
+    }
+    return out;
+}
+
+static int ui_text_state_prop(const char *prop) {
+    return strcmp(prop, "caret") == 0 || strcmp(prop, "selection") == 0;
+}
+
+static Value ui_text_state_read(void *root, const char *part, const char *prop) {
+    char message[512];
+    char err[QT_ERRBUF];
+    err[0] = '\0';
+    if (strcmp(prop, "caret") == 0) {
+        int line = 0, column = 0, selecting = 0;
+        int got = ui->caret(root, part, &line, &column, &selecting, err, sizeof(err));
+        if (got < 0) {
+            snprintf(message, sizeof(message), "ui.read of \"caret\": %s",
+                     err[0] ? err : "the caret could not be read");
+            qt_raise(message);
+            return value_null();
+        }
+        if (got == 0) {
+            return value_unknown();          /* not a text editor: an absence */
+        }
+        Value out = value_record(NULL, 0);
+        record_set(&out, "line", value_number((double)line));
+        record_set(&out, "column", value_number((double)column));
+        record_set(&out, "selecting", value_bool(selecting));
+        return out;
+    }
+    int span[4];
+    char *text = NULL;
+    int got = ui->selection(root, part, span, &text, err, sizeof(err));
+    if (got < 0) {
+        free(text);
+        snprintf(message, sizeof(message), "ui.read of \"selection\": %s",
+                 err[0] ? err : "the selection could not be read");
+        qt_raise(message);
+        return value_null();
+    }
+    Value out = value_unknown();             /* nothing is selected */
+    if (got > 0) {
+        out = qt_span_record(span);
+        record_set(&out, "text", value_string(text));
+    }
+    free(text);
+    return out;
+}
+
+static int ui_text_state_write(void *root, const char *part, const char *prop, Value v) {
+    char message[512];
+    char err[QT_ERRBUF];
+    err[0] = '\0';
+    int ok;
+    if (strcmp(prop, "caret") == 0) {
+        const RecordField *lf = v.kind == VALUE_RECORD ? record_find_const_n(&v, "line", 4) : NULL;
+        const RecordField *cf = v.kind == VALUE_RECORD ? record_find_const_n(&v, "column", 6) : NULL;
+        if (!lf || !cf || lf->value->kind != VALUE_NUMBER || cf->value->kind != VALUE_NUMBER) {
+            qt_raise("ui.set of \"caret\" takes { line, column }, numbers from 1");
+            return 0;
+        }
+        ok = ui->caret_to(root, part, (int)lf->value->as.num.value,
+                          (int)cf->value->as.num.value, err, sizeof(err));
+        if (!ok) {
+            snprintf(message, sizeof(message), "ui.set of \"caret\": %s",
+                     err[0] ? err : "the caret could not be moved");
+            qt_raise(message);
+        }
+        return ok;
+    }
+    int span[4];
+    if (v.kind != VALUE_RECORD || !qt_span_of(v, span, NULL, "set", 0)) {
+        if (!error_action_pending()) {
+            qt_raise("ui.set of \"selection\" takes { line, column, line2, column2 }");
+        }
+        return 0;
+    }
+    ok = ui->select_text(root, part, span[0], span[1], span[2], span[3], err, sizeof(err));
+    if (!ok) {
+        snprintf(message, sizeof(message), "ui.set of \"selection\": %s",
+                 err[0] ? err : "the text could not be selected");
+        qt_raise(message);
+    }
+    return ok;
+}
+
 static Value qt_text_verb(AstExpr *expr, const char *verb, size_t argc) {
     char message[512];
     char err[QT_ERRBUF];
     err[0] = '\0';
-    int is_select = strcmp(verb, "select_text") == 0;
     int is_replace = strcmp(verb, "replace_text") == 0;
     int is_highlight = strcmp(verb, "highlight_text") == 0;
-    size_t want = is_select ? 6 : (is_replace || is_highlight) ? 3 : 2;
+    size_t want = (is_replace || is_highlight) ? 3 : 2;
     if (argc != want) {
         snprintf(message, sizeof(message), "ui.%s expects %s", verb,
-                 is_select ? "a window, a part's name, and a line, a column, a "
-                             "second line and a second column"
-                 : is_replace ? "a window, a part's name, and an edit "
+                 is_replace ? "a window, a part's name, and an edit "
                                 "{line, column, line2, column2, text} or an "
                                 "array of them"
                  : is_highlight ? "a window, a part's name, and an array of "
@@ -4362,22 +4506,7 @@ static Value qt_text_verb(AstExpr *expr, const char *verb, size_t argc) {
     }
     const char *part = args[1].as.string;
     int ok = 1;
-    if (is_select) {
-        int span[4];
-        for (int k = 0; k < 4; k++) {
-            if (args[2 + k].kind != VALUE_NUMBER) {
-                qt_raise("ui.select_text expects the line and column numbers "
-                         "as numbers");
-                goto done;
-            }
-            span[k] = (int)args[2 + k].as.num.value;
-        }
-        ok = ui->select_text(root, part, span[0], span[1], span[2], span[3],
-                               err, sizeof(err));
-        if (ok) {
-            result = value_bool(1);
-        }
-    } else if (is_replace || is_highlight) {
+    if (is_replace || is_highlight) {
         Value list = args[2];
         int one = is_replace && list.kind == VALUE_RECORD;
         if (!one && list.kind != VALUE_ARRAY) {
@@ -4413,18 +4542,6 @@ static Value qt_text_verb(AstExpr *expr, const char *verb, size_t argc) {
         if (ok) {
             result = value_bool(1);
         }
-    } else if (strcmp(verb, "selection") == 0) {
-        int span[4];
-        char *text = NULL;
-        int got = ui->selection(root, part, span, &text, err, sizeof(err));
-        ok = got >= 0;
-        if (got > 0) {
-            result = qt_span_record(span);
-            record_set(&result, "text", value_string(text));
-        } else if (got == 0) {
-            result = value_unknown();      /* nothing is selected */
-        }
-        free(text);
     } else if (strcmp(verb, "highlights") == 0) {
         int *spans = NULL;
         size_t n = 0;
@@ -5303,6 +5420,20 @@ static Value qt_eval_call(AstExpr *expr) {
             value_free(prop); value_free(v);
             return value_null();
         }
+        if (ui_text_state_prop(prop.as.string)) {
+            const char *wn = qt_record_text(&win, "name");
+            void *r = wn ? qt_window_find(wn) : NULL;
+            int done = 0;
+            if (!r) {
+                snprintf(message, sizeof(message), "window `%s` is not open", wn ? wn : "");
+                qt_raise(message);
+            } else {
+                done = ui_text_state_write(r, which.as.string, prop.as.string, v);
+            }
+            value_free(win); value_free(which);
+            value_free(prop); value_free(v);
+            return done ? value_bool(1) : value_null();
+        }
         if (!gb_ui_word_known(prop.as.string, GB_UI_PROPERTY)) {
             char why[200];
             gb_ui_word_refusal(prop.as.string, GB_UI_PROPERTY, why, sizeof(why));
@@ -5457,100 +5588,17 @@ static Value qt_eval_call(AstExpr *expr) {
         return value_array(names, (size_t)(n > 0 ? n : 0));
     }
 
-    if (CALL_IS(expr, caret) || CALL_IS(expr, caret_to)) {
-        /* WHERE THE CARET IS, AND PUTTING IT SOMEWHERE (§0.32). Asked for by
-         * the consumer with the use that justifies it -- *"stopped at line 7,
-         * put the caret there to see why"* -- and it needs a verb rather than
-         * the by-name route because `textCursor` is measurably neither a
-         * property nor invokable.
-         *
-         * BOTH DIRECTIONS THROUGH ONE BRANCH, the rule `ui.mark`/`ui.marks`
-         * already follow: a reader and a writer that disagreed about what a
-         * line number MEANS would be the off-by-one §0.29 exists to have no
-         * room for, and here they share the numbering by construction. */
-        int putting = CALL_IS(expr, caret_to);
-        if (argc != (putting ? 4 : 2)) {
-            qt_raise(putting
-                         ? "ui.caret_to expects a window, a part's name, a "
-                           "line and a column"
-                         : "ui.caret expects a window and a part's name");
-            return value_null();
-        }
-        Value win = eval_expr(expr->as.call.args.items[0]);
-        Value which = eval_expr(expr->as.call.args.items[1]);
-        Value lv = putting ? eval_expr(expr->as.call.args.items[2])
-                           : value_null();
-        Value cv = putting ? eval_expr(expr->as.call.args.items[3])
-                           : value_null();
-        if (error_action_pending()) {
-            value_free(win); value_free(which); value_free(lv); value_free(cv);
-            return value_null();
-        }
-        if (!qt_window_record(&win, verb) || which.kind != VALUE_STRING ||
-            (putting && (lv.kind != VALUE_NUMBER || cv.kind != VALUE_NUMBER))) {
-            if (!error_action_pending()) {
-                qt_raise(putting
-                             ? "ui.caret_to expects a window, a part's name as "
-                               "text, and a line and a column as numbers"
-                             : "ui.caret expects a window and a part's name as "
-                               "text");
-            }
-            value_free(win); value_free(which); value_free(lv); value_free(cv);
-            return value_null();
-        }
-        const char *wname = qt_record_text(&win, "name");
-        void *root = wname ? qt_window_find(wname) : NULL;
-        if (!root) {
-            snprintf(message, sizeof(message), "window `%s` is not open",
-                     wname ? wname : "");
-            qt_raise(message);
-            value_free(win); value_free(which); value_free(lv); value_free(cv);
-            return value_null();
-        }
-        char *pname = copy_string(which.as.string);
-        long want_line = putting ? (long)lv.as.num.value : 0;
-        long want_col = putting ? (long)cv.as.num.value : 0;
-        value_free(win); value_free(which); value_free(lv); value_free(cv);
-        char err[QT_ERRBUF];
-        err[0] = '\0';
-        if (putting) {
-            int ok = ui->caret_to(root, pname, (int)want_line,
-                                    (int)want_col, err, sizeof(err));
-            if (!ok) {
-                snprintf(message, sizeof(message), "ui.caret_to: %s",
-                         err[0] ? err : "the caret could not be moved");
-                free(pname);
-                qt_raise(message);
-                return value_null();
-            }
-            free(pname);
-            return value_bool(1);
-        }
-        int line = 0, column = 0, selecting = 0;
-        int got = ui->caret(root, pname, &line, &column, &selecting, err,
-                             sizeof(err));
-        if (got < 0) {
-            snprintf(message, sizeof(message), "ui.caret: %s",
-                     err[0] ? err : "the caret could not be read");
-            free(pname);
-            qt_raise(message);
-            return value_null();
-        }
-        free(pname);
-        if (got == 0) {
-            /* NOT A TEXT EDITOR IS AN ABSENCE, not a refusal: "where is the
-             * caret in this button" has no answer, and `unknown` is the one
-             * that composes with `is_unknown` -- the shape `ui.dock`,
-             * `ui.pane` and `ui.scrolled` all take. */
-            return value_unknown();
-        }
-        Value out = value_record(NULL, 0);
-        record_set(&out, "line", value_number((double)line));
-        record_set(&out, "column", value_number((double)column));
-        record_set(&out, "selecting", value_bool(selecting));
-        return out;
+    if (CALL_IS(expr, caret) || CALL_IS(expr, caret_to) || CALL_IS(expr, selection) ||
+        CALL_IS(expr, select_text)) {
+        qt_raise(CALL_IS(expr, caret) ? "ui.caret(win, part) is now win.read(part, \"caret\") (renamed before 1.0)"
+                 : CALL_IS(expr, caret_to) ? "ui.caret_to(win, part, line, column) is now win.set(part, \"caret\", "
+                                             "{ line, column }) (renamed before 1.0)"
+                 : CALL_IS(expr, selection) ? "ui.selection(win, part) is now win.read(part, \"selection\") "
+                                              "(renamed before 1.0)"
+                 : "ui.select_text(win, part, line, column, line2, column2) is now win.set(part, "
+                   "\"selection\", { line, column, line2, column2 }) (renamed before 1.0)");
+        return value_null();
     }
-
     if (CALL_IS(expr, mark) || CALL_IS(expr, marks)) {
         /* A MARK PER LINE IN A `source`'S MARGIN (§0.29) -- the second of the
          * two asks docs/qt_studio_requests.md names as blocking a feature
@@ -5998,72 +6046,28 @@ static Value qt_eval_call(AstExpr *expr) {
         return out;
     }
 
-    if (CALL_IS(expr, gutter_click)) {
-        /* WHICH LINE WAS CLICKED, asked for rather than passed in -- §0.21's
-         * arrangement, reused rather than re-argued: a handler in this
-         * backend takes no arguments, so `on code.gutter` fires and the
-         * handler asks.
-         *
-         * IT IS IN THIS INCREMENT RATHER THAN AFTER IT because a breakpoint
-         * you cannot click to set is decorative, and a breakpoint is why the
-         * user said the margin matters. ANSWERS `unknown` OUTSIDE A HANDLER,
-         * which is a different claim from "line 0" and is the distinction
-         * `ui.wheel` and `principal()` already make. */
+    if (CALL_IS(expr, event)) {
         if (argc != 0) {
-            qt_raise("ui.gutter_click takes no arguments -- it answers the "
-                     "click being handled");
+            qt_raise("ui.event takes no arguments -- it answers the event being handled");
             return value_null();
         }
-        int line = 0;
-        if (!ui->gutter_click(&line)) {
-            return value_unknown();
-        }
-        Value out = value_record(NULL, 0);
-        record_set(&out, "line", value_number((double)line));
-        return out;
+        return ui_event_value();
     }
-
-    if (CALL_IS(expr, which_tab)) {
-        /* WHICH TAB THE EVENT BEING HANDLED IS ABOUT -- the fourth verb of a
-         * shape the Studio bench named rather than this backend: `ui.selected`
-         * answers which row, `ui.gutter_click` which line, `ui.wheel` which
-         * way, and this one which tab. All four exist because a handler in
-         * this backend takes no arguments, so the event is ASKED FOR.
-         *
-         * IT IS THE ONE CASE Qt DOES NOT ANSWER BY ITSELF, which is why it
-         * needs a verb where a row does not: measured, a right-press MOVES a
-         * table's or a tree's current row, so `ui.selected` already says which
-         * was clicked -- and a right-press on a QTabBar correctly does NOT
-         * move the current index, so `ui.read(win, part, "currentIndex")`
-         * answers the tab that was ALREADY ACTIVE. Studio's rule is the
-         * opposite ("right-clicking a background tab to close it must not
-         * first switch you to it"), so without this a port acts on the wrong
-         * tab in silence.
-         *
-         * `unknown` RATHER THAN A NUMBER for both "no handler is running" and
-         * "the click was not over a tab" -- the second is an ordinary case,
-         * since a right-click on a tab widget's PAGE emits the same signal and
-         * `tabAt` answers nothing for it. 0 would be a valid-looking index and
-         * -1 is the C answer, not gBASIC's; the `ui.selected`/`principal()`
-         * distinction.
-         *
-         * NOT `tab_click`, WHICH WAS THE FIRST NAME AND WAS A LIE: the int
-         * route records any single-int signal a tab widget emits, so
-         * `currentChanged` reaches it too -- and that signal fires when the
-         * PROGRAM calls `setCurrentIndex`, where nobody clicked anything. The
-         * name has to be true of every route that fills it. */
-        if (argc != 0) {
-            qt_raise("ui.which_tab takes no arguments -- it answers the tab "
-                     "the event being handled is about");
-            return value_null();
-        }
-        int which = ui->which_tab();
-        if (which < 0) {
-            return value_unknown();
-        }
-        return value_number((double)which);
+    if (CALL_IS(expr, gutter_click) || CALL_IS(expr, which_tab) || CALL_IS(expr, wheel) ||
+        CALL_IS(expr, block_event) || CALL_IS(expr, link)) {
+        snprintf(message, sizeof(message),
+                 "ui.%s() is now %s: ui.event() answers the event being handled as one record, "
+                 "its `kind` %s (renamed before 1.0)", verb,
+                 CALL_IS(expr, which_tab) ? "ui.event().tab"
+                 : CALL_IS(expr, link) ? "ui.event().target" : "ui.event()",
+                 CALL_IS(expr, gutter_click) ? "\"gutter\" with `line`"
+                 : CALL_IS(expr, which_tab) ? "\"tab\" with `tab`"
+                 : CALL_IS(expr, wheel) ? "\"wheel\" with dy, dx and the rest"
+                 : CALL_IS(expr, block_event) ? "\"block\" with id, action and target"
+                 : "\"link\" with `target`");
+        qt_raise(message);
+        return value_null();
     }
-
     if (CALL_IS(expr, shortcuts) || CALL_IS(expr, key)) {
         /* `ui.shortcuts(win, part)` answers EVERY shortcut a part answers to,
          * because `ui.read(..., "shortcut")` reports only the first -- the
@@ -8105,6 +8109,13 @@ static Value qt_eval_call(AstExpr *expr) {
                 value_free(prop);
                 return value_null();
             }
+            if (ui_text_state_prop(prop.as.string)) {
+                Value got = ui_text_state_read(root, which.as.string, prop.as.string);
+                value_free(win);
+                value_free(which);
+                value_free(prop);
+                return got;
+            }
             if (!gb_ui_word_known(prop.as.string, GB_UI_PROPERTY)) {
                 char why[200];
                 gb_ui_word_refusal(prop.as.string, GB_UI_PROPERTY, why,
@@ -8386,35 +8397,6 @@ static Value qt_eval_call(AstExpr *expr) {
      * mistake about where the call was written rather than an ordinary
      * outcome: there is no sensible record to hand back, and a program that
      * asked in the wrong place would otherwise read zeros and act on them. */
-    if (CALL_IS(expr, wheel)) {
-        if (argc != 0) {
-            qt_raise("ui.wheel takes no arguments -- it answers the event "
-                     "being handled");
-            return value_null();
-        }
-        int dy = 0, dx = 0, ctrl = 0, shift = 0, alt = 0;
-        if (!ui->wheel_event(&dy, &dx, &ctrl, &shift, &alt)) {
-            qt_raise("ui.wheel: no wheel event is being handled");
-            return value_null();
-        }
-        Value out = value_record(NULL, 0);
-        record_set(&out, "dy", value_number(dy));
-        record_set(&out, "dx", value_number(dx));
-        /* UNROUNDED BESIDE ROUNDED. `dy` keeps its rule (a sub-notch turn is
-         * still a turn, rounded away from zero) for programs that read the
-         * sign; `dy_exact` is the fraction, for a program accumulating a
-         * trackpad's small deltas, which the rounded value makes impossible:
-         * a half-notch arrives as 1. Asked for by gBASIC Studio. */
-        double dy_exact = 0.0, dx_exact = 0.0;
-        ui->wheel_exact(&dy_exact, &dx_exact);
-        record_set(&out, "dy_exact", value_number(dy_exact));
-        record_set(&out, "dx_exact", value_number(dx_exact));
-        record_set(&out, "ctrl", value_bool(ctrl));
-        record_set(&out, "shift", value_bool(shift));
-        record_set(&out, "alt", value_bool(alt));
-        return out;
-    }
-
     /* CLAIM IT, so the view does not also act on it. */
     if (CALL_IS(expr, swallow)) {
         if (argc != 0) {
@@ -8510,8 +8492,7 @@ static Value qt_eval_call(AstExpr *expr) {
      * It is also what a program needs, an icon the machine's theme lacks being
      * a warning rather than a refusal -- so falling back to a text-only button
      * means being able to ask. */
-    if (CALL_IS(expr, select_text) || CALL_IS(expr, selection) ||
-        CALL_IS(expr, replace_text) || CALL_IS(expr, highlight_text) ||
+    if (CALL_IS(expr, replace_text) || CALL_IS(expr, highlight_text) ||
         CALL_IS(expr, highlights) || CALL_IS(expr, label)) {
         return qt_text_verb(expr, verb, argc);
     }
@@ -9252,21 +9233,6 @@ static Value qt_eval_call(AstExpr *expr) {
 
     /* THE LINK BEING HANDLED in a `markdown` part's `link` handler (§0.38
      * B4): its target as text, `unknown` outside one. */
-    if (CALL_IS(expr, link)) {
-        if (argc != 0) {
-            qt_raise("ui.link takes no arguments -- it answers the link being "
-                     "handled");
-            return value_null();
-        }
-        char *t = ui->link_event();
-        if (!t) {
-            return value_unknown();
-        }
-        Value out = value_string(t);
-        free(t);
-        return out;
-    }
-
     /* A REAL PRESS ON A LINK in a `markdown` part, for a fixture. */
     if (CALL_IS(expr, link_press)) {
         if (argc != 3) {
@@ -9296,27 +9262,6 @@ static Value qt_eval_call(AstExpr *expr) {
         }
         value_free(win); value_free(which); value_free(tgt);
         return ok ? value_bool(1) : value_null();
-    }
-
-    /* THE `block` EVENT BEING HANDLED (§0.38 A), asked for as
-     * `ui.gutter_click` is: `{ id, action, target }`, `target` a link's
-     * address and `unknown` otherwise; `unknown` outside a handler. */
-    if (CALL_IS(expr, block_event)) {
-        if (argc != 0) {
-            qt_raise("ui.block_event takes no arguments -- it answers the "
-                     "block event being handled");
-            return value_null();
-        }
-        char *id = NULL, *action = NULL, *target = NULL;
-        if (!ui->block_event(&id, &action, &target)) {
-            return value_unknown();
-        }
-        Value out = value_record(NULL, 0);
-        record_set(&out, "id", value_string(id));
-        record_set(&out, "action", value_string(action));
-        record_set(&out, "target", target ? value_string(target) : value_unknown());
-        free(id); free(action); free(target);
-        return out;
     }
 
     /* DRIVING A BLOCK, as ui.gutter_press drives the margin: a real press on

@@ -70,6 +70,8 @@ cases=(
     negative_renamed_remove_tree
     negative_renamed_list_files
     negative_renamed_mtime
+    negative_renamed_ui_caret
+    negative_renamed_ui_event
     negative_sleep_negative
     negative_edgar_unset_identify
     negative_edgar_offline_miss

@@ -1,0 +1,1 @@
+runtime error at tests/negative_renamed_ui_event.bas:2:1: ui.which_tab() is now ui.event().tab: ui.event() answers the event being handled as one record, its `kind` "tab" with `tab` (renamed before 1.0)

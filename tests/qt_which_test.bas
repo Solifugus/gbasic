@@ -82,13 +82,13 @@ window app( title: "Which", width: 700, height: 420 )
 
     on book.context
         g.tab_menu = g.tab_menu + 1
-        g.from_menu = ui.which_tab()
+        g.from_menu = ui.event().tab
         shown = ui.popup(app, "tab_actions")
     end on
 
     on book.changed
         g.changed = g.changed + 1
-        g.from_changed = ui.which_tab()
+        g.from_changed = ui.event().tab
     end on
 
     ' A SIGNAL CARRYING A bool, WHICH IS THE HAZARD THE SLOT CHOICE GUARDS
@@ -100,18 +100,18 @@ window app( title: "Which", width: 700, height: 420 )
     ' since the wrong slot answers plausibly and crashes nothing.
     on hold.changed
         g.toggled = g.toggled + 1
-        g.tab_in_toggle = ui.which_tab()
+        g.tab_in_toggle = ui.event().tab
     end on
 
     ' AND A SIGNAL CARRYING AN int FROM SOMETHING THAT IS NOT A TAB WIDGET,
     ' which is the over-correction guard: the int slot is connected to ANY
     ' single-int signal (one rule rather than a list of names a new Qt version
     ' falls off), so what is narrowed is what it RECORDS. Without that
-    ' narrowing `ui.which_tab()` here would answer a check box's state -- a
+    ' narrowing `ui.event().tab` here would answer a check box's state -- a
     ' plausible tab index about something else entirely.
     on hold.changed
         g.state_changed = g.state_changed + 1
-        g.tab_in_state = ui.which_tab()
+        g.tab_in_state = ui.event().tab
     end on
 
     on files.context
@@ -144,7 +144,7 @@ program main()
     ' is a valid-looking index and would be indistinguishable from the first
     ' tab having been clicked.
     check("outside a handler no tab is being asked about",
-          is_unknown(ui.which_tab()), true)
+          is_unknown(ui.event().tab), true)
 
     ' -------------------------------------------------- TABS AT THE BOTTOM
     ok = ui.set(app, "book", "tab_side", "bottom")

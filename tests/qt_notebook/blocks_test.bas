@@ -18,12 +18,13 @@ window nb( title: "Notebook", width: 700, height: 1500 )
 
     ' a click on a block, its collapse control, or a link in a markdown block
     on ed.block
-        append(g.events, ui.block_event())
+        e = ui.event()
+        append(g.events, { id: e.id, action: e.action, target: e.target })
     end on
 
     ' a link pressed in the markdown part: never followed, only reported
     on preview.link
-        append(g.links, ui.link())
+        append(g.links, ui.event().target)
     end on
 end window
 
@@ -77,10 +78,10 @@ program main(args)
     check("and it is on screen", b.visible, true)
     check("not collapsed, not covering", [b.collapsed, b.covers], [false, false])
     check("an image keeps its aspect inside its block", one("ed", "fig").height < 120, true)
-    ui.caret_to(nb, "ed", 13, 1)
+    ui.set(nb, "ed", "caret", { line: 13, column: 1 })
     check("with the caret below it, the image block is on screen", one("ed", "fig").visible, true)
     shot = ui.capture(nb, join_path(dir, "kinds.png"), { part: "ed" })
-    ui.caret_to(nb, "ed", 1, 1)
+    ui.set(nb, "ed", "caret", { line: 1, column: 1 })
     check("a capture of the editor includes them (pixels: the runner)", shot.width > 0, true)
 
     print ""
@@ -134,12 +135,12 @@ program main(args)
     check("a covering block says so", one("ed", "over").covers, true)
     check("max_height caps a block", one("ed", "tall").height <= 100, true)
     check("a block below the view is not visible", one("ed", "far").visible, false)
-    ui.caret_to(nb, "ed", 40, 1)
+    ui.set(nb, "ed", "caret", { line: 40, column: 1 })
     ' The scrollbar's range must include the blocks' heights, or the end of
     ' the text is unreachable: measured, without that this caret_to scrolled
     ' six lines and left line 40 below the view.
     check("until the editor scrolls to it", one("ed", "far").visible, true)
-    ui.caret_to(nb, "ed", 1, 1)
+    ui.set(nb, "ed", "caret", { line: 1, column: 1 })
 
     print ""
     print "-- folds"
@@ -148,12 +149,12 @@ program main(args)
     ui.replace_text(nb, "ed", { line: 1, column: 1, line2: 1, column2: 1, text: "top\n" })
     check("a fold moves with its lines", ui.fold(nb, "ed"), [{ from: 13, to: 17 }, { from: 21, to: 23 }])
     check("plainText still holds the folded lines", count(split(ui.read(nb, "ed", "text"), "\n")), 41)
-    ui.caret_to(nb, "ed", 15, 1)
-    check("a caret placed inside a fold is where it was put (Studio unfolds)", ui.caret(nb, "ed").line, 15)
+    ui.set(nb, "ed", "caret", { line: 15, column: 1 })
+    check("a caret placed inside a fold is where it was put (Studio unfolds)", ui.read(nb, "ed", "caret").line, 15)
     ui.fold(nb, "ed", [])
-    ui.caret_to(nb, "ed", 15, 1)
+    ui.set(nb, "ed", "caret", { line: 15, column: 1 })
     ui.fold(nb, "ed", [{ from: 13, to: 17 }])
-    check("a fold that hides the caret's line moves it to the fold's first line", ui.caret(nb, "ed").line, 13)
+    check("a fold that hides the caret's line moves it to the fold's first line", ui.read(nb, "ed", "caret").line, 13)
     ui.fold(nb, "ed", [])
     check("an empty list unfolds", ui.fold(nb, "ed"), [])
 
@@ -171,7 +172,7 @@ program main(args)
            { id: "doc", action: "collapse", target: unknown },
            { id: "doc", action: "link", target: "https://example.com/feed" }])
     check("a collapse control is Studio's to act on: the block stays open", one("ed", "doc").collapsed, false)
-    check("outside a handler there is no event", is_unknown(ui.block_event()), true)
+    check("outside a handler there is no event", ui.event().kind, "none")
     ui.blocks(nb, "dark", [{ id: "d", line: 1, kind: "text", content: "dark output" }])
     ui.block_press(nb, "dark", "d", "click")
     check("a source with no block handler fires none", count(g.events), 3)
@@ -195,7 +196,7 @@ program main(args)
     ui.link_press(nb, "preview", "https://example.com/feed")
     check("each link pressed is reported, with its target", g.links, ["notes.md", "https://example.com/feed"])
     check("and none is followed: the part still shows the same prose", ui.read(nb, "preview", "shown_text"), shown)
-    check("outside a handler there is no link", is_unknown(ui.link()), true)
+    check("outside a handler there is no link", is_unknown(ui.event().target), true)
     ' its text is what was written (scifi-writer's findings): Qt's own
     ' markdown property answered `- - -` for `* * *` and dropped a blank line;
     ' and `write`, refused as "has no `text` option", takes it as `set` does

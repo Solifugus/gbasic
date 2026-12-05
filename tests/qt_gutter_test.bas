@@ -45,7 +45,7 @@ window ed( title: "Editor", width: 620, height: 560 )
     ' third EVENT here rather than a signal (after `closed` and `wheel`): the
     ' gutter is a plain child widget and emits nothing.
     on code.gutter
-        c = ui.gutter_click()
+        c = ui.event()
         append(g.clicks, c.line)
         b = ui.marks(ed, "code", "break")
         if contains(b, c.line) then
@@ -171,8 +171,7 @@ program main()
 
     ' AND NOTHING IS BEING HANDLED NOW, which is a different claim from line 0
     ' -- the distinction `ui.wheel` and `principal()` already make.
-    check("outside a handler there is no click", is_unknown(ui.gutter_click()),
-          true)
+    check("outside a handler there is no click", ui.event().kind, "none")
 
     ' ---- THE REFUSALS, each beside its nearest legal neighbour ---------
     on error goto next

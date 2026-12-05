@@ -34,7 +34,7 @@
 ' AND CTRL + WHEEL ZOOMS THE EDITOR, because a shell without that is not one.
 ' A wheel is an EVENT and not a signal -- a Qt widget receives one rather than
 ' emitting it -- so `on code.wheel` is handled the way `on <window>.closed` is
-' and the handler asks `ui.wheel()` for the event. The zoom itself needs no
+' and the handler asks `ui.event()` for the event. The zoom itself needs no
 ' verb: `font` reads back as text, so the size is a number in a list. And
 ' `ui.swallow()` is what stops the editor ALSO scrolling, which is not optional
 ' -- Ctrl + wheel scrolls a text view FASTER than a plain wheel, so the view
@@ -121,7 +121,7 @@ window shell( title: "Shell", width: 820, height: 520 )
     end on
 
     on code.wheel
-        ev = ui.wheel()
+        ev = ui.event()
         if not ev.ctrl then
             ' DECLINED, so the editor scrolls as it always did.
             return

@@ -16,9 +16,9 @@ window ed( title: "Editor", width: 620, height: 420 )
 
     ' THE MARGIN IS AN EVENT, NOT A SIGNAL -- it is a plain child widget and
     ' emits nothing -- and the handler ASKS which line it was, the rule
-    ' `ui.wheel()` already follows.
+    ' `ui.event()` already follows.
     on code.gutter
-        c = ui.gutter_click()
+        c = ui.event()
         b = ed.marks("code", "break")
         if contains(b, c.line) then
             ed.mark("code", "break", b excluding [c.line])

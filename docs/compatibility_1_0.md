@@ -386,7 +386,18 @@ a working program would meet; S = suggested):
     Built: byte_equal, byte_xor, vector_to_bytes, rsa_keypair, mcp.close,
     timer.stop, pg `username`, ldap `ca`, mail.header_all; each old name is
     refused naming the new (ldap's ca_file by name, since ldap.connect took
-    unknown fields in silence). ui.render_svg kept. The apps: Studio 1
+    unknown fields in silence). ui.render_svg kept. **The ui half, ruled
+    2026-12-04** (Matthew: "I agree with you"), built 2026-12-05: one
+    `ui.event()`, the event being handled as a record with its `kind`
+    ("wheel", "gutter", "block", "link", "tab"; "none" outside a handler),
+    every field present and `unknown` where another kind carries it, so a
+    field read never raises, replacing ui.wheel, ui.which_tab,
+    ui.gutter_click, ui.block_event and ui.link; and caret and selection read
+    and set as properties, `win.read(part, "caret")`, `win.set(part, "caret",
+    { line, column })`, the same for "selection" with { line, column, line2,
+    column2 }, replacing caret, caret_to, selection and select_text. Each old
+    verb is refused naming its replacement. Studio changes 18 event calls and
+    59 caret/selection calls, scifi-writer 4. The apps, from the rest: Studio 1
     mcp.disconnect, 4 timer.cancel, and its pg records' "user" key
     (lib/studio_sql.bas); scifi-writer 5 timer.cancel.
 19. 0-based and 1-based through one word: `ui.current` answers `{row,

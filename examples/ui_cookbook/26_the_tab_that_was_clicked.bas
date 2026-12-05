@@ -6,7 +6,7 @@
 ' current tab, and that is Qt behaving correctly -- right-clicking a background
 ' tab to close it must not first switch you to it. So a handler that reads
 ' `index` acts on whichever tab was ALREADY ACTIVE, which closes the
-' wrong document and raises nothing. `ui.which_tab()` answers the one the event
+' wrong document and raises nothing. `ui.event().tab` answers the one the event
 ' is about.
 '
 ' IT ANSWERS `unknown` when the click was not over a tab, which is ordinary
@@ -38,7 +38,7 @@ window app( title: "Notebook", width: 520, height: 300 )
     on book.context
         ' ASK WHICH TAB, then decide what the menu may offer for it. A program
         ' that reads `index` here is reading the wrong tab.
-        which = ui.which_tab()
+        which = ui.event().tab
         if is_unknown(which) then
             app.set("said", "text", "that was the page, not a tab")
         else

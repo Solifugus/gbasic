@@ -366,12 +366,12 @@ if ui_tier_tui; then
 notes
 ui.mark: only a `source` has a margin, and `m` is not one
 ui.mark: `source s` does not carry marks; declare it `source s( marks: true )` so the margin reserves its space before the window is shown
-ui.caret_to: that line is past the end -- this editor holds 1
-ui.select_text: a range ends before it starts -- give the earlier position first
+ui.set of "caret": that line is past the end -- this editor holds 1
+ui.set of "selection": a range ends before it starts -- give the earlier position first
 ui.replace_text: `m` is read-only, so its text cannot be replaced as an edit
 ui.replace_text: edits 1 and 2 overlap, so the result would depend on their order -- nothing was changed
 ab
-ui.caret: there is nothing called `notthere` in this window
+ui.read of "caret": there is nothing called `notthere` in this window
 {"line":1,"column":1,"selecting":false}
 ui.gutter_press: `source s` has no such line on screen
 EOF

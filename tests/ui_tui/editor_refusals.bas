@@ -17,9 +17,9 @@ x = try ui.mark(w, "m", "error", [1])
 print error.message
 x = try ui.mark(w, "s", "error", [1])
 print error.message
-x = try ui.caret_to(w, "m", 3, 1)
+x = try ui.set(w, "m", "caret", { line: 3, column: 1 })
 print error.message
-x = try ui.select_text(w, "m", 1, 4, 1, 2)
+x = try ui.set(w, "m", "selection", { line: 1, column: 4, line2: 1, column2: 2 })
 print error.message
 ui.set(w, "m", "read_only", true)
 x = try ui.replace_text(w, "m", { line: 1, column: 1, line2: 1, column2: 2, text: "N" })
@@ -28,9 +28,9 @@ ui.set(w, "s", "text", "ab")
 x = try ui.replace_text(w, "s", [{ line: 1, column: 1, line2: 1, column2: 2, text: "x" }, { line: 1, column: 1, line2: 1, column2: 3, text: "y" }])
 print error.message
 print ui.read(w, "s")
-x = try ui.caret(w, "notthere")
+x = try ui.read(w, "notthere", "caret")
 print error.message
-c = ui.caret(w, "s")
+c = ui.read(w, "s", "caret")
 print c
 lines = []
 for i = 1 to 50

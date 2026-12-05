@@ -22,7 +22,7 @@ end function
 function refusal(win, verb, part, a)
     on error goto handle
     if verb = "select_text" then
-        r = ui.select_text(win, part, a[0], a[1], a[2], a[3])
+        r = ui.set(win, part, "selection", { line: a[0], column: a[1], line2: a[2], column2: a[3] })
     end if
     if verb = "replace_text" then
         r = ui.replace_text(win, part, a)
@@ -133,37 +133,37 @@ program main()
     print "-- SELECTING A RANGE"
     nl = chr(10)
     ui.write(app, "ed", "let x = 1" + nl + "print x" + nl + "x = x + 1")
-    check("nothing is selected at first", is_unknown(ui.selection(app, "ed")), true)
-    r = ui.select_text(app, "ed", 2, 7, 2, 8)
-    s = ui.selection(app, "ed")
+    check("nothing is selected at first", is_unknown(ui.read(app, "ed", "selection")), true)
+    r = ui.set(app, "ed", "selection", { line: 2, column: 7, line2: 2, column2: 8 })
+    s = ui.read(app, "ed", "selection")
     check("the selected text is Qt's", s.text, "x")
     check("  and the range reads back", [s.line, s.column, s.line2, s.column2], [2, 7, 2, 8])
-    c = ui.caret(app, "ed")
+    c = ui.read(app, "ed", "caret")
     check("the caret is at the range's end, selecting", [c.line, c.column, c.selecting], [2, 8, true])
-    r = ui.select_text(app, "ed", 1, 5, 2, 6)
+    r = ui.set(app, "ed", "selection", { line: 1, column: 5, line2: 2, column2: 6 })
     check("a range across lines reads with a line feed",
-          ui.selection(app, "ed").text, "x = 1" + nl + "print")
-    r = ui.select_text(app, "ed", 1, 1, 1, 999)
+          ui.read(app, "ed", "selection").text, "x = 1" + nl + "print")
+    r = ui.set(app, "ed", "selection", { line: 1, column: 1, line2: 1, column2: 999 })
     check("a column past its line clamps to the line's end",
-          ui.selection(app, "ed").text, "let x = 1")
+          ui.read(app, "ed", "selection").text, "let x = 1")
     check("a line past the end is refused, with the real length",
           refusal(app, "select_text", "ed", [9, 1, 9, 2]),
-          "ui.select_text: that line is past the end -- this editor holds 3")
+          "ui.set of \"selection\": that line is past the end -- this editor holds 3")
     check("a range ending before it starts is refused",
           refusal(app, "select_text", "ed", [2, 3, 1, 1]),
-          "ui.select_text: a range ends before it starts -- give the earlier position first")
+          "ui.set of \"selection\": a range ends before it starts -- give the earlier position first")
     check("refused on a button",
           refusal(app, "select_text", "go", [1, 1, 1, 2]),
-          "ui.select_text: only a `source` or a `memo` holds text to select, and `go` is neither")
+          "ui.set of \"selection\": only a `source` or a `memo` holds text to select, and `go` is neither")
 
     print ""
     print "-- COLUMNS COUNT CODEPOINTS, as len and regex do"
     star = chr(127775)
     ui.write(app, "notes", star + "ab")
-    r = ui.select_text(app, "notes", 1, 2, 1, 3)
-    check("column 2 is after the emoji (Qt counts it as two)", ui.selection(app, "notes").text, "a")
-    r = ui.caret_to(app, "notes", 1, 3)
-    check("and the caret agrees", ui.caret(app, "notes").column, 3)
+    r = ui.set(app, "notes", "selection", { line: 1, column: 2, line2: 1, column2: 3 })
+    check("column 2 is after the emoji (Qt counts it as two)", ui.read(app, "notes", "selection").text, "a")
+    r = ui.set(app, "notes", "caret", { line: 1, column: 3 })
+    check("and the caret agrees", ui.read(app, "notes", "caret").column, 3)
 
     print ""
     print "-- REPLACING AS AN EDIT: one undo step"
@@ -212,7 +212,7 @@ program main()
     r = ui.highlight_text(app, "ed", found)
     check("two marked, read back from Qt", ui.highlights(app, "ed"), found)
     check("  control: the text is unchanged", ui.read(app, "ed"), original)
-    check("  and the selection is untouched", is_unknown(ui.selection(app, "ed")), true)
+    check("  and the selection is untouched", is_unknown(ui.read(app, "ed", "selection")), true)
     r = ui.highlight_text(app, "ed", [ { line: 2, column: 7, line2: 2, column2: 8 } ])
     check("a second call replaces the list", ui.highlights(app, "ed"),
           [ { line: 2, column: 7, line2: 2, column2: 8 } ])

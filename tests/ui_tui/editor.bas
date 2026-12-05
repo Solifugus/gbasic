@@ -22,7 +22,7 @@ window ed( title: "Editor" )
         g.changes = g.changes + 1
     end on
     on code.gutter
-        c = ui.gutter_click()
+        c = ui.event()
         print "gutter pressed at line " + string(c.line)
     end on
 end window
@@ -58,7 +58,7 @@ function press(part, list)
 end function
 
 function caret(part)
-    c = ui.caret(ed, part)
+    c = ui.read(ed, part, "caret")
     out = string(c.line) + ":" + string(c.column)
     if c.selecting then
         out = out + " selecting"
@@ -97,7 +97,7 @@ program main(args)
 
     ' a selection by Shift, deleted by Backspace, put back by undo
     press("notes", ["Home", "Shift+End"])
-    s = ui.selection(ed, "notes")
+    s = ui.read(ed, "notes", "selection")
     print "Home, Shift+End selects [" + s.text + "] " + string(s.line) + ":" + string(s.column) + "-" + string(s.line2) + ":" + string(s.column2)
     press("notes", ["Backspace"])
     print "Backspace takes it: [" + ui.read(ed, "notes") + "]"
@@ -129,7 +129,7 @@ program main(args)
     end while
     ui.write(ed, "code", join(lines, chr(10)))
     snap("a source: numbered, not wrapped")
-    ui.caret_to(ed, "code", 9, 50)
+    ui.set(ed, "code", "caret", { line: 9, column: 50 })
     print "caret_to 9:50 gives " + caret("code")
     ' line 8 is short: Up lands at its end, and Down goes back to column 50
     press("code", ["Up"])
@@ -146,8 +146,8 @@ program main(args)
     print "gutter " + string(gut.line_numbers) + " " + string(gut.marks) + " " + string(gut.width)
     ui.gutter_press(ed, "code", 9)
 
-    ui.select_text(ed, "code", 2, 1, 3, 5)
-    s = ui.selection(ed, "code")
+    ui.set(ed, "code", "selection", { line: 2, column: 1, line2: 3, column2: 5 })
+    s = ui.read(ed, "code", "selection")
     print "select_text 2:1-3:5 holds [" + replace(s.text, chr(10), "|") + "], caret " + caret("code")
     ui.replace_text(ed, "code", [{ line: 1, column: 1, line2: 1, column2: 5, text: "LINE" }, { line: 3, column: 1, line2: 3, column2: 5, text: "LINE" }])
     print "replace_text, both at once: [" + mid(ui.read(ed, "code"), 0, 20) + "]"
@@ -160,7 +160,7 @@ program main(args)
     h = ui.highlights(ed, "code")
     print "a marked range moves with its text, a line down: " + string(h[0].line) + ":" + string(h[0].column) + "-" + string(h[0].line2) + ":" + string(h[0].column2)
     ui.set(ed, "code", "whitespace", false)
-    ui.select_text(ed, "code", 2, 3, 3, 2)
+    ui.set(ed, "code", "selection", { line: 2, column: 3, line2: 3, column2: 2 })
     snap("back at the top: the caret where the selection ends, 3:2 (a text dump shows no shading)")
 
     ui.set(ed, "notes", "read_only", true)

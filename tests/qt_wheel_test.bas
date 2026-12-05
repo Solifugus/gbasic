@@ -48,7 +48,7 @@ window app( title: "Wheel", width: 480, height: 360 )
     end column
 
     on code.wheel
-        ev = ui.wheel()
+        ev = ui.event()
         g.seen = g.seen + 1
         g.dy = ev.dy
         g.dy_exact = ev.dy_exact
@@ -207,14 +207,14 @@ program main()
     check("a table's wheel reached its handler", g.grid_seen, 1)
 
     ' ---- refusals, each beside its nearest legal neighbour -----------------
+    ' outside a handler ui.event() answers kind "none", every field unknown
+    ' (ui.wheel() raised there; it is ui.event() since §5.2 question 18)
+    check("ui.event outside a handler is kind none", ui.event().kind, "none")
+    check("and its dy is unknown", is_unknown(ui.event().dy), true)
     on error goto next
-    ui.wheel()
-    check("ui.wheel outside a wheel handler is refused", error.message,
-          "ui.wheel: no wheel event is being handled")
-    error.clear()
 
     ui.swallow()
-    check("and so is ui.swallow", error.message,
+    check("ui.swallow outside a handler is refused", error.message,
           "ui.swallow: no event is being handled")
     error.clear()
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # STUDIO'S FIND-AND-REPLACE REQUESTS (docs/qt_gui_design.md §0.36): `ui.label`
 # (a part's caption, and a `choice` in a form that showed none), `whitespace`
-# on a source or memo, `ui.select_text`/`ui.selection`, `ui.replace_text` as
+# on a source or memo, the "selection" property (ui.select_text/ui.selection until 2026-12-05), `ui.replace_text` as
 # one undo step, `ui.highlight_text`/`ui.highlights`, and `ui.click`, the left
 # button aimed as `ui.right_click` aims.
 #

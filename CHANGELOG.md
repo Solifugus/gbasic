@@ -16,6 +16,14 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`ui.event()` and the caret and selection properties** (docs/compatibility_1_0.md
+  §5.2 question 18, ruled 2026-12-04): a handler asks `ui.event()` for the
+  event it is handling, one record with its `kind`, where it asked
+  `ui.wheel()`, `ui.which_tab()`, `ui.gutter_click()`, `ui.block_event()` or
+  `ui.link()`; a text editor's caret and selection are read and set as
+  properties, `win.read(part, "caret")` and `win.set(part, "caret", { line,
+  column })`, where they were `caret`/`caret_to` and `selection`/`select_text`.
+  The old verbs are refused, naming the new.
 - **Small names made to match their neighbours** (docs/compatibility_1_0.md
   §5.2 question 18, ruled 2026-12-04): `byte_equal`, `byte_xor` (were
   `bytes_*`), `vector_to_bytes` (was `vector_bytes`), `rsa_keypair` (was

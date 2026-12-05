@@ -1955,7 +1955,7 @@ Studio uses a scroll controller for.
 
 **A wheel is an event, not a signal.** A Qt widget has no wheel signal; it
 *receives* one. So `on code.wheel` is handled the way `on <window>.closed` is,
-and the handler asks `ui.wheel()` for the event rather than taking arguments.
+and the handler asks `ui.event()` for the event rather than taking arguments.
 `dy` is in **notches** — one click of the wheel — and **positive means away
 from you**.
 
@@ -1985,7 +1985,7 @@ really stopped the view rather than merely reporting that it had.
 '
 ' A WHEEL IS AN EVENT, NOT A SIGNAL. A Qt widget has no wheel signal -- it
 ' RECEIVES one -- so `on code.wheel` is handled the way `on <window>.closed` is,
-' and the handler asks `ui.wheel()` for the event rather than taking arguments.
+' and the handler asks `ui.event()` for the event rather than taking arguments.
 ' `dy` is in NOTCHES (one click of the wheel) and positive means away from you.
 '
 ' THE ZOOM NEEDS NO VERB. `font_size` is a part's size in points, a number:
@@ -2004,7 +2004,7 @@ window app( title: "Zoom", width: 520, height: 360 )
     end column
 
     on code.wheel
-        ev = ui.wheel()
+        ev = ui.event()
         if not ev.ctrl then
             ' NOTHING, and the event is left alone so the editor scrolls.
             return
@@ -2726,9 +2726,9 @@ window ed( title: "Editor", width: 620, height: 420 )
 
     ' THE MARGIN IS AN EVENT, NOT A SIGNAL -- it is a plain child widget and
     ' emits nothing -- and the handler ASKS which line it was, the rule
-    ' `ui.wheel()` already follows.
+    ' `ui.event()` already follows.
     on code.gutter
-        c = ui.gutter_click()
+        c = ui.event()
         b = ed.marks("code", "break")
         if contains(b, c.line) then
             ed.mark("code", "break", b excluding [c.line])
@@ -2979,7 +2979,7 @@ A notebook whose right-click menu acts on the tab **under the pointer**, and a
 behaving correctly: right-clicking a background tab to close it must not first
 switch you to it. So a handler that reads `index` acts on whichever tab
 was *already* active — it closes the wrong document and raises nothing.
-`ui.which_tab()` answers the one the event is about.
+`ui.event().tab` answers the one the event is about.
 
 It answers **`unknown`** when the click was not over a tab, which is ordinary
 rather than a corner: a right-click on the page emits the same signal, and the
@@ -3015,7 +3015,7 @@ doing anything else.
 ' current tab, and that is Qt behaving correctly -- right-clicking a background
 ' tab to close it must not first switch you to it. So a handler that reads
 ' `index` acts on whichever tab was ALREADY ACTIVE, which closes the
-' wrong document and raises nothing. `ui.which_tab()` answers the one the event
+' wrong document and raises nothing. `ui.event().tab` answers the one the event
 ' is about.
 '
 ' IT ANSWERS `unknown` when the click was not over a tab, which is ordinary
@@ -3047,7 +3047,7 @@ window app( title: "Notebook", width: 520, height: 300 )
     on book.context
         ' ASK WHICH TAB, then decide what the menu may offer for it. A program
         ' that reads `index` here is reading the wrong tab.
-        which = ui.which_tab()
+        which = ui.event().tab
         if is_unknown(which) then
             app.set("said", "text", "that was the page, not a tab")
         else

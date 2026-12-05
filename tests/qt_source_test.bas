@@ -161,8 +161,8 @@ program main()
     ' closed before the next opens
     dark_code = ui.read(ed, "code", "colors")
     plain_colors = ui.read(ed, "plain", "colors")
-    memo_caret = ui.caret(ed, "log")
-    window_caret = ui.caret(ed, "ed")
+    memo_caret = ui.read(ed, "log", "caret")
+    window_caret = ui.read(ed, "ed", "caret")
     ui.stop()
     ui.close(ed)
 
@@ -283,10 +283,10 @@ program main()
     ' mark list are all 1-based -- so a diagnostic's `line:column` goes
     ' straight in and THERE IS NO CONVERSION AT THE CALL SITE.
     check("a fresh caret is at line 1 column 1",
-          string(ui.caret(legal, "s").line) + ":" +
-          string(ui.caret(legal, "s").column), "1:1")
-    ui.caret_to(legal, "s", 4, 9)
-    here = ui.caret(legal, "s")
+          string(ui.read(legal, "s", "caret").line) + ":" +
+          string(ui.read(legal, "s", "caret").column), "1:1")
+    ui.set(legal, "s", "caret", { line: 4, column: 9 })
+    here = ui.read(legal, "s", "caret")
     check("the caret goes where a diagnostic points",
           string(here.line) + ":" + string(here.column), "4:9")
     check("and reports no selection", string(here.selecting), "false")
@@ -297,8 +297,8 @@ program main()
     ' column 999 of line 2 landed on line 7 of a seven-line document. A
     ' plausible position in the wrong place, which is the class this backend is
     ' tested against.
-    ui.caret_to(legal, "s", 2, 999)
-    far = ui.caret(legal, "s")
+    ui.set(legal, "s", "caret", { line: 2, column: 999 })
+    far = ui.read(legal, "s", "caret")
     check("a column past the end of its line stays on that line",
           string(far.line), "2")
     ok("and lands one past the last character", far.column = 10)
@@ -326,22 +326,22 @@ program main()
     ' putting the caret where a diagnostic said is working from a model of the
     ' document -- and if that model is stale, clamping puts the caret on the
     ' WRONG LINE and looks like it worked. The message carries the real length.
-    ui.caret_to(legal, "s", 99, 1)
+    ui.set(legal, "s", "caret", { line: 99, column: 1 })
     ok("a line past the end is refused, naming the real length",
        contains(error.message, "this editor holds 7"))
     error.clear()
     ' LINE 0 IS THE 0-BASED CALLER'S MISTAKE, refused by name the way
     ' `ui.mark`'s is, and the message says which numbering is meant.
-    ui.caret_to(legal, "s", 0, 1)
+    ui.set(legal, "s", "caret", { line: 0, column: 1 })
     ok("line 0 is refused and names the numbering",
        contains(error.message, "start at 1"))
     error.clear()
     ' THE CONTROL ON BOTH: a well-formed move is still taken, or the refusals
     ' are satisfied by a verb that refuses everything.
-    took = ui.caret_to(legal, "s", 3, 2)
+    took = ui.set(legal, "s", "caret", { line: 3, column: 2 })
     ok("and a well-formed move is still taken", took)
     error.clear()
-    check("which took", string(ui.caret(legal, "s").line), "3")
+    check("which took", string(ui.read(legal, "s", "caret").line), "3")
 
     ui.stop()
 end program

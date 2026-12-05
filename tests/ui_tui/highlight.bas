@@ -96,7 +96,7 @@ program main(args)
     end for
     big = big + "end"
     ui.write(hl, "blocks", big)
-    r = ui.caret_to(hl, "blocks", 3000, 1)
+    r = ui.set(hl, "blocks", "caret", { line: 3000, column: 1 })
     f = frame()
     print "3000 lines down, still in the comment: end -> " + style_at(f, "end", 0)
     ui.close(hl)

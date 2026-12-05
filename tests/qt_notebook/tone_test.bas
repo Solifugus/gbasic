@@ -14,7 +14,7 @@ window nb( title: "Tones", width: 600, height: 700 )
     end column
 
     on ed.block
-        e = ui.block_event()
+        e = ui.event()
         append(g.events, e.id + ":" + e.action)
     end on
 end window

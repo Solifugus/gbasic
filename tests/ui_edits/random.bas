@@ -73,7 +73,7 @@ program main( args )
         if mod(s, 5) = 0 then
             ' a key, typed at the caret placed at a
             p = place(t, a)
-            ui.caret_to(w, "ed", p.line, p.column)
+            ui.set(w, "ed", "caret", { line: p.line, column: p.column })
             k = ui.key(w, "ed", "q")
         else
             p1 = place(t, a)

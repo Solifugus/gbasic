@@ -1,0 +1,1 @@
+runtime error at tests/negative_renamed_ui_caret.bas:2:1: ui.caret(win, part) is now win.read(part, "caret") (renamed before 1.0)

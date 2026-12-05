@@ -11,7 +11,7 @@ window app( title: "Live" )
         button done( label: "Done" )
     end column
     on done.pressed
-        c = ui.caret(app, "m")
+        c = ui.read(app, "m", "caret")
         print to error "text " + replace(ui.read(app, "m"), chr(10), "|") + " caret " + string(c.line) + ":" + string(c.column)
         ui.stop()
     end on

@@ -3,7 +3,7 @@
 '
 ' A WHEEL IS AN EVENT, NOT A SIGNAL. A Qt widget has no wheel signal -- it
 ' RECEIVES one -- so `on code.wheel` is handled the way `on <window>.closed` is,
-' and the handler asks `ui.wheel()` for the event rather than taking arguments.
+' and the handler asks `ui.event()` for the event rather than taking arguments.
 ' `dy` is in NOTCHES (one click of the wheel) and positive means away from you.
 '
 ' THE ZOOM NEEDS NO VERB. `font_size` is a part's size in points, a number:
@@ -22,7 +22,7 @@ window app( title: "Zoom", width: 520, height: 360 )
     end column
 
     on code.wheel
-        ev = ui.wheel()
+        ev = ui.event()
         if not ev.ctrl then
             ' NOTHING, and the event is left alone so the editor scrolls.
             return

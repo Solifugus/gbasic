@@ -68,7 +68,7 @@ window app( title: "Parts" )
         print "save pressed"
     end on
     on book.changed
-        print "book page " + string(ui.which_tab())
+        print "book page " + string(ui.event().tab)
     end on
     ' a second handler on the same event runs too, after the first
     on book.changed
