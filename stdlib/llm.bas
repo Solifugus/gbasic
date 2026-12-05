@@ -1058,7 +1058,42 @@ library llm
         request = { model: m.model, system: system, messages: messages, tools: m.tools }
         canon = canonical_request(m, request)
         resp = _send(m, endpoint, headers, body, _fnv1a(canon), canon)
-        out = _extract(m, resp)
+        return answer(m, resp)
+    end function
+
+    ' --- the request and the answer, apart from the send -------------------
+    ' (docs/compatibility_1_0.md §5.2 question 34, scifi-writer's and
+    ' gProperties' ask.) `chat` sends through webclient, which blocks: under
+    ' ui.run() the window froze for a model request, and in a server handler
+    ' the worker did, so each app copied this file's request building to send
+    ' over `http`. These two are that building and that reading, so there is
+    ' one copy:
+    '
+    '     h = http.start(llm.request(m, system, messages))
+    '     ...when the http watch says it finished...
+    '     out = llm.answer(m, { status: h.poll().status, body: h.read().body })
+    '
+    ' Retries and replay stay `chat`'s: they are about sending.
+
+    ' The HTTP request `chat` would send, as a record http.start and
+    ' webclient.request both take.
+    function request(m, system, messages)
+        return { method: "POST", url: _endpoint(m), headers: _headers(m, _resolve_key(m)),
+                 body: _build_body(m, system, messages), timeout: m.timeout }
+    end function
+
+    ' What `chat` answers, read from the response that came back: a record
+    ' with `status` and `body` (webclient's response is one as it stands).
+    ' Anything but 200 is refused, naming the status and the start of the
+    ' body, which is where a provider says what was wrong.
+    function answer(m, response)
+        if not is_record(response) or not has(response, "status") or not has(response, "body") then
+            error "llm.answer: the response is a record with `status` and `body`, as webclient.request answers or { status: h.poll().status, body: h.read().body } from http"
+        end if
+        if response.status != 200 then
+            error "llm.answer: the model answered HTTP " + string(response.status) + ": " + left(string(response.body), 300)
+        end if
+        out = _extract(m, response)
         if is_record(m.prices) then
             out.cost = cost(out.usage, m.prices[m.model])
         end if

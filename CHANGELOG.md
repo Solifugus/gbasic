@@ -16,6 +16,15 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`llm.request` and `llm.answer`** (docs/compatibility_1_0.md §5.2 question
+  34, ruled 2026-12-05): the request `llm.chat` would send, as a record
+  `http.start` takes, and what `chat` answers read from the response that came
+  back, so a window or a server handler can carry a model request without
+  blocking. `chat` is built on them.
+- **A function value passed into a library calls the function it named.** A
+  root program's function value, called inside a library, ran the library's
+  own function of that name if it had one (`lib.call_it(hello)` ran
+  `lib.hello`). It is now always the root's.
 - **`input()` answers `nothing` at the end of input** (docs/compatibility_1_0.md
   §5.2 question 30, ruled 2026-12-05): it answered `""` there as for a blank
   line, so a loop could not tell them apart. `while line != nothing` reads to

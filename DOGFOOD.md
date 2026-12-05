@@ -14680,3 +14680,22 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   names that line, `a memo is a part, written memo draft()`, with the fix
   (insert `()`) certain. run_json_diagnostics' fix tier holds two cases, each
   fixed from the printed numbers and run.
+
+## 2026-12-05 — CC — while: adding llm.answer (§5.2 question 34)
+- **Type:** language-surprise (a callback silently ran the wrong function)
+- **Severity:** high
+- **What:** a root program's function value, passed into a library and called
+  there, ran the LIBRARY's function of the same name when it had one. A value
+  names its library, and a root function has none, so it was resolved by the
+  rule for an unqualified call -- the running library's own function first.
+  `lib.call_it(hello)` printed `lib's hello`. Found because llm.bas gained
+  `answer` and tests/llm_cost_test.bas passes a transport function named
+  `answer`: llm called itself instead, and the run raised from inside llm.
+  Any callback (a transport, a sort key, a handler) sharing a name with a
+  function of the library it was handed to was affected, silently.
+- **Workaround:** none needed: fixed the same day (`function_value_resolve`
+  in src/eval.c: a value with no library is the root's, the old rule only if
+  the root has none), at every site that resolves a function value or a
+  stored handler name. Held by tests/run_library_scope.sh's owner tier, both
+  lanes, beside the controls (a library's value passed out stays its own; a
+  name the library lacks reaches the root).

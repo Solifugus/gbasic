@@ -565,6 +565,20 @@ and answer parsing apart from the send, so `http` can carry it (high);
 names against builtins and loaded libraries; 38. gpdf book layout and YAML
 frontmatter (after 1.0, S).
 
+34. **Ruled 2026-12-05: `llm.request` and `llm.answer`, `chat` built on
+    them** (Matthew: "yes"). Measured first: gProperties (src/llmwire.bas)
+    and scifi-writer (src/model.bas) had each copied llm.bas's request
+    building to send over `http`. `llm.request(m, system, messages)` is the
+    request record http.start and webclient take; `llm.answer(m, response)`
+    is what chat answers, a status other than 200 refused naming it; retries
+    and replay stay chat's. Held by run_llm_transcript's split tier, each
+    against chat itself. BUILDING IT FOUND A DEFECT: a root program's
+    function value called inside a library ran the library's function of
+    that name (a test's transport called `answer` ran llm.answer), since a
+    value with no library was resolved by the unqualified-call rule. Fixed
+    (function_value_resolve: a value with no library is the root's), held
+    by run_library_scope's owner tier in both lanes; DOGFOOD entry.
+
 **Looked at and left alone, with the reason:** names mirroring an outside
 standard (`exec`/`query`, HTTP's `reason`, Python's `stdev`, BASIC's
 `left`/`mid`); `len` and `count` (both too widely used; documented as the

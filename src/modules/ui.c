@@ -1068,7 +1068,7 @@ static int qt_cell_text(const char *fn, int row, int column, char **text) {
         snprintf(lib, sizeof lib, "%.*s", (int)(dot - fn), fn);
         def = function_resolve(lib, dot + 1);
     } else {
-        def = function_resolve(NULL, fn);
+        def = function_value_resolve(NULL, fn);
     }
     if (!def || !def->stmt) {
         return 0;
@@ -1139,7 +1139,7 @@ static int qt_cell_text(const char *fn, int row, int column, char **text) {
 #define QT_HANDLER_MAX_DEPTH 16
 
 static void qt_invoke_handler(const char *handler) {
-    FunctionDef *def = function_resolve(NULL, handler);
+    FunctionDef *def = function_value_resolve(NULL, handler);
     if (!def || !def->stmt) {
         return;   /* the handler function disappeared; nothing to call */
     }

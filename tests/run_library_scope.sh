@@ -89,6 +89,62 @@ EOF
     fi
 done
 
+printf 'TIER a function value keeps its owner\n'
+# A function value names its library; a root program's function has none, and
+# was resolved by the rule for an unqualified CALL -- the running library's own
+# function first. So a callback passed INTO a library reached the library's
+# function of that name: lib.call_it(hello) ran lib's hello (found 2026-12-05,
+# when llm.bas gained `answer` and a test's transport of that name ran it).
+# Each case beside its control: a library's value passed out keeps its library,
+# and a name the library lacks still reaches the root.
+mkdir -p "$scratch/fv"
+cat >"$scratch/fv/lib.bas" <<'EOF'
+library lib
+    function hello()
+        return "lib's hello"
+    end function
+    function call_it(f)
+        return f()
+    end function
+    function own()
+        return hello
+    end function
+    function call_own()
+        return call_it(hello)
+    end function
+end library
+EOF
+cat >"$scratch/fv/main.bas" <<'EOF'
+load lib
+function hello()
+    return "main's hello"
+end function
+function only_main()
+    return "main's only"
+end function
+print lib.call_it(hello)
+f = lib.own()
+print f()
+print lib.call_own()
+print lib.call_it(only_main)
+EOF
+want="main's hello
+lib's hello
+lib's hello
+main's only"
+for lane in interpreted compiled; do
+    if [ "$lane" = compiled ]; then
+        got=$(GBASIC_COMPILE=all ./gbasic "$scratch/fv/main.bas" 2>&1)
+    else
+        got=$(./gbasic "$scratch/fv/main.bas" 2>&1)
+    fi
+    if [ "$got" = "$want" ]; then
+        pass "$lane: a root callback in a library is the root's; a library's value is its own"
+    else
+        fail "$lane: function values by owner (got: $(tr '\n' '|' <<<"$got"))"
+    fi
+done
+
 printf 'TIER the built-in collision note\n'
 # d08409f made a library resolve its OWN functions first. That reached the
 # BUILT-IN case too, and the diagnostic did not follow it (reported by the

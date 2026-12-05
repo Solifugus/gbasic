@@ -407,7 +407,7 @@ static int web_argument(const AstServerItem *item, size_t i, Value *req, Value *
 
 static const AstServerItem *web_handler_item(const Value *handler, const char *verb) {
     if (handler->kind == VALUE_FUNCTION) {
-        FunctionDef *fn = function_resolve(handler->as.function.library, handler->as.function.name);
+        FunctionDef *fn = function_value_resolve(handler->as.function.library, handler->as.function.name);
         if (fn && fn->stmt->as.function.server_item) {
             return fn->stmt->as.function.server_item;
         }
@@ -850,7 +850,7 @@ static Value web_native_raised(Value handler, Value status_v) {
  *   source, line }: body and answers { schema, shape } or nothing. */
 static Value web_native_describe(Value handler) {
     const AstServerItem *item = web_handler_item(&handler, "describe");
-    FunctionDef *fn = item ? function_resolve(handler.as.function.library,
+    FunctionDef *fn = item ? function_value_resolve(handler.as.function.library,
                                               handler.as.function.name) : NULL;
     value_free(handler);
     if (!item) {
@@ -965,7 +965,7 @@ static Value web_native_eval_call(AstExpr *expr) {
         /* is the function a value names declared? (error_page: fn, checked
            when the server starts) */
         int known = a.kind == VALUE_FUNCTION &&
-                    function_resolve(a.as.function.library, a.as.function.name) != NULL;
+                    function_value_resolve(a.as.function.library, a.as.function.name) != NULL;
         value_free(a);
         value_free(b);
         return value_bool(known);
@@ -975,7 +975,7 @@ static Value web_native_eval_call(AstExpr *expr) {
            Swagger UI it ships beside itself (web/swagger-ui/), from the tree
            or installed */
         FunctionDef *fn = a.kind == VALUE_FUNCTION
-                        ? function_resolve(a.as.function.library, a.as.function.name) : NULL;
+                        ? function_value_resolve(a.as.function.library, a.as.function.name) : NULL;
         const char *path = fn && fn->stmt->as.function.source_path
                          ? fn->stmt->as.function.source_path : root_source_path;
         value_free(a);

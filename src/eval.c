@@ -1342,6 +1342,7 @@ static Value webserver_eval_call(AstExpr *expr);
 static int webserver_run_event_loop(void);
 static void webserver_clear(void);
 static FunctionDef *function_resolve(const char *library, const char *name);
+static FunctionDef *function_value_resolve(const char *library, const char *name);
 static FunctionDef *shape_method_find(const Value *record, const char *name);
 static int shape_write(const Value *record, const char *name, size_t length, Value *value);
 static int shape_write_at(const Value *record, const char *name, size_t length, Value *value,
@@ -10250,6 +10251,22 @@ static GB_INLINE FunctionDef *qualified_call_function(AstExpr *expr) {
     return function;
 }
 
+/* A FUNCTION VALUE'S OWN FUNCTION. A value names its library, and a root
+ * program's function has none -- so resolving it by `function_resolve(NULL,
+ * name)`, the rule for an unqualified CALL, looked in the library that was
+ * running first: a callback passed into a library reached the library's own
+ * function of that name (lib.call_it(hello) ran lib's hello; found when
+ * llm.bas gained `answer` and a test's transport of that name, 2026-12-05).
+ * A value with no library is the root's; only if the root has none does the
+ * old rule answer, so nothing that resolved before stops resolving. */
+static FunctionDef *function_value_resolve(const char *library, const char *name) {
+    if (library) {
+        return function_resolve(library, name);
+    }
+    FunctionDef *root = function_find_local(name);
+    return root ? root : function_resolve(NULL, name);
+}
+
 static FunctionDef *function_resolve(const char *library, const char *name) {
     if (library) {
         for (size_t i = function_count; i > 0; i--) {
@@ -17758,7 +17775,7 @@ static int invoke_constructor(Value *instance) {
     if (!field || field->value->kind != VALUE_FUNCTION) {
         return 1;
     }
-    FunctionDef *ctor = function_resolve(field->value->as.function.library,
+    FunctionDef *ctor = function_value_resolve(field->value->as.function.library,
                                          field->value->as.function.name);
     if (!ctor) {
         runtime_error_raise("constructor references unknown function", 1003,
@@ -27145,7 +27162,7 @@ static int webserver_call_handler(WebServer *server, Value request) {
     record_set(&mini, "_webserver_id", value_number_exact((long long)server->id));
     record_set(&request, "server", mini);
 
-    FunctionDef *fn = function_resolve(server->handler_lib, server->handler_fn);
+    FunctionDef *fn = function_value_resolve(server->handler_lib, server->handler_fn);
     if (!fn || fn->stmt->as.function.params.count != 2) {
         value_free(request);
         /* Reported, not raised, for the same reason as a refused response: this
@@ -27203,7 +27220,7 @@ static int webserver_call_handler(WebServer *server, Value request) {
             RecordField *hf = record_find(&out, "handler");
             RecordField *rf = record_find(&out, "req");
             if (hf && hf->value->kind == VALUE_FUNCTION && rf) {
-                FunctionDef *handler = function_resolve(hf->value->as.function.library,
+                FunctionDef *handler = function_value_resolve(hf->value->as.function.library,
                                                         hf->value->as.function.name);
                 if (handler && handler->stmt->as.function.params.count == 1) {
                     Value *hargs = malloc(sizeof(Value));
@@ -27308,7 +27325,7 @@ static int webserver_render_error(WebServer *server, size_t index, int status, V
     if (webserver_rendering_error || !webserver_is_block(server) || error_action_pending()) {
         return 0;
     }
-    FunctionDef *fn = function_resolve(server->handler_lib, server->handler_fn);
+    FunctionDef *fn = function_value_resolve(server->handler_lib, server->handler_fn);
     if (!fn || fn->stmt->as.function.params.count != 2) {
         return 0;
     }
@@ -27683,7 +27700,7 @@ static void webserver_progress_drain(WebServer *server) {
          * observes the server it is saying goodbye to. Called from the pump
          * (a safe point), never from the signal handler. */
         server->drain_fired = 1;
-        FunctionDef *fn = function_resolve(server->drain_lib, server->drain_fn);
+        FunctionDef *fn = function_value_resolve(server->drain_lib, server->drain_fn);
         if (fn) {
             size_t wanted = fn->stmt->as.function.params.count;
             if (wanted <= 1) {
@@ -37481,7 +37498,7 @@ static Value eval_method_call(AstExpr *expr) {
     if (ref->kind == VALUE_RECORD) {
         RecordField *mf = record_find(ref, method);
         if (mf && mf->value->kind == VALUE_FUNCTION) {
-            FunctionDef *m = function_resolve(mf->value->as.function.library,
+            FunctionDef *m = function_value_resolve(mf->value->as.function.library,
                                               mf->value->as.function.name);
             if (!m) {
                 char message[256];
@@ -39803,7 +39820,7 @@ static GB_INLINE int call_method_target(AstExpr *expr, Value **receiver, Functio
         RecordField *method_field =
             record_find(receiver_value, expr->as.call.name);
         if (method_field && method_field->value->kind == VALUE_FUNCTION) {
-            *method = function_resolve(method_field->value->as.function.library,
+            *method = function_value_resolve(method_field->value->as.function.library,
                                        method_field->value->as.function.name);
             if (!*method) {
                 char message[256];
@@ -39837,7 +39854,7 @@ static GB_INLINE int call_value_target(AstExpr *expr, FunctionDef **target, Valu
     if (!fn_symbol || fn_symbol->value.kind != VALUE_FUNCTION) {
         return 0;
     }
-    *target = function_resolve(fn_symbol->value.as.function.library,
+    *target = function_value_resolve(fn_symbol->value.as.function.library,
                                fn_symbol->value.as.function.name);
     if (!*target) {
         char message[256];

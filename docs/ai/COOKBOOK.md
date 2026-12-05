@@ -459,7 +459,11 @@ for error handling, `ERRORS.md`.
   `.../v1` — the adapter appends the path, and the doubled form was in the
   design doc until 2026-09-19). `llm.ask_json(m, system, prompt)` is the one to
   reach for when you want a RECORD back: it asks for JSON, parses it, and
-  reports a parse failure rather than handing you prose.
+  reports a parse failure rather than handing you prose. **In a window or a
+  server handler, never `chat`**: it blocks for the whole request. Send
+  `llm.request(m, system, messages)` (a record `http.start` takes) over `http`
+  and read the finished response with `llm.answer(m, { status, body })`,
+  which answers exactly what `chat` would (docs/llm_design.md §3).
   NEVER the network in a test — `llm.offline(m, file)` replays one fixed
   response for every request, and `llm.replay(m, dir)` keys each recording by a
   canonical hash of the request, so a two-turn conversation gets two different

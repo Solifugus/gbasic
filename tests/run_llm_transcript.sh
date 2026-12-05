@@ -106,6 +106,9 @@ run_fixture tests/llm_embed_test.bas 15 "embed"
 printf 'TIER usage, cost and count_tokens, worked by hand\n'
 run_fixture tests/llm_cost_test.bas 37 "cost"
 
+printf 'TIER the request and the answer apart from the send (llm.request, llm.answer)\n'
+run_fixture tests/llm_split_test.bas 15 "split"
+
 printf 'TIER the cost oracle: random usages and prices against Python decimal\n'
 if command -v python3 >/dev/null 2>&1; then
     if timeout -k 5 120 ./gbasic tests/llm/cost_cases.bas 2026 3000 >"$work/cases" 2>"$work/cases.err" &&

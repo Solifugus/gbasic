@@ -69,6 +69,22 @@ r = llm.chat(m, system, messages)          ' full form
 '    plus `cost` when the handle has prices (§11)
 ```
 
+**The request and the answer apart from the send** (2026-12-05,
+docs/compatibility_1_0.md §5.2 question 34): `chat` sends through `webclient`,
+which blocks, so a window froze and a server worker stalled for a model
+request, and two applications copied this file's request building to send over
+`http`. Now there is one copy:
+
+```basic
+h = http.start(llm.request(m, system, messages))   ' { method, url, headers, body, timeout }
+' ... when the http watch says it finished ...
+out = llm.answer(m, { status: h.poll().status, body: h.read().body })
+```
+
+`llm.answer` answers exactly what `chat` does (`chat` is built on it), and
+refuses a status other than 200, naming it and the start of the body. Retries
+and keyed replay stay `chat`'s, since they are about sending.
+
 - Conversation state is the caller's message list — the module is stateless,
   matching how the API actually works and how the project already thinks
   about context (`anthropic_api` patterns): resend history each call.
@@ -299,8 +315,9 @@ cannot prove standards compliance.
 
 ### Async / cancellation
 
-Calls BLOCK, exactly as before NAP-13 — the tool loop adds rounds, not
-concurrency. `llm.bas` creates no threads and no actors. A native GTK application
+`chat`, `ask` and the tool loop BLOCK, exactly as before NAP-13 — the tool
+loop adds rounds, not concurrency. A program that must stay responsive sends
+`llm.request` over `http` and reads it with `llm.answer` (§3). `llm.bas` creates no threads and no actors. A native GTK application
 that must stay responsive should run the conversation the way it already runs any
 blocking work (the established actor / main-loop architecture); NAP-13 does not
 change that and does not add UI orchestration. There is no cancellation token:
