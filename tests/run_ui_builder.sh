@@ -144,7 +144,8 @@ printf 'TIER [N] agreement: every declared window in the tree, through the RECOR
 agree="$work/agree.bas"
 : > "$agree"
 body=""
-files=$(grep -rl '^[[:space:]]*window [a-z_][a-z_0-9]*[[:space:]]*(' --include='*.bas' examples tests | sort)
+# A negative test's window is one the checker must refuse, so it is left out.
+files=$(grep -rl '^[[:space:]]*window [a-z_][a-z_0-9]*[[:space:]]*(' --include='*.bas' examples tests | grep -v '/negative_' | sort)
 nfiles=0
 for f in $files; do
     nfiles=$((nfiles + 1))

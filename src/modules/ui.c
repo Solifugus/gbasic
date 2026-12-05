@@ -28,19 +28,11 @@
  * comparison and copying (PLAT-EQ's lesson: a new kind silently opted into the
  * numeric coercion, and was found by ADDING one).
  *
- * WHAT IS DECLARED AND NOT YET ACTED ON, said out loud rather than dropped in
- * silence:
- *
- *   - `type: {USD}` is carried by the declaration and this backend does not
- *     use it. A field is a plain text editor; nothing is damaged, and parsing
- *     through the modifier arrives with the binding increment.
- *   - `show:` / `edit:` CANNOT be acted on from the record at all, and that is
- *     a property of the declaration rather than an omission here: a non-literal
- *     option is recorded as `unknown` by name and not by value (§0.2), because
- *     `show: cust.id` names a place to read in the frame where the subject
- *     lives. So population is the program's: `ui.write(customer, "name",
- *     cust.name)`. The watcher pair that makes `form to edit` two-way is the
- *     next increment.
+ * `type:` on a field or a column is read where a value is folded back
+ * (`type: {USD}` reads back as money) or a field is built (a date, time or
+ * datetime entry). `show:` and `edit:` are not a part's options: the window
+ * checker refuses them, since a part is bound by its form or table
+ * (docs/compatibility_1_0.md §5.2 question 22).
  */
 
 #define QT_ERROR_CODE 6201
@@ -1312,9 +1304,8 @@ static int qt_apply_options(void *node, Value *options, const char *word,
             access(v->as.string, R_OK) != 0 && !ui_has("icons")) {
             continue;   /* a name, not a file: left out, as ui_group_walk said */
         }
-        if (strcmp(f->name, "show") == 0 || strcmp(f->name, "edit") == 0 ||
-            strcmp(f->name, "type") == 0) {
-            continue;   /* declared, not acted on -- see the file header */
+        if (strcmp(f->name, "type") == 0) {
+            continue;   /* read where a value is folded or a field built */
         }
         if (is_container && strcmp(f->name, "collapsed") == 0 && strcmp(word, "group") == 0) {
             continue;   /* set once the group's parts are built (qt_build_item) */

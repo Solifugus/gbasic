@@ -254,7 +254,10 @@ the **import**, taking the whole program with it — the shrink
   name a different source (`field balance( show: acct.balance )`) — is still
   recorded by name and not by value (§0.2), so it cannot be acted on. What
   shipped is the **form-level** binding, which needs no value from the
-  declaration because the binding is the *name*.
+  declaration because the binding is the *name*. Since 2026-12-05 it is
+  REFUSED at load (docs/compatibility_1_0.md §5.2 question 22): accepted and
+  ignored, building it after 1.0 would change what a program that wrote it
+  does. The examples below that write it are design sketches.
 - **The data-driven builder** (§4) is unstarted. (`table` shipped 2026-10-18 —
   §0.6; menus and theming the same day — §0.7; `tabs` and `cells` — §0.8.)
 - **A nested container inside a form does not bind.** A `form` holding a `row`

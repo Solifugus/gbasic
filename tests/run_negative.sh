@@ -72,6 +72,7 @@ cases=(
     negative_renamed_mtime
     negative_renamed_ui_caret
     negative_renamed_ui_event
+    negative_ui_show_option
     negative_sleep_negative
     negative_edgar_unset_identify
     negative_edgar_offline_miss

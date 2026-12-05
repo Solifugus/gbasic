@@ -157,27 +157,27 @@ else
 fi
 
 # A NON-LITERAL OPTION IS VISIBLE BY NAME AND NOT BY VALUE, which is a
-# statement about what a declaration can KNOW rather than a gap: `show: cust.id`
+# statement about what a declaration can KNOW rather than a gap: `hint: cust.id`
 # names a place to read when something renders, in the frame where the subject
 # lives, so there is no value to report at load time. The head's options are all
 # literals (load-time enforced), so nothing there is ever unknown.
 src binding <<'EOF'
 window w( title: "x" )
     form to edit cust
-        field id( label: "Account", show: cust.id )
+        field id( label: "Account", hint: cust.id )
     end form
 end window
 
 program main()
     f = w.items[0].items[0]
     print f.options.label
-    print "show is " + type(f.options.show)
-    print "and the NAME is there: " + string(has(f.options, "show"))
+    print "hint is " + type(f.options.hint)
+    print "and the NAME is there: " + string(has(f.options, "hint"))
 end program
 EOF
 got=$(out_of "$written" | tr '
 ' '|')
-if [ "$got" = "Account|show is nothing|and the NAME is there: true|" ]; then
+if [ "$got" = "Account|hint is nothing|and the NAME is there: true|" ]; then
     pass "a binding option is reported by NAME with no value, which is the honest answer"
 else
     printf '    %s

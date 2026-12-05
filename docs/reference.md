@@ -7548,9 +7548,10 @@ program before it runs; a word a part does not carry is refused naming the part
 
 The options that place or build rather than set a property — `label`,
 `margin`, `spacing`, `grow`, `across`, `down`, `options`, `language`, `theme`,
-`line_numbers`, `marks` — are not words; `type:`, `show:` and `edit:` are
-carried by the declaration and not yet acted on; see `docs/qt_gui_design.md`
-§0.4.
+`line_numbers`, `marks`, `type` — are not words. `type:` on a field or a
+column is the kind its value reads back as (`type: {USD}` money, `{date}` a
+date entry). `show:` and `edit:` are refused as a part's options: a part is
+bound by its form or table, `form f to edit record` or `table t to show rows`.
 
 ## PDF documents (`gpdf`)
 

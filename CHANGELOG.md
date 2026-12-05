@@ -16,6 +16,12 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`show:` and `edit:` refused as a ui part's options** (docs/compatibility_1_0.md
+  §5.2 question 22, ruled 2026-12-05): they were accepted and did nothing (a
+  field declared `show: acct.balance` opened empty). A part is bound by its
+  form or table, `form f to edit record` or `table t to show rows`. `type:`,
+  which the reference called not yet acted on, has been read for some time:
+  a field's or column's value folds back as its kind.
 - **`ui.event()` and the caret and selection properties** (docs/compatibility_1_0.md
   §5.2 question 18, ruled 2026-12-04): a handler asks `ui.event()` for the
   event it is handling, one record with its `kind`, where it asked

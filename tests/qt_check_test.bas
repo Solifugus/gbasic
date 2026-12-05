@@ -74,6 +74,13 @@ program main()
     check("a good built window passes", ui.check(good), true)
 
     print "-- the vocabulary, with the declaration's near-miss hint"
+    ' `show:` IS NOT A PART'S OPTION (§5.2 question 22): accepted, it did
+    ' nothing; refused through the record adapter as through the declaration.
+    m = refused(win([ col([ { kind: "part", word: "field", name: "a",
+                              options: { show: 1 } } ]) ]))
+    check("`show:` on a part is refused, naming the binding that works",
+          contains(m, "`show:` is not an option") and contains(m, "to edit"), true)
+
     m = refused(win([ col([ { kind: "part", word: "feild", name: "a",
                               options: {} } ]) ]))
     check("a typo is refused with the hint, not a backend message",

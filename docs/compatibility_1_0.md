@@ -435,6 +435,15 @@ a working program would meet; S = suggested):
 22. `type:`, `show:` and `edit:` on a ui part are carried and not acted on, so
     building them later changes what a program that wrote them does. S:
     refuse them until built.
+    **Ruled 2026-12-05: `show:` and `edit:` refused until built** (Matthew:
+    "yes"). Measured first: `type:` IS acted on now (a field's or column's
+    value folds back as its kind, `{date}` builds a date entry, `step:` reads
+    it), so only the reference and ui.c's header were stale, fixed as a doc
+    bug. `show:`/`edit:` as a part's options did nothing -- `field a( show:
+    acct.balance )` opened empty without a word -- and appear in no program
+    here, in Studio or in scifi-writer, only in qt_gui_design.md's sketches.
+    The window checker (one for the declaration, ui.check and --check) now
+    refuses them, naming the form's and table's `to edit` / `to show`.
 23. Webserver duplicate query parameters and headers: last wins, "arrays
     later". S: last wins for good; an array form would be a new field.
 24. `reflect.variables()` sees the current frame only ("v1"). S: confirm;

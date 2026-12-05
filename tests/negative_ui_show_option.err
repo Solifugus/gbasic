@@ -1,0 +1,2 @@
+syntax error at tests/negative_ui_show_option.bas:5:9: window: on `a`, `show:` is not an option -- a part is bound by its form or table: `form f to edit record`, `table t to show rows`
+syntax error at tests/negative_ui_show_option.bas:6:9: window: on `b`, `edit:` is not an option -- a part is bound by its form or table: `form f to edit record`, `table t to show rows`

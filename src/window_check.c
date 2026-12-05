@@ -222,7 +222,7 @@ static const char *ui_event_words[] = {
 /* Options that are not properties: they build or place something, so no
  * backend sets them on a widget. Was `qt_structural_option` in ui.c. */
 static const char *ui_structural_options[] = {
-    "label", "margin", "spacing", "grow", "show", "edit", "type", "across",
+    "label", "margin", "spacing", "grow", "type", "across",
     "down", "options", "language", "theme", "line_numbers", "marks", "radios", "edits", "slider", "editable", "switch", "collapsible", NULL};
 
 /* WHAT A PROGRAM WROTE BEFORE 0.12.0, when these were Qt's own names passed
@@ -425,6 +425,19 @@ static void win_check_item(WinRun *run, const void *item,
             const char *on = M->option_name(item, o);
             if (!on || gb_ui_option_structural(on) ||
                 gb_ui_word_known(on, GB_UI_PROPERTY)) {
+                continue;
+            }
+            /* `show:` AND `edit:` WERE ACCEPTED AND DID NOTHING (a field
+             * declared `show: acct.balance` opened empty), so building them
+             * after 1.0 would change what such a program does. Refused until
+             * built (docs/compatibility_1_0.md §5.2 question 22), pointing at
+             * the binding that works. */
+            if (strcmp(on, "show") == 0 || strcmp(on, "edit") == 0) {
+                win_error(run, item,
+                          "window: on `%s`, `%s:` is not an option -- a part "
+                          "is bound by its form or table: `form f to edit "
+                          "record`, `table t to show rows`",
+                          iname ? iname : word, on);
                 continue;
             }
             char why[200];
