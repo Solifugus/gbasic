@@ -472,6 +472,12 @@ a working program would meet; S = suggested):
     design doc's open question is marked resolved.
 26. `frame.join` is an inner join with a `_right` suffix on a clash, its
     kinds "an open question". S: confirm; other kinds as an option later.
+    **Ruled 2026-12-05: the inner join and `_right` for good** (Matthew:
+    "yes"). Measured first: 9 calls in this tree, none in either app; a
+    fourth argument (`{ keep: "left" }`, several keys) can come later without
+    changing the three-argument call. The frame library had no section in
+    the reference (only sort_by in passing): it has one now, every verb, the
+    join's rules stated.
 27. xml drops white space between elements by default, and its attribute
     order on encode is unwritten. S: confirm both, document insertion order.
 28. `rules` is in tier 1 with open decisions (its operator matrix, unused

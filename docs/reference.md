@@ -11687,7 +11687,39 @@ General-purpose:
   handed, so it cannot name anything in gBASIC.
   Proposal and full API: `docs/gbasic-rules-library-proposal.md`.
 - `matrix` — minimal vector/matrix primitives (`docs/statistics_design.md` §8).
-- `frame` — a structural data-frame layer (`docs/statistics_design.md` §4).
+- `frame` — a structural data-frame layer (`docs/statistics_design.md` §4). A
+  frame is a plain record whose fields are lists of one length, a column each,
+  so `mean(df.age)` works on a column as on any list. Every verb answers a new
+  frame. A missing cell is `unknown` (an untyped read) or `nothing` (a shape,
+  JSON, a database); the verbs that look for one take both.
+  - Inspect: `frame.columns(df)` (the names), `frame.shape(df)` (`[rows,
+    columns]`), `frame.dtypes(df)` (each column's kind, from its first present
+    cell), `frame.head(df, n)`, `frame.show(df)` (an aligned table, printed;
+    answers the frame).
+  - Convert: `frame.to_rows(df[, shape])` (a record a row; with a shape, each
+    row converted as `r:shape = row` would be), `frame.from_rows(rows)`,
+    `frame.conform(df, shape)` (the shape's fields, in its order, each cell
+    converted). Columns meet fields by name, then with case, spaces and `_`
+    ignored, as a csv header does.
+  - Reshape: `frame.select(df, names)`, `frame.drop(df, names)`,
+    `frame.rename(df, { old: new })`, `frame.filter(df, fn)` (rows for which
+    `fn(row)` is true), `frame.with_column(df, name, fn)` (`fn(row)` a row),
+    `frame.coerce(df, column, "number" | "string")`.
+  - Clean: `frame.fill_missing(df, column, value)`, `frame.drop_missing(df)`,
+    `frame.dedupe(df)` (first occurrence kept), `frame.sort_by(df, by[, {
+    descending }])` (`by` a name or a list; stable; absences last).
+  - Group: `frame.summarize(df, by, { out: fn })`: a row for each distinct
+    value of column `by`, in first-seen order, and a column for each `fn(group)`.
+  - Join: `frame.join(left, right, key)` is an **inner join** on one column of
+    that name in both: a row for every matching pair, in left's order, each
+    left row's matches in right's order; a row with no match on either side is
+    left out. The columns are left's, then right's other than the key; a right
+    column named like a left one is suffixed `_right`. These rules are for
+    good; another kind of join would come as an option (docs/compatibility_1_0.md
+    §5.2 question 26). A database's left join is G-SQL's.
+  - CSV: `frame.read_csv(path[, shape])` (through `csv.records`; without a
+    shape a column is a number only when every present cell is a plain
+    decimal and none looks like an id), `frame.write_csv(df, path)`.
 - `stats` — higher-level statistical compositions built on `matrix`/`frame`
   (`docs/statistics_design.md`; worked walk-throughs in
   `docs/cookbook_social_behavioral.md` and `docs/cookbook_econometrics_finance.md`).
