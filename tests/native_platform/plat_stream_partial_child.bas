@@ -6,7 +6,8 @@
 ' its output with an unterminated line so the total is byte-checked without a
 ' trailing newline.
 '
-' MUST be run with stdin at EOF (`< /dev/null`); `input` then returns "" at once.
+' MUST be run with stdin at EOF (`< /dev/null`); `input` then answers `nothing` at
+' once (it answered "" until 2026-12-05, docs/compatibility_1_0.md §5.2 q. 30).
 program main(args)
     ready{file} = args[0]
     gate{file} = args[1]

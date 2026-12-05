@@ -3,10 +3,10 @@ PROMPT>>
 plain-midrun=<LINE
 PROMPT>>
 midrun-identical=true
-flagged-all-bytes=27
-plain-all-bytes=27
+flagged-all-bytes=34
+plain-all-bytes=34
 totals-identical=true
 ends-with-newline=false
 all=<LINE
-PROMPT>ANSWER=<>
+PROMPT>ANSWER=<nothing>
 TAIL>>

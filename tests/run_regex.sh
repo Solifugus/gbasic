@@ -286,8 +286,19 @@ ms() {   # milliseconds for one run of the shape fixture: $1 lines, $2 jit
     e=$(date +%s%N)
     echo $(( (e - s) / 1000000 ))
 }
-small=$(ms 8000 1); big=$(ms 32000 1)
-csmall=$(ms 3000 0); cbig=$(ms 12000 0)
+# THE FASTEST OF THREE: under the gate's parallel load one run of the small
+# control took 987 ms where it takes ~190 alone, and the ratio fell to 7 (lane
+# 1, 2026-12-05). A load spike only ever adds time, so the minimum is the
+# measurement.
+best() {   # the fastest of three runs: $1 lines, $2 jit
+    local a b c
+    a=$(ms "$1" "$2"); b=$(ms "$1" "$2"); c=$(ms "$1" "$2")
+    [ "$b" -lt "$a" ] && a=$b
+    [ "$c" -lt "$a" ] && a=$c
+    echo "$a"
+}
+small=$(best 8000 1); big=$(best 32000 1)
+csmall=$(best 3000 0); cbig=$(best 12000 0)
 if [ $(( big )) -lt $(( small * 8 )) ] && [ $(( cbig )) -gt $(( csmall * 8 )) ]; then
     printf 'PASS shape: 8000 lines %s ms, 32000 %s ms; the interpreter (control) 3000 %s ms, 12000 %s ms\n' \
         "$small" "$big" "$csmall" "$cbig"
