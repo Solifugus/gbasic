@@ -16,6 +16,32 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`gbasic --build FILE [-o OUT]`** (docs/aot_design.md, ruled 2026-12-05):
+  an executable of a program -- its text, every library it loads and each
+  library's `X/` data directory, and each function it can reach compiled to
+  machine code ahead of time, linked with this gbasic's runtime by the system's
+  C compiler. It answers as `gbasic FILE` does, starts as the interpreter does
+  (LLVM only builds it) and is never measurably slower, up to 3.6x faster on
+  loops. Every argument is the program's; gbasic's flags become environment
+  variables (`GBASIC_LINE_BUFFERED`, `GBASIC_FULL_TRACE`,
+  `GBASIC_JSON_DIAGNOSTICS`). **Its source can be read out of it.** It needs a
+  gbasic built from source or by `./install.sh` with LLVM 18 or later (which
+  `install.sh` now installs where the system packages it); a prebuilt download
+  has no `--build` and says how to get one. Linux x86-64 for 1.0. A built
+  program runs where the glibc its runtime was compiled against, or newer, is.
+- **`gbasic --licenses`**: the notices to ship with gbasic and with what it
+  builds. Two compiled-in tables had none in the tree, now in `licenses/`,
+  NOTICE and LICENSING.md: the Unicode Character Database's (Unicode License
+  v3) and KDE's syntax-highlighting themes (MIT).
+- **`make LEAN=1`**: every optional module left out whatever is installed;
+  its built programs need only libc, libm and PCRE2.
+- **Faster everywhere**: a builtin call no longer costs a function call per
+  name tested (18% of a builtin-heavy program's instructions); interpreted,
+  `bench/codegen` ran 20-30% faster on most programs. The compiler lowers
+  element and field writes (`xs[i] = e`, `r.f = e`) and re-reads only the
+  numbers a statement can assign (docs/codegen_report.md §3a).
+- **`{regex}"[0-9]+"`** says `regex is a function, so call it: regex("...")`
+  after `assign modifier not found: regex` (a builtin's name as a modifier).
 - **`--check` resolves every call** (docs/compatibility_1_0.md §5.2 question
   37, ruled 2026-12-05): a call the run would refuse -- a builtin that does not
   exist, a misspelt function, a library function the library lacks, another
