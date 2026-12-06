@@ -162,7 +162,7 @@ static int start_owner(GsqlClient *c, GsqlError *err) {
         if (owner == 0) {
             close(q[0]);
             close(p[1]);
-            execv(argv[0], argv);
+            execv(c->opt.owner_path ? c->opt.owner_path : argv[0], argv);
             _exit(127);
         }
         close(q[1]);

@@ -1178,7 +1178,8 @@ static int gsql_connection_open(GsqlConnectionValue *c, const char *verb) {
             return 0;
         }
         c->exe = copy_string(exe);
-        c->owner_argv[0] = c->exe;
+        /* a built program knows its own re-launch by this argv[0] (gb_aot.h) */
+        c->owner_argv[0] = gb_aot_active() ? GB_AOT_INTERNAL_ARGV0 : c->exe;
         c->owner_argv[1] = "--gsql-owner";
         c->owner_argv[2] = NULL;
         if (c->linger_ms >= 0) {
@@ -1190,6 +1191,7 @@ static int gsql_connection_open(GsqlConnectionValue *c, const char *verb) {
     GsqlClientOptions opt;
     memset(&opt, 0, sizeof opt);
     opt.owner_argv = c->owner_argv;
+    opt.owner_path = c->exe;
     opt.create = c->create;
     opt.wait_ms = c->wait_ms;
     opt.name = "gbasic";

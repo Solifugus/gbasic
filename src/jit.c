@@ -21,6 +21,7 @@
  * eval_stmt_list makes. Any other statement is still gbrt_stmt, and a list
  * inside one (a `for each`'s body, a `do`'s) is interpreted. */
 #include "gb_jit.h"
+#include "gb_aot.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -33,6 +34,9 @@ static char jit_interpreted;
 /* Read once. Unset, empty or `0`: nothing is compiled. */
 int gb_jit_mode(void) {
     static int mode = -1;
+    if (gb_aot_active()) {
+        return 1;
+    }
     if (mode < 0) {
         const char *v = getenv("GBASIC_COMPILE");
         if (!v || !*v || strcmp(v, "0") == 0) {
@@ -54,6 +58,7 @@ int gb_jit_mode(void) {
 #include <llvm-c/Core.h>
 #include <llvm-c/Error.h>
 #include <llvm-c/LLJIT.h>
+#include <llvm-c/Linker.h>
 #include <llvm-c/Orc.h>
 #include <llvm-c/Target.h>
 #include <llvm-c/TargetMachine.h>
@@ -69,6 +74,17 @@ int gb_jit_mode(void) {
  * declaration, so a call through the table is checked as a direct call is. */
 #define JIT_LLVM_FUNCTIONS(X) \
     X(LLVMAddCase) \
+    X(LLVMAddGlobal) \
+    X(LLVMContextCreate) \
+    X(LLVMContextDispose) \
+    X(LLVMCreateTargetDataLayout) \
+    X(LLVMDisposeTargetData) \
+    X(LLVMDisposeTargetMachine) \
+    X(LLVMLinkModules2) \
+    X(LLVMSetModuleDataLayout) \
+    X(LLVMSetTarget) \
+    X(LLVMTargetMachineEmitToFile) \
+    X(LLVMConstPointerNull) \
     X(LLVMAddFunction) \
     X(LLVMAddIncoming) \
     X(LLVMAppendBasicBlockInContext) \
@@ -477,6 +493,13 @@ typedef struct {
     size_t statements;
     size_t lowered;
     size_t expressions;
+    /* AHEAD OF TIME (include/gb_aot.h): an address is read from the body's
+     * table, filled when the built program first calls it, and what each
+     * entry is goes in the unit's refs */
+    GbAotUnit *aot;
+    AstStmtList *aot_top;
+    LLVMValueRef aot_table;
+    int aot_failed;
 } JitEmit;
 
 static JitCall jit_declare(JitEmit *e, const char *name, LLVMTypeRef ret,
@@ -491,9 +514,63 @@ static LLVMValueRef jit_call(JitEmit *e, JitCall call, LLVMValueRef *args, unsig
     return llvm.LLVMBuildCall2(e->b, call.ty, call.fn, args, count, "");
 }
 
+static LLVMValueRef jit_aot_address(JitEmit *e, const void *p);
+
 /* an address of the interpreter's (a node, a list), as a constant */
 static LLVMValueRef jit_address(JitEmit *e, const void *p) {
+    if (e->aot) {
+        return jit_aot_address(e, p);
+    }
     return llvm.LLVMConstIntToPtr(llvm.LLVMConstInt(e->size, (uintptr_t)p, 0), e->ptr);
+}
+
+/* Built ahead of time, the address is what the body's table holds at the
+ * ref's index, and the ref says what to put there. Anything the registry
+ * cannot name -- a node no parse made -- leaves the body interpreted. */
+static LLVMValueRef jit_aot_address(JitEmit *e, const void *p) {
+    GbAotUnit *u = e->aot;
+    GbAotRef r = { 0, 0, 0, 0 };
+    const void *runtime[] = { e->L.line, e->L.column, e->L.error_generation,
+                              e->L.raise_in_flight, e->L.runtime_stopped, e->L.watcher_count,
+                              gbrt_error_generation() };
+    unsigned which = 0;
+    while (which < sizeof runtime / sizeof runtime[0] && runtime[which] != p) {
+        which++;
+    }
+    if (which < sizeof runtime / sizeof runtime[0]) {
+        r.kind = GB_AOT_RUNTIME;
+        r.ord = which;
+    } else if (e->aot_top && p == (const void *)e->aot_top) {
+        r.kind = GB_AOT_TOP;
+    } else if (e->keys && (const char *)p >= (const char *)e->keys &&
+               (const char *)p <= (const char *)(e->keys + e->slot_count)) {
+        r.kind = GB_AOT_KEYS;
+        r.off = (size_t)((const char *)p - (const char *)e->keys);
+    } else if (ast_locate(p, &r.seg, &r.ord, &r.off)) {
+        r.kind = GB_AOT_NODE;
+    } else {
+        if (getenv("GBASIC_AOT_DEBUG")) {
+            fprintf(stderr, "aot: %s: an address no parse made: %p\n", e->aot->name, p);
+        }
+        e->aot_failed = 1;
+        return llvm.LLVMConstPointerNull(e->ptr);
+    }
+    size_t k = 0;
+    while (k < u->ref_count && !(u->refs[k].kind == r.kind && u->refs[k].seg == r.seg &&
+                                 u->refs[k].ord == r.ord && u->refs[k].off == r.off)) {
+        k++;
+    }
+    if (k == u->ref_count) {
+        GbAotRef *grown = realloc(u->refs, sizeof *grown * (u->ref_count + 1));
+        if (!grown) {
+            abort();
+        }
+        u->refs = grown;
+        u->refs[u->ref_count++] = r;
+    }
+    LLVMValueRef off = llvm.LLVMConstInt(e->size, k * sizeof(void *), 0);
+    LLVMValueRef at = llvm.LLVMBuildInBoundsGEP2(e->b, e->i8, e->aot_table, &off, 1, "");
+    return llvm.LLVMBuildLoad2(e->b, e->ptr, at, "");
 }
 
 static LLVMValueRef jit_alloca(JitEmit *e, LLVMTypeRef ty) {
@@ -1220,11 +1297,19 @@ static void jit_list(JitEmit *e, LLVMValueRef state, AstStmtList *list, int nest
  * whole (a GbList's, `nested` 1), in a module of its own named after it. */
 static LLVMModuleRef jit_build(LLVMContextRef c, const char *sym, AstStmt *fn, AstStmtList *list,
                                int nested, unsigned long *runs, size_t *statements, size_t *lowered,
-                               size_t *expressions, const char ***keys, size_t *held) {
+                               size_t *expressions, const char ***keys, size_t *held,
+                               GbAotUnit *aot) {
     JitEmit e = { 0 };
     e.c = c;
     e.m = llvm.LLVMModuleCreateWithNameInContext(sym, c);
     e.ptr = llvm.LLVMPointerTypeInContext(c, 0);
+    if (aot) {
+        char table[64];
+        snprintf(table, sizeof table, "%s_table", sym);
+        e.aot = aot;
+        e.aot_top = aot->top ? aot->list : NULL;
+        e.aot_table = llvm.LLVMAddGlobal(e.m, e.ptr, table);
+    }
     e.i8 = llvm.LLVMIntTypeInContext(c, 8);
     e.i32 = llvm.LLVMIntTypeInContext(c, 8 * sizeof(int));
     e.i64 = llvm.LLVMIntTypeInContext(c, 64);
@@ -1357,6 +1442,10 @@ static LLVMModuleRef jit_build(LLVMContextRef c, const char *sym, AstStmt *fn, A
     free(e.no_result);
     free(e.number);
     free(e.boolean);
+    if (aot) {
+        aot->failed = e.aot_failed;
+        aot->held = e.slot_count;
+    }
     return e.m;
 }
 
@@ -1387,7 +1476,7 @@ static uintptr_t jit_compile(void **slot, const char *name, AstStmt *fn, AstStmt
     const char **keys = NULL;
     size_t held = 0;
     LLVMModuleRef m = jit_build(c, sym, fn, list, nested, runs, &statements, &lowered, &expressions,
-                                &keys, &held);
+                                &keys, &held, NULL);
     /* the held names are read by the compiled code while it lives */
     if (keys) {
         void **grown = realloc(jit_kept, sizeof *grown * (jit_kept_count + 1));
@@ -1434,11 +1523,90 @@ static uintptr_t jit_compile(void **slot, const char *name, AstStmt *fn, AstStmt
 }
 
 GbJitBody gb_jit_body(AstStmt *fn) {
+    if (gb_aot_active()) {
+        return (GbJitBody)gb_aot_entry(fn, &fn->as.function.body, &fn->jit);
+    }
     return (GbJitBody)jit_compile(&fn->jit, fn->as.function.name, fn, &fn->as.function.body, 0);
 }
 
 GbJitList gb_jit_list(AstStmtList *list, void **slot, const char *name) {
+    if (gb_aot_active()) {
+        return (GbJitList)gb_aot_entry(NULL, list, slot);
+    }
     return (GbJitList)jit_compile(slot, name, NULL, list, 1);
+}
+
+/* EVERY UNIT INTO ONE OBJECT FILE (include/gb_aot.h), for a target any
+ * machine of this architecture runs: the generic CPU, position-independent.
+ * A unit that cannot be built ahead of time is marked failed and left to the
+ * interpreter, as a body the JIT cannot compile is. */
+const char *gb_aot_compile(GbAotUnit *units, size_t count, const char *object_path) {
+    static char why_buf[512];
+    const char *missing = jit_load();
+    if (missing) {
+        snprintf(why_buf, sizeof why_buf, "LLVM could not be loaded (%s)", missing);
+        return why_buf;
+    }
+    for (size_t i = 0; i < sizeof jit_native / sizeof jit_native[0]; i++) {
+        jit_native[i]();
+    }
+    char *triple = llvm.LLVMGetDefaultTargetTriple();
+    LLVMTargetRef target;
+    char *why = NULL;
+    if (llvm.LLVMGetTargetFromTriple(triple, &target, &why)) {
+        snprintf(why_buf, sizeof why_buf, "no target for %s: %s", triple, why);
+        llvm.LLVMDisposeMessage(why);
+        llvm.LLVMDisposeMessage(triple);
+        return why_buf;
+    }
+    const char *x_cpu = getenv("GBASIC_AOT_X_CPU");
+    const char *x_level = getenv("GBASIC_AOT_X_LEVEL");
+    LLVMTargetMachineRef tm = llvm.LLVMCreateTargetMachine(target, triple, x_cpu ? x_cpu : "generic", "",
+                                                      x_level ? (LLVMCodeGenOptLevel)atoi(x_level) : LLVMCodeGenLevelLess, LLVMRelocPIC,
+                                                      LLVMCodeModelDefault);
+    LLVMContextRef c = llvm.LLVMContextCreate();
+    LLVMModuleRef all = llvm.LLVMModuleCreateWithNameInContext("gbasic_aot", c);
+    llvm.LLVMSetTarget(all, triple);
+    LLVMTargetDataRef layout = llvm.LLVMCreateTargetDataLayout(tm);
+    llvm.LLVMSetModuleDataLayout(all, layout);
+    for (size_t i = 0; i < count; i++) {
+        GbAotUnit *u = &units[i];
+        snprintf(u->symbol, sizeof u->symbol, "gb_aot_body_%zu", i);
+        size_t statements = 0, lowered = 0, expressions = 0, held = 0;
+        const char **keys = NULL;
+        LLVMModuleRef m = jit_build(c, u->symbol, u->fn, u->list, u->fn == NULL, NULL,
+                                    &statements, &lowered, &expressions, &keys, &held, u);
+        free(keys);
+        char *bad = NULL;
+        if (!u->failed && llvm.LLVMVerifyModule(m, LLVMReturnStatusAction, &bad)) {
+            u->failed = 1;
+        }
+        llvm.LLVMDisposeMessage(bad);
+        if (u->failed) {
+            llvm.LLVMDisposeModule(m);
+            continue;
+        }
+        llvm.LLVMSetTarget(m, triple);
+        llvm.LLVMSetModuleDataLayout(m, layout);
+        if (llvm.LLVMLinkModules2(all, m)) {
+            u->failed = 1;
+        }
+    }
+    if (getenv("GBASIC_AOT_DEBUG")) {
+        fprintf(stderr, "aot: %zu units built, emitting\n", count);
+    }
+    const char *result = NULL;
+    if (llvm.LLVMTargetMachineEmitToFile(tm, all, (char *)object_path, LLVMObjectFile, &why)) {
+        snprintf(why_buf, sizeof why_buf, "writing %s: %s", object_path, why);
+        llvm.LLVMDisposeMessage(why);
+        result = why_buf;
+    }
+    llvm.LLVMDisposeModule(all);
+    llvm.LLVMDisposeTargetData(layout);
+    llvm.LLVMDisposeTargetMachine(tm);
+    llvm.LLVMContextDispose(c);
+    llvm.LLVMDisposeMessage(triple);
+    return result;
 }
 
 #else /* !HAVE_LLVM */
@@ -1454,17 +1622,30 @@ static void jit_unavailable(void) {
 }
 
 GbJitBody gb_jit_body(AstStmt *fn) {
+    if (gb_aot_active()) {
+        return (GbJitBody)gb_aot_entry(fn, &fn->as.function.body, &fn->jit);
+    }
     fn->jit = &jit_interpreted;
     jit_unavailable();
     return NULL;
 }
 
 GbJitList gb_jit_list(AstStmtList *list, void **slot, const char *name) {
+    if (gb_aot_active()) {
+        return (GbJitList)gb_aot_entry(NULL, list, slot);
+    }
     (void)list;
     (void)name;
     *slot = &jit_interpreted;
     jit_unavailable();
     return NULL;
+}
+
+const char *gb_aot_compile(GbAotUnit *units, size_t count, const char *object_path) {
+    (void)units;
+    (void)count;
+    (void)object_path;
+    return "this gbasic was built without LLVM 18 or later";
 }
 
 #endif

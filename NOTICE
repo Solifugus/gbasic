@@ -15,6 +15,12 @@ specific language governing permissions and limitations under the License.
 Every source file declares its license with an SPDX identifier. All of them say
 Apache-2.0 except src/vendor/bcrypt_pbkdf.c, which is OpenSSH's bcrypt_pbkdf and
 Blowfish under their own permissive licences, reproduced below.
+Data from elsewhere is compiled into the runtime as well, each under its own
+permissive licence, with the full text in licenses/ (and printed by
+`gbasic --licenses`, which a program `gbasic --build` makes must ship with):
+the Unicode Character Database 16.0.0 (Unicode License v3; the case tables
+and terminal widths), KDE's syntax-highlighting themes (MIT; with libxml2),
+and, in a build without libxcrypt, the vendored yescrypt (BSD-2-Clause).
 stdlib/web/swagger-ui/ is Swagger UI (Apache-2.0, Copyright 2020-2021 SmartBear
 Software Inc.), unchanged, with its own LICENSE, NOTICE and the notices of
 what its bundle holds beside it. See LICENSING.md for the map and for why the

@@ -1,5 +1,6 @@
 #include "ast.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,12 +13,197 @@ static void *xmalloc(size_t size) {
     return ptr;
 }
 
+/* THE NODE REGISTRY (ast.h, docs/aot_design.md). A segment is one parse:
+ * its nodes in the order made, each with its size, so an address inside one
+ * (a list held in a statement) is found too. */
+typedef struct {
+    void *at;
+    unsigned size;
+    unsigned seg;
+    unsigned ord;
+    unsigned long serial;     /* made after every node with a smaller one */
+} AstNodeRef;
+typedef struct {
+    unsigned long long hash;
+    AstNodeRef *nodes;
+    size_t count, cap;
+    char *text;               /* kept only when recording is 2 (a build) */
+    int first_line;
+} AstSegment;
+static int ast_recording;
+static AstSegment *ast_segments;
+static size_t ast_segment_total;
+static unsigned ast_open;          /* the open segment plus one, or 0 */
+static unsigned long ast_serial;
+static AstNodeRef *ast_sorted;     /* every node by address, made when asked */
+static size_t ast_sorted_count;
+
+void ast_record_nodes(int on) {
+    ast_recording = on;
+}
+
+unsigned ast_segment_begin(const char *source, int first_line) {
+    unsigned saved = ast_open;
+    if (!ast_recording) {
+        return saved;
+    }
+    /* FNV-1a over the text and the line it starts at */
+    unsigned long long h = 1469598103934665603ULL;
+    for (const unsigned char *p = (const unsigned char *)source; *p; p++) {
+        h = (h ^ *p) * 1099511628211ULL;
+    }
+    h = (h ^ (unsigned)first_line) * 1099511628211ULL;
+    AstSegment *grown = realloc(ast_segments, sizeof *grown * (ast_segment_total + 1));
+    if (!grown) {
+        abort();
+    }
+    ast_segments = grown;
+    ast_segments[ast_segment_total].hash = h;
+    ast_segments[ast_segment_total].nodes = NULL;
+    ast_segments[ast_segment_total].count = 0;
+    ast_segments[ast_segment_total].cap = 0;
+    ast_segments[ast_segment_total].text = NULL;
+    if (ast_recording == 2) {
+        size_t n = strlen(source) + 1;
+        ast_segments[ast_segment_total].text = malloc(n);
+        if (!ast_segments[ast_segment_total].text) {
+            abort();
+        }
+        memcpy(ast_segments[ast_segment_total].text, source, n);
+    }
+    ast_segments[ast_segment_total].first_line = first_line;
+    ast_open = (unsigned)++ast_segment_total;
+    return saved;
+}
+
+void ast_segment_end(unsigned saved) {
+    ast_open = saved;
+}
+
+/* answers the node's ordinal plus one in the open segment, or 0 */
+static unsigned ast_note(void *at, size_t size) {
+    if (!ast_open) {
+        return 0;
+    }
+    AstSegment *s = &ast_segments[ast_open - 1];
+    if (s->count == s->cap) {
+        s->cap = s->cap ? s->cap * 2 : 256;
+        AstNodeRef *grown = realloc(s->nodes, sizeof *grown * s->cap);
+        if (!grown) {
+            abort();
+        }
+        s->nodes = grown;
+    }
+    AstNodeRef *r = &s->nodes[s->count];
+    r->at = at;
+    r->size = (unsigned)size;
+    r->seg = ast_open - 1;
+    r->ord = (unsigned)s->count;
+    r->serial = ++ast_serial;
+    s->count++;
+    free(ast_sorted);
+    ast_sorted = NULL;
+    return (unsigned)s->count;
+}
+
+AstStmt *ast_segment_stmt(unsigned seg, unsigned ord) {
+    if (seg >= ast_segment_total || ord >= ast_segments[seg].count ||
+        ast_segments[seg].nodes[ord].size != sizeof(AstStmt)) {
+        return NULL;
+    }
+    return ast_segments[seg].nodes[ord].at;
+}
+
+const char *ast_segment_text(unsigned seg, int *first_line) {
+    if (seg >= ast_segment_total) {
+        return NULL;
+    }
+    *first_line = ast_segments[seg].first_line;
+    return ast_segments[seg].text;
+}
+
+size_t ast_segment_count(void) {
+    return ast_segment_total;
+}
+
+unsigned long long ast_segment_hash(unsigned seg) {
+    return seg < ast_segment_total ? ast_segments[seg].hash : 0;
+}
+
+size_t ast_segment_nodes(unsigned seg) {
+    return seg < ast_segment_total ? ast_segments[seg].count : 0;
+}
+
+void *ast_segment_node(unsigned seg, unsigned ord) {
+    if (seg >= ast_segment_total || ord >= ast_segments[seg].count) {
+        return NULL;
+    }
+    return ast_segments[seg].nodes[ord].at;
+}
+
+static int ast_ref_order(const void *a, const void *b) {
+    const AstNodeRef *x = a, *y = b;
+    if (x->at != y->at) {
+        return (uintptr_t)x->at < (uintptr_t)y->at ? -1 : 1;
+    }
+    return x->serial < y->serial ? -1 : x->serial > y->serial;
+}
+
+int ast_locate(const void *p, unsigned *seg, unsigned *ord, size_t *off) {
+    if (!ast_sorted) {
+        size_t n = 0;
+        for (size_t i = 0; i < ast_segment_total; i++) {
+            n += ast_segments[i].count;
+        }
+        ast_sorted = malloc(sizeof *ast_sorted * (n ? n : 1));
+        if (!ast_sorted) {
+            abort();
+        }
+        ast_sorted_count = 0;
+        for (size_t i = 0; i < ast_segment_total; i++) {
+            for (size_t k = 0; k < ast_segments[i].count; k++) {
+                if (ast_segments[i].nodes[k].at) {
+                    ast_sorted[ast_sorted_count++] = ast_segments[i].nodes[k];
+                }
+            }
+        }
+        qsort(ast_sorted, ast_sorted_count, sizeof *ast_sorted, ast_ref_order);
+    }
+    /* the last node starting at or before p: a freed node's address made
+     * again is the later one, which sorts after it */
+    size_t lo = 0, hi = ast_sorted_count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if ((uintptr_t)ast_sorted[mid].at <= (uintptr_t)p) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo == 0) {
+        return 0;
+    }
+    const AstNodeRef *r = &ast_sorted[lo - 1];
+    if ((uintptr_t)p >= (uintptr_t)r->at + r->size) {
+        return 0;
+    }
+    *seg = r->seg;
+    *ord = r->ord;
+    *off = (size_t)((uintptr_t)p - (uintptr_t)r->at);
+    return 1;
+}
+
 /* A statement node starts zeroed, so a field added later (the profiler's
  * counts) needs no line in each of the constructors below. */
 static AstStmt *stmt_alloc(void) {
     AstStmt *stmt = calloc(1, sizeof(*stmt));
     if (!stmt) {
         abort();
+    }
+    unsigned ord = ast_note(stmt, sizeof *stmt);
+    if (ord) {
+        stmt->aot_seg = ast_open;
+        stmt->aot_ord = ord - 1;
     }
     return stmt;
 }
@@ -137,6 +323,7 @@ static AstExpr *ast_expr_new(AstExprKind kind) {
     AstExpr *expr = xmalloc(sizeof(*expr));
     memset(expr, 0, sizeof *expr);   /* every flag a kind does not set is off */
     expr->kind = kind;
+    ast_note(expr, sizeof *expr);
     return expr;
 }
 
@@ -1891,6 +2078,14 @@ static void free_stmt(AstStmt *stmt) {
         break;
     }
 
+    /* gone from the registry too: its address may be made again */
+    if (stmt->aot_seg && stmt->aot_seg <= ast_segment_total &&
+        stmt->aot_ord < ast_segments[stmt->aot_seg - 1].count &&
+        ast_segments[stmt->aot_seg - 1].nodes[stmt->aot_ord].at == stmt) {
+        ast_segments[stmt->aot_seg - 1].nodes[stmt->aot_ord].at = NULL;
+        free(ast_sorted);
+        ast_sorted = NULL;
+    }
     free(stmt);
 }
 

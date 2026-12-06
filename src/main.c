@@ -1,3 +1,7 @@
+/* mkdtemp, for --build's scratch directory */
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE
+#endif
 #ifndef GBASIC_REVISION
 #define GBASIC_REVISION ""
 #endif
@@ -13,12 +17,17 @@
 #include "deprecated.h"
 #include "lineedit.h"
 #include "platform.h"
+#include "gb_aot.h"
+#include "diagnostics.h"
 
 #include <dirent.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <unistd.h>
+#include <errno.h>
+#include <sys/wait.h>
 
 int parse_source(const char *source, AstStmtList *out_program);
 void parse_set_source_path(const char *path);
@@ -1058,6 +1067,699 @@ static int extract_flag(int *argc, char **argv, const char *flag) {
     return found;
 }
 
+/* `gbasic --build FILE [-o OUT]` (include/gb_aot.h, docs/aot_design.md): an
+ * executable of FILE. Parsed, and every library loaded, by --check's pass, so
+ * nothing runs; each function's body and the program's are compiled into one
+ * object; a C file carries the text of every file read, the parses' hashes and
+ * each body's refs, and the system's compiler links the two with this
+ * gbasic's runtime (libgbasic.a). */
+static void build_c_string(FILE *out, const char *s) {
+    fputc('"', out);
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p == '"' || *p == '\\') {
+            fprintf(out, "\\%c", *p);
+        } else if (*p < 32 || *p >= 127) {
+            fprintf(out, "\\%03o", *p);
+        } else {
+            fputc(*p, out);
+        }
+    }
+    fputc('"', out);
+}
+
+static int build_file_bytes(FILE *out, size_t index, const char *path) {
+    FILE *in = fopen(path, "rb");
+    if (!in) {
+        perror(path);
+        return 0;
+    }
+    size_t cap = 1 << 16, n = 0;
+    char *text = malloc(cap);
+    if (!text) {
+        abort();
+    }
+    for (size_t got; (got = fread(text + n, 1, cap - n, in)) > 0;) {
+        n += got;
+        if (n == cap) {
+            cap *= 2;
+            text = realloc(text, cap);
+            if (!text) {
+                abort();
+            }
+        }
+    }
+    fclose(in);
+    fprintf(out, "static const unsigned char gb_aot_file_%zu[] = {", index);
+    for (size_t i = 0; i < n; i++) {
+        fprintf(out, "%s%u,", i % 24 ? "" : "\n    ", (unsigned char)text[i]);
+    }
+    fprintf(out, "\n    0 };\n");
+    free(text);
+    return 1;
+}
+
+/* the system's C compiler, which links: $CC, else cc */
+static const char *build_cc(void) {
+    const char *cc = getenv("CC");
+    return cc && *cc ? cc : "cc";
+}
+
+/* the compiler run with these arguments, then GBASIC_AOT_LDLIBS's words when
+ * `link`; no shell, so a path is passed as it is */
+static int build_run(const char *const *args, int link) {
+    const char *argv[256];
+    size_t n = 0;
+    argv[n++] = build_cc();
+    for (size_t i = 0; args[i] && n < 200; i++) {
+        argv[n++] = args[i];
+    }
+    static char ldlibs[] = GBASIC_AOT_LDLIBS;
+    if (link) {
+        for (char *w = strtok(ldlibs, " \t"); w && n < 255; w = strtok(NULL, " \t")) {
+            argv[n++] = w;
+        }
+    }
+    argv[n] = NULL;
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid < 0) {
+        return 0;
+    }
+    if (pid == 0) {
+        execvp(argv[0], (char *const *)argv);
+        fprintf(stderr, "--build: %s: %s\n", argv[0], strerror(errno));
+        _exit(127);
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) {
+            return 0;
+        }
+    }
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+#include "licenses.h"
+#include "aot_image_text.h"
+
+/* `gbasic --licenses` (Matthew, 2026-12-05): the notices that belong with
+ * this gbasic and with every program `--build` makes with it, which carries
+ * this runtime whole. Chosen by what THIS build compiled in -- the vendored
+ * yescrypt only without libxcrypt, KDE's themes only with libxml2 -- and then
+ * the notices of the libraries a release compiled in statically, which its
+ * tarball installs beside the docs (tools/build-release-tarball.sh). A
+ * library loaded from the system at run time is not redistributed and is not
+ * here. */
+static void licenses_banner(const char *title) {
+    printf("===============================================================================\n");
+    printf("%s\n", title);
+    printf("===============================================================================\n\n");
+}
+
+static void licenses_section(const char *title, const char *const *lines) {
+    licenses_banner(title);
+    for (size_t i = 0; lines[i]; i++) {
+        fputs(lines[i], stdout);
+    }
+    printf("\n");
+}
+
+/* a file's text, or NULL with nothing said */
+static char *read_file_quiet(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        return NULL;
+    }
+    fclose(f);
+    return read_file(path);
+}
+
+static int licenses_mode(void) {
+    printf("The notices for this gbasic and for any program `gbasic --build` makes with\n"
+           "it: such a program contains this runtime and the gBASIC libraries it loads,\n"
+           "so ship this text with it.\n\n");
+    licenses_section("gBASIC -- Apache License 2.0", lic_apache);
+    licenses_section("NOTICE", lic_notice);
+    licenses_section("Unicode data", lic_unicode);
+#if HAVE_LIBXML2
+    licenses_section("KDE syntax-highlighting themes", lic_kde_themes);
+#endif
+#if HAVE_YESCRYPT
+    licenses_section("yescrypt", lic_yescrypt);
+#endif
+    char exe[4096];
+    if (gb_exe_path(exe, sizeof exe)) {
+        char *slash = strrchr(exe, '/');
+        if (slash) {
+            *slash = '\0';
+            char path[4200];
+            snprintf(path, sizeof path, "%s/../share/doc/gbasic/THIRD-PARTY-NOTICES.txt", exe);
+            char *text = read_file_quiet(path);
+            if (text) {
+                licenses_banner("Libraries compiled into this release");
+                fputs(text, stdout);
+                printf("\n");
+                free(text);
+            }
+        }
+    }
+    return 0;
+}
+
+/* the build's state, filled by build_collect once --check's pass has
+ * loaded the program and before the runtime lets it go */
+static GbAotUnit *build_units;
+static size_t build_count;
+static char **build_files;
+static size_t build_file_count;
+static const char *build_why;
+static int build_done;
+static char build_dir[] = "/tmp/gbasic-build-XXXXXX";
+static char build_object[4200];
+static size_t build_skipped;
+static char **build_resolutions;
+static size_t build_resolution_count;
+
+/* REACHED BY NAME. A library loaded for one function holds dozens more, and
+ * each compiled body is large, so only functions the program can reach are
+ * built: the main file's, then any function whose name a reached body's text
+ * holds, until none is added. A body left out runs interpreted, as one the
+ * compiler cannot build does, so a name reached some other way (a text naming
+ * a handler) costs speed, never an answer. */
+typedef struct {
+    const char **at;
+    size_t *len;
+    size_t count, cap;
+} BuildNames;
+
+static size_t build_name_hash(const char *p, size_t n) {
+    size_t h = 1469598103934665603ULL & (size_t)-1;
+    for (size_t i = 0; i < n; i++) {
+        h = (h ^ (unsigned char)p[i]) * 1099511628211ULL;
+    }
+    return h;
+}
+
+/* 1 when added, 0 when there already */
+static int build_names_add(BuildNames *s, const char *p, size_t n) {
+    if (2 * (s->count + 1) > s->cap) {
+        size_t cap = s->cap ? 2 * s->cap : 1024;
+        const char **at = calloc(cap, sizeof *at);
+        size_t *len = calloc(cap, sizeof *len);
+        if (!at || !len) {
+            abort();
+        }
+        for (size_t i = 0; i < s->cap; i++) {
+            if (s->at[i]) {
+                size_t k = build_name_hash(s->at[i], s->len[i]) & (cap - 1);
+                while (at[k]) {
+                    k = (k + 1) & (cap - 1);
+                }
+                at[k] = s->at[i];
+                len[k] = s->len[i];
+            }
+        }
+        free(s->at);
+        free(s->len);
+        s->at = at;
+        s->len = len;
+        s->cap = cap;
+    }
+    size_t k = build_name_hash(p, n) & (s->cap - 1);
+    while (s->at[k]) {
+        if (s->len[k] == n && memcmp(s->at[k], p, n) == 0) {
+            return 0;
+        }
+        k = (k + 1) & (s->cap - 1);
+    }
+    s->at[k] = p;
+    s->len[k] = n;
+    s->count++;
+    return 1;
+}
+
+static int build_names_has(const BuildNames *s, const char *p, size_t n) {
+    if (!s->cap) {
+        return 0;
+    }
+    size_t k = build_name_hash(p, n) & (s->cap - 1);
+    while (s->at[k]) {
+        if (s->len[k] == n && memcmp(s->at[k], p, n) == 0) {
+            return 1;
+        }
+        k = (k + 1) & (s->cap - 1);
+    }
+    return 0;
+}
+
+/* every name in lines [from, to] of segment g (to 0: to its end), each part of
+ * a dotted one */
+static void build_names_of(BuildNames *s, unsigned g, int from, int to) {
+    int first = 1;
+    const char *text = ast_segment_text(g, &first);
+    if (!text) {
+        return;
+    }
+    Lexer lx;
+    lexer_init_at(&lx, text, first);
+    for (size_t guard = 0; guard < 10000000; guard++) {
+        Token t = lexer_next(&lx);
+        if (t.type == TOKEN_EOF || t.type == TOKEN_ERROR) {
+            break;
+        }
+        if (t.line < from || (to && t.line > to)) {
+            continue;
+        }
+        if (t.type == TOKEN_IDENT || t.type == TOKEN_QUALIFIED_IDENT) {
+            const char *p = t.start, *end = t.start + t.length;
+            while (p < end) {
+                const char *dot = memchr(p, '.', (size_t)(end - p));
+                const char *stop = dot ? dot : end;
+                if (stop > p) {
+                    build_names_add(s, p, (size_t)(stop - p));
+                }
+                p = stop + (dot ? 1 : 0);
+            }
+        }
+    }
+}
+
+/* the part of a function's name a call can be spelt with: after the last dot */
+static const char *build_short_name(const char *name, size_t *n) {
+    const char *dot = strrchr(name, '.');
+    const char *p = dot ? dot + 1 : name;
+    *n = strlen(p);
+    return p;
+}
+
+static size_t build_reached(GbAotUnit *units, size_t count) {
+    BuildNames names = { 0 };
+    char *reached = calloc(count, 1);
+    if (!reached) {
+        abort();
+    }
+    build_names_of(&names, 0, 1, 0);
+    for (size_t i = 0; i < count; i++) {
+        if (!units[i].fn || units[i].fn->aot_seg == 1 || !units[i].fn->as.function.name) {
+            reached[i] = 1;
+        }
+    }
+    for (int grew = 1; grew;) {
+        grew = 0;
+        for (size_t i = 0; i < count; i++) {
+            if (reached[i] == 2) {
+                continue;
+            }
+            if (!reached[i]) {
+                size_t n;
+                const char *p = build_short_name(units[i].fn->as.function.name, &n);
+                if (!build_names_has(&names, p, n)) {
+                    continue;
+                }
+            }
+            reached[i] = 2;
+            grew = 1;
+            if (units[i].fn) {
+                build_names_of(&names, units[i].fn->aot_seg - 1, units[i].fn->line,
+                               units[i].fn->end_line ? units[i].fn->end_line : units[i].fn->line);
+            }
+        }
+    }
+    size_t kept = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (reached[i]) {
+            units[kept++] = units[i];
+        } else {
+            free((char *)units[i].name);
+        }
+    }
+    free(reached);
+    free(names.at);
+    free(names.len);
+    return kept;
+}
+
+static void build_data_add(const char *path) {
+    char **grown = realloc(build_files, sizeof *grown * (build_file_count + 2));
+    if (!grown) {
+        abort();
+    }
+    build_files = grown;
+    build_files[build_file_count++] = strdup(path);
+    build_files[build_file_count] = NULL;
+}
+
+static void build_data_dir(const char *dir, int depth) {
+    DIR *d = opendir(dir);
+    if (!d || depth > 4) {
+        if (d) {
+            closedir(d);
+        }
+        return;
+    }
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.') {
+            continue;
+        }
+        char path[4096];
+        snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+        struct stat st;
+        if (stat(path, &st) != 0) {
+            continue;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            build_data_dir(path, depth + 1);
+        } else if (S_ISREG(st.st_mode)) {
+            build_data_add(path);
+        }
+    }
+    closedir(d);
+}
+
+static void build_collect(AstStmtList *program) {
+    build_done = 1;
+    /* EVERY FUNCTION A PARSE MADE, not only those registered by now: a
+     * method declared inside a function's `if` is declared when reached */
+    size_t fn_count = 0;
+    for (size_t g = 0; g < ast_segment_count(); g++) {
+        fn_count += ast_segment_nodes((unsigned)g);
+    }
+    GbAotUnit *units = calloc(fn_count + 1, sizeof *units);
+    if (!units) {
+        abort();
+    }
+    size_t count = 0;
+    for (size_t g = 0; g < ast_segment_count(); g++) {
+        for (size_t k = 0; k < ast_segment_nodes((unsigned)g); k++) {
+            AstStmt *fn = ast_segment_stmt((unsigned)g, (unsigned)k);
+            if (!fn || fn->kind != AST_STMT_FUNCTION) {
+                continue;
+            }
+            units[count].name = strdup(fn->as.function.name ? fn->as.function.name : "(a function)");
+            units[count].fn = fn;
+            units[count].list = &fn->as.function.body;
+            count++;
+        }
+    }
+    AstStmt *block = NULL;
+    for (size_t i = 0; i < program->count; i++) {
+        if (program->items[i]->kind == AST_STMT_PROGRAM) {
+            block = program->items[i];
+        }
+    }
+    units[count].name = block ? "program" : "(top level)";
+    units[count].list = block ? &block->as.program.body : program;
+    units[count].top = block == NULL;
+    count++;
+    build_skipped = count;
+    count = build_reached(units, count);
+    build_skipped -= count;
+    /* tests/run_aot.sh's control: a body left out on purpose, which a strict
+     * run must refuse */
+    const char *omit = getenv("GBASIC_AOT_TEST_OMIT");
+    if (omit && *omit) {
+        size_t kept = 0;
+        for (size_t i = 0; i < count; i++) {
+            if (strcmp(units[i].name, omit) != 0) {
+                units[kept++] = units[i];
+            }
+        }
+        count = kept;
+    }
+    for (size_t i = 0; i < count; i++) {
+        units[i].located = units[i].top ||
+                           ast_locate(units[i].list, &units[i].seg, &units[i].ord, &units[i].off);
+    }
+    build_units = units;
+    build_count = count;
+    build_file_count = eval_aot_file_count();
+    build_files = calloc(build_file_count + 1, sizeof *build_files);
+    if (!build_files) {
+        abort();
+    }
+    for (size_t i = 0; i < build_file_count; i++) {
+        build_files[i] = strdup(eval_aot_file_path(i));
+    }
+    /* A LIBRARY'S DATA: X.bas's directory X/ beside it, if it has one, carried
+     * whole (web's Swagger UI, read at a server's start), each file under the
+     * path the library names it by */
+    size_t libraries = build_file_count;
+    for (size_t i = 0; i < libraries; i++) {
+        const char *lib = build_files[i];
+        size_t n = strlen(lib);
+        if (n > 4 && strcmp(lib + n - 4, ".bas") == 0) {
+            char dir[4096];
+            snprintf(dir, sizeof dir, "%.*s", (int)(n - 4), lib);
+            build_data_dir(dir, 0);
+        }
+    }
+    const char *const *found = NULL;
+    build_resolution_count = eval_aot_resolutions(&found);
+    build_resolutions = calloc(3 * build_resolution_count + 1, sizeof *build_resolutions);
+    if (!build_resolutions) {
+        abort();
+    }
+    for (size_t i = 0; i < 3 * build_resolution_count; i++) {
+        build_resolutions[i] = strdup(found[i]);
+    }
+    if (!mkdtemp(build_dir)) {
+        build_why = "no scratch directory";
+        return;
+    }
+    snprintf(build_object, sizeof build_object, "%s/bodies.o", build_dir);
+    build_why = gb_aot_compile(units, count, build_object);
+}
+
+/* THE RUNTIME A BUILT PROGRAM LINKS, found as the stdlib is: a gbasic still
+ * in the tree it was built in takes that tree's libgbasic.a (beside it), an
+ * installed one $PREFIX/lib/gbasic/libgbasic.a beside its bin/, then the
+ * install path compiled in. It must be THIS gbasic's: the bodies call its
+ * runtime by layout. */
+static int build_runtime(char *out, size_t size) {
+    char exe[4096];
+    if (gb_exe_path(exe, sizeof exe)) {
+        char *slash = strrchr(exe, '/');
+        if (slash) {
+            *slash = '\0';
+            snprintf(out, size, "%s/libgbasic.a", exe);
+            if (access(out, R_OK) == 0) {
+                return 1;
+            }
+            snprintf(out, size, "%s/../lib/gbasic/libgbasic.a", exe);
+            if (access(out, R_OK) == 0) {
+                return 1;
+            }
+        }
+    }
+#ifdef GBASIC_AOT_LIBDIR
+    snprintf(out, size, "%s/libgbasic.a", GBASIC_AOT_LIBDIR);
+    if (access(out, R_OK) == 0) {
+        return 1;
+    }
+#endif
+    return 0;
+}
+
+static int build_mode(int argc, char **argv) {
+    const char *path = NULL;
+    const char *out_path = NULL;
+    int keep = 0;
+    for (int i = 2; i < argc; i++) {
+        if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
+            out_path = argv[++i];
+        } else if (strcmp(argv[i], "--keep") == 0) {
+            keep = 1;
+        } else if (!path && argv[i][0] != '-') {
+            path = argv[i];
+        } else {
+            fprintf(stderr, "usage: %s --build FILE [-o OUT]\n", argv[0]);
+            return 2;
+        }
+    }
+    if (!path) {
+        fprintf(stderr, "usage: %s --build FILE [-o OUT]\n", argv[0]);
+        return 2;
+    }
+    char default_out[4096];
+    if (!out_path) {
+        snprintf(default_out, sizeof default_out, "%s", path);
+        char *dot = strrchr(default_out, '.');
+        char *slash = strrchr(default_out, '/');
+        if (dot && (!slash || dot > slash)) {
+            *dot = '\0';
+        }
+        out_path = default_out;
+    }
+
+    ast_record_nodes(2);
+    char *source = read_file(path);
+    if (!source) {
+        return 1;
+    }
+    gb_diagnostics diags;
+    gb_diagnostics_init(&diags);
+    AstStmtList program = ast_stmt_list_empty();
+    if (gb_parse(source, path, &program, &diags) != 0) {
+        drain_diagnostics(&diags, 0);
+        gb_diagnostics_free(&diags);
+        ast_free_program(program);
+        free(source);
+        return 1;
+    }
+    eval_set_source_path(path);
+    eval_set_check_only(1);
+    eval_after_check = build_collect;
+    gb_set_active_sink(&diags);
+    int status = eval_program(program);
+    gb_set_active_sink(NULL);
+    for (size_t i = 0; i < gb_diagnostics_count(&diags); i++) {
+        if (gb_diagnostics_at(&diags, i)->severity == GB_SEVERITY_ERROR) {
+            status = 1;
+        }
+    }
+    drain_diagnostics(&diags, 0);
+    gb_diagnostics_free(&diags);
+    if (status != 0) {
+        fprintf(stderr, "%s: not built\n", path);
+        return 1;
+    }
+
+    if (!build_done) {
+        fprintf(stderr, "%s: not built: the program was not loaded\n", path);
+        return 1;
+    }
+    if (build_why) {
+        fprintf(stderr, "%s: not built: %s\n", path, build_why);
+        return 1;
+    }
+    GbAotUnit *units = build_units;
+    size_t count = build_count;
+    char c_file[4200], c_object[4200];
+    snprintf(c_file, sizeof c_file, "%s/image.c", build_dir);
+    snprintf(c_object, sizeof c_object, "%s/image.o", build_dir);
+    const char *dir = build_dir;
+    const char *object = build_object;
+
+    FILE *out = fopen(c_file, "w");
+    if (!out) {
+        perror(c_file);
+        return 1;
+    }
+    fprintf(out, "/* written by gbasic --build from %s */\n", path);
+    for (size_t i = 0; aot_image_header[i]; i++) {
+        fputs(aot_image_header[i], out);
+    }
+    fprintf(out, "\n");
+    /* the files: the program, then every library it loaded */
+    size_t files = 0;
+    if (!build_file_bytes(out, files++, path)) {
+        return 1;
+    }
+    for (size_t i = 0; i < build_file_count; i++) {
+        if (!build_file_bytes(out, files++, build_files[i])) {
+            return 1;
+        }
+    }
+    fprintf(out, "static const GbAotFile gb_aot_files[] = {\n");
+    for (size_t i = 0; i < files; i++) {
+        const char *p = i == 0 ? path : build_files[i - 1];
+        fprintf(out, "    { ");
+        build_c_string(out, p);
+        fprintf(out, ", gb_aot_file_%zu, sizeof gb_aot_file_%zu - 1 },\n", i, i);
+    }
+    fprintf(out, "};\n\nstatic const GbAotSegment gb_aot_segments[] = {\n");
+    for (size_t i = 0; i < ast_segment_count(); i++) {
+        fprintf(out, "    { %lluULL, %zu },\n", ast_segment_hash((unsigned)i),
+                ast_segment_nodes((unsigned)i));
+    }
+    fprintf(out, "    { 0, 0 }\n};\n\n");
+    size_t built = 0;
+    for (size_t i = 0; i < count; i++) {
+        GbAotUnit *u = &units[i];
+        if (u->failed) {
+            continue;
+        }
+        built++;
+        fprintf(out, "void %s(void *);\nvoid *%s_table[%zu];\n", u->symbol, u->symbol,
+                u->ref_count ? u->ref_count : 1);
+        fprintf(out, "static const GbAotRef %s_refs[] = {\n", u->symbol);
+        for (size_t k = 0; k < u->ref_count; k++) {
+            fprintf(out, "    { %u, %u, %u, %zu },\n", u->refs[k].kind, u->refs[k].seg,
+                    u->refs[k].ord, u->refs[k].off);
+        }
+        fprintf(out, "    { 0, 0, 0, 0 }\n};\n");
+    }
+    fprintf(out, "\nstatic const GbAotBody gb_aot_bodies[] = {\n");
+    for (size_t i = 0; i < count; i++) {
+        GbAotUnit *u = &units[i];
+        if (u->failed) {
+            fprintf(stderr, "%s: %s is interpreted: not built ahead of time\n", path, u->name);
+            continue;
+        }
+        if (!u->located) {
+            fprintf(stderr, "%s: %s is interpreted: its list has no node\n", path, u->name);
+            continue;
+        }
+        fprintf(out, "    { ");
+        build_c_string(out, u->name);
+        fprintf(out, ", %u, %u, %zu, %d, %s, %s_table, %s_refs, %zu, %zu },\n", u->seg, u->ord, u->off,
+                u->top, u->symbol, u->symbol, u->symbol, u->ref_count, u->held);
+    }
+    fprintf(out, "    { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }\n};\n\n");
+    fprintf(out, "static const GbAotResolution gb_aot_resolutions[] = {\n");
+    for (size_t i = 0; i < build_resolution_count; i++) {
+        fprintf(out, "    { ");
+        build_c_string(out, build_resolutions[3 * i]);
+        fprintf(out, ", ");
+        build_c_string(out, build_resolutions[3 * i + 1]);
+        fprintf(out, ", ");
+        build_c_string(out, build_resolutions[3 * i + 2]);
+        fprintf(out, " },\n");
+    }
+    fprintf(out, "    { 0, 0, 0 }\n};\n\n");
+    fprintf(out, "static const GbAotImage gb_aot_image = {\n    \"0.12.0\", \"%s\", ", GBASIC_REVISION);
+    build_c_string(out, path);
+    fprintf(out, ",\n    gb_aot_files, %zu, gb_aot_segments, %zu, gb_aot_bodies, %zu,\n"
+                 "    gb_aot_resolutions, %zu\n};\n\n",
+            files, ast_segment_count(), count, build_resolution_count);
+    fprintf(out, "int main(int argc, char **argv) {\n    return gb_aot_main(&gb_aot_image, argc, argv);\n}\n");
+    fclose(out);
+
+    const char *compile[] = { "-O1", "-c", "-o", c_object, c_file, NULL };
+    if (!build_run(compile, 0)) {
+        fprintf(stderr, "%s: not built: compiling its image failed\n", path);
+        return 1;
+    }
+    char runtime[4200];
+    if (!build_runtime(runtime, sizeof runtime)) {
+        fprintf(stderr, "%s: not built: this gbasic's runtime (libgbasic.a) is not installed beside it\n", path);
+        return 1;
+    }
+    const char *link_args[] = { "-o", out_path, c_object, object, runtime, NULL };
+    if (!build_run(link_args, 1)) {
+        fprintf(stderr, "%s: not built: linking failed\n", path);
+        return 1;
+    }
+    if (!keep) {
+        remove(object);
+        remove(c_file);
+        remove(c_object);
+        rmdir(dir);
+    } else {
+        fprintf(stderr, "kept %s\n", dir);
+    }
+    fprintf(stderr, "built %s: %zu of %zu bodies compiled, %zu functions the program never names left interpreted\n",
+            out_path, built, count, build_skipped);
+    for (size_t i = 0; i < count; i++) {
+        free(units[i].refs);
+    }
+    free(units);
+    ast_free_program(program);
+    free(source);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     extern char **environ;
     char stack_mark = 0;
@@ -1089,6 +1791,13 @@ int main(int argc, char **argv) {
      * §6): `--gsql-owner DB FD create|open`. */
     if (argc >= 2 && strcmp(argv[1], "--gsql-owner") == 0) {
         return gb_gsql_owner_main(argc - 2, argv + 2);
+    }
+
+    if (argc >= 2 && strcmp(argv[1], "--build") == 0) {
+        return build_mode(argc, argv);
+    }
+    if (argc == 2 && strcmp(argv[1], "--licenses") == 0) {
+        return licenses_mode();
     }
 
     /* When stdout is a pipe, stdio buffers it in ~4 KB blocks, so a program that

@@ -14467,6 +14467,41 @@ module's verb (`sqlite.x`) and a window's part are left to the run. What only
 a run can find, `--check` cannot: a misspelt variable is still found when the
 line runs.
 
+Build a program into an executable *(after 0.12.0; docs/aot_design.md)*:
+
+```sh
+gbasic --build FILE [-o OUT]
+```
+
+`--build` writes OUT (FILE without `.bas` when no `-o`): one executable holding
+FILE's text, the text of every library it loads, and each function it can
+reach compiled to machine code. It runs as `gbasic FILE` runs and answers the
+same; it starts as the interpreter does, since LLVM is used only to build it.
+Building needs LLVM 18 or later and the system's C compiler (`$CC`, else
+`cc`), which links. FILE is parsed and checked as `--check` does first, and
+nothing is built if it reports an error.
+
+Every argument of a built program is the program's. What gbasic's flags set
+comes from the environment: `GBASIC_LINE_BUFFERED=1`, `GBASIC_FULL_TRACE=1`,
+`GBASIC_JSON_DIAGNOSTICS=1`, `GBASIC_UI`.
+
+- **It runs on Linux x86-64** with a C library at least as new as the build
+  machine's (build on the oldest system you ship to), and **the shared
+  libraries of every module the building gbasic has** (`gbasic --modules`),
+  whether the program uses them or not. A gbasic made with `make LEAN=1` builds
+  programs that need only the C library, libm and PCRE2.
+- **Its source can be read out of it.** It carries the program's and its
+  libraries' text as they are, because it parses them when it starts; a build
+  does not keep source private.
+- **Ship `gbasic --licenses` with it**: the notices for the runtime and
+  libraries it contains.
+
+The notices for this gbasic and for what it builds:
+
+```sh
+gbasic --licenses
+```
+
 A live session for a notebook *(after 0.12.0)*: `gbasic --kernel` is the
 prompt's session as a protocol, one JSON request a line on stdin and replies
 on stdout (`docs/kernel_design.md`). A chunk runs against the scope earlier

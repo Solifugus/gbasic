@@ -3028,9 +3028,23 @@ static void shape_refs_free(gb_parse_ctx *ctx) {
 
 /* As above, for a buffer that is an excerpt: `first_line` is the line its first
  * character really has (see lexer_init_at). */
+static int parse_source_reentrant_inner(const char *source, const char *path,
+                                        int first_line,
+                                        gb_diagnostics *diags, AstStmtList *out_program);
+
+/* one parse, one segment of the node registry (ast.h) */
 int parse_source_reentrant_at(const char *source, const char *path,
                               int first_line,
                               gb_diagnostics *diags, AstStmtList *out_program) {
+    unsigned saved = ast_segment_begin(source, first_line);
+    int result = parse_source_reentrant_inner(source, path, first_line, diags, out_program);
+    ast_segment_end(saved);
+    return result;
+}
+
+static int parse_source_reentrant_inner(const char *source, const char *path,
+                                        int first_line,
+                                        gb_diagnostics *diags, AstStmtList *out_program) {
     gb_parse_ctx ctx;
     /* EVERY FIELD IS SET BY HAND HERE, with no memset, so a new one that is not
      * listed carries whatever was on the stack. Measured the hard way: the

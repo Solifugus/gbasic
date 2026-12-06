@@ -67,6 +67,29 @@ notices. That one obligation is real for a **binary**: BSD-3-Clause asks that a
 binary distribution reproduce Blowfish's notice, so `NOTICE`, which
 `make install` and the release tarballs ship, carries both.
 
+## Data from elsewhere, compiled in
+
+Two generated tables are compiled into every runtime, and their sources'
+licences ask that a notice travel with a binary. Their full texts are in
+`licenses/` and `gbasic --licenses` prints them:
+
+- `src/unicode_case.h` and `src/term_widths.h`, from the **Unicode Character
+  Database** 16.0.0: **Unicode License v3** (`licenses/Unicode-3.0.txt`).
+- `src/ksyntax_themes.h`, KDE's 30 **syntax-highlighting themes**, in a build
+  with libxml2: **MIT**, each theme's copyright line collected in
+  `licenses/KDE-themes-MIT.txt`.
+
+Both were compiled in before they were listed here; found 2026-12-05 while
+deciding what `gbasic --licenses` must print for a program `gbasic --build`
+makes, which carries the runtime whole.
+
+## A program `gbasic --build` makes
+
+It contains this runtime and the standard libraries it loads, so it is a
+redistribution of everything above that this gbasic compiled in. Ship the text
+`gbasic --licenses` prints with it. A library it loads from the system at run
+time is not redistributed and is not listed (docs/aot_design.md §8).
+
 ## Code from elsewhere: Swagger UI
 
 `stdlib/web/swagger-ui/` holds five files of swagger-ui-dist 5.35.0, unchanged

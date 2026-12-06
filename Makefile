@@ -212,6 +212,26 @@ ZLIB_LIBS := -lz
 QT_AVAILABLE := 0
 endif
 
+# `make LEAN=1`: every optional library left out, whatever this machine has
+# installed -- the gbasic whose built programs need only the C library, libm
+# and PCRE2 (docs/aot_design.md §6; tests/run_aot_clean.sh). Installing LLVM
+# installs libxml2's and libxcrypt's headers with it, so a build that leaves
+# modules out by not having them is not lean on such a machine. LLVM stays: it
+# is what `--build` compiles with, and a built program does not link it.
+ifeq ($(LEAN),1)
+LIBPQ_AVAILABLE := 0
+SQLITE3_AVAILABLE := 0
+ODBC_AVAILABLE := 0
+LDAP_AVAILABLE := 0
+LIBCURL_AVAILABLE := 0
+LIBXCRYPT_AVAILABLE := 0
+LIBCRYPTO_AVAILABLE := 0
+LIBSSL_AVAILABLE := 0
+LIBXML2_AVAILABLE := 0
+ZLIB_AVAILABLE := 0
+QT_AVAILABLE := 0
+endif
+
 LDLIBS += -lm
 
 # PCRE2 IS REQUIRED, like bison: regex is core (docs/regex_pcre2_design.md), so
@@ -482,7 +502,7 @@ endif
 # absence leaves the terminal without the `highlighting` group.
 KSYNTAX_OBJS := src/ksyntax.o
 
-LIB_OBJS := src/lexer.o src/parser.tab.o src/ast.o src/eval.o src/builtins.o src/actor.o src/diagnostics.o src/deprecated.o src/frontend.o src/window_check.o src/csv_reader.o $(PLATFORM_OBJ) $(YESCRYPT_OBJS) src/jit.o $(QT_OBJS) $(GSQL_OBJS) $(TERM_OBJS) $(KSYNTAX_OBJS)
+LIB_OBJS := src/lexer.o src/parser.tab.o src/ast.o src/eval.o src/builtins.o src/actor.o src/diagnostics.o src/deprecated.o src/frontend.o src/window_check.o src/csv_reader.o src/aot.o $(PLATFORM_OBJ) $(YESCRYPT_OBJS) src/jit.o $(QT_OBJS) $(GSQL_OBJS) $(TERM_OBJS) $(KSYNTAX_OBJS)
 OBJS := src/main.o src/repl.o src/kernel.o src/lineedit.o src/docindex.o $(LIB_OBJS)
 
 # gbasic-lsp: the Language Server, first external consumer of libgbasic. Kept out
@@ -640,7 +660,21 @@ GBASIC_REVISION := $(shell \
 	@printf '%s' '$(GBASIC_REVISION)' | cmp -s - $@ 2>/dev/null || printf '%s' '$(GBASIC_REVISION)' > $@
 
 src/main.o: CPPFLAGS += -DGBASIC_REVISION='"$(GBASIC_REVISION)"'
-src/main.o: src/main.c include/ast.h include/eval.h include/lexer.h include/lineedit.h include/builtins.h include/gbasic.h include/diagnostics.h include/repl.h include/kernel.h include/platform.h include/docindex.h include/deprecated.h .stdlibdir-stamp .buildswitch-stamp .revision-stamp
+# `--build` (docs/aot_design.md): the compiler, headers, runtime and link line
+# a built program is made with. PROTOTYPE: the build tree's, by absolute path.
+src/main.o: CPPFLAGS += -DGBASIC_AOT_LIBDIR='"$(PREFIX)/lib/gbasic"' -DGBASIC_AOT_LDLIBS='"$(LDFLAGS) $(LDLIBS)"'
+src/aot_image_text.h: src/embed_gen include/gb_aot_image.h
+	./src/embed_gen aot_image_header=include/gb_aot_image.h > $@.tmp && mv $@.tmp $@
+src/main.o: src/aot_image_text.h
+# `gbasic --licenses`: the notices this runtime carries, as text in the binary
+LICENSE_TEXTS := LICENSE NOTICE licenses/Unicode-3.0.txt licenses/KDE-themes-MIT.txt licenses/yescrypt.txt
+src/embed_gen: src/embed_gen.c
+	$(CC) -std=c11 -O1 -o $@ $<
+src/licenses.h: src/embed_gen $(LICENSE_TEXTS)
+	./src/embed_gen lic_apache=LICENSE lic_notice=NOTICE lic_unicode=licenses/Unicode-3.0.txt \
+	    lic_kde_themes=licenses/KDE-themes-MIT.txt lic_yescrypt=licenses/yescrypt.txt > $@.tmp && mv $@.tmp $@
+src/main.o: src/licenses.h
+src/main.o: src/main.c include/gb_aot.h include/gb_aot_image.h include/gb_jit.h include/ast.h include/eval.h include/lexer.h include/lineedit.h include/builtins.h include/gbasic.h include/diagnostics.h include/repl.h include/kernel.h include/platform.h include/docindex.h include/deprecated.h .stdlibdir-stamp .buildswitch-stamp .revision-stamp
 src/docindex.o: src/docindex.c include/docindex.h include/builtins.h include/eval.h include/lexer.h include/platform.h src/doc_index.h include/deprecated.h .stdlibdir-stamp .buildswitch-stamp
 
 src/repl.o: src/repl.c include/ast.h include/eval.h include/gbasic.h include/diagnostics.h include/repl.h include/lineedit.h include/platform.h .buildswitch-stamp
@@ -665,7 +699,7 @@ src/ast.o: src/ast.c include/ast.h .buildswitch-stamp
 src/gsql/%.o: src/gsql/%.c $(wildcard src/gsql/*.h) $(wildcard include/gsql_*.h) include/gb_decimal.h include/gb_vector.h include/serialize_tags.h include/platform.h .buildswitch-stamp
 	$(CC) $(CFLAGS) -c $< -o $@
 
-src/eval.o: src/eval.c src/modules/vector.c src/modules/column.c src/modules/frame_native.c src/modules/web_native.c src/modules/cli_native.c src/modules/crypto_ssh.c src/vendor/bcrypt_pbkdf.c src/modules/xml.c src/modules/smtp.c src/modules/ldap.c src/modules/xlsx.c src/modules/ui.c src/modules/ui_qt.c src/modules/ui_tui.c src/modules/ui_tui_parts.c src/modules/ui_tui_editor.c src/modules/gsql.c src/modules/csv.c src/modules/net.c src/modules/zip.c src/modules/term.c include/term.h include/ksyntax.h include/gb_csv.h include/gb_decimal.h include/gb_vector.h include/gb_number_text.h include/gsql_sql.h $(wildcard src/gsql/*.h) $(wildcard include/gsql_*.h) include/gsql_owner.h include/gsql_table.h include/eval.h include/gb_jit.h include/ast.h include/builtins.h include/actor.h include/diagnostics.h include/deprecated.h include/lexer.h include/platform.h include/posix_compat.h include/qt_backend.h include/serialize_tags.h include/ui_backend.h include/window_check.h src/currency_table.h src/unicode_case.h src/call_names.h third_party/yescrypt/yescrypt.h .stdlibdir-stamp .buildswitch-stamp
+src/eval.o: src/eval.c src/modules/vector.c src/modules/column.c src/modules/frame_native.c src/modules/web_native.c src/modules/cli_native.c src/modules/crypto_ssh.c src/vendor/bcrypt_pbkdf.c src/modules/xml.c src/modules/smtp.c src/modules/ldap.c src/modules/xlsx.c src/modules/ui.c src/modules/ui_qt.c src/modules/ui_tui.c src/modules/ui_tui_parts.c src/modules/ui_tui_editor.c src/modules/gsql.c src/modules/csv.c src/modules/net.c src/modules/zip.c src/modules/term.c include/term.h include/ksyntax.h include/gb_csv.h include/gb_decimal.h include/gb_vector.h include/gb_number_text.h include/gsql_sql.h $(wildcard src/gsql/*.h) $(wildcard include/gsql_*.h) include/gsql_owner.h include/gsql_table.h include/eval.h include/gb_jit.h include/gb_aot.h include/gb_aot_image.h include/ast.h include/builtins.h include/actor.h include/diagnostics.h include/deprecated.h include/lexer.h include/platform.h include/posix_compat.h include/qt_backend.h include/serialize_tags.h include/ui_backend.h include/window_check.h src/currency_table.h src/unicode_case.h src/call_names.h third_party/yescrypt/yescrypt.h .stdlibdir-stamp .buildswitch-stamp
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # THE QT BACKEND: moc, then C++. The generated unit is `#include`d by the .cpp
@@ -716,15 +750,18 @@ src/deprecated.o: src/deprecated.c include/deprecated.h .buildswitch-stamp
 
 # THE COMPILER, built in every build: without LLVM it is the few lines that
 # accept GBASIC_COMPILE and say, under `report`, that nothing is compiled.
-src/jit.o: src/jit.c include/gb_jit.h include/ast.h .buildswitch-stamp
+src/aot.o: src/aot.c include/gb_aot.h include/gb_aot_image.h include/gb_jit.h include/ast.h include/eval.h include/gbasic.h include/diagnostics.h include/platform.h .buildswitch-stamp
+src/jit.o: src/jit.c include/gb_jit.h include/gb_aot.h include/gb_aot_image.h include/ast.h .buildswitch-stamp
 	$(CC) $(CFLAGS) $(LLVM_CFLAGS) -c $< -o $@
 
 src/actor.o: src/actor.c include/actor.h include/platform.h .buildswitch-stamp
 	$(CC) $(CFLAGS) -c $< -o $@
 
-install: gbasic
+install: gbasic libgbasic.a
 	install -d $(DESTDIR)$(BINDIR)
 	install -m 0755 gbasic $(DESTDIR)$(BINDIR)/gbasic
+	install -d $(DESTDIR)$(PREFIX)/lib/gbasic
+	install -m 0644 libgbasic.a $(DESTDIR)$(PREFIX)/lib/gbasic/
 	install -d $(DESTDIR)$(STDLIBDIR)
 	install -m 0644 stdlib/*.bas $(DESTDIR)$(STDLIBDIR)/
 	install -d $(DESTDIR)$(STDLIBDIR)/web/swagger-ui
@@ -733,6 +770,8 @@ install: gbasic
 	install -m 0644 editors/kate/gbasic.xml $(DESTDIR)$(SYNTAXDIR)/syntax/
 	install -d $(DESTDIR)$(DOCDIR)
 	install -m 0644 LICENSE NOTICE LICENSING.md $(DESTDIR)$(DOCDIR)/
+	install -d $(DESTDIR)$(DOCDIR)/licenses
+	install -m 0644 licenses/*.txt $(DESTDIR)$(DOCDIR)/licenses/
 	@echo "Installed gbasic to $(DESTDIR)$(BINDIR), stdlib to $(DESTDIR)$(STDLIBDIR),"
 	@echo "and LICENSE/NOTICE to $(DESTDIR)$(DOCDIR)"
 

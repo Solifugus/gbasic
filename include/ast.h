@@ -484,6 +484,11 @@ struct AstStmt {
      * call under GBASIC_COMPILE, then the entry, or a marker of src/jit.c's
      * when it is interpreted. */
     void *jit;
+    /* Where the parse that made it put it (ast_segment_begin): its segment
+     * plus one, 0 when made by no parse, and its place among that parse's
+     * nodes. A built program finds its compiled bodies by these (src/aot.c). */
+    unsigned aot_seg;
+    unsigned aot_ord;
     /* A `for` counter's name interned, as AstExpr.key. */
     const char *key;
     union {
@@ -846,6 +851,27 @@ AstStmt *ast_stmt_span(AstStmt *stmt, int line, int column,
 
 void ast_dump(AstStmtList program);
 void ast_free_program(AstStmtList program);
+
+/* AHEAD-OF-TIME COMPILING (docs/aot_design.md): every statement and
+ * expression a parse makes, numbered in the order made. A parse of the same
+ * text makes the same nodes in the same order, so a node is named across
+ * processes by (segment, ordinal): the build names what its compiled code
+ * points at, and the built program finds the same nodes in its own parse.
+ * Off unless ast_record_nodes(1); a segment is one parse, named by a hash of
+ * its text. */
+void ast_record_nodes(int on);
+unsigned ast_segment_begin(const char *source, int first_line);
+void ast_segment_end(unsigned saved);
+size_t ast_segment_count(void);
+unsigned long long ast_segment_hash(unsigned seg);
+size_t ast_segment_nodes(unsigned seg);
+void *ast_segment_node(unsigned seg, unsigned ord);
+/* the node if it is a statement still held, else NULL */
+AstStmt *ast_segment_stmt(unsigned seg, unsigned ord);
+/* the segment's text and first line, kept when recording is 2, else NULL */
+const char *ast_segment_text(unsigned seg, int *first_line);
+/* the node holding `p` (its start or a field inside it): 1 and where, else 0 */
+int ast_locate(const void *p, unsigned *seg, unsigned *ord, size_t *off);
 
 /* Single-node + aggregate frees for parser error-recovery destructors (all accept
  * the empty/NULL case). */

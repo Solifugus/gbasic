@@ -20,6 +20,9 @@ typedef struct {
      * client appends three arguments: the database path, the number of the
      * descriptor the readiness line goes to, and "create" or "open". */
     const char *const *owner_argv;
+    /* the program run as the owner, when argv[0] is not its path (a built
+     * program names its re-launch there, include/gb_aot.h); NULL: argv[0] */
+    const char *owner_path;
     int create;                 /* the owner may create the database */
     uint32_t wait_ms;           /* how long one attempt waits for an owner; 0: 10 000 */
     const char *name;           /* HELLO's `client`; NULL: "gsql" */

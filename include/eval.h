@@ -132,6 +132,14 @@ const char *gb_exe_relative_stdlib(void);
  * from the same version and revision `--version` prints. */
 void gb_runtime_identity_set(const char *version, const char *revision);
 const char *gb_runtime_version(void);
+/* `gbasic --build`: every function registered, and every file loaded */
+size_t eval_aot_functions(AstStmt ***out);
+size_t eval_aot_file_count(void);
+/* each `load NAME` the run resolved by searching: base directory, name, path */
+size_t eval_aot_resolutions(const char *const **out);
+/* called once --check's pass is done, with everything still loaded */
+extern void (*eval_after_check)(AstStmtList *program);
+const char *eval_aot_file_path(size_t i);
 /* Where this process's stack starts, so a deep recursion can ask how much of
  * it is used rather than assume a size per frame: set once by main() from a
  * local of its own and the argument and environment strings above it (which

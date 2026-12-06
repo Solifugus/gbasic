@@ -4,6 +4,7 @@
 
 #include "eval.h"
 #include "gb_jit.h"
+#include "gb_aot.h"
 #include "builtins.h"
 #include "gb_decimal.h"
 #include "gb_vector.h"
@@ -11239,6 +11240,11 @@ static char *library_filename(const char *name) {
 }
 
 static char *read_source_file(const char *path) {
+    /* a built program reads the copy the build took (include/gb_aot.h) */
+    char *carried = gb_aot_source(path);
+    if (carried) {
+        return carried;
+    }
     FILE *file = fopen(path, "rb");
     if (!file) {
         return NULL;
@@ -11283,6 +11289,57 @@ static char *read_source_file(const char *path) {
  * 'util' already refers to library 'util' from ./util.bas, and cannot also
  * refer to ... ./web/../util.bas") and would have parsed the file twice. */
 static int same_file_path(const char *a, const char *b);
+
+/* `gbasic --build` (src/main.c): what the program is made of, once --check's
+ * pass has loaded every library */
+size_t eval_aot_functions(AstStmt ***out) {
+    AstStmt **fns = malloc(sizeof *fns * (function_count ? function_count : 1));
+    if (!fns) {
+        abort();
+    }
+    for (size_t i = 0; i < function_count; i++) {
+        fns[i] = functions[i].stmt;
+    }
+    *out = fns;
+    return function_count;
+}
+
+void (*eval_after_check)(AstStmtList *program);
+
+/* where each `load NAME` was found, for `gbasic --build` */
+static char **aot_resolutions;
+static size_t aot_resolution_count;
+
+static void aot_resolution_note(const char *base_dir, const char *name, const char *path) {
+    for (size_t i = 0; i < aot_resolution_count; i++) {
+        if (strcmp(aot_resolutions[3 * i], base_dir) == 0 &&
+            strcmp(aot_resolutions[3 * i + 1], name) == 0) {
+            return;
+        }
+    }
+    char **grown = realloc(aot_resolutions, sizeof *grown * 3 * (aot_resolution_count + 1));
+    if (!grown) {
+        abort();
+    }
+    aot_resolutions = grown;
+    aot_resolutions[3 * aot_resolution_count] = copy_string(base_dir);
+    aot_resolutions[3 * aot_resolution_count + 1] = copy_string(name);
+    aot_resolutions[3 * aot_resolution_count + 2] = copy_string(path);
+    aot_resolution_count++;
+}
+
+size_t eval_aot_resolutions(const char *const **out) {
+    *out = (const char *const *)aot_resolutions;
+    return aot_resolution_count;
+}
+
+size_t eval_aot_file_count(void) {
+    return loaded_file_count;
+}
+
+const char *eval_aot_file_path(size_t i) {
+    return i < loaded_file_count ? loaded_files[i].path : NULL;
+}
 
 static LoadedFile *loaded_file_find(const char *path) {
     for (size_t i = 0; i < loaded_file_count; i++) {
@@ -12696,6 +12753,20 @@ static void library_import(const char *name, const char *path, const char *alias
     LibraryMatch *deep = NULL;
     size_t deep_count = 0;
 
+    /* A BUILT PROGRAM finds each library where its build found it, in the
+     * copy it carries (include/gb_aot.h): the machine it runs on need not
+     * have the file, or may have another one there. */
+    const char *built_path = gb_aot_resolved(base_dir, name);
+    if (built_path) {
+        LoadedFile *carried = loaded_file_get(built_path);
+        AstStmt *carried_library = carried ? library_find_in(carried->program, name) : NULL;
+        if (carried_library) {
+            library_match_add(&matches, &match_count, built_path, carried_library);
+            free(base_dir);
+            goto library_matched;
+        }
+    }
+
     search_directory_for_library(base_dir, name, 0, 1, &matches, &match_count);
 
     /* VENDORED DEPENDENCIES: `libs/<name>/<name>.bas`, beside the loading file.
@@ -12776,8 +12847,12 @@ static void library_import(const char *name, const char *path, const char *alias
                 name, deep[i].path, base_dir);
     }
     library_matches_clear(deep, deep_count);
+    if (match_count > 0) {
+        aot_resolution_note(base_dir, name, matches[0].path);
+    }
     free(base_dir);
 
+library_matched:
     if (match_count == 0) {
         char message[256];
         /* `load xlsx` read as "this build has no xlsx" (DOGFOOD #10): a
@@ -14237,7 +14312,11 @@ static Value eval_file_call(AstExpr *expr) {
         }
 
         long size = 0;
-        char *text = read_whole_file(file_value.as.file_path, &size);
+        /* a built program reads a library's data it carries (gb_aot.h) */
+        char *text = gb_aot_data(file_value.as.file_path, &size);
+        if (!text) {
+            text = read_whole_file(file_value.as.file_path, &size);
+        }
         if (!text) {
             char message[512];
             /* THE REASON, NOT ONLY THE PATH (DOGFOOD 35). A missing parent, a
@@ -22294,7 +22373,8 @@ static Value eval_spawn(AstExpr *expr) {
                             "run the file", 1004, "actor");
         return value_null();
     }
-    {
+    /* a built program carries its text (include/gb_aot.h) */
+    if (!gb_aot_active()) {
         FILE *probe = fopen(reexec, "rb");
         if (!probe) {
             char message[512];
@@ -22500,7 +22580,7 @@ static Value eval_spawn(AstExpr *expr) {
         snprintf(ctrl_s, sizeof ctrl_s, "%d", ctrl[1]);
         char *reexec_argv = (char *)program_reexec_path();
         char *child_argv[] = {
-            exe, "--actor", entry, reexec_argv,
+            gb_aot_active() ? GB_AOT_INTERNAL_ARGV0 : exe, "--actor", entry, reexec_argv,
             "--actor-inbox", inbox_s,
             "--actor-self", self_s,
             "--actor-control", ctrl_s,
@@ -57141,6 +57221,10 @@ int eval_program(AstStmtList program) {
         result = eval_program_list(program_block, &program);
     } else {
         check_calls();
+        /* `gbasic --build`: what was loaded, before it is let go */
+        if (eval_after_check) {
+            eval_after_check(&program);
+        }
     }
     if (program_block) {
         PROFILE_POP(main_depth);
