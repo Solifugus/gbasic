@@ -552,6 +552,26 @@ guide, and it opens with the hazard worth knowing before you start: a bare
 `load NAME` searches the program's own directory tree *first*, so a stray
 `stats.bas` under your application silently replaces the real one.
 
+### Building an executable
+
+`./gbasic --build app.bas -o app` writes one executable: the program, every
+library it loads and each library's data directory, with the functions it
+reaches compiled to machine code. It answers as `gbasic app.bas` does, starts as
+fast, and is never measurably slower -- up to 3.6x faster on loops. Every
+argument is the program's; gbasic's flags become environment variables
+(`GBASIC_LINE_BUFFERED=1`, ...). Ship `gbasic --licenses`' text with it, and know
+that **its source can be read out of it**. **[docs/aot_design.md](docs/aot_design.md)**
+has the details.
+
+- **Where it builds:** a gbasic built from source, or by `./install.sh`, on a
+  machine with LLVM 18 or later (`install.sh` installs it where the system
+  packages it; Ubuntu 22.04 and Debian 12 need https://apt.llvm.org). **The
+  prebuilt downloads have no `--build`**, and say so.
+- **Where it runs:** Linux x86-64 with the glibc gbasic was compiled against
+  or newer (compile gbasic on the oldest system you ship to), and the shared
+  libraries of every module that gbasic has. `make LEAN=1` builds a gbasic whose
+  programs need only libc, libm and PCRE2.
+
 ---
 
 ## Command line
@@ -563,6 +583,8 @@ guide, and it opens with the hazard worth knowing before you start: a bare
 ./gbasic --add-loads program.bas     # print source with suggested `load` lines
 ./gbasic --json-diagnostics prog.bas # diagnostics as JSON on stderr
 ./gbasic --check prog.bas            # parse it and what it loads, run nothing; JSON on stdout
+./gbasic --build prog.bas -o prog    # an executable of the program (needs LLVM 18+ at build time)
+./gbasic --licenses                  # the notices to ship with gbasic and what it builds
 ./gbasic --doc starts_with           # a builtin's, verb's or library function's entry, from this build
 ./gbasic --explain 1003              # what a diagnostic, error or warning code means
 ./gbasic --rules                     # the sixteen traps a model writing gBASIC meets first
