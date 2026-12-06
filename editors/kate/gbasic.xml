@@ -173,6 +173,7 @@
       <item>hash_finish</item>
       <item>hash_start</item>
       <item>hash_update</item>
+      <item>here</item>
       <item>hex_decode</item>
       <item>hex_encode</item>
       <item>hkdf</item>
