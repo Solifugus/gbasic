@@ -618,6 +618,12 @@ frontmatter (after 1.0, S).
     run_check tiers calls, agree (each report raises the same when run) and
     corpus.
 
+38. **Ruled 2026-12-05: after 1.0** (Matthew: "yes"). gpdf book layout
+    (`gpdf.flow`, running heads, hyphenation) and a YAML reader for
+    frontmatter are new library functions, additive at any time; neither
+    touches the language or a name 1.0 promises. scifi-writer keeps its own
+    page loop and `key: value` reader meanwhile. **The §5.2 list is closed.**
+
 **Looked at and left alone, with the reason:** names mirroring an outside
 standard (`exec`/`query`, HTTP's `reason`, Python's `stdev`, BASIC's
 `left`/`mid`); `len` and `count` (both too widely used; documented as the
