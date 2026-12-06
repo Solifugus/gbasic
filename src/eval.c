@@ -47345,6 +47345,12 @@ static void modifier_raise_assign_not_found_at(AstModifierUse use,
             snprintf(message, sizeof(message),
                      "assign modifier not found: money -- a money value is made by its "
                      "currency, as in {USD}\"12.50\" or x {EUR}= 3");
+        } else if (!use.library && use.name && gbasic_has_builtin(use.name)) {
+            /* `{regex}"[0-9]+"`: the name is a function, not a modifier (a
+             * fumble of mine, building a fixture, 2026-12-05) */
+            snprintf(message, sizeof(message),
+                     "assign modifier not found: %s -- %s is a function, so call it: %s(\"...\")",
+                     label, use.name, use.name);
         } else {
             snprintf(message, sizeof(message), "assign modifier not found: %s", label);
         }

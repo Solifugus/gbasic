@@ -1,0 +1,1 @@
+runtime error at tests/negative_modifier_is_function.bas:2:28: assign modifier not found: regex -- regex is a function, so call it: regex("...")
