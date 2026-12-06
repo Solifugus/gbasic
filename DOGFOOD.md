@@ -14699,3 +14699,9 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   stored handler name. Held by tests/run_library_scope.sh's owner tier, both
   lanes, beside the controls (a library's value passed out stays its own; a
   name the library lacks reaches the root).
+
+## 2026-12-06 — CC — while: moving gBASIC Studio onto the 1.0 renames (compatibility_1_0.md §5.2)
+- **Type:** doc-gap
+- **Severity:** low
+- **What:** `gbasic --check` over Studio's entry points reported 14 sites of the ~90 the 1.0 sweep broke: the builtin renames (`epoch()`, `file_mtime`, `remove_dir`, `remove_tree`), each with its "is now" sentence. It could not see the rest, by its stated design (native module verbs are left alone): the five `ui.` event verbs and the four caret/selection verbs (63 calls), `timer.cancel` (4), `mcp.disconnect` (1), `process.run`/`process.poll`'s `.success` (5) and pg's `user:` key (1). Every one of those is refused at RUN time naming the new name, so they are found one at a time by running the window, or all at once by grepping the ledger's list -- which the ledger's own "Studio changes 18 event calls and 59 caret/selection calls" had already counted.
+- **Workaround:** `--check` first for the builtins, then a grep per name in the §5.2 ledger and CHANGELOG. Would a `--check` that read a module verb call (`timer.cancel(`, `ui.caret(`) against the renamed-verb tables the run already consults (ui's refusals, timer's, mcp's) close the gap? The record-field renames (`.success`) are not a static question and are fine as they are.
