@@ -285,6 +285,21 @@ function reflected()
 end function
 
 ' exit from inside a loop over held names ends the program at once
+' an element and a field written with a held index (docs/codegen_report.md
+' §3, fix 1): the write reads the index by name, so the slot the compiled
+' code moved must reach the variable first
+function element_index()
+    xs = [0, 0, 0, 0, 0]
+    r = { at: 0 }
+    i = 0
+    for k = 1 to 4
+        i = i + 1
+        xs[i] = k * 10
+        r.at = i
+    next
+    return string(xs) + " " + string(r.at)
+end function
+
 function exits()
     e2 = 0
     for k = 1 to 5
@@ -321,6 +336,7 @@ print typed_local()
 print compound()
 print texty()
 print reflected()
+print element_index()
 
 ' a watch anywhere: a held write goes the interpreter's way
 total = 0

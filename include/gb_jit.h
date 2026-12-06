@@ -127,6 +127,9 @@ void gbrt_call_invoke(void **target, void *args, size_t count, void *out);
 typedef struct GbAssign GbAssign;
 size_t gbrt_assign_bytes(void);
 int gbrt_assign_plain(AstStmt *stmt);
+/* `xs[i] = e`, `r.f = e`: lowered as a plain one, held names spilled before
+ * the write */
+int gbrt_assign_element(AstStmt *stmt);
 int gbrt_assign_begin(AstStmt *stmt, void *at, int *saved, GbAssign *a);
 void gbrt_assign_end(AstStmt *stmt, void *at, const int *saved, GbAssign *a, void *value);
 int gbrt_return_begin(AstStmt *stmt, void *at, int *saved);

@@ -1194,7 +1194,8 @@ static void jit_stmt_in(JitEmit *e, LLVMValueRef state, AstStmt *stmt, size_t in
         llvm.LLVMPositionBuilderAtEnd(e->b, join);
         return;
     }
-    if (gbrt_assign_plain(stmt)) {
+    int element = gbrt_assign_element(stmt);
+    if (gbrt_assign_plain(stmt) || element) {
         e->lowered++;
         LLVMValueRef saved = jit_bytes(e, 2 * sizeof(int));
         LLVMValueRef a = jit_bytes(e, gbrt_assign_bytes());
@@ -1203,6 +1204,10 @@ static void jit_stmt_in(JitEmit *e, LLVMValueRef state, AstStmt *stmt, size_t in
         LLVMValueRef args[] = { node, state, saved, a };
         LLVMBasicBlockRef join = jit_begun(e, jit_call(e, e->assign_begin, args, 4));
         jit_expr(e, stmt->as.assign.value, v);
+        if (element) {
+            /* the index and the path are read by name in the write */
+            jit_spill(e);
+        }
         LLVMValueRef end[] = { node, state, saved, a, v };
         jit_call(e, e->assign_end, end, 5);
         llvm.LLVMBuildBr(e->b, join);

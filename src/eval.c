@@ -55302,10 +55302,41 @@ int gbrt_assign_plain(AstStmt *stmt) {
            !stmt->as.assign.modifier.name && stmt->as.assign.target->kind == AST_EXPR_IDENT;
 }
 
+/* AN ELEMENT OR FIELD WRITTEN, `xs[i] = e` or `r.f.g = e` with no operator,
+ * modifier or declared lock (docs/codegen_report.md §3, fix 1): the value the
+ * compiled code's, the write assign_finish's, which evaluates the index and
+ * the path by name -- so the compiled code brings its held names up to date
+ * first. Its root is never held (slot_scan_stmt refuses a name written
+ * through), so nothing is taken again after. */
+int gbrt_assign_element(AstStmt *stmt) {
+    if (stmt->kind != AST_STMT_ASSIGN || stmt->as.assign.op || stmt->as.assign.lock.name ||
+        stmt->as.assign.modifier.name) {
+        return 0;
+    }
+    AstExpr *t = stmt->as.assign.target;
+    if (t->kind != AST_EXPR_INDEX && t->kind != AST_EXPR_FIELD) {
+        return 0;
+    }
+    while (t->kind == AST_EXPR_INDEX || t->kind == AST_EXPR_FIELD) {
+        t = t->kind == AST_EXPR_INDEX ? t->as.index.array : t->as.field.object;
+    }
+    return t->kind == AST_EXPR_IDENT;
+}
+
 int gbrt_assign_begin(AstStmt *stmt, void *at, int *saved, GbAssign *a) {
     if (gbrt_enter(stmt, at, saved) == 2) {
         return -1;
     }
+#if GBASIC_GSQL
+    /* `shop.customer[3] = { ... }` writes the database by path, as the
+     * interpreted statement does before anything else */
+    if (assign_target_is_path(stmt->as.assign.target)) {
+        int ok = gsql_path_assign_stmt(stmt);
+        gbrt_restore(saved);
+        *(EvalResult *)at = ok ? eval_no_result() : eval_error_result();
+        return -1;
+    }
+#endif
     a->before_error = error_generation;
     memset(&a->lock, 0, sizeof a->lock);
     a->lock_var = NULL;
