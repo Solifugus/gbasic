@@ -69,13 +69,12 @@ EOF
 
 echo "--- TIER build ---"
 cat >"$work/build.sh" <<'EOF'
-set -e
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq >/dev/null
-apt-get install -y -qq --no-install-recommends gcc make bison pkg-config libpcre2-dev llvm-18-dev libc6-dev >/dev/null
-mkdir -p /src && cd /src && tar -xf /work/tree.tar
-make -j"$(nproc)" LEAN=1 >/work/make.log 2>&1
-./gbasic --modules >/work/out/modules.txt
+apt-get update -qq >/dev/null || exit 1
+apt-get install -y -qq --no-install-recommends gcc make bison pkg-config libpcre2-dev llvm-18-dev libc6-dev >/dev/null || exit 1
+mkdir -p /src && cd /src && tar -xf /work/tree.tar || exit 1
+make -j"$(nproc)" LEAN=1 >/work/make.log 2>&1 || exit 1
+./gbasic --modules >/work/out/modules.txt || exit 1
 cp /work/core.bas /src/core.bas
 for f in core.bas tests/aot/top.bas tests/aot/callbacks.bas tests/aot/selected.bas; do
     b=$(basename "$f" .bas)

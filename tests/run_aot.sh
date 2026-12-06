@@ -43,7 +43,7 @@
 #              this tree is relinked), then --build by the installed gbasic.
 #   valgrind   a built program under memcheck.
 #
-# GATE-LANE: parallel -- writes only under its own temporary directory
+# (the parallel lane, the default: it writes only under its own temporary directory)
 set -u
 cd "$(dirname "$0")/.." || exit 1
 make -s >/dev/null || { echo "FAIL build"; exit 1; }
