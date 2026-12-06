@@ -163,5 +163,62 @@ sys.stdout.buffer.write(src[:off(f["start"])] + f["text"].encode() + src[off(f["
     done
 fi
 
+echo "--- TIER calls ---"
+# Every call resolved by the run's rules (docs/compatibility_1_0.md §5.2
+# question 37): tests/check/calls.bas marks each line that must be reported,
+# beside every form --check must leave alone (a variable holding a function,
+# a record's method, a native module's verb, a window's part, a type lock, a
+# modifier's declaration, a function declared below). The list is read by
+# hand in tests/check/calls.expect.
+GBASIC_PATH=stdlib "$G" --check tests/check/calls.bas >"$work/calls.json"
+python3 -c '
+import json,sys
+for l in open(sys.argv[1]):
+    d=json.loads(l); print(d["path"].split("/")[-1], d["start"]["line"], d["start"]["column"], d["message"])' \
+    "$work/calls.json" >"$work/calls.got"
+if diff -u tests/check/calls.expect "$work/calls.got" >"$work/calls.diff"; then
+    pass "the six mistakes in calls.bas and one in its library, and nothing else"
+else
+    fail "calls: $(head -8 "$work/calls.diff")"
+fi
+
+echo "--- TIER agree ---"
+# Each call --check reports, run, raises the same "undefined function: X".
+agreed=0; disagreed=""
+while read -r file line col rest; do
+    [ "$file" = calls.bas ] || continue
+    src=$(sed -n "${line}p" tests/check/calls.bas | sed "s/ *' REPORT.*//")
+    printf 'load stats\nload callslib\n%s\n' "$src" >tests/check/agree_one.bas
+    got=$(GBASIC_PATH=stdlib "$G" tests/check/agree_one.bas 2>&1 | sed -n 's/^runtime error at [^ ]*: //p' | sed 's/ -- .*//')
+    want=$(sed 's/ -- .*//' <<<"$rest")
+    if [ "$got" = "$want" ]; then agreed=$((agreed + 1)); else disagreed="$disagreed $line($got)"; fi
+done <tests/check/calls.expect
+rm -f tests/check/agree_one.bas
+if [ -z "$disagreed" ] && [ "$agreed" -ge 6 ]; then
+    pass "$agreed reported calls each raise the same when run"
+else
+    fail "agree:$disagreed"
+fi
+
+echo "--- TIER corpus ---"
+# THE FALSE-ALARM BOUND: every .bas in the tree but the negative tests and
+# calls.bas (whose mistakes are on purpose), and
+# every stdlib library they load. The one report allowed is
+# examples/add_uses_test.bas's `add`, which has no `load` on purpose (it is
+# --add-loads' fixture).
+n=0; reported=""
+while read -r f; do
+    n=$((n + 1))
+    if GBASIC_PATH=stdlib timeout 20 "$G" --check "$f" 2>/dev/null |
+       grep -q '"message":"undefined function\|"message":"invalid function call'; then
+        reported="$reported $f"
+    fi
+done < <(find examples tests stdlib -name '*.bas' -not -name 'negative_*' -not -path 'tests/check/calls*' | sort)
+if [ "$reported" = " examples/add_uses_test.bas" ] && [ "$n" -ge 1000 ]; then
+    pass "$n files: no call reported but add_uses_test's add, which has no load on purpose"
+else
+    fail "corpus ($n files) reported:$reported"
+fi
+
 [ "$status" = 0 ] && echo "PASS tests/run_check.sh" || echo "FAIL tests/run_check.sh"
 exit $status

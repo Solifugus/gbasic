@@ -14454,8 +14454,18 @@ makes before its first statement (a library that does not parse, a `load`
 that resolves nowhere, a function defined twice, warning 2106), and runs
 nothing: no output, no file written, no process started. Each diagnostic is a
 `--json-diagnostics` line on **stdout**, with its `fix` where there is one; no
-lines means clean. It exits 1 if any is an error, 0 otherwise. What only a run
-can find, it cannot: a misspelt variable is still found when the line runs.
+lines means clean. It exits 1 if any is an error, 0 otherwise.
+
+**Every call is resolved** *(since 2026-12-05)*, in FILE and in each library it
+loads, by the run's own rules, so a call the run would refuse is reported
+before anything runs, with "did you mean" where a name is near: `int(3.7)`
+(no such builtin), `twicee(2)`, `stats.meen(xs)`, and another library's
+function called without its name (`double_it(2)` for `callslib.double_it`).
+Only what is certain is reported: a name the file also uses as a value (a
+variable or a parameter may hold a function), a record's method, a native
+module's verb (`sqlite.x`) and a window's part are left to the run. What only
+a run can find, `--check` cannot: a misspelt variable is still found when the
+line runs.
 
 A live session for a notebook *(after 0.12.0)*: `gbasic --kernel` is the
 prompt's session as a protocol, one JSON request a line on stdin and replies

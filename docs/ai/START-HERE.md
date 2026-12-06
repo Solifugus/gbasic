@@ -36,7 +36,8 @@ The interpreter answers for the build you are using, which a page may not:
   library function's (`dates.days_between`) signature, meaning and example.
   Ask it instead of guessing a signature from another language.
 - `gbasic --check FILE` -- parse the file and everything it loads, make every
-  check that comes before a statement runs, and run nothing. One JSON line per
+  check that comes before a statement runs (every call resolved, so a builtin
+  that does not exist is found here), and run nothing. One JSON line per
   diagnostic on stdout; none means clean. A diagnostic whose rewrite is
   certain carries `"fix"` (the bytes to replace and the text to put there):
   apply it. Write, `--check`, fix, repeat; then run.

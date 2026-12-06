@@ -602,6 +602,22 @@ frontmatter (after 1.0, S).
     rule, rewritten. `c != lower(c)` answers "a capital"; is_* can come in
     1.x without a break.
 
+37. **Ruled 2026-12-05: --check resolves every call** (Matthew: "yes").
+    Measured first: `int(3.7)`, `hex(255)` and `stats.meen(xs)` passed
+    --check, exit 0, and the run failed at the first. After every library is
+    registered, check_calls reads each file's tokens: `name(` must be a
+    builtin of this build, the file's own function (declared anywhere in it),
+    the root's (from a library), or a name the file uses as a value; `lib.x(`
+    must be a function of a loaded gBASIC library. Native verbs, methods,
+    window parts, locks, modifier and policy declarations, `library` blocks
+    in a root file and `use` are left alone. The first draft reported 5,526
+    calls across the tree, nearly all false (a script's functions below the
+    line, a library's private ones: taken from tokens now, not the
+    registry); the corpus is now 1,410 files with one report,
+    examples/add_uses_test.bas's `add`, which has no `load` on purpose.
+    run_check tiers calls, agree (each report raises the same when run) and
+    corpus.
+
 **Looked at and left alone, with the reason:** names mirroring an outside
 standard (`exec`/`query`, HTTP's `reason`, Python's `stdev`, BASIC's
 `left`/`mid`); `len` and `count` (both too widely used; documented as the

@@ -1,0 +1,7 @@
+calls.bas 30 9 undefined function: int -- no function, library function or builtin of that name is in scope here
+calls.bas 31 9 undefined function: hex -- no function, library function or builtin of that name is in scope here
+calls.bas 33 9 undefined function: twicee -- did you mean `twice`?
+calls.bas 34 9 undefined function: stats.mean -- 'stats' does not define 'mean'
+calls.bas 37 9 undefined function: callslib.doubleit -- 'callslib' does not define 'doubleit'; did you mean `callslib.double_it`?
+calls.bas 38 9 invalid function call: double_it -- library 'callslib' defines it, and a function from another library must be qualified. Write callslib.double_it(...)
+callslib.bas 9 16 undefined function: tripple -- no function, library function or builtin of that name is in scope here

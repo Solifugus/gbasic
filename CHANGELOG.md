@@ -16,6 +16,11 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`--check` resolves every call** (docs/compatibility_1_0.md §5.2 question
+  37, ruled 2026-12-05): a call the run would refuse -- a builtin that does not
+  exist, a misspelt function, a library function the library lacks, another
+  library's function unqualified -- is reported before anything runs, with
+  "did you mean" where a name is near.
 - **Case is Unicode's** (docs/compatibility_1_0.md §5.2 question 36, ruled
   2026-12-05): `upper`, `lower` and `{caseless}` folded ASCII alone; they use
   Unicode's full case mappings and folding now, in every locale, as Python's

@@ -56811,6 +56811,289 @@ static EvalResult eval_program_list(AstStmt *program_block, AstStmtList *top) {
     return l.result;
 }
 
+/* --check RESOLVES EVERY CALL (docs/compatibility_1_0.md §5.2 question 37,
+ * scifi-writer's ask, ruled 2026-12-05): a call the run could not resolve --
+ * `int(3.7)`, `hex(255)`, `stats.meen(xs)` -- passed --check and was found
+ * only when its line ran, which for a branch rarely taken is never in testing.
+ * Read from each file's TOKENS once every library is registered, by the
+ * runtime's own rules, and only where the answer is certain:
+ *   - `name(`, unqualified: a builtin of this build, the file's own function
+ *     (its library's, or the root's, which a library also reaches), or a NAME
+ *     THE FILE USES AS A VALUE anywhere -- assigned, a parameter, a field --
+ *     since a variable may hold a function (`f = twice` then `f(3)`); file-wide
+ *     rather than per body, so a doubt never becomes a report;
+ *   - `lib.name(`, where `lib` is a loaded gBASIC library the file can see:
+ *     that library must define `name`.
+ * Left alone: a native module's verbs, a method on a value (`h.read()`, after
+ * `)` or on a name the file binds), a part in a window (`button ok(`), a name
+ * after `function`, `program`, `with` or `spawn`. */
+typedef struct {
+    const char **names;
+    size_t count, cap;
+} CheckNames;
+
+static void check_names_add(CheckNames *n, const char *start, size_t len) {
+    for (size_t i = 0; i < n->count; i++) {
+        if (strlen(n->names[i]) == len && memcmp(n->names[i], start, len) == 0) {
+            return;
+        }
+    }
+    if (n->count == n->cap) {
+        n->cap = n->cap ? n->cap * 2 : 64;
+        n->names = realloc((void *)n->names, n->cap * sizeof *n->names);
+        if (!n->names) {
+            abort();
+        }
+    }
+    char *copy = malloc(len + 1);
+    if (!copy) {
+        abort();
+    }
+    memcpy(copy, start, len);
+    copy[len] = '\0';
+    n->names[n->count++] = copy;
+}
+
+static int check_names_has(const CheckNames *n, const char *name) {
+    for (size_t i = 0; i < n->count; i++) {
+        if (strcmp(n->names[i], name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void check_names_free(CheckNames *n) {
+    for (size_t i = 0; i < n->count; i++) {
+        free((void *)n->names[i]);
+    }
+    free((void *)n->names);
+}
+
+static int check_is_library(const char *identity) {
+    for (size_t i = 0; i < function_count; i++) {
+        if (functions[i].imported && functions[i].library &&
+            strcmp(functions[i].library, identity) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The functions a library defines, nearest to `name`, for "did you mean". */
+static const char *check_nearest_in(const char *library, const char *name) {
+    const char **set = malloc((function_count + 1) * sizeof *set);
+    if (!set) {
+        abort();
+    }
+    size_t k = 0;
+    for (size_t i = 0; i < function_count; i++) {
+        int mine = library ? (functions[i].imported && functions[i].library &&
+                              strcmp(functions[i].library, library) == 0)
+                           : !functions[i].imported;
+        if (mine && functions[i].name[0] != '_') {
+            set[k++] = functions[i].name;
+        }
+    }
+    set[k] = NULL;
+    const char *near = gb_nearest_word(name, set);
+    free((void *)set);
+    return near;
+}
+
+/* A record's field policy, `constructor (link):`, is a name, a parenthesised
+ * word and a colon: not a call. Looked at from a copy of the lexer just past
+ * the `(`. */
+static int check_policy_ahead(const Lexer *at) {
+    Lexer peek = *at;
+    int depth = 1;
+    for (int n = 0; n < 64 && depth > 0; n++) {
+        Token t = lexer_next(&peek);
+        if (t.type == TOKEN_EOF || t.type == TOKEN_ERROR || t.type == TOKEN_NEWLINE) {
+            return 0;
+        }
+        if (t.type == TOKEN_LPAREN) {
+            depth++;
+        } else if (t.type == TOKEN_RPAREN) {
+            depth--;
+        }
+    }
+    return depth == 0 && lexer_next(&peek).type == TOKEN_COLON;
+}
+
+static void check_report(const char *path, const Token *t, const char *message) {
+    gb_span span = { t->line, t->column, t->line, t->column + t->length };
+    gb_report(GB_DIAG_RUNTIME_ERROR, 1003, path, span, message);
+}
+
+/* A file's own functions, by its tokens: the registry does not yet hold a
+ * script's functions below the line that reaches them, nor a root's after
+ * its `program` block. */
+static void check_calls_in(const char *path, const char *library, CheckNames *declared,
+                           const CheckNames *root_declared) {
+    char *source = read_source_file(path);
+    if (!source) {
+        return;
+    }
+    const char *saved_library = current_function_library;
+    current_function_library = library;
+    CheckNames bound = {0};
+    /* pass 1: every name the file uses other than as a call's name */
+    Lexer lx;
+    lexer_init_at(&lx, source, 1);
+    int have = 0;
+    Token name = {0};
+    TokenType ahead = TOKEN_NEWLINE, name_after = TOKEN_NEWLINE;
+    for (;;) {
+        Token t = lexer_next(&lx);
+        if (t.type == TOKEN_ERROR) {
+            break;
+        }
+        /* a library's name in `load stats` or `as st` names a library, not a
+           value */
+        if (have && name_after == TOKEN_FUNCTION) {
+            check_names_add(declared, name.start, (size_t)name.length);
+        }
+        if (have && t.type != TOKEN_LPAREN && name_after != TOKEN_LOAD && name_after != TOKEN_AS) {
+            const char *dot = memchr(name.start, '.', (size_t)name.length);
+            check_names_add(&bound, name.start,
+                            dot ? (size_t)(dot - name.start) : (size_t)name.length);
+        }
+        if (t.type == TOKEN_EOF) {
+            break;
+        }
+        have = t.type == TOKEN_IDENT || t.type == TOKEN_QUALIFIED_IDENT;
+        if (have) {
+            name = t;
+            name_after = ahead;
+        }
+        ahead = t.type;
+    }
+    /* pass 2: each call (`use`, the legacy import, puts a library's names
+       in scope unqualified) */
+    int uses = 0;
+    lexer_init_at(&lx, source, 1);
+    have = 0;
+    TokenType before = TOKEN_NEWLINE, before_name = TOKEN_NEWLINE;
+    int in_window = 0, in_handler = 0, in_library = 0;
+    for (;;) {
+        Token t = lexer_next(&lx);
+        if (t.type == TOKEN_EOF || t.type == TOKEN_ERROR) {
+            break;
+        }
+        if (t.type == TOKEN_LIBRARY) {
+            in_library = before != TOKEN_END;
+        } else if (t.type == TOKEN_USE) {
+            uses = 1;
+        }
+        if (t.type == TOKEN_WINDOW_OPEN) {
+            in_window = 1;
+        } else if (in_window && t.type == TOKEN_ON && before == TOKEN_NEWLINE) {
+            in_handler = 1;
+        } else if (before == TOKEN_END && in_handler && t.type == TOKEN_ON) {
+            in_handler = 0;
+        } else if (before == TOKEN_END && in_window && t.type == TOKEN_IDENT &&
+                   t.length == 6 && memcmp(t.start, "window", 6) == 0) {
+            in_window = 0;
+        }
+        if (have && t.type == TOKEN_LPAREN &&
+            before_name != TOKEN_FUNCTION && before_name != TOKEN_PROGRAM &&
+            before_name != TOKEN_WITH && before_name != TOKEN_WITHOUT &&
+            before_name != TOKEN_SPAWN && before_name != TOKEN_DOT &&
+            before_name != TOKEN_IDENT && before_name != TOKEN_RPAREN &&
+            before_name != TOKEN_RBRACKET && before_name != TOKEN_COLON &&
+            before_name != TOKEN_MODIFIER && before_name != TOKEN_WINDOW_OPEN &&
+            before_name != TOKEN_WATCH && !(in_library && !library) &&
+            !check_policy_ahead(&lx)) {
+            char text[256];
+            size_t len = (size_t)name.length < sizeof text ? (size_t)name.length : sizeof text - 1;
+            memcpy(text, name.start, len);
+            text[len] = '\0';
+            char *dot = strchr(text, '.');
+            char message[600];
+            if (in_window && !in_handler && gb_window_word_known(text)) {
+                /* a part in a window, `stretch()` */
+            } else if (!dot) {
+                int known = gbasic_has_builtin(text) || check_names_has(declared, text) ||
+                            (uses && function_libraries_defining(text, NULL, 0) > 0) ||
+                            (root_declared && check_names_has(root_declared, text)) ||
+                            (library && function_resolve(library, text)) ||
+                            function_find_local(text) || check_names_has(&bound, text);
+                if (!known) {
+                    if (!unqualified_hint(text, message, sizeof message)) {
+                        const char *near = check_nearest_in(library, text);
+                        if (near) {
+                            snprintf(message, sizeof message,
+                                     "undefined function: %s -- did you mean `%s`?", text, near);
+                        } else {
+                            snprintf(message, sizeof message,
+                                     "undefined function: %s -- no function, library function or"
+                                     " builtin of that name is in scope here", text);
+                        }
+                    }
+                    check_report(path, &name, message);
+                }
+            } else if (!strchr(dot + 1, '.')) {
+                *dot = '\0';
+                const char *q = text, *fn = dot + 1;
+                if (!check_names_has(&bound, q) && !library_is_native_qualifier(q)) {
+                    const char *identity = library_identity_of(q);
+                    if (identity && check_is_library(identity) && !function_resolve(identity, fn)) {
+                        const char *near = check_nearest_in(identity, fn);
+                        char shown[160];
+                        if (near) {
+                            snprintf(message, sizeof message,
+                                     "undefined function: %s.%s -- '%s' does not define '%s'; did you mean `%s.%s`?",
+                                     q, fn, library_shown(identity, shown, sizeof shown), fn, q, near);
+                        } else {
+                            snprintf(message, sizeof message,
+                                     "undefined function: %s.%s -- '%s' does not define '%s'",
+                                     q, fn, library_shown(identity, shown, sizeof shown), fn);
+                        }
+                        check_report(path, &name, message);
+                    }
+                }
+            }
+        }
+        have = t.type == TOKEN_IDENT || t.type == TOKEN_QUALIFIED_IDENT;
+        if (have) {
+            name = t;
+            before_name = before;
+        }
+        before = t.type;
+    }
+    check_names_free(&bound);
+    current_function_library = saved_library;
+    free(source);
+}
+
+static void check_calls(void) {
+    CheckNames root_declared = {0};
+    if (root_source_path) {
+        check_calls_in(root_source_path, NULL, &root_declared, NULL);
+    }
+    /* each library's file once */
+    for (size_t i = 0; i < function_count; i++) {
+        const FunctionDef *f = &functions[i];
+        if (!f->imported || !f->library || !f->stmt || !f->stmt->as.function.source_path) {
+            continue;
+        }
+        const char *src = f->stmt->as.function.source_path;
+        int seen = 0;
+        for (size_t j = 0; j < i && !seen; j++) {
+            const FunctionDef *g = &functions[j];
+            seen = g->imported && g->library && g->stmt && g->stmt->as.function.source_path &&
+                   strcmp(g->stmt->as.function.source_path, src) == 0;
+        }
+        if (!seen && !(root_source_path && strcmp(src, root_source_path) == 0)) {
+            CheckNames declared = {0};
+            check_calls_in(src, f->library, &declared, &root_declared);
+            check_names_free(&declared);
+        }
+    }
+    check_names_free(&root_declared);
+}
+
 int eval_program(AstStmtList program) {
     active_root = program;
     AstStmt *program_block = program_block_prepare(program);
@@ -56846,6 +57129,8 @@ int eval_program(AstStmtList program) {
         result = eval_stop();
     } else if (!check_only) {
         result = eval_program_list(program_block, &program);
+    } else {
+        check_calls();
     }
     if (program_block) {
         PROFILE_POP(main_depth);
