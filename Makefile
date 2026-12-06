@@ -760,8 +760,12 @@ src/actor.o: src/actor.c include/actor.h include/platform.h .buildswitch-stamp
 install: gbasic libgbasic.a
 	install -d $(DESTDIR)$(BINDIR)
 	install -m 0755 gbasic $(DESTDIR)$(BINDIR)/gbasic
+ifeq ($(LLVM_AVAILABLE),1)
+	@# the runtime `gbasic --build` links; a gbasic without LLVM has no --build,
+	@# so it would be 22 MB nothing reads (a prebuilt download)
 	install -d $(DESTDIR)$(PREFIX)/lib/gbasic
 	install -m 0644 libgbasic.a $(DESTDIR)$(PREFIX)/lib/gbasic/
+endif
 	install -d $(DESTDIR)$(STDLIBDIR)
 	install -m 0644 stdlib/*.bas $(DESTDIR)$(STDLIBDIR)/
 	install -d $(DESTDIR)$(STDLIBDIR)/web/swagger-ui
