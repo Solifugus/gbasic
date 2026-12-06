@@ -53,7 +53,7 @@ find(é)=1 find(→)=2 find(c)=6
 find(zz)=nothing
 split=3 join=a|→b|→c
 reverse=c→éb→éa len=7
-upper=Aé→Bé→C lower=aé→bé→c
+upper=AÉ→BÉ→C lower=aé→bé→c
 starts=true ends=true
 eq=true lt=true gt=true
 -- long string, ends and middle

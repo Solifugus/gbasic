@@ -57042,15 +57042,17 @@ static void check_calls_in(const char *path, const char *library, CheckNames *de
                     const char *identity = library_identity_of(q);
                     if (identity && check_is_library(identity) && !function_resolve(identity, fn)) {
                         const char *near = check_nearest_in(identity, fn);
-                        char shown[160];
+                        char shown[160], called[sizeof text + 1];
+                        /* the run's wording (eval_call_rest's), its name whole */
+                        snprintf(called, sizeof called, "%s.%s", q, fn);
                         if (near) {
                             snprintf(message, sizeof message,
-                                     "undefined function: %s.%s -- '%s' does not define '%s'; did you mean `%s.%s`?",
-                                     q, fn, library_shown(identity, shown, sizeof shown), fn, q, near);
+                                     "undefined function: %s -- '%s' does not define '%s'; did you mean `%s.%s`?",
+                                     called, library_shown(identity, shown, sizeof shown), fn, q, near);
                         } else {
                             snprintf(message, sizeof message,
-                                     "undefined function: %s.%s -- '%s' does not define '%s'",
-                                     q, fn, library_shown(identity, shown, sizeof shown), fn);
+                                     "undefined function: %s -- '%s' does not define '%s'",
+                                     called, library_shown(identity, shown, sizeof shown), fn);
                         }
                         check_report(path, &name, message);
                     }

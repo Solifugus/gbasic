@@ -98,6 +98,10 @@ IGNORE = {'bas', 'gb', 'md', 'sh'}
 # `stats.mean` was in prose too, and it WAS a bug, so "only check code fences"
 # is not a safe rule.
 DELIBERATE = {
+    # compatibility_1_0.md §5.2 question 37 names a misspelt call on purpose:
+    # the one --check could not see until it resolved every call.
+    'stats.meen':
+        "a misspelling named on purpose: the call --check now reports (§5.2 question 37)",
     # gsql_design.md is Partial since 2026-11-01 (Phases 0-2 built), so its
     # pages are checked here; §7 proposes a SQL-to-frame bridge for Phase 3
     # and marks its one call `' Proposed API`.
