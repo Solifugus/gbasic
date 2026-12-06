@@ -5618,13 +5618,9 @@ static Value qt_eval_call(AstExpr *expr) {
 
     if (CALL_IS(expr, caret) || CALL_IS(expr, caret_to) || CALL_IS(expr, selection) ||
         CALL_IS(expr, select_text)) {
-        qt_raise(CALL_IS(expr, caret) ? "ui.caret(win, part) is now win.read(part, \"caret\") (renamed before 1.0)"
-                 : CALL_IS(expr, caret_to) ? "ui.caret_to(win, part, line, column) is now win.set(part, \"caret\", "
-                                             "{ line, column }) (renamed before 1.0)"
-                 : CALL_IS(expr, selection) ? "ui.selection(win, part) is now win.read(part, \"selection\") "
-                                              "(renamed before 1.0)"
-                 : "ui.select_text(win, part, line, column, line2, column2) is now win.set(part, "
-                   "\"selection\", { line, column, line2, column2 }) (renamed before 1.0)");
+        char renamed[300];
+        renamed_verb_message("ui", expr->as.call.name, renamed, sizeof renamed);
+        qt_raise(renamed);
         return value_null();
     }
     if (CALL_IS(expr, mark) || CALL_IS(expr, marks)) {
@@ -6083,16 +6079,7 @@ static Value qt_eval_call(AstExpr *expr) {
     }
     if (CALL_IS(expr, gutter_click) || CALL_IS(expr, which_tab) || CALL_IS(expr, wheel) ||
         CALL_IS(expr, block_event) || CALL_IS(expr, link)) {
-        snprintf(message, sizeof(message),
-                 "ui.%s() is now %s: ui.event() answers the event being handled as one record, "
-                 "its `kind` %s (renamed before 1.0)", verb,
-                 CALL_IS(expr, which_tab) ? "ui.event().tab"
-                 : CALL_IS(expr, link) ? "ui.event().target" : "ui.event()",
-                 CALL_IS(expr, gutter_click) ? "\"gutter\" with `line`"
-                 : CALL_IS(expr, which_tab) ? "\"tab\" with `tab`"
-                 : CALL_IS(expr, wheel) ? "\"wheel\" with dy, dx and the rest"
-                 : CALL_IS(expr, block_event) ? "\"block\" with id, action and target"
-                 : "\"link\" with `target`");
+        renamed_verb_message("ui", verb, message, sizeof(message));
         qt_raise(message);
         return value_null();
     }

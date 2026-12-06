@@ -10659,6 +10659,45 @@ static int renamed_builtin_message(const char *name, int no_args, char *buf, siz
     return 0;
 }
 
+/* THE NATIVE MODULE VERBS RENAMED BEFORE 1.0, and what each became: one
+ * table for the run's refusal and --check's report, as renamed_builtin_message
+ * is for builtins (docs/compatibility_1_0.md §5.2 question 18). A library's
+ * renamed function (mcp.disconnect, mail.headers_named) needs no row: it is a
+ * function whose body is the refusal, and --check reads it from there
+ * (check_renamed_stub). Answers 0 for a verb not here. */
+static int renamed_verb_message(const char *module, const char *verb, char *buf, size_t size) {
+#define GB_EVENT_IS " ui.event() answers the event being handled as one record, its `kind` "
+    static const struct { const char *module, *old, *message; } renamed[] = {
+        {"ui", "gutter_click", "ui.gutter_click() is now ui.event():" GB_EVENT_IS
+                               "\"gutter\" with `line` (renamed before 1.0)"},
+        {"ui", "which_tab", "ui.which_tab() is now ui.event().tab:" GB_EVENT_IS
+                            "\"tab\" with `tab` (renamed before 1.0)"},
+        {"ui", "wheel", "ui.wheel() is now ui.event():" GB_EVENT_IS
+                        "\"wheel\" with dy, dx and the rest (renamed before 1.0)"},
+        {"ui", "block_event", "ui.block_event() is now ui.event():" GB_EVENT_IS
+                              "\"block\" with id, action and target (renamed before 1.0)"},
+        {"ui", "link", "ui.link() is now ui.event().target:" GB_EVENT_IS
+                       "\"link\" with `target` (renamed before 1.0)"},
+        {"ui", "caret", "ui.caret(win, part) is now win.read(part, \"caret\") (renamed before 1.0)"},
+        {"ui", "caret_to", "ui.caret_to(win, part, line, column) is now win.set(part, \"caret\", "
+                           "{ line, column }) (renamed before 1.0)"},
+        {"ui", "selection", "ui.selection(win, part) is now win.read(part, \"selection\") "
+                            "(renamed before 1.0)"},
+        {"ui", "select_text", "ui.select_text(win, part, line, column, line2, column2) is now win.set(part, "
+                              "\"selection\", { line, column, line2, column2 }) (renamed before 1.0)"},
+        /* stop, as process.stop and http.stop */
+        {"timer", "cancel", "timer.cancel is now timer.stop (renamed before 1.0)"},
+    };
+#undef GB_EVENT_IS
+    for (size_t i = 0; i < sizeof renamed / sizeof renamed[0]; i++) {
+        if (strcmp(renamed[i].module, module) == 0 && strcmp(renamed[i].old, verb) == 0) {
+            snprintf(buf, size, "%s", renamed[i].message);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int unqualified_hint(const char *name, char *buf, size_t size) {
     const char *libs[6];
     size_t n = function_libraries_defining(name, libs, 6);
@@ -26012,8 +26051,9 @@ static Value timer_eval_call(AstExpr *expr) {
         return timer_do_cancel(expr);
     }
     if (CALL_IS(expr, cancel)) {
-        /* stop, as process.stop and http.stop (§5.2 question 18) */
-        return timer_raise("timer.cancel is now timer.stop (renamed before 1.0)");
+        char renamed[200];
+        renamed_verb_message("timer", "cancel", renamed, sizeof renamed);
+        return timer_raise(renamed);
     }
     char message[200];
     module_unknown_verb(message, sizeof(message), "timer", expr->as.call.name);
@@ -57162,6 +57202,24 @@ static int check_is_library(const char *identity) {
     return 0;
 }
 
+/* A library function renamed before 1.0 is kept as a stub whose whole body
+ * is its refusal, `error "mcp.disconnect is now mcp.close (renamed before
+ * 1.0)"`. --check reports a call of one with that text, the words the run
+ * would raise, under whatever name the library was loaded as. */
+static int check_renamed_stub(const FunctionDef *f, char *buf, size_t size) {
+    if (!f || !f->stmt || f->stmt->as.function.body.count != 1) {
+        return 0;
+    }
+    const AstStmt *only = f->stmt->as.function.body.items[0];
+    if (only->kind != AST_STMT_ERROR || !only->as.error_message ||
+        only->as.error_message->kind != AST_EXPR_STRING ||
+        !strstr(only->as.error_message->as.string, "(renamed before 1.0)")) {
+        return 0;
+    }
+    snprintf(buf, size, "%s", only->as.error_message->as.string);
+    return 1;
+}
+
 /* The functions a library defines, nearest to `name`, for "did you mean". */
 static const char *check_nearest_in(const char *library, const char *name) {
     const char **set = malloc((function_count + 1) * sizeof *set);
@@ -57326,9 +57384,18 @@ static void check_calls_in(const char *path, const char *library, CheckNames *de
             } else if (!strchr(dot + 1, '.')) {
                 *dot = '\0';
                 const char *q = text, *fn = dot + 1;
-                if (!check_names_has(&bound, q) && !library_is_native_qualifier(q)) {
+                if (check_names_has(&bound, q)) {
+                    /* a value's method: its kind is not known before the run */
+                } else if (library_is_native_qualifier(q)) {
+                    if (renamed_verb_message(q, fn, message, sizeof message)) {
+                        check_report(path, &name, message);
+                    }
+                } else {
                     const char *identity = library_identity_of(q);
-                    if (identity && check_is_library(identity) && !function_resolve(identity, fn)) {
+                    if (identity && check_is_library(identity) &&
+                        check_renamed_stub(function_resolve(identity, fn), message, sizeof message)) {
+                        check_report(path, &name, message);
+                    } else if (identity && check_is_library(identity) && !function_resolve(identity, fn)) {
                         const char *near = check_nearest_in(identity, fn);
                         char shown[160], called[sizeof text + 1];
                         /* the run's wording (eval_call_rest's), its name whole */

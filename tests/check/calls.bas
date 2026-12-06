@@ -3,6 +3,8 @@
 ' file is -- every other form here is one --check must leave alone.
 load stats
 load callslib
+load mcp
+load mail as ml
 
 shape item
     price:money(USD)
@@ -43,6 +45,16 @@ program main()
     i = r.go(4)
     j = later(1)
     k = epoch()                        ' REPORT: renamed, as the run says
+    m = ui.wheel()                     ' REPORT: a native verb renamed
+    m = ui.caret(0, "ed")              ' REPORT
+    m = timer.cancel(0)                ' REPORT
+    mcp.disconnect(0)                  ' REPORT: a library's stub, its own words
+    m = ml.headers_named(0, "To")      ' REPORT: and under an alias
+    m = ui.event()
+    m = timer.stop(0)
+    m = mcp.close(0)
+    m = ml.header_all(0, "To")
+    m = r.caret(1)
     total:money(USD) = 5
 end program
 

@@ -177,7 +177,7 @@ for l in open(sys.argv[1]):
     d=json.loads(l); print(d["path"].split("/")[-1], d["start"]["line"], d["start"]["column"], d["message"])' \
     "$work/calls.json" >"$work/calls.got"
 if diff -u tests/check/calls.expect "$work/calls.got" >"$work/calls.diff"; then
-    pass "the seven mistakes in calls.bas (one a name renamed before 1.0) and one in its library, and nothing else"
+    pass "the twelve mistakes in calls.bas (six names renamed before 1.0: a builtin, native verbs, library stubs) and one in its library, and nothing else"
 else
     fail "calls: $(head -8 "$work/calls.diff")"
 fi
@@ -188,13 +188,13 @@ agreed=0; disagreed=""
 while read -r file line col rest; do
     [ "$file" = calls.bas ] || continue
     src=$(sed -n "${line}p" tests/check/calls.bas | sed "s/ *' REPORT.*//")
-    printf 'load stats\nload callslib\n%s\n' "$src" >tests/check/agree_one.bas
+    printf 'load stats\nload callslib\nload mcp\nload mail as ml\n%s\n' "$src" >tests/check/agree_one.bas
     got=$(GBASIC_PATH=stdlib "$G" tests/check/agree_one.bas 2>&1 | sed -n 's/^runtime error at [^ ]*: //p' | sed 's/ -- .*//')
     want=$(sed 's/ -- .*//' <<<"$rest")
     if [ "$got" = "$want" ]; then agreed=$((agreed + 1)); else disagreed="$disagreed $line($got)"; fi
 done <tests/check/calls.expect
 rm -f tests/check/agree_one.bas
-if [ -z "$disagreed" ] && [ "$agreed" -ge 7 ]; then
+if [ -z "$disagreed" ] && [ "$agreed" -ge 12 ]; then
     pass "$agreed reported calls each raise the same when run"
 else
     fail "agree:$disagreed"

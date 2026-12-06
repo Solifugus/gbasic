@@ -1,8 +1,13 @@
-calls.bas 30 9 undefined function: int -- no function, library function or builtin of that name is in scope here
-calls.bas 31 9 undefined function: hex -- no function, library function or builtin of that name is in scope here
-calls.bas 33 9 undefined function: twicee -- did you mean `twice`?
-calls.bas 34 9 undefined function: stats.mean -- 'stats' does not define 'mean'
-calls.bas 37 9 undefined function: callslib.doubleit -- 'callslib' does not define 'doubleit'; did you mean `callslib.double_it`?
-calls.bas 38 9 invalid function call: double_it -- library 'callslib' defines it, and a function from another library must be qualified. Write callslib.double_it(...)
-calls.bas 45 9 `epoch()` is gone: the time is now(), and a duration needs no seconds (now() - t0, gap / 1 days); to time work, monotonic(); to_epoch(now()) is the time as a number (renamed before 1.0)
+calls.bas 32 9 undefined function: int -- no function, library function or builtin of that name is in scope here
+calls.bas 33 9 undefined function: hex -- no function, library function or builtin of that name is in scope here
+calls.bas 35 9 undefined function: twicee -- did you mean `twice`?
+calls.bas 36 9 undefined function: stats.mean -- 'stats' does not define 'mean'
+calls.bas 39 9 undefined function: callslib.doubleit -- 'callslib' does not define 'doubleit'; did you mean `callslib.double_it`?
+calls.bas 40 9 invalid function call: double_it -- library 'callslib' defines it, and a function from another library must be qualified. Write callslib.double_it(...)
+calls.bas 47 9 `epoch()` is gone: the time is now(), and a duration needs no seconds (now() - t0, gap / 1 days); to time work, monotonic(); to_epoch(now()) is the time as a number (renamed before 1.0)
+calls.bas 48 9 ui.wheel() is now ui.event(): ui.event() answers the event being handled as one record, its `kind` "wheel" with dy, dx and the rest (renamed before 1.0)
+calls.bas 49 9 ui.caret(win, part) is now win.read(part, "caret") (renamed before 1.0)
+calls.bas 50 9 timer.cancel is now timer.stop (renamed before 1.0)
+calls.bas 51 5 mcp.disconnect is now mcp.close (renamed before 1.0)
+calls.bas 52 9 mail.headers_named is now mail.header_all (renamed before 1.0)
 callslib.bas 9 16 undefined function: tripple -- no function, library function or builtin of that name is in scope here
