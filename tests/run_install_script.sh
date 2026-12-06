@@ -46,7 +46,7 @@ osr rhel rhel "fedora"; printf 'VERSION_ID="10.3"\n' >> "$work/rhel.os"
 printf 'TIER list: tools/deps.list is well formed and is the Makefile'"'"'s\n'
 bad=$(grep -v '^[[:space:]]*#' tools/deps.list | grep -v '^[[:space:]]*$' | awk -F'|' '
     NF != 7 { print "fields " NR ": " $0; next }
-    $1 !~ /^(tool|pc|dir)$/ { print "kind " $1 }
+    $1 !~ /^(tool|pc|dir|llvm)$/ { print "kind " $1 }
     $6 !~ /^(required|optional|qt)$/ { print "group " $6 }
     $3 == "" || $4 == "" || $5 == "" { print "a distribution with no package: " $2 }')
 [ -z "$bad" ] && pass "every row has a kind, three package columns, a group and a purpose" || fail "malformed: $bad"

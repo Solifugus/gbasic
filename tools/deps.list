@@ -6,7 +6,9 @@
 #
 #   kind   tool: a command on PATH;  pc: a pkg-config module;
 #          dir: a header directory under /usr/include or /usr/local/include
-#          (KDE Frameworks ship no .pc, so the Makefile looks for the headers)
+#          (KDE Frameworks ship no .pc, so the Makefile looks for the headers);
+#          llvm: LLVM 18 or later as the Makefile finds it (an llvm-config,
+#          plain or versioned, with LLJIT.h and a shared library)
 #   pkgs   several packages separated by spaces; `a/b` is a or, where a has no
 #          candidate, b (Ubuntu 22.04 has libldap2-dev and libqt6svg6-dev, later
 #          releases libldap-dev and qt6-svg-dev; Fedora 40 on has zlib only as
@@ -31,6 +33,7 @@ pc|libpq|libpq-dev|libpq-devel|postgresql-libs|optional|pg.* PostgreSQL module
 pc|libxcrypt|libcrypt-dev|libxcrypt-devel|libxcrypt|optional|password_hash / password_verify through libxcrypt (a vendored yescrypt stands in without it)
 pc|odbc|unixodbc-dev|unixODBC-devel|unixodbc|optional|odbc.* module (any ODBC-reachable database)
 pc|ldap|libldap-dev/libldap2-dev|openldap-devel|libldap|optional|ldap.* module (bind and search)
+llvm|llvm-config|llvm-18-dev/llvm-19-dev/llvm-20-dev|llvm-devel|llvm|optional|gbasic --build (an executable of a program, docs/aot_design.md) and the compiler, LLVM 18 or later; Ubuntu 22.04 and Debian 12 package none (apt.llvm.org does)
 pc|Qt6Widgets|qt6-base-dev qt6-base-dev-tools|qt6-qtbase-devel|qt6-base|qt|the qt module and window declarations (needs moc too)
 pc|Qt6Svg|qt6-svg-dev/libqt6svg6-dev|qt6-qtsvg-devel|qt6-svg|qt|ui.render_svg (with Qt6Widgets)
 dir|KF6/KSyntaxHighlighting|libkf6syntaxhighlighting-dev|kf6-syntax-highlighting-devel|syntax-highlighting|qt|the source widget's highlighting (with Qt)

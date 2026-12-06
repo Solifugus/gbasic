@@ -42,11 +42,29 @@ deps_extra_repo_hint() {
     esac
 }
 
+# THE MAKEFILE'S OWN LLVM PROBE (its LLVM_CONFIG): the first llvm-config,
+# plain or versioned, at 18 or later, with the C API's ORC header and a shared
+# library; printed, or status 1
+_deps_llvm_config() {
+    local c p v
+    for c in llvm-config llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config-18; do
+        p=$(command -v "$c" 2>/dev/null) || continue
+        v=$("$p" --version 2>/dev/null)
+        [ "${v%%.*}" -ge 18 ] 2>/dev/null || continue
+        [ -f "$("$p" --includedir)/llvm-c/LLJIT.h" ] || continue
+        [ "$("$p" --shared-mode 2>/dev/null)" = shared ] || continue
+        echo "$p"
+        return 0
+    done
+    return 1
+}
+
 deps_present() {
     case "$1" in
         tool) command -v "$2" >/dev/null 2>&1 ;;
         pc)   command -v pkg-config >/dev/null 2>&1 && pkg-config --exists "$2" 2>/dev/null ;;
         dir)  [ -d "/usr/include/$2" ] || [ -d "/usr/local/include/$2" ] ;;
+        llvm) _deps_llvm_config >/dev/null ;;
         *)    return 1 ;;
     esac
 }

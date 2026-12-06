@@ -1581,6 +1581,11 @@ static int build_mode(int argc, char **argv) {
         fprintf(stderr, "usage: %s --build FILE [-o OUT]\n", argv[0]);
         return 2;
     }
+    const char *unavailable = gb_aot_unavailable();
+    if (unavailable) {
+        fprintf(stderr, "%s: not built: %s\n", path, unavailable);
+        return 1;
+    }
     char default_out[4096];
     if (!out_path) {
         snprintf(default_out, sizeof default_out, "%s", path);

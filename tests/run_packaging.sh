@@ -182,6 +182,19 @@ else
     fail "--modules and the lean binary disagree ($left rows left out, wanted at least 8)"
 fi
 
+# A BINARY WITHOUT LLVM (this one: LLVM_AVAILABLE=0, as a prebuilt download
+# is) refuses --build saying how to get a gbasic that can (Matthew, 2026-12-06),
+# before it reads the program, and writes nothing
+printf 'program main(args)\n    print 1\nend program\n' >"$work/one.bas"
+"$RT/gbasic" --build "$work/one.bas" -o "$work/one" >/dev/null 2>"$work/build.err"; brc=$?
+if [ "$brc" = 1 ] && [ ! -e "$work/one" ] &&
+   command grep -q 'not built: --build needs LLVM 18 or later, and this gbasic was built without it (a prebuilt download is)' "$work/build.err" &&
+   command grep -q 'install.sh' "$work/build.err" && command grep -q 'apt.llvm.org' "$work/build.err"; then
+    pass "a gbasic without LLVM refuses --build, saying how to get one that can"
+else
+    fail "a gbasic without LLVM and --build: status $brc, $(head -2 "$work/build.err")"
+fi
+
 printf 'TIER run\n'
 
 # PORT 0: the kernel assigns. A fixed port made this suite unrepeatable and,

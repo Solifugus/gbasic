@@ -63,7 +63,7 @@ case "$row" in
     built) pass "--modules: compile built" ;;
     "left out")
         ./gbasic --build tests/aot/top.bas -o "$tmp/top" >/dev/null 2>"$tmp/err"
-        if [ $? != 0 ] && grep -q 'not built: this gbasic was built without LLVM' "$tmp/err"; then
+        if [ $? != 0 ] && grep -q 'not built: --build needs LLVM 18 or later, and this gbasic was built without it (a prebuilt download is)' "$tmp/err" && grep -q 'install.sh' "$tmp/err"; then
             pass "a build without LLVM refuses --build, saying why"
         else
             fail "a build without LLVM: --build said: $(head -2 "$tmp/err")"

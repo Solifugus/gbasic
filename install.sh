@@ -146,6 +146,12 @@ if [ -n "${absent# }" ]; then
         missing="$(printf '%s\n' $missing | sort -u | tr '\n' ' ')"
         missing="${missing% }"
         [ -n "$unpackaged" ] && say "Not packaged on this release, so left out:$unpackaged"
+        case "$unpackaged" in
+            *"(llvm-config)"*)
+                say "LLVM 18 or later is what gbasic --build compiles with. This release packages"
+                say "none; https://apt.llvm.org packages it for Debian and Ubuntu. Once installed,"
+                say "run ./install.sh again and --build will be in the gbasic it builds." ;;
+        esac
         # RHEL AND ITS REBUILDS SHIP SOME -devel PACKAGES in a repository they
         # leave disabled (unixODBC-devel, gbasic books on RHEL 10.3,
         # 2026-11-18). It is named rather than enabled: a repository is the

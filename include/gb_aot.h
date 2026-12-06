@@ -56,6 +56,9 @@ typedef struct {
     size_t off;
     int located;
 } GbAotUnit;
+/* NULL when this gbasic can build, else the sentence saying why not and how to
+ * get a gbasic that can */
+const char *gb_aot_unavailable(void);
 /* NULL when written, else why not */
 const char *gb_aot_compile(GbAotUnit *units, size_t count, const char *object_path);
 

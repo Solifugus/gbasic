@@ -1558,6 +1558,22 @@ GbJitList gb_jit_list(AstStmtList *list, void **slot, const char *name) {
     return (GbJitList)jit_compile(slot, name, NULL, list, 1);
 }
 
+/* A gbasic built with LLVM whose library cannot be opened here (moved, or
+ * removed since): the library it was built against, named */
+const char *gb_aot_unavailable(void) {
+    static char why[1024];
+    const char *missing = jit_load();
+    if (!missing) {
+        return NULL;
+    }
+    snprintf(why, sizeof why,
+             "--build compiles with LLVM, and the LLVM this gbasic was built with cannot be "
+             "loaded (%s: %s). Install that LLVM again, or rebuild gbasic against the LLVM 18 "
+             "or later installed now (make clean && make, or ./install.sh)",
+             GBASIC_LLVM_LIB, missing);
+    return why;
+}
+
 /* EVERY UNIT INTO ONE OBJECT FILE (include/gb_aot.h), for a target any
  * machine of this architecture runs: the generic CPU, position-independent.
  * A unit that cannot be built ahead of time is marked failed and left to the
@@ -1663,11 +1679,22 @@ GbJitList gb_jit_list(AstStmtList *list, void **slot, const char *name) {
     return NULL;
 }
 
+/* A PREBUILT DOWNLOAD HAS NO --build (Matthew, 2026-12-06): it comes from a
+ * gbasic built from source, or by ./install.sh, on a machine with LLVM 18 or
+ * later -- so the sentence says how to get one */
+const char *gb_aot_unavailable(void) {
+    return "--build needs LLVM 18 or later, and this gbasic was built without it (a prebuilt "
+           "download is). Build gbasic from its source on a machine with LLVM 18 or later: "
+           "./install.sh in the source tree installs LLVM where the system packages it "
+           "(Ubuntu 22.04 and Debian 12 do not: https://apt.llvm.org does) and builds a gbasic "
+           "with --build. Until then the program runs as it is: gbasic FILE";
+}
+
 const char *gb_aot_compile(GbAotUnit *units, size_t count, const char *object_path) {
     (void)units;
     (void)count;
     (void)object_path;
-    return "this gbasic was built without LLVM 18 or later";
+    return gb_aot_unavailable();
 }
 
 #endif
