@@ -29,6 +29,11 @@ reader sees.
   `install.sh` now installs where the system packages it); a prebuilt download
   has no `--build` and says how to get one. Linux x86-64 for 1.0. A built
   program runs where the glibc its runtime was compiled against, or newer, is.
+- **`here()`**: the directory of the file a call is written in, absolute -- a
+  library's own, also when another library calls it back -- so a library finds
+  the data it keeps beside itself (`rates/` beside `rates.bas`), which
+  `gbasic --build` carries. A program's own `here` still wins. In a built
+  program `program_file()` is the executable.
 - **`gbasic --licenses`**: the notices to ship with gbasic and with what it
   builds. Two compiled-in tables had none in the tree, now in `licenses/`,
   NOTICE and LICENSING.md: the Unicode Character Database's (Unicode License

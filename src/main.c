@@ -1725,9 +1725,15 @@ static int build_mode(int argc, char **argv) {
     fprintf(out, "    { 0, 0, 0 }\n};\n\n");
     fprintf(out, "static const GbAotImage gb_aot_image = {\n    \"0.12.0\", \"%s\", ", GBASIC_REVISION);
     build_c_string(out, path);
+    char build_cwd[4096];
+    if (!getcwd(build_cwd, sizeof build_cwd)) {
+        snprintf(build_cwd, sizeof build_cwd, ".");
+    }
     fprintf(out, ",\n    gb_aot_files, %zu, gb_aot_segments, %zu, gb_aot_bodies, %zu,\n"
-                 "    gb_aot_resolutions, %zu\n};\n\n",
+                 "    gb_aot_resolutions, %zu, ",
             files, ast_segment_count(), count, build_resolution_count);
+    build_c_string(out, build_cwd);
+    fprintf(out, "\n};\n\n");
     fprintf(out, "int main(int argc, char **argv) {\n    return gb_aot_main(&gb_aot_image, argc, argv);\n}\n");
     fclose(out);
 

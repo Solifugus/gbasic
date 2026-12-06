@@ -53,13 +53,26 @@ const char *gb_aot_resolved(const char *base, const char *name) {
     return NULL;
 }
 
+const char *gb_aot_build_dir(void) {
+    return aot_image && aot_image->build_dir ? aot_image->build_dir : ".";
+}
+
+/* BY THE FILE, NOT THE SPELLING: a program asks for join_path(here(), ...)
+ * (absolute), a library for a path relative to the build's directory, either
+ * with `./` or `..` in it; both sides are made absolute against the build's
+ * directory and normalized before they are compared */
 char *gb_aot_data(const char *path, long *size) {
     if (!aot_image) {
         return NULL;
     }
+    char *want = gb_path_normal_absolute(gb_aot_build_dir(), path);
     for (size_t i = 0; i < aot_image->file_count; i++) {
         const GbAotFile *f = &aot_image->files[i];
-        if (strcmp(f->path, path) == 0) {
+        char *have = gb_path_normal_absolute(gb_aot_build_dir(), f->path);
+        int same = strcmp(have, want) == 0;
+        free(have);
+        if (same) {
+            free(want);
             char *bytes = malloc(f->length + 1);
             if (!bytes) {
                 abort();
@@ -70,6 +83,7 @@ char *gb_aot_data(const char *path, long *size) {
             return bytes;
         }
     }
+    free(want);
     return NULL;
 }
 

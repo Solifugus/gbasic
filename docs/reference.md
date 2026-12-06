@@ -11279,9 +11279,33 @@ plain string alike, so a value straight out of a listing needs no conversion:
 
   <!--needs-context-->
   ```basic
-  here = directory_name(program_file())
-  spec = read({file}join_path(here, "open_po.ari"))
+  dir = directory_name(program_file())
+  spec = read({file}join_path(dir, "open_po.ari"))
   ```
+
+  In a program `gbasic --build` made, it is the **executable** (what ships
+  beside a built program is beside it; the source it was built from need not
+  exist where it runs).
+- `here()` — the directory of the **file the call is written in**, absolute
+  (*after 0.12.0*): in the program, the program's; in a library's function, the
+  library's -- also when another library or the program calls it back, and in a
+  method that function declares. It is how a library finds its own data:
+
+  ```basic
+  library rates
+      function table()
+          return read(join_path(here(), "rates/table.csv"))
+      end function
+  end library
+  ```
+
+  Keep a library's data in a directory named after it beside it (`rates/`
+  beside `rates.bas`): `gbasic --build` carries that directory in the
+  executable, and `here()` and `read` find it there, so the built program needs
+  neither the library nor its data on disk. A program's own function or
+  variable named `here` still wins, as any name of its own does. Unlike
+  `program_file()`, which answers the program that was run even when a library
+  asks.
 
 The ones that take a path **refuse a path containing an interior NUL byte** rather than
 splitting it, because a path crosses into the system as a NUL-terminated C

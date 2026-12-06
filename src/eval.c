@@ -3002,6 +3002,15 @@ void eval_set_source_path(const char *path) {
     root_source_path = path ? copy_string(path) : NULL;
     free(root_source_real);
     root_source_real = (path && path[0] != '<') ? gb_realpath(path) : NULL;
+    /* A BUILT PROGRAM'S OWN FILE IS ITS EXECUTABLE (docs/aot_design.md §5):
+     * program_file() is how a program finds a file shipped beside itself,
+     * and what ships beside a built program is beside the executable; the
+     * source it was built from need not exist where it runs */
+    char exe[4096];
+    if (gb_aot_active() && gb_exe_path(exe, sizeof exe)) {
+        free(root_source_real);
+        root_source_real = copy_string(exe);
+    }
 }
 void gb_set_reexec_path(const char *path) {
     free(reexec_source_path);
@@ -10704,6 +10713,32 @@ static void module_unknown_verb(char *buf, size_t size, const char *module,
                         " not define '%s'", module, verb, module, verb);
 }
 
+static const char *running_source_path(void);
+
+/* `path` made absolute against `base` (NULL: the working directory) and
+ * normalized as normal_path does, lexically; malloc'd (include/gb_aot.h) */
+static char *normal_path_utility(const char *path);
+static int path_is_absolute(const char *path);
+char *gb_path_normal_absolute(const char *base, const char *path) {
+    char cwd[4096];
+    if (!base) {
+        base = getcwd(cwd, sizeof cwd) ? cwd : ".";
+    }
+    size_t need = strlen(base) + strlen(path) + 2;
+    char *whole = malloc(need);
+    if (!whole) {
+        abort();
+    }
+    if (path_is_absolute(path)) {
+        snprintf(whole, need, "%s", path);
+    } else {
+        snprintf(whole, need, "%s/%s", base, path);
+    }
+    char *normal = normal_path_utility(whole);
+    free(whole);
+    return normal;
+}
+
 static void function_register_def(AstStmt *stmt, int imported, const char *library) {
     /* a handler's arguments are all filled by the server, by name, never by
        position, so its defaults may stand anywhere (web_native.c) */
@@ -10783,6 +10818,10 @@ static void function_register_def(AstStmt *stmt, int imported, const char *libra
      * is NULL again -- which is precisely why the path used to be wrong. */
     if (!stmt->as.function.source_path && current_import_path && current_import_path[0]) {
         stmt->as.function.source_path = copy_string(current_import_path);
+    } else if (!stmt->as.function.source_path && running_source_path()) {
+        /* a method declared when a library's function reaches it
+           (`function r.step()` in its body) is that library's file's too */
+        stmt->as.function.source_path = copy_string(running_source_path());
     }
     /* Stamp the owning library too. `source_path` cannot stand in for it: a
      * library declared in the SAME FILE as the program that loads it has no
@@ -16512,6 +16551,12 @@ struct GbBodyLoop {
  * so the bare return that ends the function is not taken for the end of an
  * enclosing subroutine. */
 static GbBodyLoop *current_body_loop;
+
+/* the file of the function running, or NULL for the root program's */
+static const char *running_source_path(void) {
+    return current_body_loop && current_body_loop->fn ? current_body_loop->fn->as.function.source_path
+                                                      : NULL;
+}
 static int gosub_ran_off;
 
 /* A NESTED STATEMENT LIST'S STATE (an `if`'s branch, a `while`'s body),
@@ -40903,6 +40948,38 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
             return value_unknown();
         }
         return value_string(value);
+    }
+
+    if (CALL_IS(expr, here)) {
+        /* THE DIRECTORY OF THE FILE THE CALL IS WRITTEN IN (Matthew,
+         * 2026-12-06): a library finds its own data with it,
+         * read(join_path(here(), "mylib/table.csv")), from the tree, installed,
+         * or built (`gbasic --build` carries the X/ beside a loaded X.bas,
+         * under the same path text). Decided by the function RUNNING, so a
+         * library's function called back from another module answers its own
+         * library's directory; the top level and a program block, the root
+         * program's. The directory as gbasic reached the file: relative to the
+         * directory gbasic started in when the path it was given was. */
+        if (expr->as.call.args.count != 0) {
+            runtime_error_raise("here takes no arguments: here() is the directory of the file it is "
+                                "written in", 1003, "invalid function call");
+            return value_null();
+        }
+        const char *path = running_source_path() ? running_source_path() : root_source_path;
+        char dir[4096];
+        const char *slash = path ? strrchr(path, '/') : NULL;
+        if (!path || !path[0] || !slash) {
+            snprintf(dir, sizeof dir, ".");
+        } else {
+            snprintf(dir, sizeof dir, "%.*s", (int)((size_t)(slash - path) + (slash == path)), path);
+        }
+        /* ABSOLUTE, so it means the same directory from wherever the program
+         * runs: against the working directory, or in a built program the
+         * directory its build ran in, which its carried data is keyed by */
+        char *whole = gb_path_normal_absolute(gb_aot_active() ? gb_aot_build_dir() : NULL, dir);
+        Value result = value_string(whole);
+        free(whole);
+        return result;
     }
 
     if (CALL_IS(expr, has_builtin)) {

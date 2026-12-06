@@ -37,6 +37,12 @@ char *gb_aot_source(const char *path);
 /* a library's data file the build carried (a file under X/ beside a loaded
  * X.bas), its bytes and length, or NULL */
 char *gb_aot_data(const char *path, long *size);
+/* the directory the build ran in, against which a built program's relative
+ * paths are its build's */
+const char *gb_aot_build_dir(void);
+/* src/eval.c: `path` absolute against `base` (NULL: the working directory),
+ * normalized lexically; malloc'd */
+char *gb_path_normal_absolute(const char *base, const char *path);
 /* the path the build found `load NAME` at from a file in `base`, or NULL */
 const char *gb_aot_resolved(const char *base, const char *name);
 

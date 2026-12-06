@@ -70,6 +70,7 @@ typedef struct {
     size_t body_count;
     const GbAotResolution *resolutions;
     size_t resolution_count;
+    const char *build_dir;        /* the working directory the build ran in */
 } GbAotImage;
 
 int gb_aot_main(const GbAotImage *image, int argc, char **argv);

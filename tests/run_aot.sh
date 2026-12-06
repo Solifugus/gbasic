@@ -30,6 +30,11 @@
 #   data       a library's data directory (X/ beside X.bas) travels with
 #              it: web's Swagger UI served by a built server whose stdlib
 #              copy was deleted, byte for byte.
+#   here       here() is the directory of the file a call is written in: the
+#              root's, a library's (also when another library calls it back,
+#              and in a method it declares), interpreted and built, from
+#              another working directory, and built again once the library
+#              and its data are deleted; a program's own `here` still wins.
 #   args       every argument is the program's, `--actor` and `--gsql-owner`
 #              included; GBASIC_JSON_DIAGNOSTICS gives a raise as JSON.
 #   glibc      gb_fmod is libm's fmod bit for bit (tests/aot/fmod_oracle.c),
@@ -187,6 +192,50 @@ if command -v curl >/dev/null 2>&1 && ./gbasic --modules | awk -F'\t' '$1 == "we
 else
     printf '  SKIP data: needs curl and the webserver module -- a library'"'"'s data travelling was NOT measured\n'
 fi
+
+echo "--- TIER here ---"
+# here() (Matthew, 2026-12-06): the directory of the file a call is written
+# in, a library's own even when another library calls it back; the same
+# fixture interpreted and built, from another working directory, and the
+# built copy again once the library and its data directory are deleted
+mkdir -p "$tmp/hrun"
+cp -r tests/aot/here "$tmp/h"
+(cd "$tmp/h" && "$root/gbasic" --build main.bas -o "$tmp/hbin" >/dev/null 2>"$tmp/h.build") ||
+    fail "here: not built: $(tail -2 "$tmp/h.build")"
+(cd "$tmp/hrun" && GBASIC_COMPILE=0 timeout 60 "$root/gbasic" "$tmp/h/main.bas" >"$tmp/h.i" 2>&1 </dev/null; echo "status $?" >>"$tmp/h.i")
+(cd "$tmp/hrun" && GBASIC_AOT_STRICT=1 timeout 60 "$tmp/hbin" >"$tmp/h.a1" 2>&1 </dev/null; echo "status $?" >>"$tmp/h.a1")
+rm -rf "$tmp/h/lib"
+(cd "$tmp/hrun" && GBASIC_AOT_STRICT=1 timeout 60 "$tmp/hbin" >"$tmp/h.a2" 2>&1 </dev/null; echo "status $?" >>"$tmp/h.a2")
+want="the program's own: h h
+the library's: lib
+its data: hello from the library's own data
+deeper data: two levels down
+a callback: lib
+the root's, called back: h
+a method it declared: lib
+status 0"
+if [ "$(cat "$tmp/h.i")" = "$want" ]; then
+    pass "here: interpreted from another directory, every call the right file's (worked by hand)"
+else
+    fail "here interpreted: $(diff <(printf '%s\n' "$want") "$tmp/h.i" | head -6)"
+fi
+if cmp -s "$tmp/h.i" "$tmp/h.a1" && cmp -s "$tmp/h.i" "$tmp/h.a2"; then
+    pass "here: built, the same from another directory, and again with lib/ and its data deleted"
+else
+    fail "here built: $(diff "$tmp/h.i" "$tmp/h.a1" | head -4) / after deleting: $(diff "$tmp/h.i" "$tmp/h.a2" | head -4)"
+fi
+for f in shadow shadow_var; do
+    same "tests/aot/here/$f.bas"
+done
+# program_file() in a built program is the executable: what ships beside it
+printf 'print program_file()\n' >"$tmp/pf.bas"
+./gbasic --build "$tmp/pf.bas" -o "$tmp/pfbin" >/dev/null 2>&1
+got=$(cd "$tmp/hrun" && timeout 30 "$tmp/pfbin" </dev/null)
+[ "$got" = "$tmp/pfbin" ] && pass "program_file() in a built program is its executable" ||
+    fail "program_file() in a built program: '$got', want '$tmp/pfbin'"
+grep -q "^the program's own here$" "$tmp/shadow.aout" && grep -q "^a variable's function$" "$tmp/shadow_var.aout" &&
+    pass "here: a program's own function or variable named here still wins" ||
+    fail "here: the program's own here did not win: $(cat "$tmp/shadow.aout" "$tmp/shadow_var.aout")"
 
 echo "--- TIER args ---"
 printf 'program main(args)\n    print args\n    x = 1 / 0\nend program\n' >"$tmp/args.bas"

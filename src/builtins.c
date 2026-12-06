@@ -8,6 +8,7 @@ int gbasic_builtin_function(const char *name) {
         "env",
         "default",
         "has_builtin",
+        "here",
         "sleep",
         /* THE REGISTRY ANSWERS FOR THIS BUILD, which it did not until 0.7.1.
          * `has_builtin` is documented as the way to degrade gracefully across

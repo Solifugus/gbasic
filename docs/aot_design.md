@@ -15,7 +15,9 @@ gbasic --build app.bas -o bin/app
 `gbasic --build FILE [-o OUT]` writes one executable holding:
 
 - **the program's text and the text of every library it loads**, and each
-  library's data directory (`web/` beside `web.bas`: Swagger UI);
+  library's data directory: `X/` beside a loaded `X.bas`, whole (`web/` beside
+  `web.bas`: Swagger UI). A library finds its data with `here()`, the
+  directory of the file a call is written in (§5.1);
 - **each function the program can reach, compiled to machine code** at build
   time by the same emitter the JIT uses (src/jit.c);
 - **this gbasic's runtime**, `libgbasic.a`, linked in whole.
@@ -132,6 +134,24 @@ the environment:
 | `GBASIC_UI=tui` | `--ui=tui` (already a variable) |
 | `GBASIC_AOT_STRICT=1` | end (status 70) rather than interpret a body: for tests |
 | `GBASIC_AOT_DEBUG=1` | say each body bound or interpreted, on stderr |
+
+### 5.1 A library's data, and `here()`
+
+A library keeps the files it reads in a directory named after it, beside it
+(`rates/` beside `rates.bas`), and finds them with `here()`:
+`read(join_path(here(), "rates/table.csv"))`. `here()` is the directory of the
+file the call is written in, absolute -- the library's, also when another
+library calls its function back -- against the working directory, or in a
+built program against the directory its build ran in. The build carries every
+loaded library's `X/` whole, keyed by that absolute path, and `read` in a
+built program answers from it, comparing the file a path names rather than its
+spelling (`./`, `..`, relative or absolute). So a built program needs neither
+the library nor its data on disk: tests/run_aot.sh's `here` tier runs the same
+fixture interpreted and built from another working directory, then the built
+copy again with the library and its data deleted.
+
+`program_file()` in a built program is its executable, since what ships beside
+a built program is beside it.
 
 `--profile` has no variable: profiling runs every statement interpreted, so a
 built program is profiled as `gbasic --profile FILE`.
