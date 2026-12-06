@@ -139,11 +139,15 @@ built program is profiled as `gbasic --profile FILE`.
 ## 6. Where a built program runs
 
 - **Linux on the architecture it was built on** (x86-64 for 1.0).
-- **A C library (glibc) at least as new as the one its runtime was compiled
-  against.** Measured: a program built by a gbasic compiled on Ubuntu 24.04
-  needs glibc 2.38, and Debian 12 and Ubuntu 22.04 refuse it (`version
-  GLIBC_2.38 not found`). Build on the oldest system you ship to.
-  (tests/run_aot_clean.sh's `older` tier reports what they say.)
+- **A C library (glibc) at least as new as the one its runtime
+  (libgbasic.a) was compiled against** -- not the one on the machine running
+  `--build`. Measured in containers: a runtime compiled on Ubuntu 24.04 gives
+  programs needing glibc 2.38, which Debian 12 and Ubuntu 22.04 refuse; a
+  runtime compiled on Ubuntu 22.04, linked by `--build` on 24.04, gives a
+  program needing 2.34 that runs on 22.04. That held only once the runtime
+  stopped calling libm's `fmod` (include/gb_fmod.h): glibc 2.38 versioned it
+  anew, and an unversioned reference takes the LINKING machine's newest.
+  So: compile gbasic on the oldest system you ship to.
 - **The shared libraries the building gbasic links.** A built program links
   the whole runtime, so it needs every library of every module that gbasic was
   built with, whether the program uses the module or not: built by a full
@@ -207,7 +211,6 @@ and not listed.
 ## 10. Not yet
 
 - riscv64: the Orange Pi's native build-and-run test (§2).
-- The compiler's fixes (docs/codegen_report.md §3): until then a built program
-  is as fast as the JIT's code without its start-up, which is faster than the
-  interpreter on arithmetic and loops and about equal elsewhere.
+- The compiler's fixes are done (docs/codegen_report.md §3a): a built program
+  is never measurably slower than the interpreter, up to 3.6x faster on loops.
 - Trimming the runtime to the modules used (1.x).

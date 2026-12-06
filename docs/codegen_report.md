@@ -85,6 +85,52 @@ last:
 fixes above first, then full ahead-of-time compiling; the widgets and the
 compatibility sweep still come before both.
 
+## 3a. The fixes, done (2026-12-05)
+
+Measured by tools/bench_codegen.sh, which gained a `built` column: each
+program `gbasic --build` and run with GBASIC_AOT_STRICT=1 (docs/aot_design.md).
+
+| program | interp s | JIT s | built s | built x |
+|---|---|---|---|---|
+| accounting | 0.11 | 0.27 | 0.12 | 0.92x (fewer instructions: 1.014x) |
+| arrays | 0.70 | 0.57 | 0.55 | **1.27x** |
+| calls_value | 0.56 | 0.48 | 0.44 | 1.27x |
+| csv | 0.16 | 0.21 | 0.16 | 1.00x |
+| fib | 0.58 | 0.35 | 0.30 | **1.93x** |
+| for_each | 0.41 | 0.41 | 0.38 | 1.08x |
+| frame | 0.24 | 0.29 | 0.23 | 1.04x |
+| json | 0.14 | 0.17 | 0.14 | 1.00x |
+| loop_sum | 3.15 | 0.87 | 0.88 | **3.58x** |
+| money | 0.65 | 0.61 | 0.52 | 1.25x |
+| records | 0.41 | 0.43 | 0.39 | 1.05x |
+| regex | 0.10 | 0.14 | 0.10 | 1.00x |
+| sort | 0.67 | 0.71 | 0.71 | 0.94x (instructions: 0.997x) |
+| strings | 0.23 | 0.26 | 0.23 | 1.00x |
+| while_count | 1.48 | 0.78 | 0.73 | **2.03x** |
+
+**A built program is never measurably slower than the interpreter**: where
+wall time said so (accounting, sort, earlier frame and regex), callgrind's
+instruction counts put the two within 0.3%, or the built one ahead. It uses the
+interpreter's memory (31-325 MB), not the JIT's (+65 MB).
+
+- **Fix 2, retake only what a statement can assign** (gbrt_stmt_assigns):
+  arrays under the JIT 0.79x to 1.00x.
+- **Fix 1, element and field writes lowered** (gbrt_assign_element):
+  arrays 0.96x to 1.27x built. Its first fixture missed the spill a held
+  index needs; tests/jit/held.bas's element_index now catches it.
+- **An interpreter fix found measuring**: `call_name_id`, the test in
+  eval_call_rest's chain of builtins, was not inlined -- 18% of frame.bas's
+  instructions. Forced inline: every mode faster (frame 0.37 to 0.23 s,
+  strings 0.34 to 0.24, while_count 2.05 to 1.48 interpreted).
+- **Fix 3, compile only hot bodies, measured and NOT kept.** A
+  `GBASIC_COMPILE=hot` compiling a function on its 10th, 50th or 500th call
+  left accounting at 0.20 s against 0.11 interpreted at every threshold (any
+  body compiled pays LLVM's fixed start-up), lost loop_sum's and
+  while_count's gains (their loops are in the top level, which runs once), and
+  matched the interpreter elsewhere. Compiling without a build cannot be never
+  slower; `--build` is. GBASIC_COMPILE stays a switch for the gate's second
+  lane and for measuring, undocumented for users.
+
 ## 4. Reproducing it
 
     ./tools/bench_codegen.sh            # REPS=5 for steadier numbers
