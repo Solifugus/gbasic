@@ -4411,7 +4411,7 @@ static XlsxVal xlsx_call(XlsxEval *ev, const char *raw_name) {
         double total = h * 3600 + m * 60 + sec;
         /* Excel wraps past 24h rather than erroring. */
         double day = 86400.0;
-        total = fmod(total, day);
+        total = gb_fmod(total, day);
         if (total < 0) total += day;
         out = xv_num(total / day);
     } else {

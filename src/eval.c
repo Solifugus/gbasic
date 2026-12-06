@@ -5,6 +5,7 @@
 #include "eval.h"
 #include "gb_jit.h"
 #include "gb_aot.h"
+#include "gb_fmod.h"
 #include "builtins.h"
 #include "gb_decimal.h"
 #include "gb_vector.h"
@@ -174,6 +175,13 @@ static int call_name_lookup(const char *name) {
     return CN_OTHER;
 }
 
+/* ALWAYS INLINED: eval_call_rest dispatches a builtin by a chain of CALL_IS
+ * tests, and called (gcc declined to inline it there) each test was a call:
+ * 18% of a builtin-heavy program's instructions (bench/codegen/frame.bas,
+ * 2026-12-05) */
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
 static inline int call_name_id(AstExpr *expr) {
     if (expr->as.call.name_id == CN_UNRESOLVED) {
         expr->as.call.name_id = call_name_lookup(expr->as.call.name);
@@ -17491,6 +17499,92 @@ static void slot_scan_list(SlotScan *sc, AstStmtList *list) {
     for (size_t i = 0; i < list->count && !sc->unknown; i++) {
         slot_scan_stmt(sc, list->items[i]);
     }
+}
+
+/* WHICH HELD NAMES A STATEMENT CAN ASSIGN, for the compiled code to take
+ * again after the interpreter runs it (docs/codegen_report.md §3): only the
+ * statement's own assignments can, since a body holding anything has none of
+ * the statements that reach the frame another way (a gosub, a watch, `wait
+ * until`; slot_scan_stmt's `unknown`), a call cannot assign its caller's
+ * locals, and reflect only reads. marks[k] set for each of keys[0..count)
+ * assigned anywhere in the statement; 1 when it may assign any of them. */
+static int stmt_assigns_list(AstStmtList *list, const char *const *keys, size_t count,
+                             unsigned char *marks);
+
+static void stmt_assigns_mark(const char *key, const char *const *keys, size_t count,
+                              unsigned char *marks) {
+    for (size_t k = 0; key && k < count; k++) {
+        if (keys[k] == key) {
+            marks[k] = 1;
+        }
+    }
+}
+
+static int stmt_assigns(AstStmt *stmt, const char *const *keys, size_t count, unsigned char *marks) {
+    switch (stmt->kind) {
+    case AST_STMT_ASSIGN: {
+        AstExpr *target = stmt->as.assign.target;
+        while (target->kind == AST_EXPR_INDEX || target->kind == AST_EXPR_FIELD) {
+            target = target->kind == AST_EXPR_INDEX ? target->as.index.array
+                                                    : target->as.field.object;
+        }
+        if (target->kind == AST_EXPR_IDENT) {
+            stmt_assigns_mark(ident_key(target), keys, count, marks);
+        }
+        return 0;
+    }
+    case AST_STMT_FOR_RANGE:
+        stmt_assigns_mark(for_range_key(stmt), keys, count, marks);
+        return stmt_assigns_list(&stmt->as.for_range.body, keys, count, marks);
+    case AST_STMT_FOR_EACH:
+        stmt_assigns_mark(name_intern(stmt->as.for_each.name), keys, count, marks);
+        if (stmt->as.for_each.index_name) {
+            stmt_assigns_mark(name_intern(stmt->as.for_each.index_name), keys, count, marks);
+        }
+        return stmt_assigns_list(&stmt->as.for_each.body, keys, count, marks);
+    case AST_STMT_IF:
+        return stmt_assigns_list(&stmt->as.if_stmt.body, keys, count, marks) ||
+               stmt_assigns_list(&stmt->as.if_stmt.else_body, keys, count, marks);
+    case AST_STMT_WHILE:
+        return stmt_assigns_list(&stmt->as.while_stmt.body, keys, count, marks);
+    case AST_STMT_DO_LOOP:
+        return stmt_assigns_list(&stmt->as.do_loop.body, keys, count, marks);
+    case AST_STMT_PRINT:
+    case AST_STMT_EXPR:
+    case AST_STMT_RETURN:
+    case AST_STMT_LABEL:
+    case AST_STMT_GOTO:
+    case AST_STMT_BREAK:
+    case AST_STMT_CONTINUE:
+    case AST_STMT_ON_ERROR_GOTO:
+    case AST_STMT_ON_ERROR_GOTO_NEXT:
+    case AST_STMT_ON_ERROR_STOP:
+    case AST_STMT_ON_WARNING:
+    case AST_STMT_WARNING:
+    case AST_STMT_ERROR:
+        return 0;
+    default:
+        return 1;
+    }
+}
+
+static int stmt_assigns_list(AstStmtList *list, const char *const *keys, size_t count,
+                             unsigned char *marks) {
+    for (size_t i = 0; i < list->count; i++) {
+        if (stmt_assigns(list->items[i], keys, count, marks)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int gbrt_stmt_assigns(AstStmt *stmt, const char *const *keys, size_t count, unsigned char *marks) {
+    memset(marks, 0, count);
+    if (stmt_assigns(stmt, keys, count, marks)) {
+        memset(marks, 1, count);
+        return 1;
+    }
+    return 0;
 }
 
 static int slot_listed(const char **list, size_t count, const char *key) {
@@ -42201,7 +42295,7 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
              * defined that way, and OpenSSL answers a bare failure otherwise --
              * which would read as "derivation failed" rather than "that is not a
              * cost". */
-            if (n < 2 || fmod(log2(n), 1.0) != 0.0) {
+            if (n < 2 || gb_fmod(log2(n), 1.0) != 0.0) {
                 snprintf(m, sizeof(m), "%s n must be a power of two greater than 1", fname);
                 bad = 1;
             } else if (a[5].as.num.value > 1024) {

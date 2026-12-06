@@ -32,6 +32,10 @@
 #              copy was deleted, byte for byte.
 #   args       every argument is the program's, `--actor` and `--gsql-owner`
 #              included; GBASIC_JSON_DIAGNOSTICS gives a raise as JSON.
+#   glibc      gb_fmod is libm's fmod bit for bit (tests/aot/fmod_oracle.c),
+#              nothing calls fmod, and a built program imports none: glibc
+#              2.38's new fmod version was the one symbol a 24.04-linked
+#              program needed beyond a 22.04-compiled runtime's.
 #   licenses   `gbasic --licenses` holds the sections this build compiled in,
 #              and every third-party library whose symbols are DEFINED in a
 #              built executable (compiled in, so redistributed) is named there.
@@ -200,6 +204,31 @@ elif ! command -v python3 >/dev/null 2>&1; then
     printf '  SKIP json: no python3\n'
 else
     fail "GBASIC_JSON_DIAGNOSTICS=1 gave: $(head -2 "$tmp/json.err")"
+fi
+
+echo "--- TIER glibc ---"
+# glibc 2.38 versioned fmod anew, and an unversioned reference binds to the
+# linking machine's newest: a program built on 24.04 needed GLIBC_2.38 for
+# that one symbol even with a runtime compiled on 22.04 (docs/aot_design.md
+# §6), so the runtime calls gb_fmod (remainder() underneath) instead
+if ${CC:-cc} -O1 -Iinclude -o "$tmp/fmod_oracle" tests/aot/fmod_oracle.c -lm 2>"$tmp/fmod.cc"; then
+    got=$("$tmp/fmod_oracle")
+    case "$got" in
+        *" 0 differ") pass "gb_fmod is libm's fmod bit for bit: $got" ;;
+        *) fail "gb_fmod differs from fmod: $got" ;;
+    esac
+else
+    fail "the fmod oracle did not build: $(head -2 "$tmp/fmod.cc")"
+fi
+calls=$(grep -rn '\bfmod[[:space:]]*(' src include --include=*.c --include=*.h --include=*.cpp |
+        grep -v '^include/gb_fmod.h:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(\*|/\*|//)' || true)
+[ -z "$calls" ] && pass "no source calls libm's fmod" || fail "fmod called: $calls"
+if command -v objdump >/dev/null 2>&1; then
+    if objdump -T "$tmp/callbacks" | grep -qw 'fmod'; then
+        fail "a built program imports fmod"
+    else
+        pass "a built program imports no fmod"
+    fi
 fi
 
 echo "--- TIER licenses ---"

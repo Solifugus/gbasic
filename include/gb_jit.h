@@ -160,6 +160,9 @@ enum {
     GB_FAST_EQ, GB_FAST_NE, GB_FAST_LT, GB_FAST_LE, GB_FAST_GT, GB_FAST_GE
 };
 size_t gbrt_slot_names(AstStmt *fn, const char ***out, size_t *moving);
+/* the held names (keys[0..count)) a statement can assign, marked; 1 when it
+ * may assign any (a statement whose kind the walk does not know) */
+int gbrt_stmt_assigns(AstStmt *stmt, const char *const *keys, size_t count, unsigned char *marks);
 size_t gbrt_slot_bytes(void);
 int gbrt_slots_allowed(void);
 const char *gbrt_ident_key(AstExpr *x);

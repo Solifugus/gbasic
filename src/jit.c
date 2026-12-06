@@ -1228,11 +1228,28 @@ static void jit_stmt_in(JitEmit *e, LLVMValueRef state, AstStmt *stmt, size_t in
     LLVMValueRef args[] = { state, llvm.LLVMConstInt(e->size, index, 0) };
     jit_call(e, nested ? e->list_stmt : e->stmt, args, 2);
     /* the interpreter may have assigned a held name (`s += 1`, a statement
-     * whose body it runs whole): every slot takes its variable again */
+     * whose body it runs whole): the slots of the names THIS statement can
+     * assign take their variables again, and no others (gbrt_stmt_assigns;
+     * docs/codegen_report.md §3, cause 3: an `xs[i] = e` retook every one) */
     if (e->moving) {
-        LLVMValueRef retake[] = { e->slots, jit_address(e, e->keys),
-                                  llvm.LLVMConstInt(e->size, e->moving, 0) };
-        jit_call(e, e->slots_retake, retake, 3);
+        unsigned char *marks = malloc(e->moving);
+        if (!marks) {
+            abort();
+        }
+        if (gbrt_stmt_assigns(stmt, e->keys, e->moving, marks)) {
+            LLVMValueRef retake[] = { e->slots, jit_address(e, e->keys),
+                                      llvm.LLVMConstInt(e->size, e->moving, 0) };
+            jit_call(e, e->slots_retake, retake, 3);
+        } else {
+            for (size_t k = 0; k < e->moving; k++) {
+                if (marks[k]) {
+                    LLVMValueRef retake[] = { e->slot_at[k], jit_address(e, &e->keys[k]),
+                                              llvm.LLVMConstInt(e->size, 1, 0) };
+                    jit_call(e, e->slots_retake, retake, 3);
+                }
+            }
+        }
+        free(marks);
     }
 }
 
