@@ -8,4 +8,10 @@ library callslib
     function broken(x)
         return tripple(x)
     end function
+
+    ' a body that is only a refusal, but not a rename: --check leaves it to
+    ' the run
+    function refuse(x)
+        error "callslib.refuse is not for this"
+    end function
 end library

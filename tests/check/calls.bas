@@ -55,6 +55,7 @@ program main()
     m = mcp.close(0)
     m = ml.header_all(0, "To")
     m = r.caret(1)
+    m = callslib.refuse(1)
     total:money(USD) = 5
 end program
 

@@ -16,6 +16,11 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`gbasic --check` finds the module verbs renamed before 1.0**: `ui.wheel()`,
+  `ui.caret(...)` and the rest of ui's event and caret verbs, `timer.cancel`,
+  `mcp.disconnect` and `mail.headers_named` are reported with the sentence the
+  run would raise, as the renamed builtins already were. A method on a value
+  (`win.caret(part)`) is still found only when it runs.
 - **`gbasic --build FILE [-o OUT]`** (docs/aot_design.md, ruled 2026-12-05):
   an executable of a program -- its text, every library it loads and each
   library's `X/` data directory, and each function it can reach compiled to
