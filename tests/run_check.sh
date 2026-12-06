@@ -177,7 +177,7 @@ for l in open(sys.argv[1]):
     d=json.loads(l); print(d["path"].split("/")[-1], d["start"]["line"], d["start"]["column"], d["message"])' \
     "$work/calls.json" >"$work/calls.got"
 if diff -u tests/check/calls.expect "$work/calls.got" >"$work/calls.diff"; then
-    pass "the six mistakes in calls.bas and one in its library, and nothing else"
+    pass "the seven mistakes in calls.bas (one a name renamed before 1.0) and one in its library, and nothing else"
 else
     fail "calls: $(head -8 "$work/calls.diff")"
 fi
@@ -194,7 +194,7 @@ while read -r file line col rest; do
     if [ "$got" = "$want" ]; then agreed=$((agreed + 1)); else disagreed="$disagreed $line($got)"; fi
 done <tests/check/calls.expect
 rm -f tests/check/agree_one.bas
-if [ -z "$disagreed" ] && [ "$agreed" -ge 6 ]; then
+if [ -z "$disagreed" ] && [ "$agreed" -ge 7 ]; then
     pass "$agreed reported calls each raise the same when run"
 else
     fail "agree:$disagreed"

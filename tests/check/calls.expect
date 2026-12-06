@@ -4,4 +4,5 @@ calls.bas 33 9 undefined function: twicee -- did you mean `twice`?
 calls.bas 34 9 undefined function: stats.mean -- 'stats' does not define 'mean'
 calls.bas 37 9 undefined function: callslib.doubleit -- 'callslib' does not define 'doubleit'; did you mean `callslib.double_it`?
 calls.bas 38 9 invalid function call: double_it -- library 'callslib' defines it, and a function from another library must be qualified. Write callslib.double_it(...)
+calls.bas 45 9 `epoch()` is gone: the time is now(), and a duration needs no seconds (now() - t0, gap / 1 days); to time work, monotonic(); to_epoch(now()) is the time as a number (renamed before 1.0)
 callslib.bas 9 16 undefined function: tripple -- no function, library function or builtin of that name is in scope here

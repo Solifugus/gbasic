@@ -10589,6 +10589,58 @@ static size_t function_libraries_defining(const char *name, const char **out,
  * library defines is now a mistake, and "invalid function call: ols" would send
  * the reader looking for a name that is right there. Naming the library and
  * spelling the qualified call turns the diagnostic into the edit. */
+/* THE NAMES RENAMED BEFORE 1.0, and what each became: one table for the
+ * run's refusal and --check's report (docs/compatibility_1_0.md §5.2
+ * questions 10, 12, 13, 16, 17, 18). `no_args` is the message for a call with
+ * none, where that differs (`epoch()`). Answers 0 for a name not here. */
+static int renamed_builtin_message(const char *name, int no_args, char *buf, size_t size) {
+    static const struct { const char *old, *message, *message_no_args; } renamed[] = {
+        /* question 10: a count's name says it counts */
+        {"bytes", "`bytes(f)` is now `file_size(f)`: renamed before 1.0 so a count's name says it counts", NULL},
+        {"lines", "`lines(f)` is now `line_count(f)`: renamed before 1.0 so a count's name says it counts", NULL},
+        {"chars", "`chars(f)` is now `char_count(f)`: renamed before 1.0 so a count's name says it counts", NULL},
+        /* question 18: small names made to match their neighbours */
+        {"bytes_equal", "`bytes_equal` is now `byte_equal` (renamed before 1.0)", NULL},
+        {"bytes_xor", "`bytes_xor` is now `byte_xor` (renamed before 1.0)", NULL},
+        {"vector_bytes", "`vector_bytes` is now `vector_to_bytes` (renamed before 1.0)", NULL},
+        {"rsa_generate", "`rsa_generate` is now `rsa_keypair` (renamed before 1.0)", NULL},
+        /* question 17: the epoch is for the edges */
+        {"epoch", "`epoch(dt)` is now `to_epoch(dt)`, the pair of from_epoch(n) (renamed before 1.0)",
+         "`epoch()` is gone: the time is now(), and a duration needs no seconds (now() - t0, "
+         "gap / 1 days); to time work, monotonic(); to_epoch(now()) is the time as a number "
+         "(renamed before 1.0)"},
+        /* question 16: what a listing entry calls .modified */
+        {"file_mtime", "`file_mtime(p)` is now `file_modified(p)`, what a listing entry calls "
+                       "`.modified` (renamed before 1.0)", NULL},
+        {"set_mtime", "`set_mtime(p, t)` is now `set_modified(p, t)` (renamed before 1.0)", NULL},
+        /* question 13: the listing verbs are list, files and folders */
+        {"list_files", "`list_files(d)` is now `files(d)`: each entry is a record whose `.path` "
+                       "is the file (renamed before 1.0)", NULL},
+        /* question 12: `delete` is the disk verb, `remove` the collection verb */
+        {"remove_dir", "remove_dir is now `delete`: `delete` removes a file or an empty folder, "
+                       "`delete_tree` a folder and everything in it (renamed before 1.0)", NULL},
+        {"remove_tree", "remove_tree is now `delete_tree`: `delete` removes a file or an empty "
+                        "folder, `delete_tree` a folder and everything in it (renamed before 1.0)", NULL},
+        {"remove_file", "remove_file is `delete`: `delete` removes a file or an empty folder, "
+                        "`delete_tree` a folder and everything in it", NULL},
+        {"remove_folder", "remove_folder is `delete`: `delete` removes a file or an empty folder, "
+                          "`delete_tree` a folder and everything in it", NULL},
+        {"delete_dir", "delete_dir is `delete`: `delete` removes a file or an empty folder, "
+                       "`delete_tree` a folder and everything in it", NULL},
+        {"delete_folder", "delete_folder is `delete`: `delete` removes a file or an empty folder, "
+                          "`delete_tree` a folder and everything in it", NULL},
+    };
+    for (size_t i = 0; i < sizeof renamed / sizeof renamed[0]; i++) {
+        if (strcmp(renamed[i].old, name) == 0) {
+            snprintf(buf, size, "%s",
+                     no_args && renamed[i].message_no_args ? renamed[i].message_no_args
+                                                           : renamed[i].message);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int unqualified_hint(const char *name, char *buf, size_t size) {
     const char *libs[6];
     size_t n = function_libraries_defining(name, libs, 6);
@@ -46049,79 +46101,21 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         CALL_IS(expr, char_count)) {
         return eval_file_call(expr);
     }
-    /* RENAMED BEFORE 1.0 (docs/compatibility_1_0.md §5.2 question 10, ruled
-     * 2026-12-03): `bytes(f)`, `lines(f)` and `chars(f)` answered COUNTS
-     * beside `read_lines(f)` and `to_bytes(s)` answering content, and
-     * `lines("a\nb")` read its text as a path. Refused, naming the new name,
-     * rather than deprecated: nothing outside this tree called them. A
-     * program's own function of the name is reached before this. */
+    /* RENAMED BEFORE 1.0: each old name refused, naming the new, from
+     * renamed_builtin_message's one table (which --check reads too). Gated
+     * by CALL_IS so an ordinary call compares no text. A program's own
+     * function of the name is reached before this. */
     if (!expr->as.call.library &&
-        (CALL_IS(expr, bytes) || CALL_IS(expr, lines) || CALL_IS(expr, chars))) {
-        const char *now = CALL_IS(expr, bytes) ? "file_size" : CALL_IS(expr, lines) ? "line_count"
-                                                                                       : "char_count";
-        char message[300];
-        snprintf(message, sizeof message,
-                 "`%s(f)` is now `%s(f)`: renamed before 1.0 so a count's name says it counts",
-                 expr->as.call.name, now);
-        runtime_error_raise(message, 1003, "renamed");
-        return value_null();
-    }
-    /* `delete` is the disk verb, `remove` the collection verb (§5.2 question
-     * 12, ruled 2026-12-03): remove_dir is `delete`, remove_tree is
-     * `delete_tree`, and the names a person reaches for are answered too. */
-    /* small names made to match their neighbours (§5.2 question 18, ruled
-     * 2026-12-04): byte_*, vector_to_bytes beside vector_from_bytes,
-     * rsa_keypair beside ec_keypair and dh_keypair */
-    if (!expr->as.call.library &&
-        (CALL_IS(expr, bytes_equal) || CALL_IS(expr, bytes_xor) || CALL_IS(expr, vector_bytes) ||
-         CALL_IS(expr, rsa_generate))) {
-        const char *now = CALL_IS(expr, bytes_equal) ? "byte_equal"
-                        : CALL_IS(expr, bytes_xor) ? "byte_xor"
-                        : CALL_IS(expr, vector_bytes) ? "vector_to_bytes" : "rsa_keypair";
-        char message[200];
-        snprintf(message, sizeof message, "`%s` is now `%s` (renamed before 1.0)",
-                 expr->as.call.name, now);
-        runtime_error_raise(message, 1003, "renamed");
-        return value_null();
-    }
-    if (!expr->as.call.library && CALL_IS(expr, epoch)) {
-        runtime_error_raise(expr->as.call.args.count == 0
-                                ? "`epoch()` is gone: the time is now(), and a duration needs no "
-                                  "seconds (now() - t0, gap / 1 days); to time work, monotonic(); "
-                                  "to_epoch(now()) is the time as a number (renamed before 1.0)"
-                                : "`epoch(dt)` is now `to_epoch(dt)`, the pair of from_epoch(n) "
-                                  "(renamed before 1.0)",
-                            1003, "renamed");
-        return value_null();
-    }
-    /* file_X(p) answers what a listing entry calls .X (§5.2 question 16,
-     * ruled 2026-12-04): mtime was Unix's word, `modified` everyone else's */
-    if (!expr->as.call.library && (CALL_IS(expr, file_mtime) || CALL_IS(expr, set_mtime))) {
-        runtime_error_raise(CALL_IS(expr, file_mtime)
-                                ? "`file_mtime(p)` is now `file_modified(p)`, what a listing "
-                                  "entry calls `.modified` (renamed before 1.0)"
-                                : "`set_mtime(p, t)` is now `set_modified(p, t)` (renamed before 1.0)",
-                            1003, "renamed");
-        return value_null();
-    }
-    /* the listing verbs are list, files and folders, one record each (§5.2
-     * question 13, ruled 2026-12-03); list_files answered bare file values */
-    if (!expr->as.call.library && CALL_IS(expr, list_files)) {
-        runtime_error_raise("`list_files(d)` is now `files(d)`: each entry is a record whose "
-                            "`.path` is the file (renamed before 1.0)", 1003, "renamed");
-        return value_null();
-    }
-    if (!expr->as.call.library &&
-        (CALL_IS(expr, remove_dir) || CALL_IS(expr, remove_tree) || CALL_IS(expr, remove_file) ||
-         CALL_IS(expr, remove_folder) || CALL_IS(expr, delete_dir) || CALL_IS(expr, delete_folder))) {
-        int tree = CALL_IS(expr, remove_tree);
-        char message[300];
-        snprintf(message, sizeof message,
-                 "%s is %s: `delete` removes a file or an empty folder, `delete_tree` a folder "
-                 "and everything in it%s",
-                 expr->as.call.name,
-                 tree ? "now `delete_tree`" : CALL_IS(expr, remove_dir) ? "now `delete`" : "`delete`",
-                 CALL_IS(expr, remove_dir) || tree ? " (renamed before 1.0)" : "");
+        (CALL_IS(expr, bytes) || CALL_IS(expr, lines) || CALL_IS(expr, chars) ||
+         CALL_IS(expr, bytes_equal) || CALL_IS(expr, bytes_xor) || CALL_IS(expr, vector_bytes) ||
+         CALL_IS(expr, rsa_generate) || CALL_IS(expr, epoch) || CALL_IS(expr, file_mtime) ||
+         CALL_IS(expr, set_mtime) || CALL_IS(expr, list_files) || CALL_IS(expr, remove_dir) ||
+         CALL_IS(expr, remove_tree) || CALL_IS(expr, remove_file) ||
+         CALL_IS(expr, remove_folder) || CALL_IS(expr, delete_dir) ||
+         CALL_IS(expr, delete_folder))) {
+        char message[400];
+        renamed_builtin_message(expr->as.call.name, expr->as.call.args.count == 0, message,
+                                sizeof message);
         runtime_error_raise(message, 1003, "renamed");
         return value_null();
     }
@@ -56921,6 +56915,12 @@ static int check_policy_ahead(const Lexer *at) {
     return depth == 0 && lexer_next(&peek).type == TOKEN_COLON;
 }
 
+/* Whether the call just opened has no arguments: `epoch()`. */
+static int check_no_args(const Lexer *at) {
+    Lexer peek = *at;
+    return lexer_next(&peek).type == TOKEN_RPAREN;
+}
+
 static void check_report(const char *path, const Token *t, const char *message) {
     gb_span span = { t->line, t->column, t->line, t->column + t->length };
     gb_report(GB_DIAG_RUNTIME_ERROR, 1003, path, span, message);
@@ -57020,7 +57020,9 @@ static void check_calls_in(const char *path, const char *library, CheckNames *de
                             (library && function_resolve(library, text)) ||
                             function_find_local(text) || check_names_has(&bound, text);
                 if (!known) {
-                    if (!unqualified_hint(text, message, sizeof message)) {
+                    if (renamed_builtin_message(text, check_no_args(&lx), message, sizeof message)) {
+                        /* the run's own refusal */
+                    } else if (!unqualified_hint(text, message, sizeof message)) {
                         const char *near = check_nearest_in(library, text);
                         if (near) {
                             snprintf(message, sizeof message,

@@ -42,6 +42,7 @@ program main()
     r = { go: twice }
     i = r.go(4)
     j = later(1)
+    k = epoch()                        ' REPORT: renamed, as the run says
     total:money(USD) = 5
 end program
 
