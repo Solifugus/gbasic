@@ -41,10 +41,10 @@ different answer, only a slower one.
 |---|---|
 | Command | `gbasic --build FILE [-o OUT]` |
 | Building needs | LLVM (18 or later), and the system's C compiler to link (`$CC`, else `cc`) |
-| CPU | the architecture's generic baseline: a program built on one x86-64 runs on any |
+| CPU | the architecture's generic baseline: a program built on one x86-64 runs on any; on riscv64, rv64gc with the lp64d ABI, every distribution's baseline |
 | Arguments | every argument is the program's; runtime settings by environment variables (§5) |
 | Source | carried, and **it can be read out of the executable** (§7) |
-| Platforms in 1.0 | Linux x86-64; riscv64 listed once the Orange Pi passes a native build-and-run test |
+| Platforms in 1.0 | Linux x86-64 and Linux riscv64 (run_aot.sh passed natively on a HiFive P550, 2026-12-06, dd741c22) |
 | Licences | `gbasic --licenses` prints what ships with a built program, checked against the built executable (§8) |
 | Module trimming | in 1.x; for 1.0 a lean build (`make LEAN=1`) is documented and tested on a clean headless Linux (§6) |
 | The gate | fails when a built program would run a body interpreted (`GBASIC_AOT_STRICT`), and exercises the top level, callbacks across libraries, calls chosen at run time, G-SQL and rules from compiled callers |
@@ -230,7 +230,6 @@ and not listed.
 
 ## 10. Not yet
 
-- riscv64: the Orange Pi's native build-and-run test (§2).
 - The compiler's fixes are done (docs/codegen_report.md §3a): a built program
   is never measurably slower than the interpreter, up to 3.6x faster on loops.
 - Trimming the runtime to the modules used (1.x).

@@ -14509,7 +14509,7 @@ Every argument of a built program is the program's. What gbasic's flags set
 comes from the environment: `GBASIC_LINE_BUFFERED=1`, `GBASIC_FULL_TRACE=1`,
 `GBASIC_JSON_DIAGNOSTICS=1`, `GBASIC_UI`.
 
-- **It runs on Linux x86-64** with a C library at least as new as the build
+- **It runs on Linux x86-64 and riscv64** (rv64gc) with a C library at least as new as the build
   machine's (build on the oldest system you ship to), and **the shared
   libraries of every module the building gbasic has** (`gbasic --modules`),
   whether the program uses them or not. A gbasic made with `make LEAN=1` builds
