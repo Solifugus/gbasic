@@ -1,0 +1,1 @@
+syntax error at tests/negative_endwhile.bas:6:9: `endwhile` is not gBASIC; a while ends with `end while`, two words

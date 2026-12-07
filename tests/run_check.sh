@@ -16,7 +16,7 @@
 #             lines --check prints are the lines --json-diagnostics prints.
 #   stdlib    every library in stdlib/ checks clean.
 #   planted   the fix field's oracle: a mistake planted in real files from
-#             the tree (tests/check/plant.py: <>, elseif, endif, wend, let, a mod
+#             the tree (tests/check/plant.py: <>, elseif, endif, wend, endwhile, let, a mod
 #             b) must be the first diagnostic, carry a fix, and the fix,
 #             applied from its printed numbers alone, must give back the
 #             original file byte for byte. Skips without python3.
@@ -139,7 +139,7 @@ off = lambda p: sum(len(l) + 1 for l in lines[:p["line"] - 1]) + p["column"] - 1
 sys.stdout.buffer.write(src[:off(f["start"])] + f["text"].encode() + src[off(f["end"]):])
 '
     ls stdlib/*.bas tests/*.bas examples/*.bas | sort >"$work/corpus"
-    for kind in ne elseif endif wend let mod; do
+    for kind in ne elseif endif wend endwhile let mod; do
         planted=0; restored=0; wrong=""
         while read -r f; do
             [ -f "${f%.bas}.err" ] && continue

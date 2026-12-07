@@ -3575,10 +3575,12 @@ static const char *syntax_error_basic_word(gb_parse_ctx *ctx) {
         p++;
     }
     size_t n = (size_t)(p - w);
-    if (n < 3 || n > 6) {
+    /* up to `endwhile`, the longest word below: the bound was 6, so it never
+       reached its check (gcc 13 on riscv64 saw the strcmp could not match) */
+    if (n < 3 || n > 8) {
         return NULL;
     }
-    char word[8];
+    char word[9];
     for (size_t i = 0; i < n; i++) {
         char c = w[i];
         word[i] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;

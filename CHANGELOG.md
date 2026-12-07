@@ -16,6 +16,7 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`endwhile` is named, with its fix**: a while closed by `endwhile` said only `unexpected end of line`; the reader of classic-BASIC words stopped at six letters, so it never reached the check written for it. Found by gcc 13 on riscv64, which saw the comparison could never match.
 - **`gbasic --check` finds the module verbs renamed before 1.0**: `ui.wheel()`,
   `ui.caret(...)` and the rest of ui's event and caret verbs, `timer.cancel`,
   `mcp.disconnect` and `mail.headers_named` are reported with the sentence the

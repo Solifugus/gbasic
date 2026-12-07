@@ -413,6 +413,7 @@ cases=(
     negative_library_lacks_function
     negative_number_of_money
     negative_wend
+    negative_endwhile
     negative_do_loop
     negative_escaped_quote
     negative_escaped_quote_line
