@@ -113,6 +113,14 @@ int gb_jit_mode(void) {
     X(LLVMConsumeError) \
     X(LLVMCreateBuilderInContext) \
     X(LLVMCreateTargetMachine) \
+    X(LLVMCreateTargetMachineOptions) \
+    X(LLVMCreateTargetMachineWithOptions) \
+    X(LLVMDisposeTargetMachineOptions) \
+    X(LLVMTargetMachineOptionsSetABI) \
+    X(LLVMTargetMachineOptionsSetCPU) \
+    X(LLVMTargetMachineOptionsSetCodeGenOptLevel) \
+    X(LLVMTargetMachineOptionsSetFeatures) \
+    X(LLVMTargetMachineOptionsSetRelocMode) \
     X(LLVMDisposeBuilder) \
     X(LLVMDisposeErrorMessage) \
     X(LLVMDisposeMessage) \
@@ -1599,9 +1607,21 @@ const char *gb_aot_compile(GbAotUnit *units, size_t count, const char *object_pa
     }
     const char *x_cpu = getenv("GBASIC_AOT_X_CPU");
     const char *x_level = getenv("GBASIC_AOT_X_LEVEL");
-    LLVMTargetMachineRef tm = llvm.LLVMCreateTargetMachine(target, triple, x_cpu ? x_cpu : "generic", "",
-                                                      x_level ? (LLVMCodeGenOptLevel)atoi(x_level) : LLVMCodeGenLevelLess, LLVMRelocPIC,
-                                                      LLVMCodeModelDefault);
+    /* "generic" on riscv64 is rv64i: no float unit, the soft-float ABI, an
+       object the system's linker refuses beside libgbasic.a (found on the
+       HiFive P550, 2026-12-06). Every riscv64 Linux distribution's baseline
+       is rv64gc with the lp64d ABI, so that is what generic means there. */
+    int riscv64 = strncmp(triple, "riscv64", 7) == 0;
+    LLVMTargetMachineOptionsRef options = llvm.LLVMCreateTargetMachineOptions();
+    llvm.LLVMTargetMachineOptionsSetCPU(options, x_cpu ? x_cpu : riscv64 ? "generic-rv64" : "generic");
+    if (riscv64) {
+        llvm.LLVMTargetMachineOptionsSetFeatures(options, "+m,+a,+f,+d,+c");
+        llvm.LLVMTargetMachineOptionsSetABI(options, "lp64d");
+    }
+    llvm.LLVMTargetMachineOptionsSetCodeGenOptLevel(options, x_level ? (LLVMCodeGenOptLevel)atoi(x_level) : LLVMCodeGenLevelLess);
+    llvm.LLVMTargetMachineOptionsSetRelocMode(options, LLVMRelocPIC);
+    LLVMTargetMachineRef tm = llvm.LLVMCreateTargetMachineWithOptions(target, triple, options);
+    llvm.LLVMDisposeTargetMachineOptions(options);
     LLVMContextRef c = llvm.LLVMContextCreate();
     LLVMModuleRef all = llvm.LLVMModuleCreateWithNameInContext("gbasic_aot", c);
     llvm.LLVMSetTarget(all, triple);
