@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# GATE-LANE: serial -- its shape tier times the interpreter going quadratic (16x at four times the lines alone); under the parallel lane one small run took 951 ms where it takes ~190 and the ratio fell to 7.4 (2026-12-08, as on 12-05), the machine measured and not the regex
 # TEXT-0: regex in the core (docs/text_design.md §2-§3, decisions §13.D-G).
 #
 # The surface is a `regex` VALUE KIND plus overloads of verbs that already
