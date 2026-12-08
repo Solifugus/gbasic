@@ -12,6 +12,13 @@
 #                 backend: following and staying, measured against where the
 #                 end is (a position past it is held at it), the text, undo,
 #                 refusals
+#   [C] markdown  tests/ui_append/markdown.bas against markdown.out on every
+#                 backend (gBASIC Studio, 2026-12-07): a `markdown` part's
+#                 append and whole write, the end read at once held to the
+#                 end five ticks on in the running loop (Qt set the range
+#                 from an estimate and put it right a tick later: 40890 then
+#                 34012); the text as written and added. Where there is no
+#                 notebook it is a memo's append
 #   [C] valgrind  the fixture
 . "$(dirname "$0")/portable.sh"
 . "$(dirname "$0")/premise.sh"
@@ -41,6 +48,15 @@ if diff -u $dir/append.out "$work/a.out" >"$work/a.diff"; then
     pass "append.out on $(ui_backend_now): followed, stayed, the text, one changed and one edit, undone, refused"
 else
     fail "append.out on $(ui_backend_now): $(head -16 "$work/a.diff") $(head -3 "$work/a.err")"
+fi
+
+printf 'TIER [C] markdown: a markdown part appended to, the view kept past the next ticks\n'
+QT_QPA_PLATFORM=offscreen GBASIC_TUI_SCREEN=80x30 GBASIC_PATH=stdlib timeout -k 5 60 \
+    ./gbasic $dir/markdown.bas >"$work/m.out" 2>"$work/m.err"
+if diff -u $dir/markdown.out "$work/m.out" >"$work/m.diff"; then
+    pass "markdown.out on $(ui_backend_now): followed, the end read at once the end five ticks on (append and write), stayed, the text as written and added"
+else
+    fail "markdown.out on $(ui_backend_now): $(head -16 "$work/m.diff") $(head -3 "$work/m.err")"
 fi
 
 printf 'TIER [C] valgrind\n'

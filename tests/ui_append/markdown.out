@@ -1,0 +1,12 @@
+following:
+  moved down true, at the new end true
+  five ticks on, the end is where it was read at once true, and the view at it true
+staying:
+  still at 7
+  five ticks on, still at 7
+the text:
+  as written and added true
+  rendered as print: ends 42
+a whole write:
+  scrolled to its end at once true
+  five ticks on, the end is where it was read at once true

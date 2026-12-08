@@ -3600,9 +3600,27 @@ static int combo_put(QComboBox *box, const QString &text) {
  * findings, 2026-11-28: `* * *` came back `- - -`, a blank line after it
  * dropped, two newlines added), so the text given is kept beside it and
  * answered; ui.write, ui.set and the declaration's `text:` all come here. */
+/* THE SCROLL RANGE OF THE TEXT AS IT WILL BE, NOW. After setMarkdown the
+ * vertical range is an estimate, put right only when Qt's layout timer fires
+ * on a later tick: a view put at its end then stops short or is moved
+ * (Studio, 2026-12-07, measured 332 of a range of 391; here 300 paragraphs
+ * read 40890 and settled at 34012). Asking for the last block's rectangle
+ * lays the document out to its end, but tells the scrollbar nothing (flushing
+ * posted events did not either), so the range is set from the height laid
+ * out, as QTextEdit's own adjustment sets it: the document's height less the
+ * viewport's -- 34202 - 190, the 34012 it settled at. */
+static void markdown_settle(QTextBrowser *tb) {
+    QTextDocument *d = tb->document();
+    d->documentLayout()->blockBoundingRect(d->lastBlock());
+    const int height = (int)std::ceil(d->documentLayout()->documentSize().height());
+    QScrollBar *b = tb->verticalScrollBar();
+    b->setRange(0, std::max(0, height - tb->viewport()->height()));
+}
+
 static void markdown_put(QTextBrowser *tb, const QString &text) {
     tb->setProperty("_gb_markdown", text);
     tb->setMarkdown(text);
+    markdown_settle(tb);
 }
 
 static QString markdown_held(QTextBrowser *tb) {
@@ -5997,6 +6015,20 @@ extern "C" int gb_qt_append_text(void *window, const char *name, const char *tex
     if (!o) {
         say(err, err_size, QByteArray("this window has no `") + (name ? name : "") + "`");
         return 0;
+    }
+    /* A `markdown` PART: what was written and what is added, rendered again
+     * (a Markdown document has no end to insert at: a list or a fence open
+     * at the end takes what follows into it), laid out to its end before
+     * the view is put back (Studio's streamed replies, 2026-12-07); the range
+     * is settled first, so "at the end" is judged against the real end */
+    if (QTextBrowser *tb = qobject_cast<QTextBrowser *>(o)) {
+        markdown_settle(tb);
+        QScrollBar *b = tb->verticalScrollBar();
+        const bool following = b->value() >= b->maximum();
+        const int was = b->value();
+        markdown_put(tb, markdown_held(tb) + QString::fromUtf8(text ? text : ""));
+        b->setValue(following ? b->maximum() : was);
+        return 1;
     }
     QPlainTextEdit *e = qobject_cast<QPlainTextEdit *>(o);
     if (!e) {
