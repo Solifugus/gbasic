@@ -16,6 +16,7 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **`llm` says what the provider said**: a refused request raised `llm: request failed (HTTP 400) after 0 retries` and dropped the body, where the provider says why ("Your credit balance is too low", a key refused, a request malformed). The message now ends with that reason, and `error.details` holds `status`, `reason`, `kind` and `body`; `llm.answer`'s refusal alike. Asked by gBASIC Studio.
 - **A theme record draws a radio's ring**: under `ui.theme({...})` a radio's indicator was left to Qt's palette and had no ring against a dark `base`, the checked one a faint dot. It is now a ring in `faint` over `base`, `fg` on hover, the checked one's centre filled in `fg`, as a check box's indicator is drawn from the theme. Asked by gBASIC Studio.
 - **`gbasic --build` works on riscv64**: its "generic" target there was rv64i with the soft-float ABI, so every executable failed to link beside libgbasic.a. Generic on riscv64 is now the distributions' baseline, rv64gc with the lp64d ABI. Found building natively on a HiFive P550.
 - **`endwhile` is named, with its fix**: a while closed by `endwhile` said only `unexpected end of line`; the reader of classic-BASIC words stopped at six letters, so it never reached the check written for it. Found by gcc 13 on riscv64, which saw the comparison could never match.

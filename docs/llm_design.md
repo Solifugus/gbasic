@@ -82,7 +82,8 @@ out = llm.answer(m, { status: h.poll().status, body: h.read().body })
 ```
 
 `llm.answer` answers exactly what `chat` does (`chat` is built on it), and
-refuses a status other than 200, naming it and the start of the body. Retries
+refuses a status other than 200, naming it and what the provider said, with
+the same `error.details` as `chat`'s raise (§4). Retries
 and keyed replay stay `chat`'s, since they are about sending.
 
 - Conversation state is the caller's message list — the module is stateless,
@@ -119,7 +120,13 @@ Two failure classes, handled differently on principle:
   budget. Retries: automatic on 429 and 5xx with exponential backoff
   (1s, 2s, 4s…, capped, honoring `Retry-After` when present), budget from
   `m.retries` (default 3). These are environment problems; `on error` is the
-  right tool.
+  right tool. A refused request's raise carries **what the provider said**
+  (2026-12-07, Studio: "Your credit balance is too low" had been dropped, and
+  an account that cannot pay, a key refused and a request malformed are all a
+  400 or 401): the message ends with the provider's reason, and
+  `error.details` holds `status`, `reason` (Anthropic's and OpenAI's
+  `error.message`, Ollama's `error`, else the body's first 300 characters),
+  `kind` (the provider's `error.type`, or empty) and `body` as it came.
 - **Model-output problems return `unknown`** (bad JSON after the corrective
   retry, empty completion). These are data problems; NA-policy is the right
   tool, consistent with the statistics library.

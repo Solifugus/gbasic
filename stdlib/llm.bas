@@ -326,6 +326,38 @@ library llm
         end if
     end function
 
+    ' WHAT THE PROVIDER SAID WAS WRONG, from a refused request's body: a
+    ' request the account cannot pay for, a key refused and a request malformed
+    ' are all a 400 or 401, told apart only by these words (Studio, 2026-12-07,
+    ' when "Your credit balance is too low" was dropped). Anthropic's and
+    ' OpenAI's { error: { type, message } }, Ollama's { error: "..." }, else
+    ' the start of the body as it came.
+    function _provider_reason(body)
+        r = { reason: "", kind: "" }
+        if is_unknown(body) or is_nothing(body) then
+            return r
+        end if
+        text = trim(string(body))
+        d = try_decode(text)
+        if d.ok and type(d.value) = "record" and has(d.value, "error") then
+            e = d.value.error
+            if type(e) = "record" then
+                if has(e, "message") then
+                    r.reason = string(e.message)
+                end if
+                if has(e, "type") then
+                    r.kind = string(e.type)
+                end if
+            else if type(e) = "string" then
+                r.reason = e
+            end if
+        end if
+        if r.reason = "" then
+            r.reason = left(text, 300)
+        end if
+        return r
+    end function
+
     ' --- retry / backoff (§4) ------------------------------------------------
 
     function _is_digits(s)
@@ -404,7 +436,13 @@ library llm
                     _sleep_call(m, _backoff_delay(attempt, resp))
                     attempt = attempt + 1
                 else
-                    error "llm: request failed (HTTP " + string(resp.status) + ") after " + string(attempt) + " retries"
+                    why = _provider_reason(resp.body)
+                    said = ""
+                    if why.reason != "" then
+                        said = ": " + why.reason
+                    end if
+                    error { message: "llm: request failed (HTTP " + string(resp.status) + ") after " + string(attempt) + " retries" + said,
+                            source: "llm", status: resp.status, reason: why.reason, kind: why.kind, body: resp.body }
                 end if
             end if
         end while
@@ -1091,7 +1129,9 @@ library llm
             error "llm.answer: the response is a record with `status` and `body`, as webclient.request answers or { status: h.poll().status, body: h.read().body } from http"
         end if
         if response.status != 200 then
-            error "llm.answer: the model answered HTTP " + string(response.status) + ": " + left(string(response.body), 300)
+            why = _provider_reason(response.body)
+            error { message: "llm.answer: the model answered HTTP " + string(response.status) + ": " + why.reason,
+                    source: "llm", status: response.status, reason: why.reason, kind: why.kind, body: response.body }
         end if
         out = _extract(m, response)
         if is_record(m.prices) then

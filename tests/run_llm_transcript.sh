@@ -107,7 +107,7 @@ printf 'TIER usage, cost and count_tokens, worked by hand\n'
 run_fixture tests/llm_cost_test.bas 37 "cost"
 
 printf 'TIER the request and the answer apart from the send (llm.request, llm.answer)\n'
-run_fixture tests/llm_split_test.bas 15 "split"
+run_fixture tests/llm_split_test.bas 24 "split"
 
 printf 'TIER the cost oracle: random usages and prices against Python decimal\n'
 if command -v python3 >/dev/null 2>&1; then
