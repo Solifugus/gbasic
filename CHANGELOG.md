@@ -16,6 +16,7 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **Hovering in an editor**: `on <part>.hover` runs when the pointer rests over a `source` or `memo`; `ui.event()` says the line, column and word there, and `win.tip(part, text)` shows a tip at that point -- a variable's value from the last run, in gBASIC Studio. `ui.hover(win, part, line, column)` drives it. Asked by gBASIC Studio.
 - **Buttons on a block's header**: `actions: [{ id, label }]` on a `ui.blocks` item draws them at the right of its header, each press the `block` event `act` with the action's id as its target. Asked by gBASIC Studio (an Open Table under a section's table).
 - **A window's shortcut wins over an editor's key**: Shift+Return bound to an item typed a line break into a focused `source` and the item never ran; a key bound to an enabled item of the window now runs it, except undo, redo, cut, copy, paste and select all, which stay the editor's. A clearable field holding text keeps Escape (a window's Esc item had taken it). Asked by gBASIC Studio.
 - **`ui.dock` says which tabbed pane is in front**: `front`, true for the one of a tab group a person sees, where `visible` is true for every pane of one. Asked by gBASIC Studio.

@@ -3079,6 +3079,23 @@ static int tui_block_press(void *window, const char *name, const char *id, const
     return TUI_ERR("the tui backend has no `notebook` group");
 }
 
+/* hover is the notebook group's, which this backend has not */
+static int tui_hover_event(int *line, int *column, char **word) {
+    (void)line; (void)column; (void)word;
+    return 0;
+}
+
+static int tui_tip(void *window, const char *name, const char *text, char *err, size_t err_size) {
+    (void)window; (void)name; (void)text;
+    return TUI_ERR("the tui backend has no `notebook` group");
+}
+
+static char *tui_hover(void *window, const char *name, int line, int column, char *err, size_t err_size) {
+    (void)window; (void)name; (void)line; (void)column;
+    TUI_ERR("the tui backend has no `notebook` group");
+    return NULL;
+}
+
 static int tui_dock_info(void *window, const char *name, char *area, size_t area_size, int *floating,
                          int *tabbed, int *visible, int *front, char *err, size_t err_size) {
     (void)window; (void)name; (void)area; (void)area_size; (void)floating; (void)tabbed; (void)visible;
@@ -4534,6 +4551,9 @@ static const GbUiBackend ui_tui_backend = {
     .mark_get           = tui_mark_get,
     .gutter_press       = tui_gutter_press,
     .gutter_click       = tui_gutter_click,
+    .hover_event        = tui_hover_event,
+    .tip                = tui_tip,
+    .hover              = tui_hover,
     .gutter_painted     = tui_gutter_painted,
     .highlight_language = tui_highlight_language,
     .highlight_file     = tui_highlight_file,

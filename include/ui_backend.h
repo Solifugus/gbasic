@@ -424,6 +424,16 @@ typedef struct GbUiBackend {
     int (*gutter_press)(void *window, const char *name, int line, char *err,
                         size_t err_size);
     int (*gutter_click)(int *line);
+    /* HOVER (Studio, 2026-12-06): the pointer resting over a `source` or
+     * `memo` with an `on <part>.hover` handler, its 1-based line and column
+     * (codepoints) and the word there (caller frees), while the handler runs;
+     * `tip` shows a tip at that point, only then; `hover` rests the pointer
+     * on a line and column for a program driving itself, answering the tip
+     * the handler showed (caller frees; "" for none) or NULL, err set. */
+    int (*hover_event)(int *line, int *column, char **word);
+    int (*tip)(void *window, const char *name, const char *text, char *err, size_t err_size);
+    char *(*hover)(void *window, const char *name, int line, int column, char *err,
+                   size_t err_size);
     void (*gutter_painted)(int *lines, int *marks, int *first);
     char *(*highlight_language)(void *window, const char *name);
     char *(*highlight_file)(void *window, const char *name);

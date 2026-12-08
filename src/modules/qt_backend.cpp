@@ -80,6 +80,8 @@
 #include <QGridLayout>
 #include <QTabWidget>
 #include <QTabBar>
+#include <QToolTip>
+#include <QHelpEvent>
 #include <QClipboard>
 #include <QMimeData>
 #include <QTreeWidget>
@@ -1818,6 +1820,86 @@ public:
     }
 };
 
+/* ---- HOVER (Studio's ask, 2026-12-06) -------------------------------------
+ *
+ * Matthew wants to rest the pointer on a variable and see its value from the
+ * last run. Qt says the pointer has rested with a ToolTip event to the
+ * widget under it, after its own delay; an editor's text is its viewport, so
+ * the filter is there. The handler reads where with ui.event() (line and
+ * column 1-based in codepoints, as the caret is, and the word there) and may
+ * show a tip at that point with ui.tip; with none shown, none stays. */
+static void text_line_column(QPlainTextEdit *e, int at, int *line, int *column);
+static bool g_hover_live = false;
+static int g_hover_line = 0, g_hover_column = 0;
+static QString g_hover_word;
+static QPoint g_hover_global;
+static QPlainTextEdit *g_hover_edit = nullptr;
+static bool g_hover_tipped = false;
+static QString g_hover_tip;
+
+class GbQtHoverer : public QObject {
+public:
+    QByteArray handler;
+    QPlainTextEdit *edit = nullptr;
+    bool eventFilter(QObject *obj, QEvent *event) override {
+        if (event->type() != QEvent::ToolTip || !edit || g_hover_live) {
+            return QObject::eventFilter(obj, event);
+        }
+        QHelpEvent *he = static_cast<QHelpEvent *>(event);
+        QTextCursor c = edit->cursorForPosition(he->pos());
+        text_line_column(edit, c.position(), &g_hover_line, &g_hover_column);
+        QTextCursor w = c;
+        w.select(QTextCursor::WordUnderCursor);
+        g_hover_word = w.selectedText();
+        g_hover_global = he->globalPos();
+        g_hover_edit = edit;
+        g_hover_tipped = false;
+        g_hover_tip.clear();
+        g_hover_live = true;
+        if (!handler.isEmpty() && g_invoke) {
+            invoke_handler(handler.constData());
+        }
+        g_hover_live = false;
+        if (!g_hover_tipped) {
+            QToolTip::hideText();
+        }
+        return true;
+    }
+};
+
+extern "C" int gb_qt_hover_event(int *line, int *column, char **word) {
+    if (!g_hover_live) {
+        return 0;
+    }
+    if (line) { *line = g_hover_line; }
+    if (column) { *column = g_hover_column; }
+    if (word) { *word = strdup(g_hover_word.toUtf8().constData()); }
+    return 1;
+}
+
+extern "C" int gb_qt_tip(void *window, const char *name, const char *text, char *err,
+                         size_t err_size) {
+    GbQtNode *root = (GbQtNode *)window;
+    QObject *o = root ? root->parts.value(QString::fromUtf8(name ? name : ""), nullptr) : nullptr;
+    if (!o) {
+        say(err, err_size, QByteArray("there is nothing called `") + (name ? name : "") + "` in this window");
+        return 0;
+    }
+    if (!g_hover_live) {
+        say(err, err_size, "a tip is shown from inside an `on <part>.hover` handler, at the point the "
+                           "pointer rests on; a part's own tip is its `tip` option");
+        return 0;
+    }
+    if (o != g_hover_edit) {
+        say(err, err_size, QByteArray("the pointer is resting over another part, not `") + name + "`");
+        return 0;
+    }
+    g_hover_tip = QString::fromUtf8(text ? text : "");
+    g_hover_tipped = true;
+    QToolTip::showText(g_hover_global, g_hover_tip, g_hover_edit->viewport());
+    return 1;
+}
+
 extern "C" int gb_qt_gutter_click(int *line) {
     if (!g_gclick_live) {
         return 0;
@@ -3511,6 +3593,7 @@ static const UiName ui_event_names[] = {
     {"closed", "*", "closed"},
     {"wheel", "*", "wheel"},
     {"gutter", "*", "gutter"},
+    {"hover", "*", "hover"},
     {"block", "*", "block"},
     {"link", "*", "link"},
     {nullptr, nullptr, nullptr}};
@@ -4403,6 +4486,22 @@ extern "C" int gb_qt_connect(void *window, const char *target,
             return 0;
         }
         se->m_blockHandler = QByteArray(handler);
+        return 1;
+    }
+    if (strcmp(signal, "hover") == 0) {
+        QPlainTextEdit *pe = qobject_cast<QPlainTextEdit *>(w);
+        if (!pe) {
+            say(err, err_size,
+                QByteArray("`") + target + "` is not a `source` or a `memo`, so it has no "
+                "text to rest the pointer on");
+            return 0;
+        }
+        GbQtHoverer *h = new GbQtHoverer();
+        h->handler = QByteArray(handler);
+        h->edit = pe;
+        h->setParent(pe->viewport());
+        pe->viewport()->installEventFilter(h);
+        pe->viewport()->setProperty("_gb_hover", true);
         return 1;
     }
     if (strcmp(signal, "gutter") == 0) {
@@ -7803,6 +7902,35 @@ static QPlainTextEdit *text_editor_named(void *window, const char *name,
         return nullptr;
     }
     return e;
+}
+
+/* THE POINTER RESTED ON A LINE AND COLUMN, for a program driving itself:
+ * the ToolTip event Qt sends after its delay, sent at once, a pixel or two
+ * into the character there. Answers the tip the hover handler showed, ""
+ * for none. */
+extern "C" char *gb_qt_hover(void *window, const char *name, int line, int column, char *err,
+                             size_t err_size) {
+    QPlainTextEdit *e = text_editor_named(window, name, "has text to hover", err, err_size);
+    if (!e) {
+        return nullptr;
+    }
+    if (!e->viewport()->property("_gb_hover").toBool()) {
+        say(err, err_size, QByteArray("`") + name + "` has no `on " + name + ".hover` handler");
+        return nullptr;
+    }
+    int at = 0;
+    if (!text_position(e, line, column, &at, err, err_size)) {
+        return nullptr;
+    }
+    QTextCursor c(e->document());
+    c.setPosition(at);
+    QRect r = e->cursorRect(c);
+    QPoint p(r.left() + 2, r.center().y());
+    QHelpEvent ev(QEvent::ToolTip, p, e->viewport()->mapToGlobal(p));
+    g_hover_tip.clear();
+    g_hover_tipped = false;
+    QApplication::sendEvent(e->viewport(), &ev);
+    return strdup(g_hover_tipped ? g_hover_tip.toUtf8().constData() : "");
 }
 
 /* WHERE THE CARET IS, AND PUTTING IT SOMEWHERE (§0.32) -- asked for by the

@@ -18,6 +18,10 @@
 #     gray-themed editors are the theme's background. ui.capture's own text
 #     has subpixel colour fringes, which is printed, not asserted: a known
 #     limit for print figures, reported to Studio.
+#   HOVER (Studio, 2026-12-06) -- tests/qt_notebook/hover_test.bas: `on
+#     <part>.hover` on a source and a memo, ui.event() kind hover with line,
+#     column (codepoints, past an emoji) and word, ui.tip shown and answered by
+#     ui.hover ("" when the handler shows none), refusals.
 #   BLOCKS (A, B2, B3) -- tests/qt_notebook/blocks_test.bas: every kind, read
 #     back from Qt (line, height, visible, collapsed, covers); anchoring through
 #     edits (typed above, below, a line joined, deleted, emptied, the text
@@ -141,6 +145,9 @@ run_fixture blocks_test 63 "$work/blocks" && blocks_ran=1
 # THE HARD REQUIREMENT, which gBASIC cannot see: the undo stack, the modified
 # flag, the revision, the caret, copying across a block, a click below a gap,
 # the Down key, the scrollbar's end, and an unchanged block keeping its widget.
+printf 'TIER [C] hover: the pointer resting over an editor, and a tip there\n'
+run_fixture hover_test 23
+
 printf 'TIER [Q] probe: blocks are not text (C++, the real backend)\n'
 if ! ui_tier_qt; then
     :

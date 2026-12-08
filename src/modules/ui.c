@@ -213,6 +213,7 @@ static const struct { const char *verb, *group; } ui_group_verbs[] = {
     {"choose_folder", "file_dialogs"}, {"dialog", "file_dialogs"},
     {"blocks", "notebook"}, {"fold", "notebook"}, {"block_press", "notebook"},
     {"link_press", "notebook"},   /* ui.event() answers a block or link in any backend */
+    {"hover", "notebook"}, {"tip", "notebook"},
     {"has_icon", "icons"},
     {"choose_color", "pickers"}, {"choose_font", "pickers"},
     {NULL, NULL}
@@ -338,7 +339,7 @@ static int ui_group_walk(Value *items, const char *window, char *out,
         if (kind && strcmp(kind, "handler") == 0) {
             const char *ev = qt_record_text(it, "event");
             const char *target = qt_record_text(it, "target");
-            if (ev && (strcmp(ev, "block") == 0 || strcmp(ev, "link") == 0)) {
+            if (ev && (strcmp(ev, "block") == 0 || strcmp(ev, "link") == 0 || strcmp(ev, "hover") == 0)) {
                 group = "notebook";
                 snprintf(what, sizeof(what), "window `%s`: `on %s.%s`",
                          window, target ? target : "?", ev);
@@ -4370,7 +4371,8 @@ static Value qt_span_record(const int *span) {
  * widget, so it is asked last. */
 static Value ui_event_value(void) {
     static const char *const fields[] = { "dy", "dx", "dy_exact", "dx_exact", "ctrl", "shift",
-                                          "alt", "line", "id", "action", "target", "tab", NULL };
+                                          "alt", "line", "column", "word", "id", "action", "target",
+                                          "tab", NULL };
     Value out = value_record(NULL, 0);
     record_set(&out, "kind", value_string("none"));
     for (size_t i = 0; fields[i]; i++) {
@@ -4380,6 +4382,8 @@ static Value ui_event_value(void) {
     int line = 0;
     char *id = NULL, *action = NULL, *target = NULL;
     char *link = NULL;
+    char *word = NULL;
+    int column = 0;
     int tab;
     if (ui->wheel_event(&dy, &dx, &ctrl, &shift, &alt)) {
         double dy_exact = 0.0, dx_exact = 0.0;
@@ -4395,6 +4399,14 @@ static Value ui_event_value(void) {
     } else if (ui->gutter_click(&line)) {
         record_set(&out, "kind", value_string("gutter"));
         record_set(&out, "line", value_number((double)line));
+    } else if (ui->hover_event(&line, &column, &word)) {
+        /* the pointer resting over an editor (Studio, 2026-12-06): where,
+           1-based as the caret is, and the word there ("" between words) */
+        record_set(&out, "kind", value_string("hover"));
+        record_set(&out, "line", value_number((double)line));
+        record_set(&out, "column", value_number((double)column));
+        record_set(&out, "word", value_string(word ? word : ""));
+        free(word);
     } else if (ui->block_event(&id, &action, &target)) {
         record_set(&out, "kind", value_string("block"));
         record_set(&out, "id", value_string(id));
@@ -5963,6 +5975,102 @@ static Value qt_eval_call(AstExpr *expr) {
             return value_bool(0);
         }
         return value_bool(1);
+    }
+
+    if (CALL_IS(expr, tip)) {
+        /* A TIP WHERE THE POINTER RESTS (Studio, 2026-12-06: a variable's
+         * value from the last run, shown over the variable), from inside an
+         * `on <part>.hover` handler; `tip` the option is one text a part */
+        if (argc != 3) {
+            qt_raise("ui.tip expects a window, the part's name and the text to show");
+            return value_null();
+        }
+        Value win = eval_expr(expr->as.call.args.items[0]);
+        Value which = eval_expr(expr->as.call.args.items[1]);
+        Value textv = eval_expr(expr->as.call.args.items[2]);
+        if (error_action_pending()) {
+            value_free(win); value_free(which); value_free(textv);
+            return value_null();
+        }
+        if (!qt_window_record(&win, "tip") || which.kind != VALUE_STRING) {
+            if (!error_action_pending()) {
+                qt_raise("ui.tip expects a window, the part's name as text and the text to show");
+            }
+            value_free(win); value_free(which); value_free(textv);
+            return value_null();
+        }
+        const char *wname = qt_record_text(&win, "name");
+        void *root = wname ? qt_window_find(wname) : NULL;
+        if (!root) {
+            snprintf(message, sizeof(message), "window `%s` is not open", wname ? wname : "");
+            qt_raise(message);
+            value_free(win); value_free(which); value_free(textv);
+            return value_null();
+        }
+        /* rendered as print renders, so a value goes straight in */
+        Value shown = builtin_string_value(textv);
+        textv = value_null();
+        char err[QT_ERRBUF];
+        err[0] = '\0';
+        int ok = ui->tip(root, which.as.string, shown.kind == VALUE_STRING ? shown.as.string : "",
+                         err, sizeof(err));
+        value_free(win); value_free(which); value_free(shown);
+        if (!ok) {
+            snprintf(message, sizeof(message), "ui.tip: %s", err[0] ? err : "no tip could be shown");
+            qt_raise(message);
+            return value_null();
+        }
+        return value_bool(1);
+    }
+
+    if (CALL_IS(expr, hover)) {
+        /* THE POINTER RESTED ON A LINE AND COLUMN, for a program driving
+         * itself -- ui.click's and ui.gutter_press's shape; answers the tip
+         * its hover handler showed, or "" */
+        if (argc != 4) {
+            qt_raise("ui.hover expects a window, the part's name, a line and a column");
+            return value_null();
+        }
+        Value win = eval_expr(expr->as.call.args.items[0]);
+        Value which = eval_expr(expr->as.call.args.items[1]);
+        Value linev = eval_expr(expr->as.call.args.items[2]);
+        Value colv = eval_expr(expr->as.call.args.items[3]);
+        if (error_action_pending()) {
+            value_free(win); value_free(which); value_free(linev); value_free(colv);
+            return value_null();
+        }
+        if (!qt_window_record(&win, "hover") || which.kind != VALUE_STRING ||
+            linev.kind != VALUE_NUMBER || colv.kind != VALUE_NUMBER) {
+            if (!error_action_pending()) {
+                qt_raise("ui.hover expects a window, the part's name as text, then a line and a column, "
+                         "each a number from 1");
+            }
+            value_free(win); value_free(which); value_free(linev); value_free(colv);
+            return value_null();
+        }
+        const char *wname = qt_record_text(&win, "name");
+        void *root = wname ? qt_window_find(wname) : NULL;
+        if (!root) {
+            snprintf(message, sizeof(message), "window `%s` is not open", wname ? wname : "");
+            qt_raise(message);
+            value_free(win); value_free(which); value_free(linev); value_free(colv);
+            return value_null();
+        }
+        char *pname = copy_string(which.as.string);
+        int line = (int)linev.as.num.value, column = (int)colv.as.num.value;
+        value_free(win); value_free(which); value_free(linev); value_free(colv);
+        char err[QT_ERRBUF];
+        err[0] = '\0';
+        char *shown = ui->hover(root, pname, line, column, err, sizeof(err));
+        free(pname);
+        if (!shown) {
+            snprintf(message, sizeof(message), "ui.hover: %s", err[0] ? err : "nothing could be hovered");
+            qt_raise(message);
+            return value_null();
+        }
+        Value out = value_string(shown);
+        free(shown);
+        return out;
     }
 
     if (CALL_IS(expr, gutter_press)) {

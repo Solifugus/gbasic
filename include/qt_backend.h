@@ -916,6 +916,10 @@ int gb_qt_gutter_press(void *window, const char *name, int line, char *err,
                        size_t err_size);
 /* 1 while a `gutter` handler is running, with the 1-based line clicked. */
 int gb_qt_gutter_click(int *line);
+int gb_qt_hover_event(int *line, int *column, char **word);
+int gb_qt_tip(void *window, const char *name, const char *text, char *err, size_t err_size);
+char *gb_qt_hover(void *window, const char *name, int line, int column, char *err,
+                  size_t err_size);
 /* What the LAST gutter paint drew -- the probe tier's oracle, since a painted
  * glyph is unobservable from gBASIC. */
 void gb_qt_gutter_painted(int *lines, int *marks, int *first);

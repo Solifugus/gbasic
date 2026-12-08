@@ -217,7 +217,7 @@ static const char *ui_method_words[] = {
     "fit_columns", "clear", NULL};
 static const char *ui_event_words[] = {
     "pressed", "changed", "chosen", "activated", "entered", "context",
-    "closed", "wheel", "gutter", "block", "link", NULL};
+    "closed", "wheel", "gutter", "block", "link", "hover", NULL};
 
 /* Options that are not properties: they build or place something, so no
  * backend sets them on a widget. Was `qt_structural_option` in ui.c. */
