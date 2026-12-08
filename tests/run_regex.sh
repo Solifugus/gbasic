@@ -299,12 +299,16 @@ best() {   # the fastest of three runs: $1 lines, $2 jit
     echo "$a"
 }
 small=$(best 8000 1); big=$(best 32000 1)
-csmall=$(best 3000 0); cbig=$(best 12000 0)
+# THE CONTROL AT 6000 AND 24000 LINES, not 3000 and 12000: a 3000-line run
+# is ~180 ms, mostly starting up, and in the gate's serial lane it took 428 ms
+# against 12000's 2861 -- 6.7x, under the 8 a quadratic clears by far alone
+# (178 -> 2340, 13x; 611 -> 9239 at these sizes, 15x; 2026-12-08)
+csmall=$(best 6000 0); cbig=$(best 24000 0)
 if [ $(( big )) -lt $(( small * 8 )) ] && [ $(( cbig )) -gt $(( csmall * 8 )) ]; then
-    printf 'PASS shape: 8000 lines %s ms, 32000 %s ms; the interpreter (control) 3000 %s ms, 12000 %s ms\n' \
+    printf 'PASS shape: 8000 lines %s ms, 32000 %s ms; the interpreter (control) 6000 %s ms, 24000 %s ms\n' \
         "$small" "$big" "$csmall" "$cbig"
 else
-    printf 'FAIL shape: 8000 lines %s ms, 32000 %s ms; the interpreter (control) 3000 %s ms, 12000 %s ms\n' \
+    printf 'FAIL shape: 8000 lines %s ms, 32000 %s ms; the interpreter (control) 6000 %s ms, 24000 %s ms\n' \
         "$small" "$big" "$csmall" "$cbig"
     status=1
 fi
