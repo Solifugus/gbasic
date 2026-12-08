@@ -19,6 +19,13 @@
 #                 from an estimate and put it right a tick later: 40890 then
 #                 34012); the text as written and added. Needs the notebook
 #                 group (a markdown part's question)
+#   [C] follow    tests/ui_append/follow.bas against follow.out on every
+#                 backend (gBASIC Studio, 2026-12-08): a markdown part and a
+#                 memo appended to on a tab not showing, the tab then shown:
+#                 still at the end (Qt's QTextEdit had put the view back near
+#                 its cursor, at 4 of 9444; the terminal had no height to
+#                 follow with); moved up, more appended and the tab hidden and
+#                 shown, still where moved; a whole write, the top
 #   [C] valgrind  the fixture
 . "$(dirname "$0")/portable.sh"
 . "$(dirname "$0")/premise.sh"
@@ -62,6 +69,15 @@ if ui_tier_needs notebook; then
     else
         fail "markdown.out on $(ui_backend_now): $(head -16 "$work/m.diff") $(head -3 "$work/m.err")"
     fi
+fi
+
+printf 'TIER [C] follow: a view at the end stays there through later changes of range\n'
+QT_QPA_PLATFORM=offscreen GBASIC_TUI_SCREEN=80x30 GBASIC_PATH=stdlib timeout -k 5 60 \
+    ./gbasic $dir/follow.bas >"$work/f.out" 2>"$work/f.err"
+if diff -u $dir/follow.out "$work/f.out" >"$work/f.diff"; then
+    pass "follow.out on $(ui_backend_now): appended on a hidden tab and at the end once shown, moved up and left there, a write the top"
+else
+    fail "follow.out on $(ui_backend_now): $(head -16 "$work/f.diff") $(head -3 "$work/f.err")"
 fi
 
 printf 'TIER [C] valgrind\n'

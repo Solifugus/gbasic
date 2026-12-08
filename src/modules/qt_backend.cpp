@@ -3438,6 +3438,62 @@ static int set_shortcuts(QObject *o, const QStringList &texts, char *err,
     return 1;
 }
 
+/* FOLLOWING THE END, a state a text part keeps (Studio, 2026-12-08). Setting
+ * the range right once, at an append (markdown_settle), was not enough in
+ * Studio's window: a part on a tab not showing, a window changing width, or
+ * Qt's lazy layout moved the range again later, and the view was left short
+ * (73 of a range that grew to 193). So a view at its end stays there when the
+ * range moves, until it is moved up: `valueChanged` says whether it is at the
+ * end, `rangeChanged` puts one that is back there. Wired on a part's first
+ * ui.append, so a part that never appends behaves as it always did. A whole
+ * write puts the view at the top and is held: its passing states (an empty
+ * range, then the new one) must not start following. */
+static void follow_wire(QAbstractScrollArea *a) {
+    if (a->property("_gb_follow_wired").toBool()) {
+        return;
+    }
+    a->setProperty("_gb_follow_wired", true);
+    QScrollBar *b = a->verticalScrollBar();
+    QObject::connect(b, &QScrollBar::rangeChanged, a, [a, b](int, int max) {
+        if (!a->property("_gb_follow_hold").toBool() && a->property("_gb_follow").toBool() &&
+            b->value() != max) {
+            b->setValue(max);
+        }
+    });
+    /* A PERSON'S MOVE, not every change of value: a QTextEdit shown or
+       resized sets its own value to keep its place, which is not a person
+       scrolling up, and read as one it ended following (Studio's Assistant
+       on a tab shown after an append, 2026-12-08). actionTriggered is the
+       wheel, a drag, the arrows and pages, with the position already moved;
+       a program's scroll_to sets the state itself */
+    QObject::connect(b, &QScrollBar::actionTriggered, a, [a, b](int) {
+        a->setProperty("_gb_follow", b->sliderPosition() >= b->maximum());
+    });
+    /* and a move Qt makes itself while following is undone: a QTextEdit
+       shown on its tab put its view back near its cursor, at 4 of 9444, with
+       no change of range to answer (traced, 2026-12-08). A person's move has
+       already ended following by now (actionTriggered comes first), and a
+       program's scroll_to sets the state before it moves */
+    QObject::connect(b, &QScrollBar::valueChanged, a, [a, b](int v) {
+        if (!a->property("_gb_follow_hold").toBool() && a->property("_gb_follow").toBool() &&
+            v < b->maximum()) {
+            b->setValue(b->maximum());
+        }
+    });
+}
+
+/* a whole write: held while it passes, then not following (the view is at
+   the top, where a write puts it) */
+static void follow_hold(QObject *o, bool on) {
+    if (!o->property("_gb_follow_wired").toBool()) {
+        return;
+    }
+    o->setProperty("_gb_follow_hold", on);
+    if (!on) {
+        o->setProperty("_gb_follow", false);
+    }
+}
+
 static int set_qt_property(QObject *widget, const char *prop, const QVariant &v,
                         char *err, size_t err_size) {
     if (!widget) {
@@ -3480,7 +3536,15 @@ static int set_qt_property(QObject *widget, const char *prop, const QVariant &v,
                                      "`shortcut` takes several");
         return 0;
     }
-    if (!widget->setProperty(prop, v)) {
+    const bool whole_text = strcmp(prop, "plainText") == 0;
+    if (whole_text) {
+        follow_hold(widget, true);
+    }
+    const bool took = widget->setProperty(prop, v);
+    if (whole_text) {
+        follow_hold(widget, false);
+    }
+    if (!took) {
         say(err, err_size,
             a_word(widget) + " would not take that value for `" +
                 prop + "`");
@@ -3760,8 +3824,10 @@ static void markdown_settle(QTextBrowser *tb) {
 
 static void markdown_put(QTextBrowser *tb, const QString &text) {
     tb->setProperty("_gb_markdown", text);
+    follow_hold(tb, true);
     tb->setMarkdown(text);
     markdown_settle(tb);
+    follow_hold(tb, false);
 }
 
 static QString markdown_held(QTextBrowser *tb) {
@@ -6156,6 +6222,13 @@ extern "C" int gb_qt_scroll_to(void *window, const char *name, double at,
     /* CLAMPED BY QT ITSELF, which is why nothing here checks the range: a
      * QScrollBar refuses a value outside its own minimum and maximum, and that
      * maximum moves with the content. */
+    /* a program's move sets following as a person's does -- at the end it
+       follows, anywhere else it stays -- and before the move, which a
+       following view would otherwise undo */
+    QObject *part = ((GbQtNode *)window)->parts.value(QString::fromUtf8(name), nullptr);
+    if (part && part->property("_gb_follow_wired").toBool()) {
+        part->setProperty("_gb_follow", at >= b->maximum());
+    }
     b->setValue((int)at);
     return 1;
 }
@@ -6179,12 +6252,14 @@ extern "C" int gb_qt_append_text(void *window, const char *name, const char *tex
      * the view is put back (Studio's streamed replies, 2026-12-07); the range
      * is settled first, so "at the end" is judged against the real end */
     if (QTextBrowser *tb = qobject_cast<QTextBrowser *>(o)) {
+        follow_wire(tb);
         markdown_settle(tb);
         QScrollBar *b = tb->verticalScrollBar();
         const bool following = b->value() >= b->maximum();
         const int was = b->value();
         markdown_put(tb, markdown_held(tb) + QString::fromUtf8(text ? text : ""));
         b->setValue(following ? b->maximum() : was);
+        tb->setProperty("_gb_follow", following);
         return 1;
     }
     QPlainTextEdit *e = qobject_cast<QPlainTextEdit *>(o);
@@ -6192,6 +6267,7 @@ extern "C" int gb_qt_append_text(void *window, const char *name, const char *tex
         say(err, err_size, a_word(o) + " has no `append` -- write its whole text");
         return 0;
     }
+    follow_wire(e);
     QScrollBar *b = e->verticalScrollBar();
     const bool following = b->value() >= b->maximum();
     const int was = b->value();
@@ -6204,6 +6280,7 @@ extern "C" int gb_qt_append_text(void *window, const char *name, const char *tex
     if (e) {
         b = e->verticalScrollBar();
         b->setValue(following ? b->maximum() : was);
+        e->setProperty("_gb_follow", following);
     }
     return 1;
 }

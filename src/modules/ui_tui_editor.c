@@ -35,6 +35,11 @@ typedef struct TuiEdit {
     int wrap, whitespace;
     int tab;                /* cells */
     int top, left;          /* the first row shown; the first cell shown when not wrapping */
+    /* following the end (Studio, 2026-12-08): ui.append left the view at the
+       end, so each frame keeps it there -- a part appended to while its tab
+       was hidden has no height until it is drawn -- until something else
+       moves `top` (follow_top is where following last put it) */
+    int follow, follow_top;
     int goal;               /* the cell Up and Down keep to, -1 none */
     int reveal;             /* bring the caret into view at the next frame */
     int numbers, marks;     /* the margin */
@@ -544,6 +549,7 @@ static void tuie_set_text(TuiNode *n, const char *text) {
     tuie_forget_states(e, 0);
     n->caret = e->anchor = 0;
     e->top = e->left = 0;
+    e->follow = 0;   /* a whole write: the top, not following */
     e->goal = -1;
     e->nhl = 0;
     tuie_forget_history(n);
@@ -572,6 +578,8 @@ static void tuie_append(TuiNode *n, const char *ins) {
         free(tuie_rows(n, e->tw, &nr));
         e->top = nr - e->th > 0 ? nr - e->th : 0;
     }
+    e->follow = following;
+    e->follow_top = e->top;
     tui_field_changed(n);
 }
 
@@ -914,12 +922,22 @@ static void tuie_draw(TuiNode *n) {
         }
         e->reveal = 0;
     }
+    if (e->follow) {
+        /* moved since by someone else (a key, the wheel, scroll_to): following
+           ends unless it was moved to the end */
+        if (e->top != e->follow_top && e->top + e->th < nr) {
+            e->follow = 0;
+        } else {
+            e->top = nr - e->th;
+        }
+    }
     if (e->top > nr - e->th) {
         e->top = nr - e->th;
     }
     if (e->top < 0) {
         e->top = 0;
     }
+    e->follow_top = e->top;
     if (e->wrap) {
         e->left = 0;
     }
