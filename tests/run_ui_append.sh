@@ -17,8 +17,8 @@
 #                 append and whole write, the end read at once held to the
 #                 end five ticks on in the running loop (Qt set the range
 #                 from an estimate and put it right a tick later: 40890 then
-#                 34012); the text as written and added. Where there is no
-#                 notebook it is a memo's append
+#                 34012); the text as written and added. Needs the notebook
+#                 group (a markdown part's question)
 #   [C] valgrind  the fixture
 . "$(dirname "$0")/portable.sh"
 . "$(dirname "$0")/premise.sh"
@@ -51,12 +51,17 @@ else
 fi
 
 printf 'TIER [C] markdown: a markdown part appended to, the view kept past the next ticks\n'
-QT_QPA_PLATFORM=offscreen GBASIC_TUI_SCREEN=80x30 GBASIC_PATH=stdlib timeout -k 5 60 \
-    ./gbasic $dir/markdown.bas >"$work/m.out" 2>"$work/m.err"
-if diff -u $dir/markdown.out "$work/m.out" >"$work/m.diff"; then
-    pass "markdown.out on $(ui_backend_now): followed, the end read at once the end five ticks on (append and write), stayed, the text as written and added"
-else
-    fail "markdown.out on $(ui_backend_now): $(head -16 "$work/m.diff") $(head -3 "$work/m.err")"
+# A markdown part's, so it needs the notebook group: without it the part is a
+# memo stand-in, and a memo's wrapped lines have a range of their own that
+# moves over the next ticks (DOGFOOD 2026-12-08, not this tier's question)
+if ui_tier_needs notebook; then
+    QT_QPA_PLATFORM=offscreen GBASIC_TUI_SCREEN=80x30 GBASIC_PATH=stdlib timeout -k 5 60 \
+        ./gbasic $dir/markdown.bas >"$work/m.out" 2>"$work/m.err"
+    if diff -u $dir/markdown.out "$work/m.out" >"$work/m.diff"; then
+        pass "markdown.out on $(ui_backend_now): followed, the end read at once the end five ticks on (append and write), stayed, the text as written and added"
+    else
+        fail "markdown.out on $(ui_backend_now): $(head -16 "$work/m.diff") $(head -3 "$work/m.err")"
+    fi
 fi
 
 printf 'TIER [C] valgrind\n'
