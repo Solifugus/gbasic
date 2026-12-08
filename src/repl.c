@@ -1073,7 +1073,7 @@ int repl_main(int json_diagnostics) {
     char *orphan = orphan_find(&orphan_count);
 
     if (interactive) {
-        printf("gBASIC. `help` for prompt commands, `quit` to leave.\n");
+        printf("gBASIC (Good BASIC). `help` for prompt commands, `quit` to leave.\n");
         if (orphan) {
             if (orphan_count == 1) {
                 printf("A previous session ended without saving. `recover` brings it back, `discard` forgets it.\n");

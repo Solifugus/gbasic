@@ -1,6 +1,6 @@
 # gBASIC Tutorial
 
-gBASIC is a modern BASIC for readable, business-style programs. It keeps
+gBASIC (Good BASIC) is a modern BASIC for readable, business-style programs. It keeps
 BASIC's plain syntax but adds ideas you don't usually find together:
 domain-aware **modifiers/lenses**, reactive **watchers**, prototypal objects
 with **Policy-Based Inheritance**, shared-nothing **actors**, and first-class

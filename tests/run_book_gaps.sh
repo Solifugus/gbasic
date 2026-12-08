@@ -42,7 +42,7 @@ fi
 
 echo "--- TIER version ---"
 said="$(printf '%s\n' "$out" | sed -n 's/^RUNTIME //p')"
-ver="$(./gbasic --version | sed 's/^gBASIC //')"
+ver="$(./gbasic --version | sed 's/^gBASIC (Good BASIC) //')"
 mine="$(printf '%s' "$said" | awk '{ if ($2 == "") print $1; else print $1 "+" $2 }')"
 if [ -n "$said" ] && [ "$mine" = "$ver" ]; then
     printf 'PASS version (runtime() says %s, as --version does)\n' "$ver"

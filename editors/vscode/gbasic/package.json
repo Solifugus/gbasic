@@ -1,7 +1,7 @@
 {
   "name": "gbasic",
-  "displayName": "gBASIC",
-  "description": "gBASIC language support: highlighting, snippets, and live errors from the gbasic-lsp server.",
+  "displayName": "gBASIC (Good BASIC)",
+  "description": "gBASIC (Good BASIC) language support: highlighting, snippets, and live errors from the gbasic-lsp server.",
   "version": "0.2.0",
   "publisher": "tedderland",
   "license": "MIT",

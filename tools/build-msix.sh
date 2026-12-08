@@ -40,7 +40,8 @@ makeappx="$sdk_bin/makeappx.exe"
 signtool="$sdk_bin/signtool.exe"
 
 make >/dev/null
-version="$(./gbasic.exe --version | awk '{print $2}')"
+# the last word: `gBASIC (Good BASIC) 0.12.0+<rev>`
+version="$(./gbasic.exe --version | awk '{print $NF}')"
 # a build that is not a clean release tag says 0.10.0+<rev>; MSIX wants the numbers
 version="${version%%+*}"
 case "$version" in

@@ -29,10 +29,10 @@
             ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>gBASIC</DisplayName>
+    <DisplayName>gBASIC (Good BASIC)</DisplayName>
     <PublisherDisplayName>@PUBLISHER_DISPLAY@</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
-    <Description>A modern BASIC: the gbasic interpreter and its standard library.</Description>
+    <Description>Good BASIC, a modern BASIC: the gbasic interpreter and its standard library.</Description>
   </Properties>
 
   <Dependencies>

@@ -85,7 +85,7 @@ server site( port: 0 )
 
     get "/"( req )
         body = ("<main class=\"shell\"><section class=\"hero\">" +
-                "<p class=\"eyebrow\">gBASIC " + G.version + "</p>" +
+                "<p class=\"eyebrow\">gBASIC — Good BASIC — " + G.version + "</p>" +
                 "<h1>A modern BASIC for business programming.</h1>" +
                 "<p>Familiar control flow, plus records, first-class functions, " +
                 "watchers, shared-nothing actors, and typed values for dates, " +
@@ -157,7 +157,7 @@ server site( port: 0 )
     ' floor; the library count was counted by loading all 62).
     get "/download"( req )
         body = ("<main class=\"shell\"><section class=\"hero\">" +
-                "<p class=\"eyebrow\">gBASIC " + G.version + "</p>" +
+                "<p class=\"eyebrow\">gBASIC — Good BASIC — " + G.version + "</p>" +
                 "<h1>Download</h1>" +
                 "<p>Linux, x86-64. Extract it anywhere and run it &mdash; " +
                 "there is no install step and nothing to set.</p>" +

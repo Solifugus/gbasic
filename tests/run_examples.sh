@@ -391,7 +391,7 @@ if ./gbasic --version >"$version_file"; then
     # check pinned to the previous tag (it did: rc2 shipped while this line
     # still said rc1, and the release gate's piped invocation masked the
     # nonzero exit).
-    expected_version="$(grep -m1 -oE 'gBASIC [0-9]+\.[0-9]+\.[0-9]+[^ ]*' README.md)"
+    expected_version="$(grep -m1 -oE 'gBASIC \(Good BASIC\) [0-9]+\.[0-9]+\.[0-9]+[^ ]*' README.md)"
     # AND WHICH BUILD IT IS (Studio, 2026-11-03): a release tag says the
     # version alone, anything else `+<rev>`. The suffix is asked of git here,
     # not read from the binary.

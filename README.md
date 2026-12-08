@@ -1,8 +1,8 @@
-# gBASIC
+# gBASIC — Good BASIC
 
 ![Byte Beaver, the gBASIC mascot, standing among a ledger, a database, a spreadsheet, a bar chart and a set of service cubes](docs/assets/mascot.png)
 
-gBASIC is a **modern BASIC for business programming**: familiar control flow,
+gBASIC — **Good BASIC** — is a **modern BASIC for business programming**: familiar control flow,
 plus records, first-class functions, watchers, shared-nothing actors, and typed
 values for dates, durations and money. Around it sits a working platform —
 databases, a hardened web server, spreadsheets, statistics, charts, PDF
@@ -771,11 +771,11 @@ design proposal as an available feature.
 ## Version
 
 ```sh
-./gbasic --version        # gBASIC 0.12.0
+./gbasic --version        # gBASIC (Good BASIC) 0.12.0
 ```
 
 That is a release built from its tag. Any other build names its revision, so
-it cannot be mistaken for the release: `gBASIC 0.12.0+99341ab`. A build from a
+it cannot be mistaken for the release: `gBASIC (Good BASIC) 0.12.0+99341ab`. A build from a
 source tarball, which has no git history, says the version alone. Uncommitted
 changes are not marked: the revision is the commit the tree was built from.
 

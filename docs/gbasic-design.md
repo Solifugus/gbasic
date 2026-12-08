@@ -27,7 +27,7 @@ built, it is marked **(future)**.
 
 ## 1. Purpose and Philosophy
 
-gBASIC is a modern BASIC-family language that preserves BASIC's immediate
+gBASIC (Good BASIC) is a modern BASIC-family language that preserves BASIC's immediate
 readability while adding modern data structures, contextual typing, and reactive
 programming.
 

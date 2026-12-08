@@ -257,7 +257,7 @@ fi
 # MSIX build reads `gbasic --version` instead); it sat at 0.4.0.0 while the
 # binary said 0.5.1, found only when master was merged. Asked of the source on
 # every platform, since the manifest is a source file.
-gb_version="$(grep -o 'printf("gBASIC [0-9][0-9.]*[0-9]' src/main.c | head -1 | sed 's/.* //')"
+gb_version="$(grep -o 'printf("gBASIC (Good BASIC) [0-9][0-9.]*[0-9]' src/main.c | head -1 | sed 's/.* //')"
 manifest_version="$(sed -n 's/.*name="gBASIC.gbasic" version="\([0-9.]*\)".*/\1/p' src/gbasic.manifest)"
 if [ -n "$gb_version" ] && [ "$manifest_version" = "$gb_version.0" ]; then
     printf 'PASS src/gbasic.manifest version %s matches gbasic %s\n' "$manifest_version" "$gb_version"

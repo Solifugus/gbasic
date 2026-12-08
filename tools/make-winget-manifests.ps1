@@ -111,9 +111,9 @@ PackageUrl: https://github.com/solifugus/gbasic
 License: Apache-2.0
 LicenseUrl: https://github.com/solifugus/gbasic/blob/master/LICENSE
 Copyright: Copyright 2026 Matthew C. Tedder
-ShortDescription: A modern BASIC-family language -- the gbasic interpreter and its standard library.
+ShortDescription: Good BASIC, a modern BASIC-family language -- the gbasic interpreter and its standard library.
 Description: |-
-  gBASIC is a modern BASIC-family language with a batteries-included standard
+  gBASIC (Good BASIC) is a modern BASIC-family language with a batteries-included standard
   library: money and dates as real types, records and arrays, actors, a web
   server, SQLite and ODBC, xlsx and XML, and more. This package installs the
   gbasic interpreter, its standard library, and gbasic-lsp, the language server
