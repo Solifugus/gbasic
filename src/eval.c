@@ -36059,6 +36059,7 @@ static pid_t process_launch(char **argv, const char *cwd, Value *launch_env,
          * by its own limit would otherwise write one about the limit's size,
          * against the disk the same caller is metering. A refusal is a launch
          * failure, reported as one. */
+#ifndef _WIN32   /* there, `limits:` is refused before a launch (process.start) */
         if (memory_limit > 0) {
             struct rlimit data = { (rlim_t)memory_limit, (rlim_t)memory_limit };
             struct rlimit core = { 0, 0 };
@@ -36068,6 +36069,9 @@ static pid_t process_launch(char **argv, const char *cwd, Value *launch_env,
                 _exit(127);
             }
         }
+#else
+        (void)memory_limit;
+#endif
         execvp(argv[0], argv);
         int e = errno;
         ssize_t w = write(exec_pipe[1], &e, sizeof(e)); (void)w;
@@ -57289,7 +57293,7 @@ static void check_calls_in(const char *path, const char *library, CheckNames *de
     lexer_init_at(&lx, source, 1);
     int have = 0;
     Token name = {0};
-    TokenType ahead = TOKEN_NEWLINE, name_after = TOKEN_NEWLINE;
+    enum GbTokenType ahead = TOKEN_NEWLINE, name_after = TOKEN_NEWLINE;
     for (;;) {
         Token t = lexer_next(&lx);
         if (t.type == TOKEN_ERROR) {
@@ -57320,7 +57324,7 @@ static void check_calls_in(const char *path, const char *library, CheckNames *de
     int uses = 0;
     lexer_init_at(&lx, source, 1);
     have = 0;
-    TokenType before = TOKEN_NEWLINE, before_name = TOKEN_NEWLINE;
+    enum GbTokenType before = TOKEN_NEWLINE, before_name = TOKEN_NEWLINE;
     int in_window = 0, in_handler = 0, in_library = 0;
     for (;;) {
         Token t = lexer_next(&lx);

@@ -1809,6 +1809,13 @@ What remains, by file:
 | `src/gsql/client.c` | 4 | `WNOHANG`, `MSG_NOSIGNAL`, `F_SETFD` |
 | `src/gsql/lsm.c` | 2 | `TIME_UTC` (MSVCRT; UCRT has it) |
 
+**Later the same day, 67 → 53:** `eval.c` compiles. The lexer's enum has a tag,
+`enum GbTokenType`, which eval.c's two `--check` scans write, since a tag is
+out of the enumerator's reach; and `process_launch`'s `setrlimit` block is
+POSIX-only behind `#ifndef _WIN32`, Windows refusing `limits:` before any
+launch as it already did. Left: `owner.c` 28, `net.c` 17, `client.c` 4,
+`lsm.c` 2 (`TIME_UTC`, MSVCRT's alone: UCRT, the Windows build's, has it).
+
 Still a compile, not a link and not a run: §5 and the sockets-are-not-fds
 caveat stand. The baseline file records MSYS2's gcc 16 (UCRT), which this
 machine does not have, so the ratchet compares nothing here.

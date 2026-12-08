@@ -3,7 +3,12 @@
 
 #include <stddef.h>
 
-typedef enum {
+/* THE TAG, `GbTokenType`, IS FOR WINDOWS: winnt.h's TOKEN_INFORMATION_CLASS
+ * has an enumerator named `TokenType`, so in a file that includes <windows.h>
+ * the typedef's name is a constant and `TokenType t` does not parse (eval.c,
+ * 2026-12-08). A tag is in its own namespace; such a file writes `enum
+ * GbTokenType`. */
+typedef enum GbTokenType {
     TOKEN_EOF,
     TOKEN_IDENT,
     TOKEN_QUALIFIED_IDENT,
