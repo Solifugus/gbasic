@@ -907,7 +907,14 @@ for round in 1 2 3; do
         name=jnl; [ "$how" = "rewrite" ] && name=rwr
         rm -rf "$d"; cp -a "$d.base" "$d"
         start=$(date +%s%N)
-        took=$(./gbasic "$work/strategy.bas" "$d" "$name" "$how")
+        # INTERPRETED IN EITHER LANE: under GBASIC_COMPILE=all each process
+        # loads LLVM and compiles before it runs, ~230 ms once, which is
+        # nothing to the 2.5 s rewrite and half the journal's run -- 449 ms
+        # against 213 interpreted, the ratio 5.7x against 10.4x, and 4.9x in
+        # lane 2 of a gate (2026-12-08). This tier measures the journal's
+        # I/O design, not the compiler's start; the rest of the suite runs
+        # compiled in lane 2 as before.
+        took=$(env -u GBASIC_COMPILE ./gbasic "$work/strategy.bas" "$d" "$name" "$how")
         end=$(date +%s%N)
         ms=$(( (end - start) / 1000000 ))
         if [ "$how" = "journal" ]; then
