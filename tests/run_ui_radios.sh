@@ -18,6 +18,11 @@
 #   [Q] picture   Qt's capture: a radio's ring drawn for every item, and the
 #                 checked one filled (PIL; skips without it); a real press
 #                 (ui.click at the part's centre) picking the middle radio
+#   [Q] themed    under a theme record (Studio's ask, 2026-12-07): each radio's
+#                 ring in the theme's `faint`, its disc in `base`, the checked
+#                 one's centre filled in `fg` -- left to Qt's palette there was
+#                 no ring against a dark base. Colours picked apart from each
+#                 other and from the labels', so PIL can count each
 #   [C] valgrind  the fixture
 . "$(dirname "$0")/portable.sh"
 . "$(dirname "$0")/premise.sh"
@@ -115,6 +120,51 @@ PY
             pass "three rings, the middle one filled ($(head -1 "$work/pic.verdict") dark pixels a third); a press on the middle one picks it"
         else
             fail "the picture: $(cat "$work/pic.verdict") $(cat "$work/pic.out")"
+        fi
+    fi
+fi
+
+printf 'TIER [Q] themed: a theme record draws each ring, the checked one filled\n'
+if ui_tier_qt && ui_tier_needs figures; then
+    if ! python3 -c 'import PIL' 2>/dev/null; then
+        printf '  SKIP (python3 PIL not installed -- NOT measured)\n'
+    else
+        cat >"$work/themed.bas" <<'GB'
+window w( title: "W" )
+    column
+        choice mode( options: ["Aaa", "Bbb", "Ccc"], radios: true )
+    end column
+end window
+
+program main( args )
+    ui.theme({ bg: "#202020", base: "#0000c0", ctl: "#303030", hi: "#404040", fg: "#e0e000",
+               faint: "#c000c0", line: "#505050", sel: "#606060", on_sel: "#ffffff" })
+    ui.open(w)
+    ui.write(w, "mode", "Bbb")
+    z = ui.capture(w, args[0])
+    print ui.read(w, "mode", "checked")
+end program
+GB
+        run "$work/themed.bas" "$work/themed.png" >"$work/themed.out" 2>/dev/null
+        python3 - "$work/themed.png" <<'PY' >"$work/themed.verdict"
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+ring, disc = [], []
+for t in range(3):
+    px = [im.getpixel((x, y)) for x in range(t * w // 3, (t + 1) * w // 3) for y in range(h)]
+    ring.append(sum(1 for r, g, b in px if r > 150 and g < 80 and b > 150))   # faint, #c000c0
+    disc.append(sum(1 for r, g, b in px if r < 40 and g < 40 and b > 150))    # base, #0000c0
+print(ring, disc)
+# a ring round every radio; the checked one's disc has its centre filled
+ok = min(ring) >= 10 and min(disc) >= 30 and disc[1] < disc[0] * 0.8 and disc[1] < disc[2] * 0.8
+print("ok" if ok else "bad")
+PY
+        if [ "$(tail -1 "$work/themed.verdict")" = ok ] && [ "$(cat "$work/themed.out")" = Bbb ]; then
+            pass "three rings in the theme's colours, the middle one's centre filled ($(head -1 "$work/themed.verdict"): faint ring, base disc a third)"
+        else
+            fail "themed: $(cat "$work/themed.verdict") $(cat "$work/themed.out")"
         fi
     fi
 fi

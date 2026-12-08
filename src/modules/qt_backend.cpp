@@ -2043,6 +2043,15 @@ static QString sheet_from(const QHash<QString, QString> &t) {
       << "QPushButton:pressed { background: " + sel + "; color: " + onsel + "; }"
       << "QPushButton:disabled { color: " + faint + "; }"
       << "QCheckBox, QRadioButton { color: " + fg + "; background: transparent; }"
+      /* a radio's ring from the theme's colours, needing no icon as the check
+         box's tick does: left to the palette, it was not seen against a dark
+         base (Studio, 2026-12-07) */
+      << "QRadioButton::indicator { width: 13px; height: 13px; background: " + base +
+             "; border: 1px solid " + faint + "; border-radius: 7px; }"
+      << "QRadioButton::indicator:hover { border: 1px solid " + fg + "; }"
+      << "QRadioButton::indicator:checked { background: qradialgradient(cx: 0.5, cy: 0.5, "
+             "radius: 0.5, fx: 0.5, fy: 0.5, stop: 0 " + fg + ", stop: 0.45 " + fg +
+             ", stop: 0.55 " + base + ", stop: 1 " + base + "); }"
       << "QGroupBox { color: " + fg + "; border: 1px solid " + line +
              "; margin-top: 8px; padding-top: 6px; }"
       << "QGroupBox::title { color: " + fg +
