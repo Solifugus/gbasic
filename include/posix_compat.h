@@ -40,6 +40,15 @@
 #include <io.h>
 #include <process.h>
 
+/* `near` AND `far` ARE 16-BIT POINTER WORDS that minwindef.h defines to
+ * nothing, so `const char *near = gb_nearest_word(...)`, the did-you-mean
+ * spelling all through the tree, became `const char * = ...`: 30 of ui.c's
+ * cross-compile errors and some of eval.c's (2026-12-08). Nothing here uses
+ * them as Windows means them, and minwindef.h's include guard keeps a later
+ * <windows.h> from defining them again. */
+#undef near
+#undef far
+
 #include <errno.h>
 #include <signal.h>
 #include <stddef.h>

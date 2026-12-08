@@ -3,6 +3,7 @@
 #
 #   ./tools/cross-build-windows.sh           report the surface
 #   ./tools/cross-build-windows.sh --ratchet fail if it got WORSE
+#   CROSS_LOG=FILE ./tools/cross-build-windows.sh   keep the compiler's log
 #
 # Needs mingw-w64: `sudo apt install gcc-mingw-w64-x86-64`. Skips with a reason
 # when it is absent, and says what is NOT being measured rather than printing
@@ -32,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-BASELINE_FILE="tools/cross-build-windows.baseline"
+BASELINE_FILE="$PWD/tools/cross-build-windows.baseline"
 CC_WIN="${CC_WIN:-x86_64-w64-mingw32-gcc}"
 
 if ! command -v "$CC_WIN" >/dev/null 2>&1; then
@@ -97,6 +98,14 @@ if [ ! -f "$($CC_WIN -print-sysroot 2>/dev/null)/include/pcre2.h" ] && [ -f /usr
 fi
 
 log="$(mktemp)"
+# IN A COPY OF THE TREE, NEVER THE TREE (2026-12-08): this ran `make` with
+# mingw in the checkout and its scrub deleted src/*.o, ./gbasic and
+# libgbasic.a -- run during a gate, it pulled the binary out from under the
+# suites. The copy is the tracked files and any new ones not ignored, as they
+# stand now, so uncommitted work is measured too; it goes with the shims.
+mkdir -p "$shim/tree"
+git ls-files -co --exclude-standard -z | tar --null -cf - -T - | tar -xf - -C "$shim/tree"
+cd "$shim/tree"
 # CLEAN WITHOUT `make clean`, for three measured reasons (2026-10-02):
 #   * `make clean` without PLATFORM_OBJ removes platform_posix.o and LEAVES
 #     platform_win32.o, so every run left one Windows object behind -- which
@@ -111,7 +120,18 @@ scrub() {
     rm -f src/parser.tab.c src/parser.tab.h
     for f in "$shim"/keep/*; do [ -f "$f" ] && cp -p "$f" src/; done
 }
-trap 'scrub; rm -rf "$shim" "$log"' EXIT
+trap '[ -n "${CROSS_LOG:-}" ] && cp "$log" "$CROSS_LOG"; rm -rf "$shim" "$log"' EXIT
+# THE SWITCHES THE MAKEFILE DEFINES, every one: CFLAGS given on make's command
+# line replaces the Makefile's `CFLAGS +=` lines, which is where each HAVE_*
+# gets its 0 or 1, so a `#if HAVE_X` read 0 and code using one as a VALUE
+# (`--modules`' table) was "undeclared" -- half the causes listed on
+# 2026-12-08, none of them about Windows. Each optional module off, as the
+# *_AVAILABLE=0 below asks; G-SQL on, since its files are measured.
+switches=""
+for d in $(grep -oE -- '-D(HAVE_[A-Z0-9_]+)=' Makefile | sort -u | sed 's/^-D//; s/=$//'); do
+    switches="$switches -D$d=0"
+done
+switches="$switches -DGBASIC_GSQL=1 -DGBASIC_TERM=0"
 echo "== cross-compiling for Windows with $($CC_WIN -dumpversion) =="
 scrub
 # TERM_OBJS empty, as the Makefile makes it on Windows: src/term.c is termios,
@@ -120,7 +140,7 @@ scrub
 # CFLAGS given here replaces the Makefile's, so GBASIC_TERM is unset, which
 # is 0: the module's Windows stub is what gets compiled.
 make -k CC="$CC_WIN" PLATFORM_OBJ=src/platform_win32.o TERM_OBJS= \
-     CFLAGS="-std=c11 -Wall -Iinclude -I$shim -g -D_WIN32_WINNT=0x0601" \
+     CFLAGS="-std=c11 -Wall -Iinclude -I$shim -g -D_WIN32_WINNT=0x0601 $switches" \
      LIBPQ_AVAILABLE=0 ODBC_AVAILABLE=0 \
      LDAP_AVAILABLE=0 LIBCURL_AVAILABLE=0 LIBXCRYPT_AVAILABLE=0 LIBXML2_AVAILABLE=0 \
      LIBCRYPTO_AVAILABLE=0 LIBSSL_AVAILABLE=0 SQLITE3_AVAILABLE=0 ZLIB_AVAILABLE=0 \

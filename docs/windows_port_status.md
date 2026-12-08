@@ -1776,3 +1776,39 @@ added the same week
 (`src/modules/crypto_ssh.c`, `src/vendor/bcrypt_pbkdf.c`) is not in this count,
 because the probe builds without libcrypto. It is portable C over OpenSSL, and
 is unmeasured on Windows.
+
+## 32. Measured again before the Windows release work (2026-12-08)
+
+`./tools/cross-build-windows.sh` with Ubuntu's mingw gcc 13 (MSVCRT): **67
+errors** on 0a3c0162 plus this change. Two corrections first, each of which
+had inflated the count:
+
+- **The probe dropped every `HAVE_*`.** It passes `CFLAGS` on make's command
+  line, which replaces the Makefile's `CFLAGS += -DHAVE_X=0|1`; `#if HAVE_X`
+  read 0 either way, but code using one as a value (`--modules`' table) was
+  "undeclared". The probe now defines each switch the Makefile defines (every
+  optional module 0, `GBASIC_GSQL=1`, `GBASIC_TERM=0`). 116 → 102.
+- **`near` and `far` are macros in `minwindef.h`**, defined to nothing, so the
+  tree's did-you-mean variable `const char *near = gb_nearest_word(...)` lost
+  its name: all 30 of `ui.c`'s errors and more of `eval.c`'s.
+  `include/posix_compat.h` undefines both after `winsock2.h`. 102 → 67.
+
+The probe also **builds in a copy of the tree now** (the tracked files and any
+new unignored ones, under its temp directory). It ran `make` in the checkout
+and its scrub deleted `src/*.o`, `./gbasic` and `libgbasic.a`, which, run
+during a gate, pulled the binary out from under the suites (2026-12-08).
+`CROSS_LOG=FILE` keeps the compiler's log.
+
+What remains, by file:
+
+| file | errors | causes |
+|---|---|---|
+| `src/gsql/owner.c` | 28 | Unix sockets (`sockaddr_un`), `fcntl` (`F_GETFL`/`F_SETFL`/`F_SETFD`, `FD_CLOEXEC`, `O_NONBLOCK`), `SIGKILL`/`SIGPIPE`/`SIGALRM`, `nfds_t`, `_SC_NPROCESSORS_ONLN`, `mkdir`'s arity |
+| `src/modules/net.c` | 17 | `sockaddr_un`, `SOCK_CLOEXEC`, `SHUT_WR`, `MSG_TRUNC`, `recvmsg`/`iovec` for datagrams |
+| `src/eval.c` | 14 | `TokenType` is also an enumerator of winnt.h's `TOKEN_INFORMATION_CLASS`, so `TokenType ahead = ...` in `--check`'s scan does not parse (the `near` kind of collision); `process.start`'s `limits: { memory }` sets `RLIMIT_DATA`/`RLIMIT_CORE` in the forked child, POSIX code with no guard |
+| `src/gsql/client.c` | 4 | `WNOHANG`, `MSG_NOSIGNAL`, `F_SETFD` |
+| `src/gsql/lsm.c` | 2 | `TIME_UTC` (MSVCRT; UCRT has it) |
+
+Still a compile, not a link and not a run: §5 and the sockets-are-not-fds
+caveat stand. The baseline file records MSYS2's gcc 16 (UCRT), which this
+machine does not have, so the ratchet compares nothing here.
