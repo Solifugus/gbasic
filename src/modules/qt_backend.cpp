@@ -2137,6 +2137,59 @@ extern "C" char *gb_qt_theme_get(void) {
     return out;
 }
 
+/* A SHORTCUT A WINDOW DECLARES WINS OVER AN EDITOR'S OWN USE OF THE KEY
+ * (Studio's ask, 2026-12-01: Shift+Enter, "run this section and go to the
+ * next", typed a line break into a `source` and its item never ran). Qt
+ * offers a key to the focused widget first, as a ShortcutOverride, and a
+ * text editor claims every key it would type with, Shift+Return among them.
+ * Here a key that is an enabled item's shortcut in the focused widget's own
+ * window is kept from the editor, so the shortcut map takes it -- except the
+ * keys of editing itself (undo, redo, cut, copy, paste, select all), which
+ * stay the editor's even when an Edit menu names them, as they always have. */
+class GbQtShortcutsWin : public QObject {
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject *obj, QEvent *event) override {
+        if (event->type() != QEvent::ShortcutOverride || !obj->isWidgetType()) {
+            return false;
+        }
+        QKeyEvent *ke = static_cast<QKeyEvent *>(event);
+        static const QKeySequence::StandardKey editing[] = {
+            QKeySequence::Undo, QKeySequence::Redo, QKeySequence::Cut,
+            QKeySequence::Copy, QKeySequence::Paste, QKeySequence::SelectAll};
+        for (QKeySequence::StandardKey k : editing) {
+            if (ke->matches(k)) {
+                return false;
+            }
+        }
+        /* a clearable field holding text keeps Escape, which empties it
+           (GbQtEscapeClears); an empty one leaves Escape to the window. A
+           QLineEdit does not claim Escape itself, so a window's Esc item took
+           it from a field holding text too, until it was claimed here */
+        if (ke->key() == Qt::Key_Escape) {
+            QLineEdit *e = qobject_cast<QLineEdit *>(obj);
+            if (e && e->isClearButtonEnabled() && !e->text().isEmpty() && !e->isReadOnly()) {
+                ke->accept();
+                return true;
+            }
+        }
+        const QKeySequence pressed(ke->keyCombination());
+        QWidget *win = static_cast<QWidget *>(obj)->window();
+        for (QAction *a : win->findChildren<QAction *>()) {
+            if (!a->isEnabled()) {
+                continue;
+            }
+            for (const QKeySequence &s : a->shortcuts()) {
+                if (s == pressed) {
+                    ke->ignore();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+};
+
 extern "C" int gb_qt_begin(char *err, size_t err_size) {
     if (g_app) {
         return 1;
@@ -2152,6 +2205,7 @@ extern "C" int gb_qt_begin(char *err, size_t err_size) {
         return 0;
     }
     g_app = new QApplication(g_fake_argc, g_fake_argv);
+    g_app->installEventFilter(new GbQtShortcutsWin(g_app));
     /* THE REMEMBERED THEME, APPLIED BEFORE ANY WINDOW EXISTS, which is the
      * whole point of remembering it: the first window is then built already
      * themed rather than appearing plain and changing. */

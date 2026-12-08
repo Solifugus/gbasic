@@ -16,6 +16,7 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **A window's shortcut wins over an editor's key**: Shift+Return bound to an item typed a line break into a focused `source` and the item never ran; a key bound to an enabled item of the window now runs it, except undo, redo, cut, copy, paste and select all, which stay the editor's. A clearable field holding text keeps Escape (a window's Esc item had taken it). Asked by gBASIC Studio.
 - **`ui.dock` says which tabbed pane is in front**: `front`, true for the one of a tab group a person sees, where `visible` is true for every pane of one. Asked by gBASIC Studio.
 - **An asking table block's function is told which block asks**: an `ask` (or `ask_row_name`, `ask_column_name`, `ask_row_align`) declaring one parameter more is given the block's `id`, so one function can serve several asking blocks. Asked by gBASIC Studio.
 - **`ui.append` on a markdown part, and its view where it was put**: an assistant's reply streamed into a `markdown` part by writing the whole text put the view back at the top each time, and a view moved to the end stopped short a tick later. `win.append` now takes a markdown part, keeping the view as a memo's append does, and a markdown part's scroll range is right as soon as its text is set. Asked by gBASIC Studio.

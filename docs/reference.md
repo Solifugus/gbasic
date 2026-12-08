@@ -6628,6 +6628,14 @@ a widget that takes one shortcut (a `button`), and `ui.set(win, part,
 "shortcut", [...])` takes the same list. `ui.read(win, part, "shortcut")`
 reports only the first; `ui.shortcuts` reports them all.
 
+**A window's shortcut wins over an editor's own use of the key** *(2026-12-08)*:
+with a `source`, `memo` or `field` focused, a key bound to an enabled item of
+that window runs the item, where the editor would otherwise have typed with
+it (Shift+Return, a line break, is "run and move on" in a notebook). The keys
+of editing itself stay the editor's even when an item names them: undo,
+redo, cut, copy, paste and select all. And a clearable field holding text
+keeps Escape, which empties it; an empty one leaves Escape to the window.
+
 **A table can ask for its cells instead of being shown them.** `table x to show
 <list>` holds every row; `table x to ask <function>` keeps none and asks for
 each cell as it becomes visible, which is how a large result set is shown:

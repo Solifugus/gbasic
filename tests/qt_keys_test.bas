@@ -22,10 +22,15 @@ window app( title: "Keys", width: 360, height: 220 )
     menu "View"
         item big( label: "Bigger", shortcut: ["Ctrl++", "Ctrl+="] )
         item small( label: "Smaller", shortcut: "Ctrl+-" )
+        item onward( label: "Run and next", shortcut: "Shift+Return" )
+        item undoer( label: "Undo", shortcut: "Ctrl+Z" )
+        item stopper( label: "Stop", shortcut: "Esc" )
     end menu
     column( margin: 10 )
         field note( label: "Note" )
         button go( text: "Go" )
+        source code( text: "a" )
+        field q( clearable: true )
     end column
     on big.pressed
         g.big = g.big + 1
@@ -33,10 +38,19 @@ window app( title: "Keys", width: 360, height: 220 )
     on small.pressed
         g.small = g.small + 1
     end on
+    on onward.pressed
+        g.onward = g.onward + 1
+    end on
+    on undoer.pressed
+        g.undoer = g.undoer + 1
+    end on
+    on stopper.pressed
+        g.stopped = g.stopped + 1
+    end on
 end window
 
 program main()
-    g = { checks: 0, bad: 0, big: 0, small: 0 }
+    g = { checks: 0, bad: 0, big: 0, small: 0, onward: 0, undoer: 0, stopped: 0 }
     if not ui.can_display() then
         print "NODISPLAY"
         return
@@ -83,6 +97,28 @@ program main()
     took = ui.key(app, "note", "x")
     took = ui.key(app, "note", "Shift+Y")
     check("an unmodified key types into the field", ui.read(app, "note"), "xY")
+
+    ' ---- A SHORTCUT OVER AN EDITOR'S OWN KEY (Studio, 2026-12-01) ---------
+    ' a text editor claims Shift+Return as a line break before Qt's shortcut
+    ' map is asked; a key the window binds to an item is the item's
+    took = ui.key(app, "code", "Shift+Return")
+    check("Shift+Return bound to an item runs it from inside a source", g.onward, 1)
+    check("  and types no line break into it", ui.read(app, "code"), "a")
+    took = ui.key(app, "code", "Return")
+    check("  while Return, bound to nothing, still breaks the line", len(split(ui.read(app, "code"), "\n")), 2)
+    ' ITS CONTROL: the keys of editing itself stay the editor's even when an
+    ' item names them, as they always did
+    took = ui.key(app, "code", "Ctrl+Z")
+    check("Ctrl+Z, though an item names it, is the editor's undo", ui.read(app, "code"), "a")
+    check("  and that item did not run", g.undoer, 0)
+    ' and a clearable field holding text keeps Escape, which empties it; an
+    ' empty one leaves it to the window's Esc item (run_ui_search's rule)
+    ui.write(app, "q", "find me")
+    took = ui.key(app, "q", "Esc")
+    check("Escape in a clearable field holding text empties it", ui.read(app, "q"), "")
+    check("  and the window's Esc item did not run", g.stopped, 0)
+    took = ui.key(app, "q", "Esc")
+    check("Escape in it empty runs the window's Esc item", g.stopped, 1)
 
     ' ---- CLEARING --------------------------------------------------------
     x = ui.set(app, "big", "shortcut", [])
