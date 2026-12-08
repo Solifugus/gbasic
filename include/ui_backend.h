@@ -382,7 +382,7 @@ typedef struct GbUiBackend {
     int (*handler_max)(void);
     int (*dock_info)(void *window, const char *name, char *area,
                      size_t area_size, int *floating, int *tabbed,
-                     int *visible, char *err, size_t err_size);
+                     int *visible, int *front, char *err, size_t err_size);
     char *(*layout_save)(void *window, char *err, size_t err_size);
     int (*layout_restore)(void *window, const char *text, char *err,
                           size_t err_size);

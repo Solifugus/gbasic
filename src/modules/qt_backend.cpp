@@ -6352,9 +6352,30 @@ static char *dup_qbytes(const QByteArray &bytes) {
  * wrong.
  *
  * 1 described, 0 not a dock, -1 refused (err set). */
+/* IN FRONT OF ITS TAB GROUP (Studio's ask, 2026-12-01): `visible` answered
+ * true for both of two tabbed panes, so which one a person sees could not be
+ * asked. The main window draws a tab group as a QTabBar of its own whose
+ * tabs carry their dock's address as data (Qt's QDockAreaLayoutInfo::tabId),
+ * so the pane in front is the one at the bar's current index. A pane alone
+ * on its edge, or floating, is in front when it is visible. */
+static int dock_in_front(QMainWindow *frame, QDockWidget *dw) {
+    if (dw->isFloating() || frame->tabifiedDockWidgets(dw).isEmpty()) {
+        return dw->isVisible() ? 1 : 0;
+    }
+    const quintptr me = reinterpret_cast<quintptr>(dw);
+    for (QTabBar *bar : frame->findChildren<QTabBar *>(QString(), Qt::FindDirectChildrenOnly)) {
+        for (int i = 0; i < bar->count(); i++) {
+            if (bar->tabData(i).value<quintptr>() == me) {
+                return i == bar->currentIndex() ? 1 : 0;
+            }
+        }
+    }
+    return dw->isVisible() ? 1 : 0;
+}
+
 extern "C" int gb_qt_dock_info(void *window, const char *name, char *area,
                                size_t area_size, int *floating, int *tabbed,
-                               int *visible, char *err, size_t err_size) {
+                               int *visible, int *front, char *err, size_t err_size) {
     GbQtNode *root = (GbQtNode *)window;
     QObject *o = root ? root->parts.value(QString::fromUtf8(name), nullptr)
                       : nullptr;
@@ -6391,6 +6412,7 @@ extern "C" int gb_qt_dock_info(void *window, const char *name, char *area,
      * and hides the rest, so a hidden pane with tab siblings is ORDINARY
      * rather than a fault. */
     if (tabbed) { *tabbed = (int)frame->tabifiedDockWidgets(dw).size(); }
+    if (front) { *front = dock_in_front(frame, dw); }
     return 1;
 }
 

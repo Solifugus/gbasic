@@ -5850,11 +5850,11 @@ static Value qt_eval_call(AstExpr *expr) {
         value_free(win); value_free(which);
         char err[QT_ERRBUF];
         char area[16];
-        int floating = 0, tabbed = 0, visible = 0;
+        int floating = 0, tabbed = 0, visible = 0, front = 0;
         err[0] = '\0';
         area[0] = '\0';
         int got = ui->dock_info(root, pname, area, sizeof(area), &floating,
-                                  &tabbed, &visible, err, sizeof(err));
+                                  &tabbed, &visible, &front, err, sizeof(err));
         if (got < 0) {
             snprintf(message, sizeof(message), "ui.dock: %s",
                      err[0] ? err : "that pane could not be read");
@@ -5875,6 +5875,9 @@ static Value qt_eval_call(AstExpr *expr) {
          * QMainWindow call, not a dock's). A count rather than a list, since
          * what a program wants to know is whether this pane shares its edge. */
         record_set(&out, "tabbed_with", value_number((double)tabbed));
+        /* the one a person sees of its tab group (Studio, 2026-12-01:
+           `visible` is true for every pane of one) */
+        record_set(&out, "front", value_bool(front));
         return out;
     }
 

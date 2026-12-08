@@ -100,6 +100,17 @@ program main()
     check("and a pane alone in its block does not",
           string(ui.dock(ide, "console").tabbed_with), "0")
 
+    ' ---- WHICH OF A TAB GROUP IS IN FRONT (Studio's ask, 2026-12-01) ----
+    ' `visible` is true for every pane of a tab group, so `front` says which
+    ' one a person sees; raising the other moves it, and back again
+    ui.invoke(ide, "results", "raise")
+    check("the pane raised is in front", ui.dock(ide, "results").front, true)
+    check("and its tab sibling is not", ui.dock(ide, "branches").front, false)
+    ui.invoke(ide, "branches", "raise")
+    check("raising the other moves the front to it", ui.dock(ide, "branches").front, true)
+    check("and away from the first", ui.dock(ide, "results").front, false)
+    check("a pane alone on its edge is in front", ui.dock(ide, "console").front, true)
+
     ' A NAME THAT IS NOT A DOCK ANSWERS unknown -- a different claim from "a
     ' dock with no area", the distinction `ui.pane` and `principal()` make.
     check("a part that is not a pane is not a dock",

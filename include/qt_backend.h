@@ -842,7 +842,7 @@ int gb_qt_handler_max(void);
 
 int gb_qt_dock_info(void *window, const char *name, char *area,
                     size_t area_size, int *floating, int *tabbed, int *visible,
-                    char *err, size_t err_size);
+                    int *front, char *err, size_t err_size);
 /* BASE64, which is a measurement rather than a preference: `saveState` answers
  * an opaque blob that is NOT valid UTF-8 (measured: 95 NUL bytes of 143), and
  * the obvious thing a program does with it is store it -- through `encode` or

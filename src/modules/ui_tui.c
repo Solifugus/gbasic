@@ -3080,8 +3080,9 @@ static int tui_block_press(void *window, const char *name, const char *id, const
 }
 
 static int tui_dock_info(void *window, const char *name, char *area, size_t area_size, int *floating,
-                         int *tabbed, int *visible, char *err, size_t err_size) {
+                         int *tabbed, int *visible, int *front, char *err, size_t err_size) {
     (void)window; (void)name; (void)area; (void)area_size; (void)floating; (void)tabbed; (void)visible;
+    (void)front;
     return TUI_ERR("the tui backend has no `docking` group");
 }
 
