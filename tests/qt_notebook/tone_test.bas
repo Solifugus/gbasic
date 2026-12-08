@@ -41,6 +41,20 @@ function cell_of(row, column)
     return "r" + string(row) + "c" + string(column)
 end function
 
+' one function serving two asking blocks, told which block asks by a third
+' parameter (Studio, 2026-12-08: a function value cannot close over the block
+' it serves); the ids it was asked for are kept
+function cell_by_block(row, column, block)
+    if not contains(g.blocks_asked, block) then
+        append(g.blocks_asked, block)
+    end if
+    return block + " r" + string(row)
+end function
+
+function name_by_block(row, block)
+    return block + " row " + string(row + 1)
+end function
+
 ' an asking table block's row names, each ask counted
 function name_of(row)
     g.named = g.named + 1
@@ -93,7 +107,7 @@ function all_tones()
 end function
 
 program main(args)
-    g = { checks: 0, bad: 0, events: [], asked: 0, named: 0, cols: 0, aligned: 0 }
+    g = { checks: 0, bad: 0, events: [], asked: 0, named: 0, cols: 0, aligned: 0, blocks_asked: [] }
     if not ui.can_display() then
         print "NODISPLAY"
         return
@@ -255,6 +269,14 @@ program main(args)
     ' that it was the library's function that answered is the runner's: it
     ' prints "library asked" each time, which this program cannot see
     check("a library's function asks too (the block is drawn, nothing raised)", one_block("lib").height > 0, true)
+    shared = { columns: ["x"], count: 2, ask: cell_by_block, ask_row_name: name_by_block }
+    ui.blocks(nb, "ed", [{ id: "q1", line: 1, kind: "table", content: shared },
+                         { id: "q2", line: 3, kind: "table", content: shared }])
+    shot = ui.capture(nb, join_path(dir, "askboth.png"), { part: "ed" })
+    sort(g.blocks_asked)
+    check("one ask of three parameters serves two blocks, each asking as itself", g.blocks_asked, ["q1", "q2"])
+    check("  and a row's name of two, drawn as each block's", one_block("q1").row_names, ["q1 row 1", "q1 row 2"])
+    check("  the other's its own", one_block("q2").row_names, ["q2 row 1", "q2 row 2"])
     on error goto next
     ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "table", content: { columns: ["a"], rows: [], count: 1, ask: cell_of } }])
     check("rows and ask both", contains(error.message, "has both `rows` and `ask`"), true)

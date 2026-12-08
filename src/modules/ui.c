@@ -1092,7 +1092,7 @@ static Value qt_apply_type(const char *modifier_name, Value value) {
  * there is nowhere to unwind to. It is reported the way a handler's raise is
  * (`raise_report_contained`), so it is not silent; what it cannot be is
  * recoverable in place. */
-static int qt_cell_text(const char *fn, int row, int column, char **text) {
+static int qt_cell_text(const char *fn, int row, int column, const char *block, char **text) {
     if (text) {
         *text = NULL;
     }
@@ -1115,14 +1115,20 @@ static int qt_cell_text(const char *fn, int row, int column, char **text) {
     int saved_column = current_column;
     int before_gen = error_generation;
 
-    Value *args = malloc(sizeof(Value) * 2);
+    /* a column below 0 asks a row's name, of a function taking the row; a
+       block's id follows, for a function declaring one parameter more */
+    int asked = column < 0 ? 1 : 2;
+    int with_block = block && (int)def->stmt->as.function.params.count == asked + 1;
+    Value *args = malloc(sizeof(Value) * 3);
     if (!args) {
         abort();
     }
     args[0] = value_number(row);
     args[1] = value_number(column);
-    /* a column below 0 asks a row's name, of a function taking the row */
-    Value result = invoke_function(def->stmt, args, column < 0 ? 1 : 2, NULL);
+    if (with_block) {
+        args[asked] = value_string(block);
+    }
+    Value result = invoke_function(def->stmt, args, asked + with_block, NULL);
 
     int ok = 1;
     if (runtime_stopped || error_generation != before_gen) {

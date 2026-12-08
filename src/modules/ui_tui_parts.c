@@ -54,7 +54,7 @@ static char *tuip_cell(TuiNode *t, long row, int col) {
     }
     if (t->is_virtual) {
         char *text = NULL;
-        if (tui_g_cell && t->cell_fn && tui_g_cell(t->cell_fn, (int)row, col, &text)) {
+        if (tui_g_cell && t->cell_fn && tui_g_cell(t->cell_fn, (int)row, col, NULL, &text)) {
             return text ? text : copy_string("");
         }
         return copy_string("");

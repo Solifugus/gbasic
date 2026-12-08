@@ -589,6 +589,9 @@ static int alignment_from_text(const char *align);
 class GbQtAskModel : public QAbstractTableModel {
 public:
     QByteArray cell_fn;
+    /* THE BLOCK ASKING, given to an `ask` that takes it; empty for a table
+       part */
+    QByteArray block_id;
     /* A ROW'S NAME, asked as a cell is (a block's `ask_row_name`); empty,
        the row header numbers the rows from 1 as Qt's own does */
     QByteArray row_fn;
@@ -617,9 +620,9 @@ public:
     }
     /* one answer of a one-argument function (a name or an alignment),
        empty when the function is gone or raised */
-    static QString ask_one(const QByteArray &fn, int n) {
+    QString ask_one(const QByteArray &fn, int n) const {
         char *text = nullptr;
-        if (!g_cell || !g_cell(fn.constData(), n, -1, &text)) {
+        if (!g_cell || !g_cell(fn.constData(), n, -1, block_id.isEmpty() ? nullptr : block_id.constData(), &text)) {
             return QString();
         }
         QString out = QString::fromUtf8(text ? text : "");
@@ -668,7 +671,8 @@ public:
             return QVariant();
         }
         char *text = nullptr;
-        if (!g_cell(cell_fn.constData(), ix.row(), ix.column(), &text)) {
+        if (!g_cell(cell_fn.constData(), ix.row(), ix.column(),
+                    block_id.isEmpty() ? nullptr : block_id.constData(), &text)) {
             return QVariant();
         }
         QString out = QString::fromUtf8(text ? text : "");
@@ -7106,6 +7110,7 @@ static bool block_build(GbQtSourceEdit *e, GbQtBlock *k, const GbUiBlockItem *it
         GbQtAskModel *m = new GbQtAskModel();
         m->setParent(t);
         m->cell_fn = QByteArray(it->ask);
+        m->block_id = k->id.toUtf8();
         if (it->cells) {
             for (int c = 0; c < it->columns; c++) {
                 m->headers << QString::fromUtf8(it->cells[c]);

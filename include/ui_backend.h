@@ -70,7 +70,10 @@ typedef void (*GbUiInvokeFn)(const char *handler);
  * in which case the cell is drawn empty rather than the program stopped, the
  * position a model has to take because `data()` is called during a PAINT and
  * there is nothing sensible to unwind into. */
-typedef int (*GbUiCellFn)(const char *fn, int row, int column, char **text);
+typedef int (*GbUiCellFn)(const char *fn, int row, int column, const char *block, char **text);
+/* `block` is the id of the table block asking (a `ui.blocks` item), else
+ * NULL: a function taking one parameter more than it is asked with is given
+ * it last, so one function can serve several blocks (Studio, 2026-12-08). */
 /* A `column` below 0 asks a function taking one argument, `row`: a table
  * block's `ask_row_name`, `ask_row_align`, or `ask_column_name` (given the
  * column as `row`). */
