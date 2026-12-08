@@ -15,7 +15,7 @@ window nb( title: "Tones", width: 600, height: 700 )
 
     on ed.block
         e = ui.event()
-        append(g.events, e.id + ":" + e.action)
+        append(g.events, e.id + ":" + e.action + (":" + e.target if e.action = "act" else ""))
     end on
 end window
 
@@ -211,7 +211,41 @@ program main(args)
     check("a block with no header has no title bar to press", contains(error.message, "`header: false`, so it has no title bar"), true)
     error.clear()
     ui.block_press(nb, "ed", "t", "titel")
-    check("an action that is not one names them all", contains(error.message, "the actions are click, collapse, link, title, resize and corner"), true)
+    check("an action that is not one names them all", contains(error.message, "the actions are click, collapse, link, title, resize, corner and act"), true)
+    error.clear()
+    on error stop
+
+    print ""
+    print "-- buttons on a block's header (Studio, 2026-12-08: Open Table)"
+    ui.blocks(nb, "ed", [{ id: "t", line: 3, kind: "table", title: "Rates", content: rates,
+                           actions: [{ id: "open", label: "Open Table" }, { id: "copy", label: "Copy" }] }])
+    g.events = []
+    ui.block_press(nb, "ed", "t", "act", "open")
+    check("a press on an action is the block event act, its id the target", g.events, ["t:act:open"])
+    g.events = []
+    ui.block_press(nb, "ed", "t", "act", "copy")
+    check("  each action its own", g.events, ["t:act:copy"])
+    g.events = []
+    ui.block_press(nb, "ed", "t", "title")
+    check("  and the title bar beside them is still the title", g.events, ["t:title"])
+    ui.blocks(nb, "ed", [{ id: "t", line: 3, kind: "table", title: "Rates", content: rates,
+                           actions: [{ id: "open", label: "Open" }] }])
+    g.events = []
+    on error goto next
+    ui.block_press(nb, "ed", "t", "act", "copy")
+    check("sent again with one action, the other is gone", contains(error.message, "has no action `copy`"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "text", content: "x", actions: [{ label: "Go" }] }])
+    check("an action with no id", contains(error.message, "is a record { id, label }"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "text", content: "x", actions: [{ id: "a", label: "A" }, { id: "a", label: "B" }] }])
+    check("two actions of one id", contains(error.message, "two actions with the id `a`"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "text", content: "x", header: false, actions: [{ id: "a", label: "A" }] }])
+    check("actions with no header", contains(error.message, "the header is where its buttons are"), true)
+    error.clear()
+    ui.blocks(nb, "ed", [{ id: "x", line: 1, kind: "text", content: "x", action: [] }])
+    check("a misspelled actions", contains(error.message, "did you mean `actions`?"), true)
     error.clear()
     on error stop
 

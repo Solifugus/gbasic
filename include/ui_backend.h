@@ -143,6 +143,11 @@ typedef struct {
                                   1..n when `cells` is NULL */
     const char *ask_row_align; /* an asking table's row-alignment function */
     const char *const *row_aligns; /* a held table's, one a row shown */
+    /* buttons at the right of its header (Studio, 2026-12-08: "Open Table"),
+       each pressed raising the block event as `act` with its id as the target */
+    int action_count;
+    const char *const *action_ids;
+    const char *const *action_labels;
 } GbUiBlockItem;
 
 /* A block's tones (Studio's ask, 2026-11-30): how it is set apart from the

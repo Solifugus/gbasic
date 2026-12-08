@@ -49,7 +49,8 @@
 #     counted, kept until sent again) and rows aligned (`row_align`,
 #     `ask_row_align`) for Studio's tall view, and their refusals; one ask
 #     function serving two blocks, told which by a parameter more (Studio,
-#     2026-12-08). Floor 86 checks.
+#     2026-12-08); buttons on a block's header (`actions`, the `act`
+#     event, refusals). Floor 94 checks.
 #     Pixels, on pictures with no theme
 #     and in a dark and a light theme record: a bar down each toned block's
 #     edge as tall as Qt says, none on the plain block, the output bar the
@@ -236,7 +237,7 @@ fi
 printf 'TIER [C] tones\n'
 mkdir -p "$work/tone"
 tone_ran=0
-run_fixture tone_test 86 "$work/tone" && tone_ran=1
+run_fixture tone_test 94 "$work/tone" && tone_ran=1
 # an asking block's `ask` from a library is found by its library: its own
 # function says so on stdout, since an unfound one only draws empty cells
 if [ "$tone_ran" = 1 ]; then

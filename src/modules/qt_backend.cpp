@@ -7016,6 +7016,10 @@ static QByteArray block_key(const GbUiBlockItem *it, QByteArray *image_bytes) {
     key += it->no_header ? "h0" : "h1"; key += '\x1f';
     key += it->tone ? it->tone : "plain"; key += '\x1f';
     key += it->resizable ? "r1" : "r0"; key += '\x1f';
+    for (int a = 0; a < it->action_count; a++) {
+        key += it->action_ids[a]; key += '\x1e'; key += it->action_labels[a]; key += '\x1e';
+    }
+    key += '\x1f';
     if (it->aligns) {
         for (int c = 0; c < it->columns; c++) {
             key += it->aligns[c]; key += ',';
@@ -7147,6 +7151,21 @@ static bool block_build(GbQtSourceEdit *e, GbQtBlock *k, const GbUiBlockItem *it
     QLabel *title = new QLabel(QString::fromUtf8(it->title ? it->title : ""), head);
     hl->addWidget(toggle);
     hl->addWidget(title, 1);
+    /* ITS ACTIONS, buttons at the right of the header (Studio, 2026-12-08:
+     * an "Open Table" on a table under its section): each press is the
+     * block event `act` with the action's id as its target */
+    for (int a = 0; a < it->action_count; a++) {
+        QToolButton *act = new QToolButton(head);
+        act->setText(QString::fromUtf8(it->action_labels[a]));
+        act->setAutoRaise(true);
+        act->setFocusPolicy(Qt::NoFocus);
+        act->setObjectName(QStringLiteral("gb_block_act:") + QString::fromUtf8(it->action_ids[a]));
+        QObject::connect(act, &QToolButton::clicked, e,
+                         [e, id = k->id, target = QString::fromUtf8(it->action_ids[a])]() {
+                             e->fireBlock(id, "act", target);
+                         });
+        hl->addWidget(act);
+    }
     lay->addWidget(head);
     k->headed = !it->no_header;
     head->setVisible(k->headed);
@@ -7657,6 +7676,16 @@ extern "C" int gb_qt_block_press(void *window, const char *name, const char *id,
         }
         on = corner;
         at = corner->rect().center();
+    } else if (strcmp(action, "act") == 0) {
+        QToolButton *act = k->head ? k->head->findChild<QToolButton *>(
+                                         QStringLiteral("gb_block_act:") + QString::fromUtf8(target ? target : ""))
+                                   : nullptr;
+        if (!act) {
+            say(err, err_size, QByteArray("block `") + id + "` has no action `" + (target ? target : "") + "`");
+            return 0;
+        }
+        on = act;
+        at = act->rect().center();
     } else if (strcmp(action, "title") == 0) {
         if (!k->headed) {
             say(err, err_size, QByteArray("block `") + id + "` has `header: false`, so it has no title bar");
@@ -7678,7 +7707,7 @@ extern "C" int gb_qt_block_press(void *window, const char *name, const char *id,
         return 1;
     } else if (strcmp(action, "click") != 0) {
         say(err, err_size, QByteArray("`") + action + "` is not a block action; "
-                           "the actions are click, collapse, link, title, resize and corner");
+                           "the actions are click, collapse, link, title, resize, corner and act");
         return 0;
     }
     QMouseEvent press(QEvent::MouseButtonPress, QPointF(at), on->mapToGlobal(QPointF(at)),

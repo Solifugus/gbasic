@@ -8643,7 +8643,7 @@ static Value qt_eval_call(AstExpr *expr) {
         QtNameSet owned = { NULL, 0, 0 };     /* every string made here, freed at the end */
         int ok = 1;
         static const char *const fields[] = { "id", "line", "kind", "content",
-            "title", "max_height", "collapsed", "covers", "header", "tone", "resizable", NULL };
+            "title", "max_height", "collapsed", "covers", "header", "tone", "resizable", "actions", NULL };
         static const char *const kinds[] = { "text", "table", "image", "markdown", NULL };
         static const char *const tones[] = GB_UI_BLOCK_TONES;
         for (size_t i = 0; ok && i < count; i++) {
@@ -8669,7 +8669,7 @@ static Value qt_eval_call(AstExpr *expr) {
                     snprintf(message, sizeof(message),
                              "ui.blocks: %s has a field `%s`%s%s%s; a block has "
                              "id, line, kind, content, title, max_height, collapsed, "
-                             "covers, header, tone and resizable", where, fname, near ? " -- did you mean `" : "",
+                             "covers, header, tone, resizable and actions", where, fname, near ? " -- did you mean `" : "",
                              near ? near : "", near ? "`?" : "");
                     ok = 0;
                 }
@@ -8729,6 +8729,54 @@ static Value qt_eval_call(AstExpr *expr) {
                 }
                 it->title = f_title->value->as.string;
             }
+            /* `actions` (Studio, 2026-12-08): buttons on the header, each
+               { id, label }, ids distinct; a block with no header has none */
+            RecordField *f_act = record_find(v, "actions");
+            if (f_act && f_act->value) {
+                Value *av = f_act->value;
+                size_t an = av->kind == VALUE_ARRAY && av->as.array.store ? av->as.array.store->count : 0;
+                if (av->kind != VALUE_ARRAY || an > 8) {
+                    snprintf(message, sizeof(message), "ui.blocks: %s's `actions` is a list of at most 8 "
+                             "records { id, label }", where);
+                    ok = 0;
+                    break;
+                }
+                const char **aids = an ? calloc(an, sizeof(char *)) : NULL;
+                const char **alabels = an ? calloc(an, sizeof(char *)) : NULL;
+                if (aids) { qt_names_add(&owned, (const char *)aids); }
+                if (alabels) { qt_names_add(&owned, (const char *)alabels); }
+                for (size_t a = 0; ok && a < an; a++) {
+                    Value *r = &av->as.array.store->items[a];
+                    RecordField *ri = r->kind == VALUE_RECORD ? record_find(r, "id") : NULL;
+                    RecordField *rl = r->kind == VALUE_RECORD ? record_find(r, "label") : NULL;
+                    int extra = 0;
+                    for (size_t q = 0; r->kind == VALUE_RECORD && q < r->as.record.count; q++) {
+                        const char *qn = r->as.record.fields[q].name;
+                        if (strcmp(qn, "id") != 0 && strcmp(qn, "label") != 0) { extra = 1; }
+                    }
+                    if (!ri || !ri->value || ri->value->kind != VALUE_STRING || !ri->value->as.string[0] ||
+                        !rl || !rl->value || rl->value->kind != VALUE_STRING || extra) {
+                        snprintf(message, sizeof(message), "ui.blocks: %s's action %zu is a record "
+                                 "{ id, label }, each a text, the id not empty", where, a + 1);
+                        ok = 0;
+                        break;
+                    }
+                    for (size_t b = 0; b < a; b++) {
+                        if (strcmp(aids[b], ri->value->as.string) == 0) {
+                            snprintf(message, sizeof(message), "ui.blocks: %s has two actions with "
+                                     "the id `%s`; an id names one action", where, aids[b]);
+                            ok = 0;
+                            break;
+                        }
+                    }
+                    aids[a] = ri->value->as.string;
+                    alabels[a] = rl->value->as.string;
+                }
+                if (!ok) { break; }
+                it->action_count = (int)an;
+                it->action_ids = aids;
+                it->action_labels = alabels;
+            }
             it->tone = "plain";
             RecordField *f_tone = record_find(v, "tone");
             if (f_tone && f_tone->value) {
@@ -8777,6 +8825,12 @@ static Value qt_eval_call(AstExpr *expr) {
             if (!ok) { break; }
             /* the header is where the collapse control is, so a block without
              * one could never be opened again */
+            if (it->no_header && it->action_count > 0) {
+                snprintf(message, sizeof(message), "ui.blocks: %s has `actions` and `header: false`, "
+                         "and the header is where its buttons are", where);
+                ok = 0;
+                break;
+            }
             if (it->no_header && it->collapsed) {
                 snprintf(message, sizeof(message), "ui.blocks: %s is `collapsed` with "
                          "`header: false`, and the header is what opens it", where);
