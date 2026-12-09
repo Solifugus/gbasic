@@ -1022,6 +1022,10 @@ else
 fi
 if ! command -v python3 >/dev/null 2>&1; then
     printf '  SKIP the timed half (no python3 to hold the lock) -- how long a connect waits was NOT measured\n'
+elif ! python3 -c 'import fcntl' 2>/dev/null; then
+    # Windows: the store's lock is LockFileEx on a byte (src/gsql/io.c), which
+    # python's msvcrt does not take the same way, so it is not held from here
+    printf '  SKIP the timed half (python3 has no fcntl to hold the lock: Windows) -- how long a connect waits was NOT measured\n'
 else
     # the lock, held once the owner the options made has lingered out
     rm -f "$work/wait/held"

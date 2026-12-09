@@ -10406,7 +10406,9 @@ static int dump_batch(SqlCursor *c, GsqlResult *out, GsqlError *err) {
                 d->f = NULL;
                 remove(d->partial);
                 rc = xfail(err, GSQL_STORAGE, 0, "DUMP TO `%.200s`: closing the file failed", d->path);
-            } else if ((d->f = NULL, rename(d->partial, d->path)) != 0) {
+            } else if ((d->f = NULL, gb_rename_replace(d->partial, d->path)) != 0) {
+                /* gb_rename_replace: Windows' C rename refuses an existing
+                   name, and a dump may replace one (run_gsql_module on Windows) */
                 remove(d->partial);
                 rc = xfail(err, GSQL_STORAGE, 0, "DUMP TO `%.200s`: the finished file could not be put in place",
                            d->path);
