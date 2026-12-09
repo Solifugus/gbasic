@@ -1020,16 +1020,51 @@ static int child_pipe(HANDLE *parent_end, HANDLE *child_end, int child_reads) {
     return 1;
 }
 
+/* PROCESS.RUN'S `input:` (master 2026-11-28, Windows 2026-12-08): the whole
+ * text in a temporary file the child inherits as its standard input, written
+ * and rewound before the child starts -- POSIX's own way, so no write can wait
+ * on a child that is waiting for us to read its output. Delete-on-close: the
+ * file goes when the last handle to it does. NULL on failure. */
+static HANDLE input_file(const char *input, size_t len) {
+    WCHAR dir[MAX_PATH + 1], path[MAX_PATH + 1];
+    if (!GetTempPathW(MAX_PATH + 1, dir) || !GetTempFileNameW(dir, L"gbi", 0, path)) {
+        return NULL;
+    }
+    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+    HANDLE h = CreateFileW(path, GENERIC_READ | GENERIC_WRITE,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &sa,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        DeleteFileW(path);
+        return NULL;
+    }
+    while (len > 0) {
+        DWORD chunk = len > 0x40000000u ? 0x40000000u : (DWORD)len, wrote = 0;
+        if (!WriteFile(h, input, chunk, &wrote, NULL) || wrote == 0) {
+            CloseHandle(h);
+            return NULL;
+        }
+        input += wrote;
+        len -= wrote;
+    }
+    if (SetFilePointer(h, 0, NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER) {
+        CloseHandle(h);
+        return NULL;
+    }
+    return h;
+}
+
 int gb_run_capture(char *const argv[], const char *cwd,
                    const char *const *env_names, const char *const *env_values,
-                   size_t env_count, long timeout_ms, GbRunResult *res) {
+                   size_t env_count, long timeout_ms, const char *input, size_t input_len,
+                   GbRunResult *res) {
     memset(res, 0, sizeof *res);
 
     HANDLE out_r = NULL, out_w = NULL, err_r = NULL, err_w = NULL;
     HANDLE in_dup = NULL;
     int pipes = child_pipe(&out_r, &out_w, 0);
     pipes = pipes && child_pipe(&err_r, &err_w, 0);
-    pipes = pipes && (in_dup = inheritable_stdin()) != NULL;
+    pipes = pipes && (in_dup = input ? input_file(input, input_len) : inheritable_stdin()) != NULL;
     if (!pipes) {
         if (out_r) CloseHandle(out_r);
         if (out_w) CloseHandle(out_w);

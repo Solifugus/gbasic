@@ -35681,12 +35681,7 @@ static Value process_do_run(AstExpr *expr) {
         value_free(opts);
         return process_raise("process.run: options.input must be text, the child's standard input");
     }
-#ifdef _WIN32
-    if (input_f) {
-        value_free(opts);
-        return process_raise("process.run: options.input is not available on Windows yet");
-    }
-#else
+#ifndef _WIN32   /* Windows: gb_run_capture holds it in a file the same way */
     /* A file, unlinked at once, rather than a pipe: the whole text is there
      * before the child starts, so no write can wait on a child that is
      * itself waiting for us to read its output. */
@@ -35739,7 +35734,9 @@ static Value process_do_run(AstExpr *expr) {
         const char **env_names = NULL, **env_values = NULL;
         size_t nenv = process_env_arrays(run_env, &env_names, &env_values);
         GbRunResult rr;
-        int rc = gb_run_capture(argv, cwd, env_names, env_values, nenv, timeout_ms, &rr);
+        const char *input_text = input_f ? input_f->value->as.string : NULL;
+        int rc = gb_run_capture(argv, cwd, env_names, env_values, nenv, timeout_ms, input_text,
+                                input_text ? string_length(input_text) : 0, &rr);
         free(env_names);
         free(env_values);
         free(argv);

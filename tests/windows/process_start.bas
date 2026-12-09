@@ -218,13 +218,13 @@ h = process.start({ command: me.interpreter, args: [child, "hog", "5000000"],
                     limits: { memory: 200000000 } })
 s = process.wait(h, 30)
 ok("under its limit the child holds 5 MB", trim(process.read(h).stdout), "held 5000000")
-ok("and succeeds", s.success, true)
+ok("and succeeds", s.ok, true)
 ok("peak_memory is known once it has exited", s.peak_memory > 5000000, true)
 h = process.start({ command: me.interpreter, args: [child, "hog", "400000000"],
                     limits: { memory: 200000000 } })
 s = process.wait(h, 30)
 ok("past its limit the child never holds 400 MB", contains(process.read(h).stdout, "held"), false)
-ok("and does not succeed", s.success, false)
+ok("and does not succeed", s.ok, false)
 
 print("-- launch failure --")
 on error goto next

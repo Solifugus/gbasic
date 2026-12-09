@@ -497,9 +497,12 @@ typedef struct {
     char   why[512];
 } GbRunResult;
 
+/* `input`, when not NULL, is the child's whole standard input (process.run's
+ * `input:`), `input_len` bytes; NULL gives it this process's own */
 int gb_run_capture(char *const argv[], const char *cwd,
                    const char *const *env_names, const char *const *env_values,
-                   size_t env_count, long timeout_ms, GbRunResult *res);
+                   size_t env_count, long timeout_ms, const char *input, size_t input_len,
+                   GbRunResult *res);
 
 /* process.start's LIVE CHILD, for Windows: the same launch as gb_run_capture
  * (one function, so the two cannot disagree), but handed back running.
