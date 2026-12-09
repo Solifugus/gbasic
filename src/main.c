@@ -1124,6 +1124,17 @@ static const char *build_cc(void) {
     return cc && *cc ? cc : "cc";
 }
 
+/* A PACKAGED gbasic names the package that brings what --build needs (the
+ * compiler, LLVM, each library's development files: tools/build-linux-package.sh
+ * sets BUILD_HINT), after any failure that one would cure */
+static void build_hint(const char *path) {
+#ifdef GBASIC_BUILD_HINT
+    fprintf(stderr, "%s: --build needs %s\n", path, GBASIC_BUILD_HINT);
+#else
+    (void)path;
+#endif
+}
+
 /* the compiler run with these arguments, then GBASIC_AOT_LDLIBS's words when
  * `link`; no shell, so a path is passed as it is */
 static int build_run(const char *const *args, int link) {
@@ -1584,6 +1595,7 @@ static int build_mode(int argc, char **argv) {
     const char *unavailable = gb_aot_unavailable();
     if (unavailable) {
         fprintf(stderr, "%s: not built: %s\n", path, unavailable);
+        build_hint(path);
         return 1;
     }
     char default_out[4096];
@@ -1636,6 +1648,7 @@ static int build_mode(int argc, char **argv) {
     }
     if (build_why) {
         fprintf(stderr, "%s: not built: %s\n", path, build_why);
+        build_hint(path);
         return 1;
     }
     GbAotUnit *units = build_units;
@@ -1740,6 +1753,7 @@ static int build_mode(int argc, char **argv) {
     const char *compile[] = { "-O1", "-c", "-o", c_object, c_file, NULL };
     if (!build_run(compile, 0)) {
         fprintf(stderr, "%s: not built: compiling its image failed\n", path);
+        build_hint(path);
         return 1;
     }
     char runtime[4200];
@@ -1750,6 +1764,7 @@ static int build_mode(int argc, char **argv) {
     const char *link_args[] = { "-o", out_path, c_object, object, runtime, NULL };
     if (!build_run(link_args, 1)) {
         fprintf(stderr, "%s: not built: linking failed\n", path);
+        build_hint(path);
         return 1;
     }
     if (!keep) {

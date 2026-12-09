@@ -16,6 +16,7 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+- **gBASIC as `.deb` and `.rpm` packages** (`tools/build-linux-package.sh`, one release per run: Ubuntu 24.04, Debian 13, Fedora 42, AlmaLinux 10): `gbasic`, every module with Qt, its dependencies read from the binary; and `gbasic-build`, which brings what `--build` links with (the compiler, LLVM, each library's development files), which a packaged gbasic names when `--build` fails.
 - **The application's text size**: a theme record's `font_size` (points) sizes menus, popups and every part, a part with its own `font_size` keeping it; absent or cleared, the platform's. Asked by gBASIC Studio ("the other fonts in the application seem a bit small").
 - **A view an append left at the end keeps following it**: a markdown part or memo appended to while its tab was hidden, then shown, was left short of the end (gBASIC Studio's Assistant). Following is now kept until a person or `scroll_to` moves the view up, through tabs shown, resizes and the toolkit's own moves, on Qt and the terminal.
 - **The Windows probe measures again**: `tools/cross-build-windows.sh` builds in a copy of the tree (it had run `make` in the checkout and deleted `./gbasic` and the objects) and defines every `HAVE_*` switch the Makefile does; and `near`/`far`, which Windows' headers define to nothing, are undefined so the tree's did-you-mean variables compile. 116 errors → 67 (docs/windows_port_status.md §32).

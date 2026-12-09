@@ -44,13 +44,20 @@ for c in podman docker; do command -v "$c" >/dev/null 2>&1 && { runtime="$c"; br
 version="$(sed -n 's/.*printf("gBASIC (Good BASIC) \([0-9][^%\\]*\).*/\1/p' src/main.c | head -1)"
 [ -n "$version" ] || { echo "FAIL: could not read the version from src/main.c" >&2; exit 1; }
 mkdir -p "$OUT"
+# THE SOURCE ALONE goes in: the tracked files and any new ones not ignored,
+# as they stand. A copy of the whole checkout carried this machine's build
+# products, and its qt_backend.moc, made by a newer Qt's moc, included a
+# header Ubuntu 24.04's Qt does not have (2026-12-08).
+srcdir="$(mktemp -d)"
+trap 'rm -rf "$srcdir"' EXIT
+git ls-files -co --exclude-standard -z | tar --null -czf "$srcdir/src.tgz" -T -
 
 echo "== building gbasic $version for $TARGET ($FORMAT) in $IMAGE =="
-# The tree goes in read-only and is copied: nothing here writes the checkout,
+# The source goes in as a tarball (above): nothing here writes the checkout,
 # so it can run beside a gate (tools/cross-build-windows.sh did not, 2026-12-08).
-"$runtime" run --rm -v "$PWD":/src:ro -v "$PWD/$OUT":/out:Z -e VERSION="$version" -e FORMAT="$FORMAT" \
+"$runtime" run --rm -v "$srcdir":/src:ro -v "$PWD/$OUT":/out:Z -e VERSION="$version" -e FORMAT="$FORMAT" \
     -e TARGET="$TARGET" "$IMAGE" bash -euo pipefail -c '
-mkdir -p /build && cp -a /src/. /build/ && cd /build
+mkdir -p /build && tar -xzf /src/src.tgz -C /build && cd /build
 if [ "$FORMAT" = deb ]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq >/dev/null
@@ -64,20 +71,38 @@ fi
 ./install.sh --qt --yes --no-install >/tmp/install.log 2>&1 || { tail -30 /tmp/install.log; echo "FAIL: build dependencies"; exit 1; }
 # the stdlib path is compiled in, so the build is made for /usr
 make clean >/dev/null 2>&1 || true
-make -j"$(nproc)" PREFIX=/usr >/tmp/make.log 2>&1 || { tail -30 /tmp/make.log; echo "FAIL: make"; exit 1; }
+make -j"$(nproc)" PREFIX=/usr BUILD_HINT="the gbasic-build package, which brings the compiler, LLVM and the development files of each library" >/tmp/make.log 2>&1 || { tail -30 /tmp/make.log; echo "FAIL: make"; exit 1; }
 n=$(grep -c "warning:" /tmp/make.log || true); echo "built: $n warning(s); $(./gbasic --version)"
 ./gbasic --modules | awk "{printf \"%s=%s \", \$1, \$2} END {print \"\"}"
 rm -rf /stage && make install PREFIX=/usr DESTDIR=/stage >/tmp/install2.log 2>&1 || { tail -20 /tmp/install2.log; echo "FAIL: make install"; exit 1; }
 # the LLVM library --build opens, as the Makefile found it; empty without LLVM
 llvm_lib=$(make -s --no-print-directory -f Makefile -f - print-llvm-lib PREFIX=/usr <<<"print-llvm-lib: ; @echo \$(LLVM_LIB)" 2>/dev/null || true)
 echo "LLVM for --build: ${llvm_lib:-none}"
+# WHAT THE LINK OF --build NEEDS, read here: each library the link names (-lX, as
+# the Makefile gives it to a built program) by its development file, libX.so,
+# whose package the package manager names. The runtime libraries are the
+# Depends of gbasic; these, the compiler and LLVM go in gbasic-build, so a server
+# installing gbasic does not get hundreds of MB of headers (the Windows
+# ruling of Matthew, 2026-12-08, the same shape: the build tools apart).
+owner() {
+    if [ "$FORMAT" = deb ]; then dpkg -S "$1" 2>/dev/null | head -1 | cut -d: -f1
+    else rpm -qf --qf "%{NAME}\n" "$1" 2>/dev/null | head -1; fi
+}
+build_pkgs=""
+for l in $(make -s --no-print-directory -f Makefile -f - print-ldlibs PREFIX=/usr <<<"print-ldlibs: ; @echo \$(LDFLAGS) \$(LDLIBS)" | tr " " "\n" | grep "^-l" | sort -u); do
+    f=$(gcc -print-file-name="lib${l#-l}.so")
+    [ "$f" = "lib${l#-l}.so" ] && continue
+    pk=$(owner "$(realpath -s "$f")"); [ -n "$pk" ] || pk=$(owner "$(readlink -f "$f")")
+    [ -n "$pk" ] && build_pkgs="$build_pkgs $pk"
+done
+build_pkgs="$(echo gcc $build_pkgs | tr " " "\n" | sort -u | tr "\n" " ")"
+echo "gbasic-build brings: $build_pkgs"
 if [ "$FORMAT" = deb ]; then
     arch=$(dpkg --print-architecture)
     mkdir -p /pkgctl/debian && cd /pkgctl
     printf "Source: gbasic\nPackage: gbasic\n" > debian/control
     deps=$(dpkg-shlibdeps -O -e/stage/usr/bin/gbasic 2>/dev/null | sed -n "s/^shlibs:Depends=//p")
-    rec="gcc"
-    [ -n "$llvm_lib" ] && rec="$rec, $(dpkg -S "$llvm_lib" 2>/dev/null | cut -d: -f1 | head -1)"
+    llvm_pkg=$([ -n "$llvm_lib" ] && owner "$llvm_lib")
     mkdir -p /stage/DEBIAN
     cat > /stage/DEBIAN/control <<EOF
 Package: gbasic
@@ -85,7 +110,7 @@ Version: ${VERSION}-1
 Architecture: $arch
 Maintainer: Matthew C. Tedder <matthewct@gmail.com>
 Depends: $deps
-Recommends: $rec
+Suggests: gbasic-build
 Section: devel
 Priority: optional
 Homepage: https://github.com/solifugus/gbasic
@@ -96,23 +121,47 @@ Description: gBASIC (Good BASIC), a modern BASIC for business programming
 EOF
     deb=gbasic_${VERSION}-1_${arch}.deb
     dpkg-deb --root-owner-group --build /stage /out/$deb >/dev/null
-    echo "built: /out/$deb"; echo "  Depends: $deps"; echo "  Recommends: $rec"
+    echo "built: /out/$deb"; echo "  Depends: $deps"
+    mkdir -p /stage2/DEBIAN
+    bdeps="gbasic (= ${VERSION}-1)$(for p in $build_pkgs $llvm_pkg; do printf ", %s" "$p"; done)"
+    {
+        echo "Package: gbasic-build"
+        echo "Version: ${VERSION}-1"
+        echo "Architecture: $arch"
+        echo "Maintainer: Matthew C. Tedder <matthewct@gmail.com>"
+        echo "Depends: $bdeps"
+        echo "Section: devel"
+        echo "Priority: optional"
+        echo "Description: what gbasic --build needs to make an executable"
+        echo " The C compiler, LLVM and the development files of each library a built"
+        echo " gBASIC (Good BASIC) program links. Nothing of its own: it brings them."
+    } > /stage2/DEBIAN/control
+    dpkg-deb --root-owner-group --build /stage2 /out/gbasic-build_${VERSION}-1_${arch}.deb >/dev/null
+    echo "built: /out/gbasic-build_${VERSION}-1_${arch}.deb"; echo "  Depends: $bdeps"
 else
-    rec="gcc"
-    [ -n "$llvm_lib" ] && rec="$rec, $(rpm -qf --qf "%{NAME}\n" "$llvm_lib" 2>/dev/null | head -1)"
+    llvm_pkg=$([ -n "$llvm_lib" ] && owner "$llvm_lib")
     mkdir -p /rpm/SPECS
     { echo "Name: gbasic"; echo "Version: ${VERSION}"; echo "Release: 1"
       echo "Summary: gBASIC (Good BASIC), a modern BASIC for business programming"
       echo "License: Apache-2.0"; echo "URL: https://github.com/solifugus/gbasic"
-      for r in $(echo "$rec" | tr "," " "); do echo "Recommends: $r"; done
+      echo "Suggests: gbasic-build"
       echo "%description"; echo "The gbasic interpreter and compiler, its standard library and its notices."
       echo "%install"; echo "cp -a /stage/. %{buildroot}/"
       echo "%files"; (cd /stage && find . -type f -o -type l | sed "s|^\.||")
     } > /rpm/SPECS/gbasic.spec
     rpmbuild --define "_topdir /rpm" --define "debug_package %{nil}" -bb /rpm/SPECS/gbasic.spec >/tmp/rpm.log 2>&1 \
         || { tail -20 /tmp/rpm.log; echo "FAIL: rpmbuild"; exit 1; }
-    f=$(find /rpm/RPMS -name "*.rpm" | head -1); cp "$f" /out/
+    f=$(find /rpm/RPMS -name "gbasic-[0-9]*.rpm" | head -1); cp "$f" /out/
     echo "built: /out/$(basename "$f")"; rpm -qpR "$f" | grep -v "^rpmlib" | tr "\n" " "; echo
-    echo "  Recommends: $rec"
+    { echo "Name: gbasic-build"; echo "Version: ${VERSION}"; echo "Release: 1"
+      echo "Summary: what gbasic --build needs to make an executable"
+      echo "License: Apache-2.0"; echo "Requires: gbasic = ${VERSION}-1"
+      for p in $build_pkgs $llvm_pkg; do echo "Requires: $p"; done
+      echo "%description"; echo "The C compiler, LLVM and the development files of each library a built gBASIC program links."
+      echo "%files"
+    } > /rpm/SPECS/gbasic-build.spec
+    rpmbuild --define "_topdir /rpm" -bb /rpm/SPECS/gbasic-build.spec >/tmp/rpm2.log 2>&1 || { tail -20 /tmp/rpm2.log; echo "FAIL: rpmbuild gbasic-build"; exit 1; }
+    f=$(find /rpm/RPMS -name "gbasic-build-*.rpm" | head -1); cp "$f" /out/
+    echo "built: /out/$(basename "$f")"; rpm -qpR "$f" | tr "\n" " "; echo
 fi
 '

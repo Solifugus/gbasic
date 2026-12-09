@@ -635,7 +635,10 @@ FORCE:
 # `^[A-Z0-9_]+_AVAILABLE` from COLUMN ONE, and a name used only inside this
 # variable never appears there -- so tests/run_library_tiers.sh asserts the
 # names in this line are all assigned, which catches the NEXT one.
-BUILD_SWITCH_SIG := $(LDAP_AVAILABLE)|$(LIBCRYPTO_AVAILABLE)|$(LIBCURL_AVAILABLE)|$(LIBPQ_AVAILABLE)|$(LIBSSL_AVAILABLE)|$(LIBXCRYPT_AVAILABLE)|$(LIBXML2_AVAILABLE)|$(ODBC_AVAILABLE)|$(QT_AVAILABLE)|$(LLVM_AVAILABLE)|$(KSYNTAX_AVAILABLE)|$(QT_SVG_AVAILABLE)|$(SQLITE3_AVAILABLE)|$(ZLIB_AVAILABLE)|$(YESCRYPT_VENDORED)|$(OPT)
+# a packaged gbasic's hint for --build (tools/build-linux-package.sh), in the
+# signature so a build without it does not keep the last one's
+BUILD_HINT ?=
+BUILD_SWITCH_SIG := $(LDAP_AVAILABLE)|$(LIBCRYPTO_AVAILABLE)|$(LIBCURL_AVAILABLE)|$(LIBPQ_AVAILABLE)|$(LIBSSL_AVAILABLE)|$(LIBXCRYPT_AVAILABLE)|$(LIBXML2_AVAILABLE)|$(ODBC_AVAILABLE)|$(QT_AVAILABLE)|$(LLVM_AVAILABLE)|$(KSYNTAX_AVAILABLE)|$(QT_SVG_AVAILABLE)|$(SQLITE3_AVAILABLE)|$(ZLIB_AVAILABLE)|$(YESCRYPT_VENDORED)|$(OPT)|$(BUILD_HINT)
 .buildswitch-stamp: FORCE
 	@printf '%s' '$(BUILD_SWITCH_SIG)' | cmp -s - $@ 2>/dev/null || printf '%s' '$(BUILD_SWITCH_SIG)' > $@
 
@@ -663,6 +666,11 @@ src/main.o: CPPFLAGS += -DGBASIC_REVISION='"$(GBASIC_REVISION)"'
 # `--build` (docs/aot_design.md): the compiler, headers, runtime and link line
 # a built program is made with. PROTOTYPE: the build tree's, by absolute path.
 src/main.o: CPPFLAGS += -DGBASIC_AOT_LIBDIR='"$(PREFIX)/lib/gbasic"' -DGBASIC_AOT_LDLIBS='"$(LDFLAGS) $(LDLIBS)"'
+# a packaged gbasic names the package that brings --build's link
+# (tools/build-linux-package.sh): BUILD_HINT="..." on make's command line
+ifneq ($(BUILD_HINT),)
+src/main.o: CPPFLAGS += -DGBASIC_BUILD_HINT='"$(BUILD_HINT)"'
+endif
 src/aot_image_text.h: src/embed_gen include/gb_aot_image.h
 	./src/embed_gen aot_image_header=include/gb_aot_image.h > $@.tmp && mv $@.tmp $@
 src/main.o: src/aot_image_text.h
