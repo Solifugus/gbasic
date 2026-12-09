@@ -1777,7 +1777,860 @@ added the same week
 because the probe builds without libcrypto. It is portable C over OpenSSL, and
 is unmeasured on Windows.
 
-## 32. Measured again before the Windows release work (2026-12-08)
+## 32. net, G-SQL and the webserver on Windows (2026-11-10)
+
+§31 answered "no" for net and for G-SQL's owner and client. This section is the
+increment that ports them, plus `webserver.listen`, which had been refused by
+name since Tier 1. Each was measured on a native MSYS2 UCRT64 build on
+Windows 11 and, for every file changed, rebuilt and run on Linux (Ubuntu 26.04
+under WSL) to check that the POSIX paths did not move.
+
+### The build after master
+
+Merging master brought three compile breaks: `eval.c` now includes `lexer.h`
+before the system headers, and winnt.h declares an enumerator called
+`TokenType` (renamed for the length of those headers in `posix_compat.h`);
+crypto_ssh uses `memmem`, which the UCRT lacks; process limits added a
+`setrlimit` block, now behind `_WIN32` (limits are refused there first).
+
+### net
+
+One body for both platforms: a block at the top of `src/modules/net.c` wraps
+every socket call in a function with the POSIX shape (an int descriptor, -1
+and errno) and is `#undef`'d at the end of the file. What differs, each found
+by `run_net.sh` rather than by reading:
+
+- `SO_ERROR` and `WSAGetLastError` hold WSA codes, so they are mapped; without
+  that a refused connect reported `failed` instead of `refused`.
+- **`SO_REUSEADDR` on Windows lets a second socket bind a port another is
+  listening on**, so the `address_in_use` check answered instead of refusing.
+  Windows uses `SO_EXCLUSIVEADDRUSE` there (and so does the webserver now).
+- `IPV6_V6ONLY` defaults to on, so `::` did not reach IPv4; it is set off,
+  matching Linux.
+- `SIO_UDP_CONNRESET` is off, or an ICMP unreachable for an earlier `send_to`
+  arrives as a reset on the next receive.
+- A truncated datagram is `WSAEMSGSIZE`, and the size that was sent cannot be
+  known. So the receive buffer is a full 64 KiB on Windows and net.c makes the
+  cut, which means `size` is the sent size, as on Linux.
+- The resolver thread's wake is a loopback socket pair, since WSAPoll takes
+  sockets only.
+- Peer credentials come from `SIO_AF_UNIX_GETPEERPID`, which gives the pid.
+  There is no uid; the fixture asserts it is unknown rather than skipping it.
+
+`run_net.sh` passes natively. Its TLS, Qt, `/proc` and valgrind tiers skip,
+each saying why. The harness now strips Python's CRLF and asks for Linux by
+name before reading `/proc`, because MSYS2 has a `/proc` of its own that knows
+nothing of a native process.
+
+### G-SQL
+
+**The real I/O layer** (`src/gsql/io.c`) replaced the `ENOSYS` stub:
+
+| POSIX call | Windows call |
+|---|---|
+| fsync, fdatasync | `FlushFileBuffers`, through `ReOpenFile` for a read-only handle |
+| rename over an open target | `FileRenameInfoEx` with POSIX semantics, falling back to `MoveFileEx` |
+| unlink of an open file | `FileDispositionInfoEx`, POSIX semantics |
+| directory sync | `FlushFileBuffers` on the directory handle |
+| flock | `LockFileEx` on one byte at `0x7fff0000_00000000`, far past any data |
+| a mode-0700 directory | an owner-only protected DACL |
+
+Windows byte-range locks are mandatory, so a lock over the data would block
+reads through every other handle. A second lock through the same handle is a
+no-op, as flock's is. `run_gsql_io.sh` holds the real layer to the simulator:
+four parity seeds of ~3,700 checks each agree.
+
+**The lease** names a Windows machine by `MachineGuid` and its host by
+`GetComputerNameEx`. Before this every Windows machine was the same `host:`,
+and two machines sharing a database would take each other's lease. There is
+no boot id, so as outside Linux the fast path is never taken.
+
+**The owner and client** share `src/gsql/gsql_sock.h`, where every POSIX
+helper is exactly the call it replaces:
+- The wake is a loopback socket pair. A console break or close stops the owner
+  cleanly, and a thread enforces the stop deadline that `SIGALRM` gives POSIX.
+- The directory trust check asks the ACL the uid and mode questions: the owner
+  must be this user (or Administrators when the user is in that group), and no
+  other account outside SYSTEM and Administrators may write. The remedy names
+  `icacls`.
+- Identity is the volume serial and file index.
+- The runtime fallback is `%LOCALAPPDATA%/gbasic-run`, checked strictly.
+- **The client starts the owner directly**, with `DETACHED_PROCESS`, its own
+  process group and `CREATE_BREAKAWAY_FROM_JOB` where the job allows it. Only
+  the ready pipe and NUL are inherited. POSIX needs an intermediate and
+  `setsid` because of zombies, and Windows has none.
+- Absolute paths for `BACKUP TO` and `DUMP TO` accept a drive or UNC path
+  (`gsql_path_absolute`). Before this `gsql.backup` turned `C:\...` into
+  `cwd/C:\...`.
+
+**A crash restart waited out the whole lease.** The lease's fast path, "a
+restart after a crash on this machine", needs a boot id, and Windows had none.
+So every owner started after a killed one waited out the dead owner's lease,
+which is longer than a client waits for an owner to say it is ready.
+`run_gsql_module`'s `lost` tier showed this: the request after the crash
+failed, and the one after that worked. Windows' `BootId` (a boot counter in
+the registry) is the boot id now. If fast startup leaves it unchanged, that
+is still safe, because the fast path also needs this machine's lock to be
+free and no holder survives a reboot.
+
+### webserver.listen
+
+The refusal is gone. The webserver already went through the socket seam for
+close and blocking mode. What it still needed:
+- `gb_sock_would_block()`: after a failed `recv` it tested `errno`, which
+  Winsock never sets, so a client could be dropped for a stale value.
+- `SO_EXCLUSIVEADDRUSE`, as `net` uses.
+- `gb_sock_close` on listen's error paths.
+- `gb_net_init` BEFORE `getaddrinfo`. Before Winsock starts, `getaddrinfo`
+  fails, and every listen was reported as "address must be numeric".
+- A file served by `webserver.send_file` and `web.static` opened `O_BINARY`.
+  In text mode it stopped at the first `^Z` byte and dropped the CRs (curl
+  reported a partial file).
+
+**The worker pool is still refused, by name.** `workers:` above 1 needs a
+listener inherited by the workers (`process.start`'s `listen_fds`, refused on
+Windows). Draining needs a SIGTERM to the worker. So these tiers fail on
+Windows with that refusal's sentence: `run_web_pool`, `run_web_configure`'s
+live tier, `run_web_server_block`'s `block_drain`, `run_web_handler_errors`'
+`crash_pool`, and `run_web_stream`'s `stream_drain`. The Windows form,
+`WSADuplicateSocket` into each worker and a named event for the drain, is the
+next increment (**done in §33**, without the named event: Ctrl-Break was
+already the polite stop). `run_web_hardening` needs `nc`, which MSYS2 does not have.
+
+### Harness
+
+On Windows the Python oracles wrote CRLF and cp1252. Eighteen writers in
+`tests/**/*.py` now say `newline="\n", encoding="utf-8"`. `csv/roundtrip.py`
+decodes gBASIC's output as UTF-8. `premise_rss_meter` answers no under MSYS2,
+whose `/usr/bin/time` measures its own wrapper (a control read 6020 -> 6024
+kB). `run_gsql_module` finds, tests and kills owners through Windows when it
+runs under MSYS2. Before this, a missing `pgrep` made its leftovers tier pass
+vacuously. The sweep tier names Windows pids (`/proc/PID/winpid`). The G-SQL C
+harnesses `store_test` and `xsort_test` say that the descriptor-cap tier
+measured nothing, since Windows has no per-process limit to lower.
+
+**MSYS2's `timeout` does not stop a native grandchild.** When `run_gsql_store`
+hit the suite's 30-minute bound, the two `crash_store` processes ran on.
+
+### Results, native Windows 11 (MSYS2 UCRT64)
+
+| suite | result |
+|---|---|
+| `run_net` | passes (TLS, Qt, `/proc`, valgrind skip with reasons) |
+| `run_gsql_io` | passes; four parity seeds against the simulator |
+| `run_gsql_key`, `run_gsql_table`, `run_gsql_module` | pass (`privatetmp` and valgrind skip) |
+| `run_gsql_cookbook` | 54/54 |
+| `run_gsql_store` | build, store, version and format tiers pass; the crash gate did not finish in 30 minutes |
+| `run_gsql_owner`, `run_gsql_sql` | NOT RUN: their C harnesses fork and link `platform_posix.c` |
+| `run_webserver`, `run_web_bind`, `run_web_form`, `run_web_routes`, `run_websocket` | pass |
+| `run_web_stream` | passes except `stream_drain` (the pool) |
+| `run_csv`, `run_text_encoding`, `run_portable` | pass |
+
+### What is NOT verified
+
+- **The store crash gate on Windows.** It is CPU-bound in the simulator, and
+  over 30 minutes it did not finish what takes about two on Linux. Slow is not
+  wrong, and nothing has shown which this is.
+- **The owner and SQL suites' C harnesses on Windows.** The SQL layer is
+  exercised there only through `run_gsql_module` and the cookbook.
+- **The owner's console-close stop and its deadline thread**, which no tier
+  sends.
+- **A database on a network share**, and with it the runtime-directory
+  fallback, which only a filesystem refusing AF_UNIX reaches.
+- **The ACL trust check: two branches measured by hand, none in a suite.** A
+  directory made under `C:\` inherits Modify for Authenticated Users and is
+  refused, naming `icacls`. After the `icacls` line the message gives, the
+  same directory is accepted. Ownership by another user was not tried.
+
+---
+
+## 33. The worker pool, process.start's streams and limits, and TLS (2026-11-12)
+
+§32 left the worker pool refused by name. This increment ports the pool,
+`process.start`'s `stdout:`/`stderr:` and `limits:`, and TLS for the
+webserver and `net`. Everything was measured on a native MSYS2 UCRT64 build
+on Windows 11. Linux (Ubuntu 26.04 in WSL) was rebuilt from the same tree
+twice: once lean, and once against libssl-dev unpacked without root, so that
+the shared TLS change below ran on Linux too.
+
+### The build after master
+
+Merging master (six commits) brought no C changes that touch Windows. It still
+needs `OS=Windows_NT` in the environment. Without it the Makefile takes the
+POSIX branch, compiles `platform_posix.c` (no `poll.h`), and probes libssl
+through pkg-config. `ssl.h` then reaches winsock2.h before `posix_compat.h`
+renames winnt.h's `TokenType`. The OpenSSL includes in `eval.c` now come after
+`posix_compat.h`, so that order holds in either build.
+
+### The pool
+
+**Listeners go to workers by handle inheritance.** `process.start`'s
+`listen_fds:` was refused on Windows. Now each socket is made inheritable for
+the length of one launch only, and added to the launch's explicit
+`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`. Its handle value is the same in the
+child. The rest of the time a listener is not inheritable.
+`webserver_register` called `gb_set_cloexec` on the socket. That function
+takes a C-runtime fd, so on Windows it looked the socket's value up as an fd.
+It is `gb_sock_set_inherit` now.
+
+**LISTEN_PID cannot exist on Windows.** The environment is fixed at
+CreateProcess, before the child's pid is known. So the supervisor names
+itself in `LISTEN_PARENT`, and `webserver.inherited()` adopts only when that
+is its real parent (`gb_parent_pid`, from a Toolhelp snapshot). A grandchild
+that inherited the variables has another parent and adopts nothing, which is
+the case LISTEN_PID is there for. The handle values are in `LISTEN_SOCKETS`
+and the count is in `LISTEN_FDS`. All three are consumed on adoption.
+
+**A worker must start Winsock before asking about its socket.** The first run
+failed with `socket 376 is not a listening socket`: `getsockopt(SO_ACCEPTCONN)`
+answers nothing before `WSAStartup`. This is §32's `getaddrinfo` trap again.
+
+**Drain is Ctrl-Break.** `process.stop` already sends `CTRL_BREAK_EVENT` to the
+child's process group. The C runtime raises that as `SIGBREAK`, and the
+webserver now treats `SIGBREAK` as its drain, as it treats SIGTERM on POSIX.
+The named event that §32 proposed was not needed.
+
+WSADuplicateSocket was weighed and not used. It needs the child's pid, so the
+protocol info would have to reach a suspended child by a pipe or file. Handle
+inheritance is documented to fail only behind a non-IFS LSP, and those have
+been deprecated since Windows 8. If one is installed, the worker's
+`SO_ACCEPTCONN` check raises and names the socket; it does not serve nothing
+quietly.
+
+### process.start's streams and limits
+
+- **`stdout:`/`stderr:`** `"inherit"`, `"null"` (`NUL`) and a file are taken.
+  The child gets an inheritable copy, and the parent's own fd is opened
+  non-inheritable.
+- **A file is opened append-only at the handle** (`FILE_APPEND_DATA` without
+  `FILE_WRITE_DATA`, in `gb_open_append`). The C runtime's `O_APPEND` is the
+  runtime seeking before each of its own writes. A child given a copy of that
+  handle wrote at offset 0: the golden read `err` then `ady here`. With the
+  append-only handle, two children in turn both append.
+  - **A Cygwin or MSYS2 program cannot write to an append-only handle.** MSYS
+    `sh` exits 1, and adding attribute access to the handle did not change
+    that. A shared file pointer would work for it, but would silently overwrite
+    anything another writer appended. So the append-only handle stays, and the
+    reference says so. `plat_proc_streams` (whose children are MSYS `sh`) is
+    skipped on Windows with that reason, and `tests/windows/process_start.bas`
+    holds the streams with gBASIC itself as the child.
+- **`limits: { memory }`** is the job's `JOB_OBJECT_LIMIT_PROCESS_MEMORY`, set
+  while the child is suspended. It is committed memory, the nearest analogue
+  of RLIMIT_DATA. If the system refuses the job, the launch fails rather than
+  running the child unlimited. The control was measured: the same child holds
+  400 MB without the limit, and under a 200 MB limit fails with
+  `repeat: memory allocation failed`, exit 1, peak 7.98 MB.
+- **`peak_memory`** is `PeakWorkingSetSize` (the analogue of `ru_maxrss`), read
+  at reap.
+
+### TLS
+
+**libssl is on, statically.** It is the same MSYS2 openssl package as
+libcrypto, with the same licence. It had been left off because "it serves
+only the webserver's TLS, which needs a listener this port does not have
+yet". Clients still use curl over SCHANNEL. The debug binary grew from
+14.9 MB to 16.1 MB; the stripped size was not measured.
+
+- **The webserver**: `run_web_tls` passes on Windows, including SNI, the pool
+  terminating TLS on the supervisor's socket, and client certificates.
+- **net**, two Windows differences:
+  - **libssl's socket BIO leaves failures in `WSAGetLastError`, not errno.** A
+    queued system error carries the WSA code. `net_tls_errno` maps both, and
+    the error is cleared wherever errno already was. Without this a reset
+    reached the program as `failed`.
+  - **Windows discards received, unread bytes when a reset lands.** A server
+    that refuses a client certificate sends its alert and closes. The client's
+    next write draws the reset, and the alert has gone by then, so Linux's
+    `tls_failed: certificate required` is `reset` on Windows. Reading ahead
+    before each write did not catch it and broke the `pending` tier, so it was
+    reverted. `tls_client.bas` asserts `reset` there on Windows and says why.
+- **close_notify behind a slow reader was dropped (a general defect).**
+  `net_close_fd`'s `SSL_shutdown` does not wait. When a closing connection's
+  queue had drained into a full kernel buffer, the shutdown was refused for
+  want of room and never retried, so the peer saw a truncation (tls_peer's
+  `drip`: `UNEXPECTED_EOF_WHILE_READING`). Windows' smaller send buffer
+  exposed it. A graceful close now writes close_notify when there is room,
+  asking the loop for POLLOUT until then. Linux with libssl passes `run_net`
+  (valgrind included), `run_web_tls` and `run_websocket`.
+
+### Harness
+
+- **MSYS2 rewrote `openssl req -subj "/CN=..."`** into `C:/msys64/CN=...`, so
+  every certificate-making tier failed before testing anything.
+  `tests/portable.sh` exports `MSYS2_ARG_CONV_EXCL` for `/CN=` and `/O=`.
+- **`self_pid`**: MSYS's `$$` is its own number. Under MSYS2 the runner reads
+  the Windows pid of the process that was exec-ed from `/proc/PID/winpid`,
+  while the fixture waits on a gate.
+- **`block_tls` raced on any build without libssl, on Linux too.** The runner
+  checked the server's stderr just after starting it in the background, so a
+  lean build failed with "no port announced", and that message was swallowed
+  inside a `$(...)`. `build_has tls` now decides the skip before the server
+  starts, and `wait_port` reports to stderr.
+- MSYS's `cmd` is a script running `$COMSPEC`. A shell that does not have
+  `COMSPEC` set runs nothing, and the junction tiers of `run_windows_suite`
+  failed for that reason alone.
+
+### Results
+
+Windows 11, native MSYS2 UCRT64 build:
+
+| suite | result |
+|---|---|
+| `run_web_pool`, `run_web_configure`, `run_web_server_block` (block_pool, block_drain, block_tls), `run_web_handler_errors` (crash_pool), `run_web_stream` (stream_drain) | pass |
+| `run_web_tls` | passes; `mtls_wss` skips (no Python websockets) |
+| `run_net` | passes with TLS; Qt, `/proc`, keepalive and valgrind skip with reasons |
+| `run_process` | passes; `plat_proc_streams` skipped as above; `memory_limit` skips (no `/proc/self/limits`) |
+| `run_windows_suite` | passes; `process_start.bas` has 49 checks, 11 of them new |
+| `run_webserver`, `run_web_bind`, `run_web_form`, `run_web_routes`, `run_websocket`, `run_smtp`, `run_http`, `run_webclient`, `run_crypto`, `run_principal` | pass |
+
+Linux (WSL), lean build: `run_net`, `run_web_pool`, `run_process` (with its
+`memory_limit` tier), `run_web_server_block`, `run_portable`, `run_make_deps`,
+`run_webserver` and `run_web_stream` pass. With libssl: `run_net`,
+`run_web_tls`, `run_websocket`, `run_web_server_block`, `run_web_pool` and
+`run_crypto` pass.
+
+### What is NOT verified
+
+- **A supervisor with no console**: measured and FIXED in §36 (a stop event
+  beside Ctrl-Break).
+- **Socket inheritance behind a non-IFS LSP.** It is claimed to fail loudly;
+  no LSP was installed to show it. Left unverified on purpose: installing one
+  changes the machine's network stack.
+- **The websocket and wss tiers against Python's websockets** on Linux
+  (WSL has no websockets package). On Windows they pass (§35).
+- **The stripped binary's size**: measured in §36, 12,183,552 bytes.
+
+## 34. G-SQL's SQL harnesses on Windows, and a manifest swap NTFS refuses (2026-11-13)
+
+### The owner and stall harnesses run on Windows
+
+`run_gsql_sql`'s `owner` and `stall` tiers had never run on Windows. They
+link `src/platform_posix.c`, `fork`, and `waitpid` the owner.
+
+- `tests/gsql/test_proc.h` (new) is what the two harnesses need from a
+  process. `owner_end(pid)` ends an owner the planned way: SIGTERM on POSIX;
+  on Windows, the owner's linger, after which its exit code is read through a
+  process handle. An owner still running at the 20 s bound is killed, so a
+  failure leaves nothing behind.
+- `sql_stall_test.c`'s long reader runs on a thread on Windows (POSIX keeps
+  the `fork`).
+- `run_gsql_sql.sh` links `platform_win32.c` and Windows' libraries for
+  `owner_test`, and looks for `gb_gsql_owner_main` in `gbasic.exe`. It finds
+  leftover owners through `Win32_Process`, since MSYS's `pgrep` cannot see a
+  native process (as `run_gsql_module` already did).
+
+**A vacuous check on POSIX, fixed in passing.** An owner is NOT its client's
+child on POSIX either: the client forks an intermediate that calls `setsid`
+and forks the owner (`src/gsql/client.c`). `sql_owner_test.c`'s
+`waitpid(owner)` therefore failed with ECHILD, and the
+`WIFEXITED(st) && WEXITSTATUS(st) == 0` it then tested read an uninitialised
+`st`. "The owner stopped cleanly on SIGTERM" passed by accident and measured
+nothing. `owner_end` now sends SIGTERM and waits for the process to be gone.
+The first Linux run of the corrected check failed until it stopped treating
+the owner as a child.
+
+### Results
+
+| where | suite | result |
+|---|---|---|
+| Windows | `run_gsql_sql` | all checks passed, 553 s; `owner` 35 checks, `stall` 8 checks |
+| Windows | `run_gsql_module` | all checks passed, 151 s |
+| Linux (WSL) | `run_gsql_sql` | all checks passed |
+| Windows | `run_gsql_store` | rc 0, 1,134 s; the crash gate's nine modes, 0 violations |
+| Linux (WSL), same machine | `run_gsql_store` | rc 0, 1,114 s |
+
+The crash gate's time is the machine (two logical processors), not Windows.
+The same tier takes the same time under Linux on it.
+
+### FIXED: NTFS refuses the manifest swap, and the store failed
+
+The engine writes a new manifest to `db.tmp` and renames it over `db`
+(`manifest_write`, `src/gsql/lsm.c`). On Windows that rename is
+`SetFileInformationByHandle(FileRenameInfoEx, REPLACE_IF_EXISTS |
+POSIX_SEMANTICS)`, with `MoveFileEx` as the fallback (`src/gsql/io.c`).
+
+`store_test lsm 9 real DIR` failed intermittently: about 1 run in 10 with
+eight other store_tests running beside it, sometimes alone. Once it began, the
+first failure was followed by `commit answered IO` for every later commit,
+because the store fails and stops after an I/O error, as it should. The
+harness then walked a cursor that had never opened and crashed. It now checks
+`cursor_open` and reports the failure (`store_test.c`, the bulk tree).
+
+Traced through a copy of `io.c` (the source was not left changed), this is
+what was measured:
+
+- Every failure is the swap `db.tmp -> db`, refused with ERROR_ACCESS_DENIED
+  by both routes. The NTSTATUS (`RtlGetLastNtStatus`) is 0xC0000022,
+  STATUS_ACCESS_DENIED, from the rename itself; opening the source succeeded.
+- No user process has either file open: the Restart Manager finds none.
+  `NtQueryInformationFile(FileProcessIdsUsingFileInformation)` on `db` names
+  one process: **PID 4, System**. That is a kernel reference, such as a file
+  object kept for a section, or a filter driver's open. Nothing in user mode
+  can close it.
+- `db` still opens for DELETE with every share flag, its attributes are
+  plain (0x20), and a POSIX delete of it SUCCEEDS. NTFS lets the held file be
+  removed, but not replaced.
+- **It is not transient.** A bounded retry (1 to 100 ms backoff, about 2 s
+  in all, as Go's `robustio` and npm's `graceful-fs` do) waited out the full
+  bound on every refusal, and 26 of 40 loaded rounds still failed. Polled
+  afterwards, the System reference was still there **60 s later**, and the
+  rename was still refused. The retry was reverted. It cures nothing and
+  would add a 2 s stall to each refusal.
+- In a run that has started failing, **each new manifest is held in turn**.
+  Renaming the held `db` aside (`db -> db.aside`, no replace) succeeded,
+  `db.tmp -> db` then succeeded, and `db.aside` could be removed. The next
+  swap found the new `db` held by System again. Rounds that pass show no
+  refusal at all: it is a state a run enters, not a race on each swap.
+- Who takes the reference is NOT identified. `MsMpEng` (Defender) and the
+  search indexer are running and WSL is not. Naming the filter would need
+  administrator tools (`fltmc`, Process Explorer's kernel handles), which were
+  not used, and no exclusion or setting was changed.
+
+**Consequence.** On a stock Windows 11 machine, a G-SQL database can reach a
+state where every commit that writes a manifest (flush, compaction) fails
+and the store stops. That is a fail-stop, not corruption: nothing committed
+is lost, and the crash gate's invariants are untouched. But the database
+cannot be written until it is reopened, and possibly not even then.
+
+**The fix (2026-11-13, at Matthew's go-ahead): a two-step replace.** When
+renaming `db.tmp` over `db` answers `EACCES`, `manifest_aside`
+(`src/gsql/lsm.c`) does this:
+
+1. Removes any stale `db.prev`.
+2. Renames `db` to `db.prev`, and flushes the directory.
+3. Renames `db.tmp` to `db`.
+4. `manifest_write` then flushes the directory, and only after that removes
+   `db.prev`.
+
+Done blindly, this loses the store: a crash between steps 2 and 3 leaves no
+`db`, and an open that finds no manifest calls `create_db`. So
+`lsm_open_base` has a recovery rule: **no `db` but a `db.prev` means put
+`db.prev` back** and make that durable before anything else. `name_kind`
+did not need to change. `gs_db_owned` already accepts `db.prev`, since every
+`db.` name is the store's, and the open's sweep removes it once `db` exists.
+On a filesystem that never refuses, nothing changes. The design is recorded
+in `docs/gsql_storage_design.md` §3.4.
+
+The simulated layer can now refuse too. `gsql_io_sim_refuse_replace(1)`
+makes every rename onto an existing name answer `EACCES`, and `crash_store`
+turns it on with `GS_CRASH_REFUSE_REPLACE=1`. `run_gsql_store.sh` has two
+new crash specs that use it, `refuse power` and `refuse process`, so every
+manifest write in those runs takes the two-step path and is crashed at every
+step.
+
+| run | result |
+|---|---|
+| control: restore disabled, every replace refused (WSL) | power: 145 violations in 18,269 crashes; process: 45 in 15,248. Each one is "recovered the state after 0 commits", the empty store. |
+| the fix, every replace refused (WSL, probe) | power 56,159 crashes, process 28,390, 0 violations |
+| Linux (WSL), `run_gsql_store` | all checks passed. `refuse power` 56,159 crashes and `refuse process` 56,002, 0 violations; the other nine specs unchanged |
+| Windows, `run_gsql_store` | all checks passed, with the same counts |
+| Windows, real NTFS, `store_test lsm 9 real` with 8 loaded store_tests beside it, 40 rounds (`lsm.c` copied to print when the two-step path runs) | **0 of 40 rounds failed**. 30 rounds were refused at least once, 61 refusals in all, and every one was installed by the two-step replace. |
+
+That last row is the measurement that matters: the refusal is far more
+common under load than the earlier failure rate suggested (it was then
+about 1 round in 10 failing), and the store now carries on through it.
+
+This touches the engine the RISC-V and s390 ports share. On their
+filesystems the new path is taken only if a replace is refused, but their
+gates gain the two `refuse` crash specs (about 112,000 more crashes, so more
+time under `GATE_TIME_SCALE`).
+
+### What is NOT verified
+
+- A real power loss in the middle of the two-step replace on NTFS. Only the
+  simulator's crash images and the real loop's normal runs were measured.
+- Which kernel component holds the manifest, and whether a Defender
+  exclusion for the database directory would make it go away (not tried: a
+  security setting).
+- Whether a database outside `C:\gbt` (on another volume, or on a Dev Drive,
+  where Defender runs in performance mode) is affected.
+- `run_gsql_owner` (`owner_test.c`) on Windows. It still forks in twelve
+  places and passes its `ready_fd` as a number where Windows passes a handle.
+  It is not ported.
+
+## 35. The websocket and web tiers that waited on tools (2026-11-13)
+
+Matthew installed two MSYS2 packages: `mingw-w64-ucrt-x86_64-python-websockets`
+(17.1) and `openbsd-netcat`. With them, §33's two remaining tool gaps were
+measured, using a `gbasic.exe` rebuilt from the tree after commit 6ed14960.
+
+| suite | result on Windows |
+|---|---|
+| `run_websocket` | all checks passed, 40 s. 21 checks, including the client against Python's websockets servers and wss. Only valgrind skipped (not installed). |
+| `run_web_hardening` | all cases passed, 20 s |
+| `run_web_tls` | all cases passed, 31 s. `mtls_wss`, skipped in §33, now passes. |
+
+**One defect, in the runner, not the interpreter.** The first
+`run_websocket` run failed the client tier with `number conversion failed:
+invalid numeric string` at `stdlib/websocket.bas:82`. The runner reads the
+three port numbers from a line printed by `python3`. Native Windows Python
+ends that line with CRLF, and `read` left the CR on the last field. The wss
+port therefore reached `ws_client.bas` as `"NNNNN\r"`, and `number()`
+refused it, as it should. `tests/run_websocket.sh` now pipes the line
+through `tr -d '\r'`.
+
+This closes §33's items for the websocket tiers and `run_web_hardening`.
+The Linux side of the websocket tiers was not rerun here: the change is a
+`tr` on the runner's input, and WSL has no websockets package installed.
+
+## 36. The owner suite on Windows, three Windows defects it found, and a pool with no console (2026-11-13)
+
+### The stripped binary
+
+`gbasic.exe` built from the tree at 4866e943, with libssl: **16,084,496
+bytes, and 12,183,552 stripped** (11.6 MiB). It still imports only Windows'
+own DLLs (`objdump -p`): KERNEL32, ADVAPI32, USER32, WS2_32, bcrypt, CRYPT32,
+IPHLPAPI, ODBC32, Secur32 and the UCRT's `api-ms-win-crt-*`.
+
+### run_gsql_owner runs on Windows
+
+`tests/gsql/owner_test.c` forked in seven places, read `/proc`, and sent
+SIGTERM, SIGKILL, SIGSTOP and SIGCONT. It now runs on both platforms by one
+mechanism (its "processes, pipes and sockets" section):
+
+- **A child is a role.** `tp_child(role, args, keep, drop)` forks on POSIX.
+  On Windows the test runs itself again as `owner_test child ROLE N H1..HN
+  ARGS...`, with exactly the pipe handles that role needs inheritable
+  (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`). Both run the same `child_main` body,
+  so neither platform tests code the other does not run. The roles are race,
+  starter, opener, stuck, commit, contend, watcher, churn, busygone,
+  scribbler, and the owner itself (the relay's real owner, and the lone one).
+- **Signals.** SIGKILL is `TerminateProcess`. SIGSTOP and SIGCONT are
+  `NtSuspendProcess` and `NtResumeProcess`, so the lease tier's theft check
+  runs. `kill(pid, 0)` and `/proc/PID/stat` become `OpenProcess` and a wait.
+- **SIGTERM has no Windows form**, because the owner is detached. Each place
+  says so: handoff checks the planned stop as the owner's linger, which must
+  replay nothing just the same, and cost lets the owner linger out.
+  - **A stuck owner has no planned stop on Windows.** An owner spinning in a
+    statement never reaches its linger, and nothing but `TerminateProcess`
+    ends it. The deadline check is POSIX-only, and the tier prints a NOTE.
+- **Unix-only checks are skipped with a NOTE**, not passed: a mode of `0770`
+  and `0750`, the `XDG_RUNTIME_DIR` checks, a symlink to the database (error
+  1314 without Developer Mode), and a hard link to another database's socket.
+- `run_gsql_owner.sh` links `platform_win32.c` and Windows' libraries. It
+  finds leftover owners through `Win32_Process`, by the work directory in
+  either spelling, and ends them with `taskkill`.
+
+Linux is unchanged in what it measures. It passed every tier under ASan and
+UBSan once ported. In one later run its group tier gave a ratio of 2.5,
+against a floor of 3.0. Five runs each of the committed harness and the
+ported one, interleaved, gave 3.27 to 4.56 and 4.29 to 5.54. The 2.5 is this
+two-core machine, not the port.
+
+### Three Windows defects it found, fixed
+
+**1. The runtime directory under `%LOCALAPPDATA%` could not hold a socket.**
+The owner binds there when a database's own filesystem holds no sockets.
+Measured here:
+
+| where | the socket, bound, then renamed into place |
+|---|---|
+| `%LOCALAPPDATA%\gbasic-run`, `%LOCALAPPDATA%\gbasic-probe` | refused, error 1920 (`ERROR_CANT_ACCESS_FILE`) |
+| `%APPDATA%\gbasic-probe` (Roaming) | refused, 1920 |
+| `%LOCALAPPDATA%\Temp\gbasic-probe` | works |
+| `%USERPROFILE%\gbasic-probe`, a directory under `development` | works |
+
+The file could be bound but never opened afterwards, not even with
+`FILE_FLAG_OPEN_REPARSE_POINT`. So it could not be renamed into place, and it
+could not be removed in place either: `Remove-Item` failed with the same error.
+The pattern, direct children of `AppData\Local` and `AppData\Roaming` but not
+`Temp`, is the file system redirection Windows applies for packaged apps. The
+filter was not named (`fltmc` needs an administrator).
+
+The directory also inherited `%LOCALAPPDATA%`'s ACL, which here carries an
+AppContainer capability SID (`S-1-15-3-...`) with full control, because it
+was made with a NULL security descriptor. Its own trust check then rightly
+refused it as "open to other users".
+
+Fixed in `gsql_socket_fallback` (`src/gsql/owner.c`):
+
+- The runtime directory is now `%TEMP%\gbasic-run` (`GetTempPathA`), still
+  checked by the ACL.
+- It is made with `gsql_io_mkdir`, which gives a protected DACL for this user
+  alone, as mode 0700 does.
+- An MSIX-installed gbasic has its `%LOCALAPPDATA%` redirected into its own
+  package (docs/reference.md), so its owner and an unpackaged client would not
+  have looked in the same place. `%TEMP%` is not redirected.
+- The stuck directory from today's runs was removed by moving it under
+  `%TEMP%` first, where its files could be opened. That is the recovery for
+  anyone else who has one.
+
+**2. A database path too long for a socket address was refused on Windows.**
+Linux binds such a path through `/proc/self/fd/N/` on a handle to its
+directory, and FreeBSD through `bindat`. Windows, like macOS, has neither and
+answered `ENAMETOOLONG`. The owner now treats that like a filesystem with no
+sockets and binds in the runtime directory, whose name is short and where
+every client already looks second (`listen_on`). Linux is unchanged, since
+its handle route still binds.
+
+**3. Windows sleeps last a whole timer tick, 15.6 ms.**
+- **The group tier:** the test's 5 ms "NAS sync" (`nanosleep`) was a 15.6 ms
+  one, and a single client made 56 commits/s instead of about 190. The test
+  now waits with a high-resolution waitable timer and makes 118 to 122.
+- **The client (product code):** its 2 ms pauses while reading an owner's
+  ready line were 15.6 ms (`Sleep(2)`, `src/gsql/client.c`). A client that
+  started an owner reached it late, which at linger 0 is long enough for
+  another client to use and close that owner and see it go. `pause_ms` now
+  uses the same high-resolution timer, and so does the owner's 5 ms
+  lock-wait poll (`src/gsql/owner.c`).
+
+### Results
+
+| where | `run_gsql_owner` |
+|---|---|
+| Windows | 15 of 16 tiers pass, 181 s; **churn fails** (below) |
+| Linux (WSL) | all tiers pass |
+
+On Windows paths makes 17 checks, against 26 on Linux, and lifetime 20
+against 22: the difference is the checks skipped with a NOTE.
+
+### OPEN: churn on Windows
+
+Eight clients each open, ping and close 100 times at linger 0, and every
+open must be served within 2 s. On Windows a few opens in 800 take longer:
+
+- Run alone five times after the fixes: 1 to 7 opens over 2 s each run, the
+  slowest 2.1 to 4.9 s.
+- Twice before the fixes: 4 and 26 opens over 2 s, the slowest 3.8 and 5.9 s.
+
+Every open was served, and none reported an error.
+
+A traced client (`src/gsql/client.c` copied and timed per phase, outside the
+tree) showed what the slow opens are made of. Each is a chain of 4 to 8
+attempts:
+
+1. The client starts an owner.
+2. The owner says ready, or busy.
+3. Another client takes that owner and closes it, and at linger 0 it goes.
+4. The client's connect is refused, and it starts again.
+
+No attempt waited on an owner that had gone; that 10 s wait was gdash's
+G20-15, the defect this tier exists to catch. Each attempt cost 200 to
+400 ms under this load, while an owner started alone is ready in 55 to 75 ms.
+The time is in starting processes concurrently on two cores, not in any wait
+the code makes.
+
+Not tried: shortening an owner's start (process creation, DLL loading,
+Defender scanning each start, the store's open); and a bound expressed in
+owner starts, which the trace did not support. The tier is left failing,
+with this record, not loosened. The default linger is 3 s, where this does
+not arise; gdash ran at linger 0.
+
+### A pool whose supervisor has no console
+
+`process.stop`'s polite form is Ctrl-Break, which reaches only a process
+sharing the sender's console. A supervisor run as a service or a scheduled
+task has none. Measured with a launcher that starts gbasic with
+`DETACHED_PROCESS` (`C:\gbt\nocon.c`, outside the tree), running
+`tests/web_pool`'s four programs against their goldens:
+
+| program | with a console | no console, before | no console, after |
+|---|---|---|---|
+| `pool_basic` | 1 to 2 s, matches | 103 s, matches (each drain waited `force_after`'s 30 s, then forced) | 6 s, matches |
+| `pool_rolling` | 3 s, matches | killed at the 120 s bound | 11 s, matches |
+| `pool_drain` | 2 s, matches | worker `code=-1`: forced, not drained | 3 s, matches (`code=0`) |
+| `inherit_none` | matches | matches | matches |
+
+**The fix** takes §32's named-event idea, with an inherited handle instead
+of a name:
+
+- `gb_child_start` gives each child an event, inheritable only for the
+  launch, as the listening sockets are, and names it in `GBASIC_STOP_EVENT`.
+- `gb_child_stop` signals the event as well as sending Ctrl-Break.
+- A gbasic process calls `gb_stop_event_watch` first thing in `main`. It
+  consumes the variable and watches the event on a thread. When the event is
+  signalled, the thread does what Ctrl-Break does: the program's `SIGBREAK`
+  handler (the webserver's drain) if it has one, otherwise
+  `ExitProcess(STATUS_CONTROL_C_EXIT)`, the console's own default. Whichever
+  arrives first, the outcome is the same.
+
+A child that is not gbasic and has no console hears neither, as before.
+
+Still green on Windows after the change: `run_web_pool` (pool_drain and
+drain_app), `run_process_lifetime`, `run_process`, and `run_windows_suite`.
+The last holds the Windows stop tiers in `tests/windows/process_start.bas`,
+including `ping` refusing the polite stop.
+
+Without a console each worker gets one of its own, and the runs above are
+slower than with one (6 s against 1 s). That was measured, not explained.
+
+### What is NOT verified
+
+- A real Windows service: the launcher gives no console, but it is not the
+  service control manager, a session 0 process, or a service account.
+- Socket inheritance behind a non-IFS LSP (§33), on purpose.
+
+### The full sweep after these changes (2026-11-14)
+
+`tests/run_all.sh` on Windows, the tree above uncommitted: **163 passed, 44
+failed, 26 skipped by name, 2 manual**, 233 suites in 10,561 s. The last
+whole sweep (§35's predecessors) ran 159 suites; most of the 74 since came
+in with merges from master and had never run on Windows.
+
+`run_gsql_sql` passed. `run_gsql_module` failed `lost` and `lifetime`, alone
+as well as in the sweep, and **so did the same suite built from 4866e943 in a
+separate worktree**, so these two changes did not cause it. In `lifetime` the
+owner went when the program that started it exited while a second program
+still used it (the second failed `[LOST]` here, and timed out at 4866e943),
+and the runner did not find the owner by its command line in either. It
+passed whole at §34's measurement.
+
+**Both were the runner, fixed in `tests/run_gsql_module.sh`:**
+
+- **`lifetime`.** The runner waits for "ready" and then "first" in the two
+  programs' stdout, which goes to a file and is block-buffered. Neither line
+  appeared until its program exited, so each 200-turn loop ran to its end.
+  Under MSYS2, where every `grep` and `sleep` starts a process, a loop took
+  36 s (traced with timestamps on stderr: the starter was ready at +1 s, the
+  gate touched at +73 s). The starter's `timeout 60` killed it while it
+  waited, and killing it took its owner down with it, so the second program
+  saw `[LOST]`. Run without `timeout`, the same two programs passed. The two
+  runs now pass `--line-buffered`. The owner did not go early on a normal
+  exit.
+- **`lost`.** gbasic.exe is given the work directory as Windows spells it,
+  and the owner's command line holds `C:/msys64/tmp/...`, while
+  `find_owners` looked for `--gsql-owner /tmp/...`. It now accepts either
+  spelling (`cygpath -m`). The unfound fixture and owner had been left
+  running, since MSYS's `kill -9` does not reach a native process: four
+  pairs after these runs, ended by hand.
+
+Why §34 passed was not established. A faster machine at the time would have
+put the two loops under 60 s, but that was not measured. After the fix:
+`run_gsql_module` passes on Windows (161 s; `privatetmp` and valgrind skip)
+and on Linux (WSL).
+
+The other failures, read from their first FAIL lines only, not each
+investigated:
+
+- **Paths.** A runner hands `/tmp/...` to gbasic.exe or Python, which read
+  it as `C:\tmp` (or the reverse): `xlsx`, `book_gaps`, `smtp`, `string_nul`,
+  `xml_sign`, `zip`, `sqlite`, `exact_decimal`, `relocatable`, `csv`.
+- **Symlinks** need Developer Mode (error 1314): `intake`, `scratch`,
+  `alias`, `path_split`, `metadata` (also FIFOs).
+- **Unix facilities**: `/proc` (`core`), `os.statvfs` (`disk_space`), IANA
+  zones through `TZ` (`dates`, `utc_clock`), a broken pipe's status
+  (`stderr`), Python's non-blocking stdin (`stdin_lines`), stack size
+  (`try_decode`), SIGTERM giving 143 (`gbasic_site`).
+- **No Qt in this build**, where the suite runs a fixture instead of
+  skipping: `qt_ask`, `qt_context`, `qt_cookbook`, `qt_examples`, `qt_icon`,
+  `qt_panes`, `qt_wheel`.
+- **Timing under the sweep's load**: `gsql_owner`'s `churn` (above) and
+  `busygone` (2,347 ms, passing alone), `file_stream`'s control, `net`'s TLS
+  drip, `mcp` and `tools` (a second client).
+- Not yet classified: `repl`, `bag_smoke`, `doc_examples` (2 stale
+  exemptions), `library_scope` (`retrieval` refused: no PostgreSQL),
+  `limitations`, `nap_fs`, `read_at`, `source_comments`.
+
+## 37. Qt on Windows (2026-11-14)
+
+MSYS2's `mingw-w64-ucrt-x86_64-qt6-base` 6.11.2 and `qt6-svg`, with
+`python-pillow` for the pixel tiers. KSyntaxHighlighting is not installed.
+
+### The build
+
+- **Opt-in, by the environment: `WINDOWS_QT=1 make`.** Without it the Windows
+  build has no Qt, as before, and gbasic.exe needs nothing beside it. An
+  environment switch rather than only `make QT_AVAILABLE=1`, because every Qt
+  suite runs `make` itself: the first sweep's plain `make` rebuilt gbasic.exe
+  without Qt, and every suite skipped while reporting success.
+- **Qt is the one dynamic library** (LGPL-3). `-static` becomes `-Wl,-Bstatic`
+  for everything else and `-Wl,-Bdynamic` for Qt. libstdc++, libgcc and
+  winpthread go dynamic too, since Qt's own DLLs need them and one C++ runtime
+  is safer than two. Such a gbasic.exe imports Qt6Core, Qt6Gui, Qt6Widgets,
+  Qt6Svg, libstdc++-6, libgcc_s_seh-1 and libwinpthread-1 beside Windows' own
+  DLLs: 21,163,300 bytes unstripped. It needs Qt's DLLs and plugins beside it
+  to run outside MSYS2 (`windeployqt`), which is NOT done or measured.
+- The Makefile looked for `moc`, which is `moc.exe` here.
+- `<windows.h>` defines `near` as an empty macro, and `qt.c` names variables
+  `near`; it is undefined there.
+
+### The display question without fork
+
+`gb_qt_can_display` asks Qt in a forked child, because Qt cannot report a
+missing display without aborting. On Windows the child is the same
+executable run again with `GBASIC_QT_PROBE=1` in its own environment block,
+inheriting only a handle to NUL. The backend's static initializer sees the
+variable, constructs a QGuiApplication and exits, before `main`.
+
+- **First version: an argument (`--qt-probe`) read by gbasic's `main`.** A test
+  probe linking the backend (tests/qt/*_probe.cpp) is not gbasic, so it ran
+  itself as a probe, which ran itself, until each suite's 60 s bound.
+- **Qt6Gui.dll says "no Qt platform plugin could be initialized" with
+  MessageBoxW**, past any message handler. The box appeared on the desktop
+  from a hidden process, once per test, and the child and its parent waited
+  on it for ever. Found by the user, not by a suite. The child now holds a
+  WH_CBT hook on its thread and exits with "no" when a dialog-class window
+  (`#32770`) is about to be created; a fatal message that is only printed is
+  caught by a message handler, and Windows' crash dialogs are off. After it:
+  no usable platform answers false in 0.7 s; offscreen and the desktop answer
+  true.
+
+### A use-after-free in `gb_qt_blocks_set`, on every platform
+
+When a block's content changed, the old block was deleted but its pointer
+stayed in `m_blocks`. The cursor moves that follow make the document lay
+itself out, and `extraFor` read every block in `m_blocks`, the freed one
+included. `tests/qt/blocks_probe.cpp` segfaulted in 21 runs of 30 on Windows
+(backtrace: `extraFor` <- `blockBoundingRect` <- `gb_qt_blocks_set`); glibc's
+heap had hidden it on Linux. A replaced block now leaves `m_blocks` before it
+is freed, and the leftovers are freed only after `m_blocks` holds the new
+set. After it: 0 crashes in 30 runs, 20 checks, and `run_qt_notebook` passed
+three times running. Not run under valgrind or on Linux with Qt (WSL has no
+Qt).
+
+### The harness
+
+- **No display.** Linux suites unset DISPLAY and its relatives, but Windows
+  always has a desktop, so the window opened anyway. `gb_no_display`
+  (tests/build_has.sh) is now the one way to run without one. On Windows it
+  names a platform plugin that does not exist, which is what makes Qt fail to
+  start. It does not reproduce a real session without a desktop (a service in
+  session 0).
+- **pgrep and pkill do not exist in MSYS2**, and the suites tolerate a missing
+  one by design. So `run_qt_dialog`'s fixture, holding a modal dialog,
+  outlived the suite and locked gbasic.exe against the next build, and the
+  check that it had gone passed without looking. tests/portable.sh supplies
+  both on Windows (`-f PATTERN` only), through Win32_Process and taskkill.
+- **`run_qt_dialog`'s control lost a race.** The fixture raised its dialog
+  0.4 s after publishing its port, and the suite's polling for the port under
+  MSYS2 took longer, so "the server answers with no dialog up" asked while one
+  was up. The fixture now raises it once it has answered the first `/ping`.
+
+### Results
+
+Every Qt suite, Windows, offscreen: **all 28 `run_qt_*` suites pass bar
+`run_qt_loop`**, plus `run_window`, `run_gui_parse`, `run_handle_methods`,
+`run_capabilities` and `run_library_tiers`. The cookbook ran 75 recipe checks,
+and every example in examples/qt ran in check mode and degraded with a
+sentence with no display. `run_qt_notebook` failed once on the crash above,
+before the fix.
+
+Skipped, each saying so:
+
+- `run_qt_loop`: its probe (tests/qt/qt_loop.cpp) is POSIX (fork and poll), and
+  the script looks for moc only in Linux paths. The loop question it asks is
+  NOT measured on Windows. The modal and dialog suites measure the arrangement
+  the backend ships: gBASIC's sources served while Qt holds the thread.
+- Everything needing KSyntaxHighlighting (colouring, the cookbook's
+  `09_code_editor`).
+- valgrind (none on Windows).
+
+### What is NOT verified
+
+- A Qt gbasic.exe run outside MSYS2, with Qt's DLLs deployed beside it.
+- gBASIC Studio on Windows.
+- Linux with these changes and Qt. WSL here has no Qt; the Linux paths of
+  `gb_no_display` and the fixture are unchanged in what they do, and the
+  backend's Windows code is under `_WIN32`. The `gb_qt_blocks_set` fix is on
+  every platform and was not run on Linux.
+- On Linux without Qt, `run_qt_examples` fails on `theme.bas` (exit 1), at
+  HEAD as well; not investigated.
+## 38. Measured again before the Windows release work (2026-12-08)
+
+**Read with §32-§37:** the counts below are of `master` WITHOUT this branch's
+port (the windows-port branch, §32-§37, had not been merged and no note said
+so); they were taken the day it was found and merged. Most of what is "left"
+here is what §32-§37 did.
 
 `./tools/cross-build-windows.sh` with Ubuntu's mingw gcc 13 (MSVCRT): **67
 errors** on 0a3c0162 plus this change. Two corrections first, each of which

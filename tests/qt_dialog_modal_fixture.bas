@@ -8,6 +8,7 @@
 ' dialog -- that is the point being measured.
 server probe( port: 0 )
     get "/ping"( req )
+        g.pinged = true
         return { body: "pong" }
     end get
 end server

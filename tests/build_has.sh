@@ -56,6 +56,9 @@ build_has() {
         # that really listened would leave the event loop serving after main.
         actors)   probe='x = self()' ;;
         listen)   probe=$'load webserver\ns = webserver.listen(70000)' ;;
+        # the webserver's TLS (libssl): a certificate that does not exist is
+        # refused for its path by a build with TLS, and by one without for that
+        tls)      probe=$'load webserver\ns = webserver.listen(0, { tls: { cert: "/no/such/cert.pem", key: "/no/such/key.pem" } })' ;;
         # POSIX SIGNALS -- a child that DIES BY a signal, with no cleanup run.
         # Windows has none: process.stop ends a child with a console control
         # event it handles and exits through. Not a refusal, so asked of the
@@ -81,4 +84,26 @@ build_has() {
         return 1
     fi
     return 0
+}
+
+# gb_no_display CMD... -- run CMD where Qt cannot reach a display.
+#
+# On X11 and Wayland that is every door shut: Qt's own detection reaches past
+# DISPLAY (it found Wayland through XDG_RUNTIME_DIR with WAYLAND_DISPLAY unset;
+# run_qt_loop.sh). WINDOWS HAS NO SUCH VARIABLE: a desktop session always has a
+# display, so unsetting these opened the window anyway and every no-display
+# tier failed (measured, 2026-11-14). There the platform is NAMED as one that
+# does not exist, so Qt fails to start exactly as it does with no display --
+# the abort gb_qt_can_display exists to turn into a sentence. What that does
+# NOT reproduce is a real session without a desktop (a service in session 0).
+gb_no_display() {
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*)
+            env -u GBASIC_TUI_SCREEN QT_QPA_PLATFORM=gbasic-no-display "$@" ;;
+        *)
+            # GBASIC_TUI_SCREEN too: the terminal backend draws to it without
+            # a terminal, so with it set a program still "has a display"
+            env -u DISPLAY -u GBASIC_TUI_SCREEN -u WAYLAND_DISPLAY -u QT_QPA_PLATFORM \
+                -u XDG_RUNTIME_DIR -u XDG_SESSION_TYPE "$@" ;;
+    esac
 }

@@ -122,7 +122,7 @@ ZLIB_LIBS := $(shell command -v pkg-config >/dev/null 2>&1 && pkg-config --libs 
 # application, since a desktop has a toolkit, and a genuine divergence from the
 # direction the Linux releases took.
 QT_LIBEXEC := $(shell command -v pkg-config >/dev/null 2>&1 && pkg-config --variable=libexecdir Qt6Core 2>/dev/null)
-QT_MOC := $(firstword $(wildcard $(QT_LIBEXEC)/moc) $(shell command -v moc 2>/dev/null))
+QT_MOC := $(firstword $(wildcard $(QT_LIBEXEC)/moc $(QT_LIBEXEC)/moc.exe) $(shell command -v moc 2>/dev/null))
 QT_AVAILABLE := $(shell command -v pkg-config >/dev/null 2>&1 && pkg-config --exists Qt6Widgets && printf 1 || printf 0)
 ifeq ($(QT_MOC),)
 QT_AVAILABLE := 0
@@ -179,12 +179,18 @@ YESCRYPT_VENDORED := 1
 # nothing is downloaded. It is the largest single cost in the binary (measured
 # stripped 4.5 -> 9.3 MB, OpenSSL 3 linking its provider layer for the thirteen
 # builtins used); Windows' own CNG was the alternative and lacks Ed25519 and
-# scrypt outright (status doc §21). libssl stays off: it serves only the
-# webserver's TLS, which needs a listener this port does not have yet.
+# scrypt outright (status doc §21).
 LIBCRYPTO_AVAILABLE := 1
 LIBCRYPTO_CFLAGS :=
 LIBCRYPTO_LIBS := -lcrypto -lws2_32 -lcrypt32 -luser32 -ladvapi32 -lbcrypt
-LIBSSL_AVAILABLE := 0
+# libssl, STATICALLY, from the same MSYS2 openssl package: TLS for the
+# webserver and for net (status doc §33). It was off while Windows had no
+# listener to put it on. Same licence as libcrypto (Apache-2.0); the notices
+# already name OpenSSL. curl stays on SCHANNEL, so the client side still
+# trusts the Windows certificate store.
+LIBSSL_AVAILABLE := 1
+LIBSSL_CFLAGS :=
+LIBSSL_LIBS := -lssl -lcrypto -lws2_32 -lcrypt32 -luser32 -ladvapi32 -lbcrypt
 # M3: zlib + libxml2, STATICALLY, for xml and xlsx -- the headline Windows
 # feature (docs/windows_port_plan.md §4: the Linux tarballs omit xlsx because
 # libxml2's soname varies across distributions, a problem a static Windows
@@ -209,7 +215,15 @@ ZLIB_LIBS := -lz
 # SOCKETS ONLY -- so direction A needs QWinEventNotifier for any source that is
 # not one (docs/qt_gui_design.md §5.1 names it rather than leaving it to be
 # discovered during the port).
+#
+# WINDOWS_QT=1 IN THE ENVIRONMENT keeps what detection found (MSYS2's
+# mingw-w64-ucrt-x86_64-qt6-base), linked as the Windows link block below
+# describes. An ENVIRONMENT switch rather than only `make QT_AVAILABLE=1`
+# because every Qt suite runs `make` itself, and a plain one silently rebuilt
+# gbasic.exe without Qt, so every suite then skipped (measured, 2026-11-14).
+ifneq ($(WINDOWS_QT),1)
 QT_AVAILABLE := 0
+endif
 endif
 
 # `make LEAN=1`: every optional library left out, whatever this machine has
@@ -387,7 +401,9 @@ endif
 ifeq ($(QT_AVAILABLE),1)
 CFLAGS += -DHAVE_QT=1
 QT_OBJS := src/modules/qt_backend.o
+ifneq ($(OS),Windows_NT)
 LDLIBS += $(QT_LIBS) -lstdc++
+endif
 else
 CFLAGS += -DHAVE_QT=0
 QT_OBJS :=
@@ -447,7 +463,18 @@ CFLAGS += -DPCRE2_STATIC
 # advapi32 for the owner-only security descriptor temp_file/temp_dir create
 # with: named rather than left to MinGW's default library list, since only the
 # optional curl and crypto lines named it before.
+ifeq ($(QT_AVAILABLE),1)
+# QT IS THE ONE DYNAMIC LIBRARY (LGPL-3, see the Qt block above), so -static,
+# which would refuse its import libraries, becomes -Bstatic for everything
+# before it and -Bdynamic for Qt itself. libstdc++ and libgcc go dynamic too:
+# Qt's own DLLs already need libstdc++-6.dll and libgcc_s_seh-1.dll, and one
+# C++ runtime in the process is safer than a second, static one beside it.
+# Such a gbasic.exe needs Qt's DLLs and plugins beside it (windeployqt); the
+# default Windows build stays without Qt and needs nothing.
+LDLIBS := -Wl,-Bstatic $(LDLIBS) -lws2_32 -lbcrypt -ladvapi32 -Wl,-Bdynamic $(QT_LIBS) -lstdc++ -shared-libgcc
+else
 LDLIBS += -lws2_32 -lbcrypt -ladvapi32 -static
+endif
 # AN 8 MB MAIN-THREAD STACK, the Linux default. Windows reserves 1 MB, and the
 # tree-walking evaluator and the JSON parser recurse: the parser's 10,000-level
 # nesting cap was sized for 8 MB, so on 1 MB a deep document CRASHED the
@@ -472,19 +499,15 @@ PLATFORM_OBJ ?= src/platform_posix.o
 
 # G-SQL (docs/gsql_design.md): the engine, the table layer, the owner and its
 # protocol, and the SQL layer, linked since increment 3 gave the owner
-# something to answer (docs/gsql_sql_design.md). POSIX only for now: the owner
-# is fork, poll and a local socket, and Windows has an increment of its own.
+# something to answer (docs/gsql_sql_design.md). On Windows too since
+# 2026-11-10: the owner is CreateProcess, WSAPoll and an AF_UNIX socket there
+# (docs/windows_port_status.md §32).
 # Not a HAVE_* switch, which names an optional LIBRARY (run_docs_gate.sh holds
 # each one to a README row): this needs nothing installed, and is per platform.
-ifeq ($(OS),Windows_NT)
-GSQL_OBJS :=
-CFLAGS += -DGBASIC_GSQL=0
-else
 GSQL_OBJS := src/gsql/lsm.o src/gsql/lease.o src/gsql/xsort.o src/gsql/store_common.o src/gsql/store_util.o src/gsql/io.o src/gsql/key.o \
              src/gsql/v3.o src/gsql/table.o src/gsql/hnsw.o src/gsql/wire.o src/gsql/owner.o src/gsql/client.o \
              src/gsql/sql_parse.o src/gsql/sql_plan.o src/gsql/sql_exec.o src/gsql/sql_path.o
 CFLAGS += -DGBASIC_GSQL=1
-endif
 
 # The terminal layer (docs/tui_design.md §2): termios on POSIX. Windows's
 # console modes are increment 2; until then the `term` module there answers

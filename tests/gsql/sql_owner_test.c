@@ -12,6 +12,8 @@
 
 #include <errno.h>
 #include <signal.h>
+#include "test_proc.h"
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -339,21 +341,25 @@ int main(int argc, char **argv) {
     } else {
         check(0, "a second client could not connect: %s", err.message);
     }
+#ifdef _WIN32
+    /* Windows has no SIGTERM: test_proc.h ends the owner by its linger, which
+     * waits for nobody connected, so the client goes first there */
+    gsql_client_close(c);
+    c = NULL;
+#endif
     /* end the owner the planned way, and the next owner opens the same
-     * database. The client is still connected when SIGTERM is sent: with
-     * nobody connected the owner leaves on its own after its linger, and the
-     * check below then passed with the kill deleted. */
+     * database. On POSIX the client is still connected when SIGTERM is sent:
+     * with nobody connected the owner leaves on its own after its linger, and
+     * the check below then passed with the kill deleted. */
     if (owner > 0) {
-        kill(owner, SIGTERM);
-        check(gone_within(owner), "the owner did not stop on SIGTERM");
+        check(owner_end(owner), "the owner did not stop cleanly " OWNER_END_HOW);
     }
     gsql_client_close(c);
     if (gsql_client_open(db, &o, &c, &err) == 0) {
         EXPECT(c, "SELECT id, v, n FROM t ORDER BY v DESC", "ROWS 3, 'c', 0 | 2, 'b', 0 | 1, 'a', 5");
         pid_t again = gsql_client_started(c);
         if (again > 0) {
-            kill(again, SIGTERM);
-            check(gone_within(again), "the second owner did not stop on SIGTERM");
+            check(owner_end(again), "the second owner did not stop cleanly " OWNER_END_HOW);
         }
         gsql_client_close(c);
     } else {

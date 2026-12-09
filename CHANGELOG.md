@@ -20,7 +20,7 @@ reader sees.
 - **gBASIC as `.deb` and `.rpm` packages** (`tools/build-linux-package.sh`, one release per run: Ubuntu 24.04, Debian 13, Fedora 42, AlmaLinux 10): `gbasic`, every module with Qt, its dependencies read from the binary; and `gbasic-build`, which brings what `--build` links with (the compiler, LLVM, each library's development files), which a packaged gbasic names when `--build` fails.
 - **The application's text size**: a theme record's `font_size` (points) sizes menus, popups and every part, a part with its own `font_size` keeping it; absent or cleared, the platform's. Asked by gBASIC Studio ("the other fonts in the application seem a bit small").
 - **A view an append left at the end keeps following it**: a markdown part or memo appended to while its tab was hidden, then shown, was left short of the end (gBASIC Studio's Assistant). Following is now kept until a person or `scroll_to` moves the view up, through tabs shown, resizes and the toolkit's own moves, on Qt and the terminal.
-- **The Windows probe measures again**: `tools/cross-build-windows.sh` builds in a copy of the tree (it had run `make` in the checkout and deleted `./gbasic` and the objects) and defines every `HAVE_*` switch the Makefile does; and `near`/`far`, which Windows' headers define to nothing, are undefined so the tree's did-you-mean variables compile. 116 errors → 67 (docs/windows_port_status.md §32).
+- **The Windows probe measures again**: `tools/cross-build-windows.sh` builds in a copy of the tree (it had run `make` in the checkout and deleted `./gbasic` and the objects) and defines every `HAVE_*` switch the Makefile does; and `near`/`far`, which Windows' headers define to nothing, are undefined so the tree's did-you-mean variables compile. 116 errors → 67 (docs/windows_port_status.md §38).
 - **Good BASIC**: the "g" in gBASIC stands for **Good**, and the full name is now said where a reader first meets it -- `gbasic --version` reads `gBASIC (Good BASIC) 0.12.0`, the prompt's banner, the README, the tutorial, the design notes, the site prototype, the Windows installer and winget descriptions and the VS Code extension. Anything reading `--version`'s first word as the version reads its last word instead.
 - **Hovering in an editor**: `on <part>.hover` runs when the pointer rests over a `source` or `memo`; `ui.event()` says the line, column and word there, and `win.tip(part, text)` shows a tip at that point -- a variable's value from the last run, in gBASIC Studio. `ui.hover(win, part, line, column)` drives it. Asked by gBASIC Studio.
 - **Buttons on a block's header**: `actions: [{ id, label }]` on a `ui.blocks` item draws them at the right of its header, each press the `block` event `act` with the action's id as its target. Asked by gBASIC Studio (an Open Table under a section's table).
@@ -1314,6 +1314,22 @@ reworded. Until 1.0.0 the language surface may still change between releases.
   openssl can make one; `run_http`'s concurrency waits scale; `run_portable`
   clears the scaled `timeout` an outer gate exported; `run_absence` uses
   `match()` as POSIX awk has it (mawk, Debian's default, refused gawk's form).
+### Windows: the worker pool, process.start's streams and limits, TLS (2026-11-12)
+
+- **`web.pool` and `server` blocks with `workers:` above 1 run on Windows.**
+  Workers get the listener by handle inheritance. `webserver.inherited()`
+  reads `LISTEN_SOCKETS` and checks that its parent is the process named in
+  `LISTEN_PARENT`. A worker drains on `process.stop`'s Ctrl-Break.
+- **`process.start`'s `stdout:`/`stderr:` (`"null"`, `"inherit"`, a file) and
+  `limits: { memory }` work on Windows.** A file is appended to at the handle,
+  which MSYS2/Cygwin programs cannot write through. The memory limit is the
+  child's Job Object limit, and `peak_memory` is its peak working set.
+- **TLS on Windows**: the webserver and `net` terminate and make TLS
+  connections. A refusal whose alert is followed by a reset reads as `reset`
+  there, because Windows discards the alert when the reset arrives.
+- **`net`: closing a TLS connection behind a slow reader now sends
+  close_notify** once the send buffer has room, on every platform. It was
+  dropped when the kernel's buffer was full, and the peer saw a truncation.
 
 ### `GATE_TIME_SCALE`: the gate on a slow machine (2026-11-11)
 
@@ -1662,8 +1678,8 @@ reads like a notebook. Every ask was measured first with an offscreen probe
   program goes on.
 - **`process.start` takes `stdout:` and `stderr:`**: `"pipe"` (the default),
   `"null"`, `"inherit"`, or a file such as `{file}"run.log"`, which is
-  appended to. A bare string other than those words is refused. On Windows
-  only `"pipe"` is taken.
+  appended to. A bare string other than those words is refused. (On Windows
+  only `"pipe"` was taken until 2026-11-12, above.)
 
 ### Reading a PDF: `pdf` (book gap G54, 2026-11-09)
 

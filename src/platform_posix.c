@@ -439,6 +439,10 @@ static void gb_sigpipe_handler(int sig) {
     errno = saved;
 }
 
+/* See the header: SIGTERM reaches a process with no terminal. */
+void gb_stop_event_watch(void) {
+}
+
 void gb_pipe_guard_install(void) {
     struct sigaction sa;
     struct sigaction old;
@@ -468,6 +472,10 @@ int gb_sock_close(int fd) {
     return close(fd) == 0;
 }
 
+int gb_sock_set_inherit(int fd, int inherit) {
+    return gb_set_cloexec(fd, !inherit) == 0;
+}
+
 int gb_sock_set_blocking(int fd, int blocking) {
     int flags = fcntl(fd, F_GETFL, 0);
     if (flags < 0) {
@@ -475,6 +483,10 @@ int gb_sock_set_blocking(int fd, int blocking) {
     }
     int next = blocking ? (flags & ~O_NONBLOCK) : (flags | O_NONBLOCK);
     return fcntl(fd, F_SETFL, next) == 0;
+}
+
+int gb_sock_would_block(void) {
+    return errno == EAGAIN || errno == EWOULDBLOCK;
 }
 
 /* The system temp directory, honouring TMPDIR. */
