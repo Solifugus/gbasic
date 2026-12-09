@@ -1575,7 +1575,9 @@ static int profile_sampler_stop;
 static pthread_t profile_sampler;
 static struct timespec profile_started;
 static int profile_claimed;
+#ifndef _WIN32   /* called only on POSIX */
 static int profile_signals_installed;
+#endif
 #define PROFILE_SIGNAL_GRACE_NS 200000000L
 #endif
 
@@ -4152,6 +4154,7 @@ static void zone_fill_tm(DateTime dt, struct tm *tm) {
     tm->tm_sec = dt.second;
 }
 
+#ifndef _WIN32   /* called only on POSIX */
 static int zone_tm_matches(const struct tm *l, DateTime dt) {
     return l->tm_year == dt.year - 1900 &&
            l->tm_mon == dt.month - 1 &&
@@ -4160,6 +4163,7 @@ static int zone_tm_matches(const struct tm *l, DateTime dt) {
            l->tm_min == dt.minute &&
            l->tm_sec == dt.second;
 }
+#endif
 
 /* Resolve a civil time in a zone to instants. 0 = unique, 1 = ambiguous
  * (the repeated fall-back hour), 2 = nonexistent (the spring-forward gap).
@@ -5323,6 +5327,7 @@ typedef struct ProcOrphan {
 
 static ProcOrphan *proc_orphans = NULL;
 
+#ifndef _WIN32   /* called only on POSIX */
 static void proc_orphan_add(pid_t pid) {
     ProcOrphan *o = calloc(1, sizeof(ProcOrphan));
     if (!o) {
@@ -5332,6 +5337,7 @@ static void proc_orphan_add(pid_t pid) {
     o->next = proc_orphans;
     proc_orphans = o;
 }
+#endif
 
 /* Reap any orphan that has since exited. Non-blocking; leaves the still-running
  * ones on the list. Called from every process.* entry point, so a start/abandon
@@ -14510,7 +14516,11 @@ static Value eval_file_call(AstExpr *expr) {
             return value_null();
         }
         struct stat seen;
+#ifdef _WIN32   /* no lstat in the Windows C runtime; stat answers "a folder" there */
+        if (stat(target, &seen) == 0 && S_ISDIR(seen.st_mode)) {
+#else
         if (lstat(target, &seen) == 0 && S_ISDIR(seen.st_mode)) {
+#endif
             if (gb_remove_dir(target) != 0) {
                 char message[600];
                 if (errno == ENOTEMPTY || errno == EEXIST) {
@@ -35452,6 +35462,7 @@ static Value process_make_result(int exit_code, ProcBuf *out, ProcBuf *err,
  * deadline_ms >= 0 and it passes with the child still producing, SIGKILL the child
  * process group and keep draining to EOF; *timed_out is set. Returns 0 on success,
  * -1 on an unrecoverable read/poll error. The fds are closed here. */
+#ifndef _WIN32   /* called only on POSIX */
 static int process_drain(int out_fd, int err_fd, ProcBuf *out, ProcBuf *err,
                          pid_t child_pgid, long timeout_ms, int *timed_out) {
     struct pollfd pfds[2];
@@ -35516,6 +35527,7 @@ static int process_drain(int out_fd, int err_fd, ProcBuf *out, ProcBuf *err,
     if (open_err) close(err_fd);
     return rc;
 }
+#endif
 
 #ifdef _WIN32
 /* The validated `env` record as the two parallel arrays the Windows launcher
@@ -37361,6 +37373,7 @@ __attribute__((constructor)) static void process_note_startup_signals(void) {
 }
 #endif
 
+#ifndef _WIN32   /* called only on POSIX */
 static void process_exec_close_descriptors(void) {
     DIR *d = opendir("/proc/self/fd");
     if (!d) {
@@ -37386,6 +37399,7 @@ static void process_exec_close_descriptors(void) {
         gb_set_cloexec(fd, 1);
     }
 }
+#endif
 
 static Value process_do_exec(AstExpr *expr) {
     if (expr->as.call.args.count != 1) {
