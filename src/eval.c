@@ -9697,7 +9697,7 @@ static Value datetime_field_value(DateTime dt, const char *name) {
  * zone_resolve exposing the full picture so nothing is a silent guess. */
 static Value zone_eval_call(AstExpr *expr) {
     const char *name = expr->as.call.name;
-    char message[192];
+    char message[384];   /* zone_check's sentence and a zone name of up to 100 */
     /* `zone_offset(dt)` -- the SYSTEM's offset at the instant dt (UTC). A
      * datetime carries no zone, so without this a program can read the wall
      * clock and has no way to say what it is offset from: an RFC 5322 Date,
