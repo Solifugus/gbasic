@@ -43,6 +43,9 @@ for c in podman docker; do command -v "$c" >/dev/null 2>&1 && { runtime="$c"; br
 [ -n "$runtime" ] || { echo "FAIL: need podman or docker" >&2; exit 1; }
 version="$(sed -n 's/.*printf("gBASIC (Good BASIC) \([0-9][^%\\]*\).*/\1/p' src/main.c | head -1)"
 [ -n "$version" ] || { echo "FAIL: could not read the version from src/main.c" >&2; exit 1; }
+# one directory a release: a .deb for Ubuntu 24.04 and one for Debian 13 have
+# the same name
+OUT="$OUT/$TARGET"
 mkdir -p "$OUT"
 # THE SOURCE ALONE goes in: the tracked files and any new ones not ignored,
 # as they stand. A copy of the whole checkout carried this machine's build
@@ -72,11 +75,11 @@ fi
 # the stdlib path is compiled in, so the build is made for /usr
 make clean >/dev/null 2>&1 || true
 make -j"$(nproc)" PREFIX=/usr BUILD_HINT="the gbasic-build package, which brings the compiler, LLVM and the development files of each library" >/tmp/make.log 2>&1 || { tail -30 /tmp/make.log; echo "FAIL: make"; exit 1; }
-n=$(grep -c "warning:" /tmp/make.log || true); echo "built: $n warning(s); $(./gbasic --version)"
+n=$(grep -c "warning:" /tmp/make.log || true); echo "built: $n warning(s); $(./gbasic --version)"; grep -B2 -A3 "warning:" /tmp/make.log | head -30
 ./gbasic --modules | awk "{printf \"%s=%s \", \$1, \$2} END {print \"\"}"
 rm -rf /stage && make install PREFIX=/usr DESTDIR=/stage >/tmp/install2.log 2>&1 || { tail -20 /tmp/install2.log; echo "FAIL: make install"; exit 1; }
 # the LLVM library --build opens, as the Makefile found it; empty without LLVM
-llvm_lib=$(make -s --no-print-directory -f Makefile -f - print-llvm-lib PREFIX=/usr <<<"print-llvm-lib: ; @echo \$(LLVM_LIB)" 2>/dev/null || true)
+llvm_lib=$(make -s --no-print-directory -f Makefile -f - gb-pkg-llvm-lib PREFIX=/usr <<<"gb-pkg-llvm-lib: ; @echo \$(LLVM_LIB)" 2>/dev/null || true)
 echo "LLVM for --build: ${llvm_lib:-none}"
 # WHAT THE LINK OF --build NEEDS, read here: each library the link names (-lX, as
 # the Makefile gives it to a built program) by its development file, libX.so,
@@ -89,7 +92,7 @@ owner() {
     else rpm -qf --qf "%{NAME}\n" "$1" 2>/dev/null | head -1; fi
 }
 build_pkgs=""
-for l in $(make -s --no-print-directory -f Makefile -f - print-ldlibs PREFIX=/usr <<<"print-ldlibs: ; @echo \$(LDFLAGS) \$(LDLIBS)" | tr " " "\n" | grep "^-l" | sort -u); do
+for l in $(make -s --no-print-directory -f Makefile -f - print-ldlibs PREFIX=/usr <<<"gb-pkg-ldlibs: ; @echo \$(LDFLAGS) \$(LDLIBS)" | tr " " "\n" | grep "^-l" | sort -u); do
     f=$(gcc -print-file-name="lib${l#-l}.so")
     [ "$f" = "lib${l#-l}.so" ] && continue
     pk=$(owner "$(realpath -s "$f")"); [ -n "$pk" ] || pk=$(owner "$(readlink -f "$f")")

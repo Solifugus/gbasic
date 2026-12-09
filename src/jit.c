@@ -141,7 +141,6 @@ int gb_jit_mode(void) {
     X(LLVMOrcAbsoluteSymbols) \
     X(LLVMOrcCreateLLJIT) \
     X(LLVMOrcCreateLLJITBuilder) \
-    X(LLVMOrcCreateNewThreadSafeContext) \
     X(LLVMOrcCreateNewThreadSafeModule) \
     X(LLVMOrcDisposeLLJIT) \
     X(LLVMOrcDisposeMaterializationUnit) \
@@ -154,7 +153,7 @@ int gb_jit_mode(void) {
     X(LLVMOrcLLJITGetMainJITDylib) \
     X(LLVMOrcLLJITLookup) \
     X(LLVMOrcLLJITMangleAndIntern) \
-    X(LLVMOrcThreadSafeContextGetContext) \
+    JIT_LLVM_CONTEXT_FUNCTIONS(X) \
     X(LLVMPointerTypeInContext) \
     X(LLVMPositionBuilderAtEnd) \
     X(LLVMSetAlignment) \
@@ -162,6 +161,16 @@ int gb_jit_mode(void) {
     X(LLVMStructTypeInContext) \
     X(LLVMVerifyModule) \
     X(LLVMVoidTypeInContext)
+
+/* LLVM 21 TOOK LLVMOrcThreadSafeContextGetContext out of the C API: a
+ * program makes its LLVMContext and hands it to a thread-safe context to own
+ * (LLVMOrcCreateNewThreadSafeContextFromLLVMContext). AlmaLinux 10's LLVM 22
+ * refused to compile jit.c (2026-12-08), where "18 or later" was claimed. */
+#if LLVM_VERSION_MAJOR >= 21
+#define JIT_LLVM_CONTEXT_FUNCTIONS(X) X(LLVMOrcCreateNewThreadSafeContextFromLLVMContext)
+#else
+#define JIT_LLVM_CONTEXT_FUNCTIONS(X) X(LLVMOrcCreateNewThreadSafeContext) X(LLVMOrcThreadSafeContextGetContext)
+#endif
 
 #define JIT_LLVM_MEMBER(f) __typeof__(&f) f;
 static struct {
@@ -302,6 +311,7 @@ static void jit_note(const char *name, size_t statements, size_t lowered, size_t
 
 static LLVMOrcLLJITRef jit;
 static LLVMOrcThreadSafeContextRef jit_ctx;
+static LLVMContextRef jit_llvm_ctx;   /* jit_ctx's, which owns it */
 static int jit_broken;
 /* what compiled code points at for the process's life (a body's held names),
  * freed when the JIT is */
@@ -340,6 +350,7 @@ static void jit_stop(void) {
     if (jit_ctx) {
         llvm.LLVMOrcDisposeThreadSafeContext(jit_ctx);
         jit_ctx = NULL;
+        jit_llvm_ctx = NULL;
     }
 }
 
@@ -450,7 +461,13 @@ static int jit_start(void) {
         jit_error("defining the runtime", err);
         return 0;
     }
+#if LLVM_VERSION_MAJOR >= 21
+    jit_llvm_ctx = llvm.LLVMContextCreate();
+    jit_ctx = llvm.LLVMOrcCreateNewThreadSafeContextFromLLVMContext(jit_llvm_ctx);
+#else
     jit_ctx = llvm.LLVMOrcCreateNewThreadSafeContext();
+    jit_llvm_ctx = llvm.LLVMOrcThreadSafeContextGetContext(jit_ctx);
+#endif
     jit_broken = 0;
     atexit(jit_stop);
     return 1;
@@ -1501,7 +1518,7 @@ static uintptr_t jit_compile(void **slot, const char *name, AstStmt *fn, AstStmt
     }
     char sym[48];
     snprintf(sym, sizeof sym, "gb_body_%lu", ++jit_serial);
-    LLVMContextRef c = llvm.LLVMOrcThreadSafeContextGetContext(jit_ctx);
+    LLVMContextRef c = jit_llvm_ctx;
     size_t statements = 0, lowered = 0, expressions = 0;
     const char **keys = NULL;
     size_t held = 0;

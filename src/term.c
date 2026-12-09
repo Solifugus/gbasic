@@ -158,7 +158,9 @@ static void ev_key(TermEvent *e, const char *key, const char *text, unsigned mod
     memset(e, 0, sizeof *e);
     e->kind = TERM_EV_KEY;
     snprintf(e->key, sizeof e->key, "%s", key);
-    snprintf(e->text, sizeof e->text, "%s", text);
+    /* the text is one character typed, at most four bytes of UTF-8; gcc 14
+       cannot see that a key's name (up to 15) never reaches here as text */
+    snprintf(e->text, sizeof e->text, "%.7s", text);
     e->mods = mods;
 }
 
