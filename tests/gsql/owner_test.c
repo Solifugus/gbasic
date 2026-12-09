@@ -3762,6 +3762,7 @@ static int readers_main(const char *dir) {
     gsql_buf_free(&cb);
     unsetenv("GSQL_TEST_READER_LOG");
     return finish();
+}
 #endif
 
 /* ==== the children's parts =============================================== *
