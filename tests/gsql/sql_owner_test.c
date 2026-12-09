@@ -23,26 +23,6 @@
 
 static int checks, mismatches;
 
-/* The owner is detached -- its own session, re-parented away from this
- * process (client.c) -- so it is not our child and waitpid cannot see it: it
- * failed with ECHILD and left the status unset, and what this test checked
- * was whatever was on the stack (0 on x86, 127 on riscv64). All that can be
- * seen of a process that is not ours is whether it is still there. The bound
- * is 20 s, times GATE_TIME_SCALE on a slow machine (tests/portable.sh). */
-static int gone_within(pid_t pid) {
-    const char *scale = getenv("GATE_TIME_SCALE");
-    double s = scale ? atof(scale) : 1;
-    long tries = (long)(20 * 10 * (s > 1 ? s : 1));
-    for (long i = 0; i < tries; i++) {
-        if (kill(pid, 0) != 0 && errno == ESRCH) {
-            return 1;
-        }
-        struct timespec ts = { 0, 100 * 1000000L };
-        nanosleep(&ts, NULL);
-    }
-    return 0;
-}
-
 static void check(int ok, const char *fmt, ...) {
     checks++;
     if (ok) {

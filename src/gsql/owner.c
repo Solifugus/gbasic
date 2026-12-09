@@ -1588,6 +1588,7 @@ typedef struct Reader {
     GsTxn *txn;         /* and its snapshot: held until the reader is reaped */
 } Reader;
 
+#ifndef _WIN32   /* its callers are POSIX only */
 static void reader_note(Owner *o, const char *fmt, ...) {
     if (!o->opt.reader_log) {
         return;
@@ -1603,6 +1604,7 @@ static void reader_note(Owner *o, const char *fmt, ...) {
     fputc('\n', f);
     fclose(f);
 }
+#endif
 
 /* Nobody waits on it any more: a reader still answering is killed. Reaped
  * when its end of the pair closes. */

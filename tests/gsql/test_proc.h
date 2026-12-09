@@ -50,6 +50,7 @@ static int owner_end(pid_t pid) {
 #else
 #include <errno.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <time.h>
 
 #define OWNER_END_HOW "on SIGTERM"
@@ -58,8 +59,13 @@ static int owner_end(pid_t pid) {
     if (kill(pid, SIGTERM) != 0) {
         return 0;
     }
+    /* 20 s, times GATE_TIME_SCALE on a slow machine (tests/portable.sh), as
+       sql_owner_test's gone_within had it for riscv64 under QEMU */
+    const char *scale = getenv("GATE_TIME_SCALE");
+    double s = scale ? atof(scale) : 1;
+    long tries = (long)(1000 * (s > 1 ? s : 1));
     struct timespec tick = { 0, 20 * 1000 * 1000 };
-    for (int i = 0; i < 1000; i++) {          /* 20 s */
+    for (long i = 0; i < tries; i++) {
         if (kill(pid, 0) != 0 && errno == ESRCH) {
             return 1;
         }
