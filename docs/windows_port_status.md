@@ -2672,3 +2672,36 @@ launch as it already did. Left: `owner.c` 28, `net.c` 17, `client.c` 4,
 Still a compile, not a link and not a run: §5 and the sockets-are-not-fds
 caveat stand. The baseline file records MSYS2's gcc 16 (UCRT), which this
 machine does not have, so the ratchet compares nothing here.
+
+## 39. The merge, built and run on Windows (2026-12-08, night)
+
+`windows-port` merged with a month of `master` (§32-§37 met the 1.0 sweep, the
+compiler, `--build`, forked readers, process.exec, the terminal backend):
+branch `windows-merge`. Native MSYS2 UCRT64 gcc 16.2 on the win11 VM: **builds
+with no warning**; modules built: gsql, sqlite, odbc, xml, xlsx, zip, tls,
+crypto, password_hash (libcurl, Qt, LLVM, libpq and LDAP not installed in that
+MSYS2 yet, so webclient/http/smtp, ui, compile, pg and ldap are left out).
+
+What master's month needed on Windows, each now in the branch:
+- forked readers are POSIX-only: `reader_start` answers 0 ("the owner answers
+  it"), `reader_main`/`reader_note` exist only on POSIX, `waitpid` and each
+  `SIGKILL` guarded; run_gsql_owner's readers tier skips there;
+- `--build` runs its compiler with `_spawnvp`; the profiler waits with `Sleep`;
+  `environ` is declared only where stdlib.h does not; delete uses `stat`;
+- process.run's `input:` (refused on Windows) is a delete-on-close temporary
+  file the child inherits as its stdin;
+- `gsql.dump` replaces its file with `gb_rename_replace` (Windows' `rename`
+  refuses an existing name);
+- a zone refusal's buffer fits its Windows sentence (gcc 16 warned);
+- in the tests: `.ok` for process.run's renamed field, the second owner's
+  client closed first (it ends by its linger), the wait tier skipping where
+  python has no fcntl.
+
+Measured on the VM at `GATE_TIME_SCALE=2` (it is slower than this machine:
+churn's 800 opens had 2 past the 2 s bound at 1, none at 2):
+run_windows_suite, run_process, run_gsql_sql, run_gsql_module, run_websocket,
+run_web_pool **pass**; run_gsql_owner passes but for **paths** (2 mismatches:
+a database reached through a symlink is refused as "can be written by other
+users", and so did not reach the same owner -- the runtime directory's ACL
+check against what MSYS's `ln -s` made); run_net passes but for **tls client
+drip**. Both open; neither measured further tonight.
