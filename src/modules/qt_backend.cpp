@@ -6226,6 +6226,16 @@ extern "C" int gb_qt_scroll_to(void *window, const char *name, double at,
        follows, anywhere else it stays -- and before the move, which a
        following view would otherwise undo */
     QObject *part = ((GbQtNode *)window)->parts.value(QString::fromUtf8(name), nullptr);
+    /* a text part's scroll_to wires following too, so a whole write then a
+       scroll to the end follows the end (Studio, 2026-12-08: with only an
+       append wiring it, a part only ever written stayed at Qt's estimate,
+       349 of a range that grew to 1706) */
+    QAbstractScrollArea *area = qobject_cast<QPlainTextEdit *>(part) ? static_cast<QAbstractScrollArea *>(qobject_cast<QPlainTextEdit *>(part))
+                              : qobject_cast<QTextBrowser *>(part) ? static_cast<QAbstractScrollArea *>(qobject_cast<QTextBrowser *>(part))
+                              : nullptr;
+    if (area) {
+        follow_wire(area);
+    }
     if (part && part->property("_gb_follow_wired").toBool()) {
         part->setProperty("_gb_follow", at >= b->maximum());
     }

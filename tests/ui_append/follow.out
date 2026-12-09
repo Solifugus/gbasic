@@ -1,6 +1,7 @@
 appended on a hidden tab, then shown:
   d: at the end true
   m: at the end true
+  written, then scrolled to the end: at the end true
 moved up, more appended, the tab hidden and shown:
   d: still at 7
   m: still at 7

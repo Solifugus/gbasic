@@ -12,6 +12,7 @@ window w( title: "Follow", width: 500, height: 400 )
         end tab
         tab "Chat"
             markdown d( max_height: 160 )
+            markdown written( max_height: 160 )
             memo m( max_height: 160 )
         end tab
     end tabs
@@ -54,6 +55,9 @@ program main( args )
                     ui.append(w, "d", paragraphs(k * 40 + 1, 40))
                     ui.append(w, "m", paragraphs(k * 40 + 1, 40))
                 next
+                ' only ever written, then scrolled to the end: it follows too
+                ui.write(w, "written", paragraphs(1, 240))
+                ui.scroll_to(w, "written", 100000000)
             end if
             if g.ticks = 3 then
                 ui.set(w, "book", "index", 1)
@@ -61,6 +65,7 @@ program main( args )
             if g.ticks = 7 then
                 print "appended on a hidden tab, then shown:"
                 both("at the end")
+                print "  written, then scrolled to the end: at the end " + string(ui.scrolled(w, "written") = at_end("written"))
                 ' a person scrolls up; more arrives; the tabs change and back
                 ui.scroll_to(w, "d", 7)
                 ui.scroll_to(w, "m", 7)
