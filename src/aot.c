@@ -313,7 +313,9 @@ static void aot_drain(gb_diagnostics *diags, int json) {
 }
 
 int gb_aot_main(const GbAotImage *image, int argc, char **argv) {
+#ifndef _WIN32   /* Windows' stdlib.h declares it, as *__p__environ() */
     extern char **environ;
+#endif
     char stack_mark = 0;
     gb_stack_base_note(&stack_mark, argv, environ);
     gb_stdio_binary();

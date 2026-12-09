@@ -1787,7 +1787,9 @@ static int build_mode(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
+#ifndef _WIN32   /* Windows' stdlib.h declares it, as *__p__environ() */
     extern char **environ;
+#endif
     char stack_mark = 0;
     gb_stack_base_note(&stack_mark, argv, environ);
     /* the same two pieces `--version` prints, below; a runner checks the two agree */

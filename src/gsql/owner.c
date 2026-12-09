@@ -34,14 +34,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifdef _WIN32
-/* forked readers are POSIX's, and none is ever started on Windows (max_readers
- * is 0 there), so nothing is sent this; it is defined for the code to compile */
-#ifndef SIGKILL
-#define SIGKILL 9
-#endif
-#endif
-
 #define DEFAULT_IDLE_MS 300000u
 #define DEFAULT_LINGER_MS 3000u
 #define BUSY_WAIT_MS 10000u
@@ -1616,7 +1608,9 @@ static void reader_note(Owner *o, const char *fmt, ...) {
  * when its end of the pair closes. */
 static void reader_let_go(Reader *rd) {
     if (rd->c && rd->fd >= 0) {
+#ifndef _WIN32
         kill(rd->pid, SIGKILL);
+#endif
     }
     rd->c = NULL;
 }
@@ -1664,6 +1658,7 @@ static void reader_flush(Reader *rd) {
  * owner closes the pair. Nothing is freed: the process ends with _exit, and
  * freeing a snapshot could try to delete files it no longer needs, which is
  * a write. */
+#ifndef _WIN32   /* a forked reader: POSIX only (gsql_windows_design.md §6) */
 static void reader_main(Owner *o, int fd, pid_t parent, uint32_t id, uint64_t cid, void *work) {
     gb_arm_parent_death();
     signal(SIGTERM, SIG_DFL);
@@ -1774,12 +1769,18 @@ static void reader_main(Owner *o, int fd, pid_t parent, uint32_t id, uint64_t ci
     }
     _exit(0);
 }
+#endif
 
 /* Forks a reader for a read still working after its first slice; answers 1
  * when it did, and the read's state and snapshot are then held for it.
  * Answers 0 past the cap, or when the fork fails: the read is sliced here,
  * so the cap degrades service rather than refusing it. */
 static int reader_start(Owner *o, Conn *c, uint32_t id, void *work, GsTxn *txn) {
+#ifdef _WIN32
+    /* no forked readers on Windows: 0 is "the owner answers it" */
+    (void)o; (void)c; (void)id; (void)work; (void)txn;
+    return 0;
+#else
     if (!o->max_readers || o->nreaders >= o->max_readers || !o->e->reader) {
         return 0;
     }
@@ -1820,6 +1821,7 @@ static int reader_start(Owner *o, Conn *c, uint32_t id, void *work, GsTxn *txn) 
     c->wait = rd;
     reader_note(o, "start %ld fork %llu us", (long)pid, (unsigned long long)(mono_us() - t0));
     return 1;
+#endif
 }
 
 /* A FETCH on a reader's cursor goes to the reader. */
@@ -1884,6 +1886,9 @@ static void reader_answer(Owner *o, Reader *rd, const GsqlFrame *f) {
 /* Its end closed: it exited, crashed or was killed. The snapshot it was
  * reading is released here, and not before. */
 static void reader_reap(Owner *o, Reader *rd) {
+#ifdef _WIN32
+    (void)o; (void)rd;   /* never started on Windows */
+#else
     close(rd->fd);
     rd->fd = -1;
     int st = 0;
@@ -1914,6 +1919,7 @@ static void reader_reap(Owner *o, Reader *rd) {
     if (c && !reader_cursor(c, rd)) {
         rd->c = NULL;
     }
+#endif
 }
 
 static void reader_read(Owner *o, Reader *rd) {
@@ -1943,7 +1949,9 @@ static void reader_read(Owner *o, Reader *rd) {
         reader_answer(o, rd, &f);
     }
     if (st != GSQL_READ_MORE && !ended) {
+#ifndef _WIN32
         kill(rd->pid, SIGKILL);   /* a reader that sends garbage is a defect */
+#endif
     }
     if (ended) {
         reader_reap(o, rd);
@@ -2734,7 +2742,9 @@ int gsql_owner_run(const char *db, const GsqlService *service, const GsqlOwnerOp
        each holds a copy of the lock's descriptor until it exits (§5b) */
     for (Reader *rd = o.readers; rd; rd = rd->next) {
         if (rd->fd >= 0) {
+#ifndef _WIN32
             kill(rd->pid, SIGKILL);
+#endif
             reader_reap(&o, rd);
         }
     }
