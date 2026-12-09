@@ -932,6 +932,55 @@ fi
 fi   # tier theme
 
 # --------------------------------------------------------------------- LOOP
+printf 'TIER [Q] font size: a theme record'"'"'s font_size is the application'"'"'s text size\n'
+# gBASIC Studio, 2026-12-08 ("the other fonts in the application seem a bit
+# small"): the application's font, then the sheet set again, reaches every
+# part; one with a font_size of its own keeps it; a clear gives the
+# platform's back. The terminal's text size is the terminal's.
+if ui_tier_qt; then
+    cat > "$work/fs.bas" <<'GB'
+window w( title: "F" )
+    column
+        text lbl( label: "words" )
+        memo notes( text: "a memo" )
+        field own( label: "Own", font_size: 11 )
+    end column
+end window
+program main( args )
+    rec = { bg: "#202020", base: "#282828", ctl: "#303030", hi: "#404040", fg: "#e0e0e0",
+            faint: "#808080", line: "#505050", sel: "#606060", on_sel: "#ffffff" }
+    ui.open(w)
+    p = ui.read(w, "lbl", "font_size")
+    rec.font_size = 18
+    y = ui.theme(rec)
+    print "SET " + string(ui.read(w, "lbl", "font_size")) + " " + string(ui.read(w, "notes", "font_size")) + " own " + string(ui.read(w, "own", "font_size"))
+    print "READ " + string(ui.theme().font_size)
+    rec.font_size = 9.5
+    y = ui.theme(rec)
+    print "AGAIN " + string(ui.read(w, "lbl", "font_size")) + " own " + string(ui.read(w, "own", "font_size"))
+    y = ui.theme("")
+    print "CLEARED " + string(ui.read(w, "lbl", "font_size") = p)
+    on error goto next
+    rec.font_size = "big"
+    y = ui.theme(rec)
+    print "REFUSED " + error.message
+    error.clear()
+    rec.font_size = 200
+    y = ui.theme(rec)
+    print "REFUSED " + error.message
+    error.clear()
+end program
+GB
+    QT_QPA_PLATFORM=offscreen timeout -k 5 60 ./gbasic "$work/fs.bas" > "$work/fs.out" 2>&1
+    if grep -qx 'SET 18 18 own 11' "$work/fs.out" && grep -qx 'READ 18' "$work/fs.out" \
+       && grep -qx 'AGAIN 9.5 own 11' "$work/fs.out" && grep -qx 'CLEARED true' "$work/fs.out" \
+       && [ "$(grep -c 'REFUSED ui.theme: `font_size` is the application' "$work/fs.out")" = 2 ]; then
+        pass "font_size 18 reached a text and a memo, a part with its own 11 kept it, 9.5 again, read back, a clear the platform's, two refusals"
+    else
+        fail "font size: $(grep -v propagate "$work/fs.out" | head -8 | tr '\n' '|')"
+    fi
+fi
+
 printf 'TIER [C] loop: Qt owns the thread and gBASIC is still serviced\n'
 if ! command -v curl >/dev/null 2>&1; then
     printf '  SKIP (no curl -- direction A was NOT measured through the interpreter)\n'

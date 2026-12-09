@@ -2014,11 +2014,19 @@ static bool g_accent_set = false;
 static QString g_error;
 static bool g_theme_palette_set = false;
 
+static void theme_font_apply(void);
+static double g_theme_font_pt;
+
 extern "C" int gb_qt_theme_set(const char *css, char *err, size_t err_size) {
     (void)err;
     (void)err_size;
     g_theme = QString::fromUtf8(css ? css : "");
+    g_theme_font_pt = 0;   /* a sheet or a clear: the platform's text size */
     if (g_app) {
+        /* the platform's size put back UNDER THE OLD SHEET, which then
+           carries it to every part: taken away first, the sheet left each
+           part's font as it had set it (18 after a clear, measured) */
+        theme_font_apply();
         if (g_theme_palette_set) {
             /* A STYLESHEET REPLACES A THEME RECORD, palette and all. */
             g_app->setPalette(g_app->style()->standardPalette());
@@ -2173,6 +2181,33 @@ static QString sheet_from(const QHash<QString, QString> &t) {
 /* `names`/`values` are the record's fields; the front has already checked
  * which names may appear and that the nine colours are there. A colour Qt
  * cannot read is refused by name here. */
+/* THE APPLICATION'S TEXT SIZE (a theme record's font_size, Studio,
+ * 2026-12-08): measured in a 20-line Qt 6 program, a window's font stops at
+ * the window under a stylesheet and menus (windows of their own) never
+ * follow it; the application's font, THEN the sheet set again, reaches the
+ * menu bar, menus, popups and every part, and a widget with a font of its
+ * own (an editor's zoom) keeps it. 0 is the platform's size. */
+static QFont g_platform_font;
+static bool g_platform_font_kept = false;
+
+static void theme_font_apply(void) {
+    if (!g_app) {
+        return;
+    }
+    if (!g_platform_font_kept) {
+        g_platform_font = g_app->font();
+        g_platform_font_kept = true;
+    }
+    QFont f = g_platform_font;
+    if (g_theme_font_pt > 0) {
+        f.setPointSizeF(g_theme_font_pt);
+    }
+    g_app->setFont(f);
+    QString sheet = g_app->styleSheet();
+    g_app->setStyleSheet(QString());
+    g_app->setStyleSheet(sheet);
+}
+
 extern "C" int gb_qt_theme_record(const char *const *names,
                                   const char *const *values, size_t n,
                                   char *err, size_t err_size) {
@@ -2192,6 +2227,7 @@ extern "C" int gb_qt_theme_record(const char *const *names,
         }
         t.insert(k, v);
     }
+    g_theme_font_pt = t.contains("font_size") ? t.value("font_size").toDouble() : 0;
     g_accent = t.value("accent", QStringLiteral("#d08770"));
     g_accent_set = t.contains("accent");
     g_error = t.value("error");
@@ -2201,6 +2237,7 @@ extern "C" int gb_qt_theme_record(const char *const *names,
     if (g_app) {
         g_app->setPalette(g_theme_palette);
         g_app->setStyleSheet(g_theme);
+        theme_font_apply();
     }
     return 1;
 }
@@ -2297,6 +2334,7 @@ extern "C" int gb_qt_begin(char *err, size_t err_size) {
     if (!g_theme.isEmpty()) {
         g_app->setStyleSheet(g_theme);
     }
+    theme_font_apply();
     return 1;
 }
 

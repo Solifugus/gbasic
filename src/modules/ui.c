@@ -6590,8 +6590,10 @@ static Value qt_eval_call(AstExpr *expr) {
             static const char *allowed[] = {"bg", "base", "ctl", "hi", "fg",
                                             "faint", "line", "sel", "on_sel",
                                             "accent", "arrow", "tick",
-                                            "dock_close", "dock_float", "error", NULL};
+                                            "dock_close", "dock_float", "error",
+                                            "font_size", NULL};
             size_t n = v.as.record.count;
+            char font_text[32];
             const char **names = calloc(n + 1, sizeof(char *));
             const char **vals = calloc(n + 1, sizeof(char *));
             int bad = 0;
@@ -6609,10 +6611,25 @@ static Value qt_eval_call(AstExpr *expr) {
                              "ui.theme: a theme has no `%s`%s%s%s -- its fields "
                              "are bg, base, ctl, hi, fg, faint, line, sel, "
                              "on_sel, and optionally accent, arrow, tick, "
-                             "dock_close, dock_float and error", f->name,
+                             "dock_close, dock_float, error and font_size", f->name,
                              near ? " (did you mean `" : "", near ? near : "",
                              near ? "`?)" : "");
                     bad = 1;
+                } else if (strcmp(f->name, "font_size") == 0) {
+                    /* the application's text size in points (Studio, 2026-12-08:
+                       "the other fonts in the application seem a bit small"),
+                       a part with a font of its own keeping it */
+                    double pt = f->value && f->value->kind == VALUE_NUMBER ? f->value->as.num.value : -1;
+                    if (!(pt >= 4 && pt <= 96)) {
+                        snprintf(message, sizeof(message),
+                                 "ui.theme: `font_size` is the application's text size in points, "
+                                 "a number from 4 to 96");
+                        bad = 1;
+                    } else {
+                        snprintf(font_text, sizeof font_text, "%g", pt);
+                        names[i] = f->name;
+                        vals[i] = font_text;
+                    }
                 } else if (!f->value || f->value->kind != VALUE_STRING) {
                     snprintf(message, sizeof(message),
                              "ui.theme: `%s` must be text", f->name);
