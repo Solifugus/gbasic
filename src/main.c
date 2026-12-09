@@ -27,7 +27,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <errno.h>
+#ifdef _WIN32
+#include <process.h>   /* _spawnvp: --build runs the compiler */
+#else
 #include <sys/wait.h>
+#endif
 
 int parse_source(const char *source, AstStmtList *out_program);
 void parse_set_source_path(const char *path);
@@ -1152,6 +1156,15 @@ static int build_run(const char *const *args, int link) {
     }
     argv[n] = NULL;
     fflush(NULL);
+#ifdef _WIN32
+    /* no fork: the C runtime runs it and waits (docs/aot_windows_design.md §2) */
+    intptr_t rc = _spawnvp(_P_WAIT, argv[0], (const char *const *)argv);
+    if (rc == -1) {
+        fprintf(stderr, "--build: %s: %s\n", argv[0], strerror(errno));
+        return 0;
+    }
+    return rc == 0;
+#else
     pid_t pid = fork();
     if (pid < 0) {
         return 0;
@@ -1168,6 +1181,7 @@ static int build_run(const char *const *args, int link) {
         }
     }
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+#endif
 }
 
 #include "licenses.h"

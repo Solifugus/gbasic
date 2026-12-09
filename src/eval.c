@@ -1907,7 +1907,11 @@ static void profile_die(void) { _exit(1); }
 static void profile_signalled(void) {
     if (!profile_claim()) {
         for (;;) {
+#ifdef _WIN32
+            Sleep(INFINITE);   /* the sampler ends the process */
+#else
             pause();
+#endif
         }
     }
     eval_profile_report();
