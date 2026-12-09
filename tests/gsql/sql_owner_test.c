@@ -338,6 +338,10 @@ int main(int argc, char **argv) {
     if (gsql_client_open(db, &o, &c, &err) == 0) {
         EXPECT(c, "SELECT id, v, n FROM t ORDER BY v DESC", "ROWS 3, 'c', 0 | 2, 'b', 0 | 1, 'a', 5");
         pid_t again = gsql_client_started(c);
+#ifdef _WIN32
+        gsql_client_close(c);   /* the owner ends by its linger there: nobody connected */
+        c = NULL;
+#endif
         if (again > 0) {
             check(owner_end(again), "the second owner did not stop cleanly " OWNER_END_HOW);
         }
