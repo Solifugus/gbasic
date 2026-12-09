@@ -74,10 +74,13 @@ fi
 ./install.sh --qt --yes --no-install >/tmp/install.log 2>&1 || { tail -30 /tmp/install.log; echo "FAIL: build dependencies"; exit 1; }
 # the stdlib path is compiled in, so the build is made for /usr
 make clean >/dev/null 2>&1 || true
-make -j"$(nproc)" PREFIX=/usr BUILD_HINT="the gbasic-build package, which brings the compiler, LLVM and the development files of each library" >/tmp/make.log 2>&1 || { tail -30 /tmp/make.log; echo "FAIL: make"; exit 1; }
+# the same BUILD_HINT to the install, which would otherwise rebuild main.o
+# without it (it is in the build-switch stamp)
+hint="the gbasic-build package, which brings the compiler, LLVM and the development files of each library"
+make -j"$(nproc)" PREFIX=/usr BUILD_HINT="$hint" >/tmp/make.log 2>&1 || { tail -30 /tmp/make.log; echo "FAIL: make"; exit 1; }
 n=$(grep -c "warning:" /tmp/make.log || true); echo "built: $n warning(s); $(./gbasic --version)"; { grep -B2 -A3 "warning:" /tmp/make.log || true; } | head -30
 ./gbasic --modules | awk "{printf \"%s=%s \", \$1, \$2} END {print \"\"}"
-rm -rf /stage && make install PREFIX=/usr DESTDIR=/stage >/tmp/install2.log 2>&1 || { tail -20 /tmp/install2.log; echo "FAIL: make install"; exit 1; }
+rm -rf /stage && make install PREFIX=/usr BUILD_HINT="$hint" DESTDIR=/stage >/tmp/install2.log 2>&1 || { tail -20 /tmp/install2.log; echo "FAIL: make install"; exit 1; }
 # the LLVM library --build opens, as the Makefile found it; empty without LLVM
 llvm_lib=$(make -s --no-print-directory -f Makefile -f - gb-pkg-llvm-lib PREFIX=/usr <<<"gb-pkg-llvm-lib: ; @echo \$(LLVM_LIB)" 2>/dev/null || true)
 echo "LLVM for --build: ${llvm_lib:-none}"
