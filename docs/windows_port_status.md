@@ -2705,3 +2705,22 @@ a database reached through a symlink is refused as "can be written by other
 users", and so did not reach the same owner -- the runtime directory's ACL
 check against what MSYS's `ln -s` made); run_net passes but for **tls client
 drip**. Both open; neither measured further tonight.
+
+## 40. `--build` on Windows: one .exe (2026-12-09)
+
+MSYS2 UCRT64 with LLVM 22.1.8 (pacman), libcurl over Schannel
+(tools/build-curl-windows.sh) and Qt 6.11 (`WINDOWS_QT=1`): gbasic.exe builds
+with no warning and every module but pg and ldap. LLVM is opened with
+LoadLibrary (src/jit.c), so the JIT (`GBASIC_COMPILE=all`) and `--build` both
+work natively.
+
+**Qt only when used** (Matthew's ruling the same day): a program that declares
+no window and calls nothing `ui.` links `libgbasic-noqt.a` and every library
+statically. Measured: `plain.bas` built to **one 22 MB .exe whose imports are
+Windows' own DLLs only** (KERNEL32, USER32, ADVAPI32, WS2_32, bcrypt, CRYPT32,
+Secur32, IPHLPAPI, ODBC32 and the UCRT's api-ms-win-crt-*), run from a bare
+cmd.exe with only C:\Windows\System32 on the path: `plain windows`, exit 0.
+A program that opens a window links the full runtime and needs Qt's DLLs (and
+MSYS2's libgcc/libstdc++/winpthread, which Qt's own need) beside it: copying
+them there at `--build` is not done yet. Nor is the build tools' optional MSIX
+package (docs/aot_windows_design.md §5): `--build` here used MSYS2's gcc and LLVM.
