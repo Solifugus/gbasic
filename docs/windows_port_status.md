@@ -2724,3 +2724,50 @@ A program that opens a window links the full runtime and needs Qt's DLLs (and
 MSYS2's libgcc/libstdc++/winpthread, which Qt's own need) beside it: copying
 them there at `--build` is not done yet. Nor is the build tools' optional MSIX
 package (docs/aot_windows_design.md §5): `--build` here used MSYS2's gcc and LLVM.
+
+## 41. A window program carried, and run_aot on Windows (2026-12-09, night)
+
+**A window program goes wherever it goes.** `--build` of a program that opens
+a window reads its .exe's import tables (ordinary and delay-loaded) and copies
+each DLL that is not Windows' own beside it, then the DLLs those import, from
+beside gbasic.exe (an installed one) or a folder on PATH (MSYS2's bin); Qt's
+plugins go in the folders Qt looks in beside an application
+(platforms\qwindows.dll, the modern Windows style, svg/jpeg/gif/ico image
+formats, the svg icon engine), from beside gbasic.exe or the plugin folder
+gbasic was built against (`qtpaths6 --plugin-dir`). Measured: 35 files; the
+program, run with PATH holding only C:\Windows\System32 and C:\Windows, opened
+its window and printed (run_aot's qt tier). Qt printed
+`SetProcessDpiAwarenessContext() failed: Access is denied` on stderr there and
+for gbasic.exe itself; the manifests set no DPI awareness, so it is taken to be
+the SSH session's (no desktop), NOT yet seen at the VM's own desktop.
+
+**The package does the same.** tools/build-msix.sh, when gbasic.exe imports
+Qt, stages the same closure and plugins in bin\ (39 MB packed, 95 MB staged),
+where `--build` then finds them. tools/make-notices.sh covers the closure too:
+Qt and 18 libraries Qt needs (ICU, HarfBuzz, FreeType, GLib, libintl,
+libiconv, ...) are now in packaging/windows/notices.manifest, 31 components
+in all. The staged gbasic.exe ran a window program with only Windows' folders
+on PATH. Signing the test package failed over SSH (the self-signed
+certificate's import into the user's store, 0x80090010): to be run at the
+desktop.
+
+**A built program re-run as itself.** Spawn and a G-SQL owner run the program
+again with argv[0] `gbasic-internal` (include/gb_aot.h); on Windows that first
+word was taken for the file to run, so a built program's actor never started
+(and spawned again, 4,400 lines of refusals) and its G-SQL owner "could not be
+run (error 2)". The file run is now named apart from argv[0]
+(`win_launch_ex`'s `app`, CreateProcessA's lpApplicationName in the G-SQL
+client).
+
+**A built program reads UTF-8.** gbasic.exe's manifest sets the UTF-8 code
+page, but a built program carried none: writing `π.txt` made `Ï€.txt`, where
+gbasic.exe running the same program made the right name. Every program
+`--build` makes now links gbasic-program.res.o (src/program.manifest, installed
+beside libgbasic.a); run_aot's manifest tier, with removing it as the control.
+
+**run_aot on Windows, natively: PASS** (every tier but valgrind; the glibc
+fmod check skipped as not Windows' question). Its own fixes: the .exe suffix
+and C:/ paths, libgbasic-noqt.a made FIRST (every tier before qt linked a
+stale one, which hid the G-SQL fix above -- true on Linux too), and the
+licenses tier checking the package's layout (`--licenses` now also reads
+`..\licenses\THIRD-PARTY-NOTICES.txt`, where the MSIX puts it).

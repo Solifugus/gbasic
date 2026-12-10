@@ -41,13 +41,18 @@
 #              nothing calls fmod, and a built program imports none: glibc
 #              2.38's new fmod version was the one symbol a 24.04-linked
 #              program needed beyond a 22.04-compiled runtime's.
+#   manifest   Windows: a built program carries src/program.manifest, so it reads
+#              its strings as UTF-8 (a file named with a Greek pi), as gbasic.exe.
 #   licenses   `gbasic --licenses` holds the sections this build compiled in,
 #              and every third-party library whose symbols are DEFINED in a
 #              built executable (compiled in, so redistributed) is named there.
 #   qt         Qt only when used (Matthew, 2026-12-09): a program that opens no
 #              window is linked with libgbasic-noqt.a and imports no Qt, one
 #              that declares one links the full runtime and does -- both
-#              directions, so a link that always took one runtime fails
+#              directions, so a link that always took one runtime fails;
+#              on Windows the window program, built into a folder of its own,
+#              opens its window with PATH only Windows' folders (Qt's DLLs and
+#              plugins placed beside it by --build)
 #   installed  `make install DESTDIR=...` (the default prefix, so nothing in
 #              this tree is relinked), then --build by the installed gbasic.
 #   valgrind   a built program under memcheck.
@@ -56,6 +61,12 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 make -s >/dev/null || { echo "FAIL build"; exit 1; }
+# A PROGRAM THAT OPENS NO WINDOW LINKS libgbasic-noqt.a, which `all` does not
+# make: made here, first, or every tier before qt links a stale one (on
+# Windows a fix to the G-SQL client read as not working, 2026-12-09)
+if ./gbasic --modules | awk -F'\t' '$1 == "ui" { exit !($2 == "built" && $3 ~ /Qt/) }'; then
+    make -s libgbasic-noqt.a >/dev/null || { echo "FAIL build: libgbasic-noqt.a"; exit 1; }
+fi
 . tests/portable.sh
 . tests/valgrind_tier.sh
 status=0
@@ -65,6 +76,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 root=$PWD
 export GBASIC_PATH=stdlib
+exe=""   # what the linker adds to a built program's name
+case "$(uname -s)" in MINGW*|MSYS*) exe=.exe ;; esac
 
 echo "--- TIER built ---"
 row=$(./gbasic --modules | awk -F'\t' '$1 == "compile" { print $2 }')
@@ -235,8 +248,10 @@ done
 printf 'print program_file()\n' >"$tmp/pf.bas"
 ./gbasic --build "$tmp/pf.bas" -o "$tmp/pfbin" >/dev/null 2>&1
 got=$(cd "$tmp/hrun" && timeout 30 "$tmp/pfbin" </dev/null)
-[ "$got" = "$tmp/pfbin" ] && pass "program_file() in a built program is its executable" ||
-    fail "program_file() in a built program: '$got', want '$tmp/pfbin'"
+want="$tmp/pfbin"
+[ -n "$exe" ] && want=$(cygpath -m "$tmp/pfbin$exe")   # gBASIC's paths on Windows: C:/... with '/'
+[ "$got" = "$want" ] && pass "program_file() in a built program is its executable" ||
+    fail "program_file() in a built program: '$got', want '$want'"
 grep -q "^the program's own here$" "$tmp/shadow.aout" && grep -q "^a variable's function$" "$tmp/shadow_var.aout" &&
     pass "here: a program's own function or variable named here still wins" ||
     fail "here: the program's own here did not win: $(cat "$tmp/shadow.aout" "$tmp/shadow_var.aout")"
@@ -259,6 +274,27 @@ else
     fail "GBASIC_JSON_DIAGNOSTICS=1 gave: $(head -2 "$tmp/json.err")"
 fi
 
+echo "--- TIER manifest ---"
+if [ -n "$exe" ]; then
+    # a built program reads its strings as UTF-8, as gbasic.exe does: without
+    # the manifest gbasic-program.res.o carries, a file named with a Greek pi
+    # was made as two Latin-1 characters (2026-12-09); the interpreter is the
+    # control, and the name is read back by ls, not by the program
+    mkdir -p "$tmp/u8i" "$tmp/u8b"
+    for d in u8i u8b; do
+        printf 'write("%s/\317\200.txt", "x")\n' "$(cygpath -m "$tmp/$d")" >"$tmp/$d.bas"
+    done
+    ./gbasic "$tmp/u8i.bas" >/dev/null 2>&1
+    ./gbasic --build "$tmp/u8b.bas" -o "$tmp/u8b_prog" >/dev/null 2>&1 && "$tmp/u8b_prog$exe" >/dev/null 2>&1
+    if [ "$(ls "$tmp/u8i")" = "$(printf '\317\200.txt')" ] && [ "$(ls "$tmp/u8b")" = "$(ls "$tmp/u8i")" ]; then
+        pass "a built program names a file in UTF-8, as the interpreter does"
+    else
+        fail "manifest: the interpreter made '$(ls "$tmp/u8i")', the built program '$(ls "$tmp/u8b")'"
+    fi
+else
+    printf '  SKIP manifest (Windows only: elsewhere a program reads its strings as UTF-8 with no manifest)\n'
+fi
+
 echo "--- TIER glibc ---"
 # glibc 2.38 versioned fmod anew, and an unversioned reference binds to the
 # linking machine's newest: a program built on 24.04 needed GLIBC_2.38 for
@@ -276,7 +312,9 @@ fi
 calls=$(grep -rn '\bfmod[[:space:]]*(' src include --include=*.c --include=*.h --include=*.cpp |
         grep -v '^include/gb_fmod.h:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(\*|/\*|//)' || true)
 [ -z "$calls" ] && pass "no source calls libm's fmod" || fail "fmod called: $calls"
-if command -v objdump >/dev/null 2>&1; then
+if [ -n "$exe" ]; then
+    printf '  SKIP a built program imports no fmod (Windows: its C runtime is part of Windows, so no version of it is the question)\n'
+elif command -v objdump >/dev/null 2>&1; then
     if objdump -T "$tmp/callbacks" | grep -qw 'fmod'; then
         fail "a built program imports fmod"
     else
@@ -285,15 +323,29 @@ if command -v objdump >/dev/null 2>&1; then
 fi
 
 echo "--- TIER licenses ---"
-./gbasic --licenses >"$tmp/lic" 2>&1
+lic_gbasic=./gbasic
+if [ -n "$exe" ]; then
+    # Windows links its libraries INTO gbasic.exe and every built program, so
+    # the claim is the package's: its gbasic.exe in bin\ beside licenses\
+    # holding what tools/make-notices.sh wrote (as tools/build-msix.sh lays it out)
+    if [ -f build/notices/THIRD-PARTY-NOTICES.txt ]; then
+        mkdir -p "$tmp/pkg/bin" "$tmp/pkg/licenses"
+        cp gbasic.exe "$tmp/pkg/bin/" && cp build/notices/THIRD-PARTY-NOTICES.txt "$tmp/pkg/licenses/"
+        lic_gbasic="$tmp/pkg/bin/gbasic.exe"
+    else
+        printf '  SKIP the libraries a built program carries, named by --licenses (Windows: no build/notices/THIRD-PARTY-NOTICES.txt, which tools/make-notices.sh writes) -- NOT measured\n'
+        lic_unmeasured=1
+    fi
+fi
+"$lic_gbasic" --licenses >"$tmp/lic" 2>&1
 want="gBASIC -- Apache License 2.0|NOTICE|Unicode data"
 ./gbasic --modules | awk -F'\t' '$1 == "xml" { exit !($2 == "built") }' && want="$want|KDE syntax-highlighting themes"
 miss=""
 IFS='|'; for s in $want; do grep -qx "$s" "$tmp/lic" || miss="$miss [$s]"; done; unset IFS
 [ -z "$miss" ] && pass "--licenses holds every section this build compiled in" || fail "--licenses lacks:$miss"
-if command -v nm >/dev/null 2>&1; then
-    nm --defined-only "$tmp/callbacks" | awk '{print $NF}' | sort -u >"$tmp/defined"
-    nm --undefined-only "$tmp/callbacks" | awk '{print $NF}' | sed 's/@.*//' | sort -u >"$tmp/undefined"
+if [ -z "${lic_unmeasured:-}" ] && command -v nm >/dev/null 2>&1; then
+    nm --defined-only "$tmp/callbacks$exe" | awk '{print $NF}' | sort -u >"$tmp/defined"
+    nm --undefined-only "$tmp/callbacks$exe" | awk '{print $NF}' | sed 's/@.*//' | sort -u >"$tmp/undefined"
     carried_libs=0 checked=0
     # a symbol each library's code defines, and the word its notice names it by
     for probe in "xmlCtxtReadMemory libxml2" "inflate zlib" "sqlite3_prepare_v2 SQLite" \
@@ -331,13 +383,30 @@ if ./gbasic --modules | awk -F'\t' '$1 == "ui" { exit !($2 == "built" && $3 ~ /Q
     else
         fail "qt: plain $(grep -o 'linked with .*' "$tmp/plain.err") Qt $(grep -ci qt6 "$tmp/plain.libs"); gui $(grep -o 'linked with .*' "$tmp/gui.err") Qt $(grep -ci qt6 "$tmp/gui.libs")"
     fi
+    case "$(uname -s)" in
+    MINGW*|MSYS*)
+        # on Windows Qt's DLLs, the C++ runtime's and Qt's plugins are placed
+        # beside a program that opens a window: it opens one with nothing on
+        # PATH but Windows' own folders, so nothing is found anywhere else
+        mkdir -p "$tmp/carry"
+        printf 'window w( title: "x" )\n    button b( text: "ok" )\nend window\nui.open(w)\nui.close(w)\nprint "opened"\n' >"$tmp/carry.bas"
+        ./gbasic --build "$tmp/carry.bas" -o "$tmp/carry/carry" >/dev/null 2>"$tmp/carry.err"
+        sys=$(cygpath -u "$SYSTEMROOT")
+        got=$(cd "$tmp" && env -u QT_PLUGIN_PATH -u QT_QPA_PLATFORM_PLUGIN_PATH PATH="$sys/System32:$sys" ./carry/carry.exe 2>"$tmp/carry.run.err")
+        if [ "$got" = opened ] && [ -f "$tmp/carry/platforms/qwindows.dll" ] && ! grep -q "placed beside" "$tmp/plain.err"; then
+            pass "on Windows a window program opens one with only what was placed beside it ($(ls "$tmp/carry" | grep -ci '\.dll$') DLLs, $(grep -o 'placed beside it [0-9]*' "$tmp/carry.err"))"
+        else
+            fail "carry: '$got' $(head -c 300 "$tmp/carry.run.err") / $(tail -2 "$tmp/carry.err")"
+        fi
+        ;;
+    esac
 else
     printf '  SKIP qt (this gbasic has no Qt, so every program links without it -- NOT measured)\n'
 fi
 
 echo "--- TIER installed ---"
 if make -s install DESTDIR="$tmp/inst" >/dev/null 2>"$tmp/inst.err"; then
-    gb=$(find "$tmp/inst" -path '*/bin/gbasic' -type f | head -1)
+    gb=$(find "$tmp/inst" -path "*/bin/gbasic$exe" -type f | head -1)
     (cd "$tmp" && env -u GBASIC_PATH "$gb" --build "$root/tests/aot/selected.bas" -o "$tmp/inst_sel" >/dev/null 2>"$tmp/inst_build.err")
     (cd "$root" && env -u GBASIC_PATH GBASIC_AOT_STRICT=1 timeout 60 "$tmp/inst_sel" >"$tmp/inst_sel.out" 2>/dev/null </dev/null)
     if cmp -s "$tmp/inst_sel.out" "$tmp/selected.iout"; then

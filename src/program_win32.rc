@@ -1,0 +1,4 @@
+/* Windows resources for every program `gbasic --build` makes: its application
+ * manifest (type 24, id 1), above all the UTF-8 code page. Linked from
+ * gbasic-program.res.o beside libgbasic.a (src/main.c). */
+1 24 "src/program.manifest"

@@ -411,12 +411,15 @@ static int start_owner_win(GsqlClient *c, GsqlError *err) {
                   (have_list ? EXTENDED_STARTUPINFO_PRESENT : 0);
     PROCESS_INFORMATION pi;
     memset(&pi, 0, sizeof pi);
-    BOOL ok = CreateProcessA(NULL, cmd, NULL, NULL, TRUE, flags | CREATE_BREAKAWAY_FROM_JOB, NULL, NULL,
+    /* the file run is owner_path where given: argv[0] may be a built
+       program's name for itself (gb_aot.h), which is no file */
+    const char *app = c->opt.owner_path;
+    BOOL ok = CreateProcessA(app, cmd, NULL, NULL, TRUE, flags | CREATE_BREAKAWAY_FROM_JOB, NULL, NULL,
                              &si.StartupInfo, &pi);
     if (!ok && GetLastError() == ERROR_ACCESS_DENIED) {
         /* a job that does not allow breakaway: the owner then lives in it,
            and the next client starts another if the job ends this one */
-        ok = CreateProcessA(NULL, cmd, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi);
+        ok = CreateProcessA(app, cmd, NULL, NULL, TRUE, flags, NULL, NULL, &si.StartupInfo, &pi);
     }
     DWORD create_error = ok ? 0 : GetLastError();
     if (have_list) {
@@ -431,7 +434,7 @@ static int start_owner_win(GsqlClient *c, GsqlError *err) {
     if (!ok) {
         CloseHandle(rd);
         err_set(err, GSQL_NO_OWNER, "an owner could not be started: %s could not be run (error %lu)",
-                c->opt.owner_argv[0], create_error);
+                app ? app : c->opt.owner_argv[0], create_error);
         return 0;
     }
     CloseHandle(pi.hThread);

@@ -820,7 +820,7 @@ static void retire_job(HANDLE job) {
  * while the child is still suspended. It needs the job, so a system that
  * refuses one fails the launch rather than running the child unlimited. */
 #define WIN_LAUNCH_EXTRA_MAX 68
-static int win_launch_ex(char *const argv[], const char *cwd,
+static int win_launch_ex(const char *app, char *const argv[], const char *cwd,
                          const char *const *env_names, const char *const *env_values,
                          size_t env_count, HANDLE in, HANDLE out, HANDLE err,
                          const HANDLE *extra, size_t extra_count,
@@ -841,9 +841,19 @@ static int win_launch_ex(char *const argv[], const char *cwd,
             return 1;
         }
     }
+    /* `app`, when given, is the file run, and argv[0] only what the child
+       reads as its name: a built program re-run as itself is told so by its
+       argv[0] (gb_aot.h), which is no file */
+    WCHAR *wapp = NULL;
+    if (app && !(wapp = utf8_to_wide(app))) {
+        free(cmdline.buf);
+        snprintf(why, why_size, "the program's path is not valid UTF-8");
+        return 1;
+    }
     WCHAR *wcwd = NULL;
     if (cwd && !(wcwd = utf8_to_wide(cwd))) {
         free(cmdline.buf);
+        free(wapp);
         snprintf(why, why_size, "the working directory is not valid UTF-8");
         return 1;
     }
@@ -936,7 +946,7 @@ static int win_launch_ex(char *const argv[], const char *cwd,
         si.StartupInfo.hStdOutput = out;
         si.StartupInfo.hStdError = err;
         si.lpAttributeList = attrs;
-        launched = CreateProcessW(NULL, cmdline.buf, NULL, NULL, TRUE,
+        launched = CreateProcessW(wapp, cmdline.buf, NULL, NULL, TRUE,
                                   CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT |
                                       EXTENDED_STARTUPINFO_PRESENT | extra_flags,
                                   envblock, wcwd, &si.StartupInfo, pi);
@@ -949,6 +959,7 @@ static int win_launch_ex(char *const argv[], const char *cwd,
         free(attrs);
     }
     free(cmdline.buf);
+    free(wapp);
     free(wcwd);
     free(envblock);
 
@@ -982,7 +993,7 @@ static int win_launch(char *const argv[], const char *cwd,
                       size_t env_count, HANDLE in, HANDLE out, HANDLE err,
                       DWORD extra_flags, PROCESS_INFORMATION *pi, HANDLE *job_out,
                       char *why, size_t why_size) {
-    return win_launch_ex(argv, cwd, env_names, env_values, env_count, in, out, err,
+    return win_launch_ex(NULL, argv, cwd, env_names, env_values, env_count, in, out, err,
                          NULL, 0, extra_flags, 0, pi, job_out, why, why_size);
 }
 
@@ -1631,7 +1642,7 @@ int gb_child_start(char *const argv[], const char *cwd,
     if (socks_ok) {
         const char *const *use_names = senv_names ? (const char *const *)senv_names : env_names;
         const char *const *use_values = senv_values ? (const char *const *)senv_values : env_values;
-        rc = win_launch_ex(argv, cwd, use_names, use_values, senv_count,
+        rc = win_launch_ex(NULL, argv, cwd, use_names, use_values, senv_count,
                            in_child, out_w, err_w, socks, nsocks + (stop ? 1 : 0), CREATE_NEW_PROCESS_GROUP,
                            options->memory_limit, &pi, &job, why, why_size);
     } else {
@@ -1813,7 +1824,7 @@ static HANDLE inheritable_std(DWORD which, int writing) {
     return dup == INVALID_HANDLE_VALUE ? NULL : dup;
 }
 
-int gb_actor_launch(const char *exe, const char *entry, const char *program,
+int gb_actor_launch(const char *exe, const char *argv0, const char *entry, const char *program,
                     const char *inbox_path, int control_fd, GbChild *child,
                     char *why, size_t why_size) {
     memset(child, 0, sizeof *child);
@@ -1832,7 +1843,7 @@ int gb_actor_launch(const char *exe, const char *entry, const char *program,
     char ctl_s[32];
     snprintf(ctl_s, sizeof ctl_s, "%llu", (unsigned long long)(uintptr_t)ctl_child);
     char *argv[] = {
-        (char *)exe, "--actor", (char *)entry, (char *)program,
+        (char *)argv0, "--actor", (char *)entry, (char *)program,
         "--actor-inbox", (char *)inbox_path,
         "--actor-control", ctl_s,
         NULL
@@ -1846,7 +1857,7 @@ int gb_actor_launch(const char *exe, const char *entry, const char *program,
     if (in && out && err) {
         /* CREATE_NEW_PROCESS_GROUP, as POSIX puts actors in their own process
          * group: a Ctrl-C at the console is the parent's, not the actors'. */
-        rc = win_launch_ex(argv, NULL, NULL, NULL, 0, in, out, err, &ctl_child, 1,
+        rc = win_launch_ex(exe, argv, NULL, NULL, NULL, 0, in, out, err, &ctl_child, 1,
                            CREATE_NEW_PROCESS_GROUP, 0, &pi, &job, why, why_size);
     } else {
         snprintf(why, why_size, "could not pass the standard handles");

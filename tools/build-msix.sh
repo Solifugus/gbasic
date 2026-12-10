@@ -63,6 +63,33 @@ make gbasic-lsp >/dev/null
 cp gbasic-lsp.exe "$stage/bin/gbasic-lsp.exe"
 strip "$stage/bin/gbasic-lsp.exe"
 cp -r stdlib "$stage/share/gbasic/stdlib"
+# A gbasic.exe BUILT WITH QT (WINDOWS_QT=1) needs Qt's DLLs, the C++
+# runtime's and theirs beside it, and Qt's plugins in the folders Qt looks in:
+# the same closure `gbasic --build` places beside a program that opens a
+# window (src/main.c's build_place_beside), which then finds them here, beside
+# the installed gbasic.exe. Read from each file's import table; a DLL that is
+# not in MSYS2's bin is Windows' own.
+place_dlls() {   # FILE: every DLL it imports that MSYS2 has, into bin\, and theirs
+    local dll
+    for dll in $(objdump -p "$1" | sed -n 's/.*DLL Name: //p' | tr -d '\r'); do
+        [ -f "/ucrt64/bin/$dll" ] || continue
+        [ -f "$stage/bin/$dll" ] && continue
+        cp "/ucrt64/bin/$dll" "$stage/bin/$dll"
+        place_dlls "/ucrt64/bin/$dll"
+    done
+}
+if objdump -p "$stage/bin/gbasic.exe" | grep -qi 'DLL Name: Qt6'; then
+    place_dlls "$stage/bin/gbasic.exe"
+    plugins="$(cygpath -u "$(qtpaths6 --plugin-dir)")"
+    for p in platforms/qwindows.dll styles/qmodernwindowsstyle.dll imageformats/qsvg.dll imageformats/qjpeg.dll \
+             imageformats/qgif.dll imageformats/qico.dll iconengines/qsvgicon.dll; do
+        [ -f "$plugins/$p" ] || continue
+        mkdir -p "$stage/bin/$(dirname "$p")"
+        cp "$plugins/$p" "$stage/bin/$p"
+        place_dlls "$plugins/$p"
+    done
+    [ -f "$stage/bin/platforms/qwindows.dll" ] || { echo "build-msix: gbasic.exe uses Qt but no qwindows.dll was found" >&2; exit 1; }
+fi
 cp LICENSE NOTICE LICENSING.md "$stage/licenses/"
 # Every statically linked library's licence, generated from what the linker
 # actually used; it fails the build if one has no entry (tools/make-notices.sh).

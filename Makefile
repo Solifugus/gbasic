@@ -497,8 +497,11 @@ endif
 LDLIBS += -Wl,--stack,8388608
 # The application manifest (UTF-8 code page): src/gbasic.manifest.
 WIN_RES := src/gbasic_win32.res.o
+# and the one every program --build makes links (src/program.manifest)
+PROGRAM_RES := gbasic-program.res.o
 endif
 WIN_RES ?=
+PROGRAM_RES ?=
 PLATFORM_OBJ ?= src/platform_posix.o
 
 # G-SQL (docs/gsql_design.md): the engine, the table layer, the owner and its
@@ -564,7 +567,7 @@ SYNTAX_LAYOUT := $(if $(wildcard editors/kate/gbasic.xml),editors/kate/syntax/gb
 # correctly; the file survived only as stale state until the next `make clean`,
 # which is why a serial gate could not see it and the parallel one could.
 
-all: libgbasic.a gbasic $(SYNTAX_LAYOUT)
+all: libgbasic.a gbasic $(PROGRAM_RES) $(SYNTAX_LAYOUT)
 
 # Build every binary in the tree, including the ones kept out of `all` (the LSP
 # server). This is the routine developer/CI entry point: it guarantees gbasic-lsp
@@ -613,6 +616,9 @@ gbasic-noprof: src/main.o src/repl.o src/kernel.o src/lineedit.o src/docindex.o 
 
 src/gbasic_win32.res.o: src/gbasic_win32.rc src/gbasic.manifest
 	windres -i src/gbasic_win32.rc -o $@
+
+gbasic-program.res.o: src/program_win32.rc src/program.manifest
+	windres -i src/program_win32.rc -o $@
 
 gbasic-lsp: $(LSP_OBJS) libgbasic.a
 	$(CC) $(LSP_CFLAGS) -o $@ $(LSP_OBJS) libgbasic.a $(LDLIBS)
@@ -718,6 +724,14 @@ else
 AOT_LDLIBS_NOQT := $(filter-out $(QT_LIBS) -lstdc++,$(LDLIBS))
 endif
 src/main.o: CPPFLAGS += -DGBASIC_AOT_LDLIBS_NOQT='"$(LDFLAGS) $(AOT_LDLIBS_NOQT)"'
+ifeq ($(OS)$(QT_AVAILABLE),Windows_NT1)
+# where a program that opens a window gets Qt's plugins from when this gbasic
+# has none beside it (src/main.c's build_place_qt)
+QT_PLUGIN_DIR := $(shell cygpath -m "$$(qtpaths6 --plugin-dir 2>/dev/null || qtpaths --plugin-dir 2>/dev/null)" 2>/dev/null)
+ifneq ($(QT_PLUGIN_DIR),)
+src/main.o: CPPFLAGS += -DGBASIC_QT_PLUGIN_DIR='"$(QT_PLUGIN_DIR)"'
+endif
+endif
 # a packaged gbasic names the package that brings --build's link
 # (tools/build-linux-package.sh): BUILD_HINT="..." on make's command line
 ifneq ($(BUILD_HINT),)
@@ -817,7 +831,7 @@ src/jit.o: src/jit.c include/gb_jit.h include/gb_aot.h include/gb_aot_image.h in
 src/actor.o: src/actor.c include/actor.h include/platform.h .buildswitch-stamp
 	$(CC) $(CFLAGS) -c $< -o $@
 
-install: gbasic libgbasic.a $(if $(filter 11,$(LLVM_AVAILABLE)$(QT_AVAILABLE)),libgbasic-noqt.a)
+install: gbasic libgbasic.a $(PROGRAM_RES) $(if $(filter 11,$(LLVM_AVAILABLE)$(QT_AVAILABLE)),libgbasic-noqt.a)
 	install -d $(DESTDIR)$(BINDIR)
 	install -m 0755 gbasic $(DESTDIR)$(BINDIR)/gbasic
 ifeq ($(LLVM_AVAILABLE),1)
@@ -825,6 +839,9 @@ ifeq ($(LLVM_AVAILABLE),1)
 	@# so it would be 22 MB nothing reads (a prebuilt download)
 	install -d $(DESTDIR)$(PREFIX)/lib/gbasic
 	install -m 0644 libgbasic.a $(DESTDIR)$(PREFIX)/lib/gbasic/
+ifneq ($(PROGRAM_RES),)
+	install -m 0644 $(PROGRAM_RES) $(DESTDIR)$(PREFIX)/lib/gbasic/
+endif
 ifeq ($(QT_AVAILABLE),1)
 	install -m 0644 libgbasic-noqt.a $(DESTDIR)$(PREFIX)/lib/gbasic/
 endif
@@ -860,7 +877,7 @@ uninstall:
 	@echo "Removed gbasic from $(DESTDIR)$(BINDIR), $(DESTDIR)$(DATADIR) and $(DESTDIR)$(DOCDIR)"
 
 clean:
-	rm -f gbasic libgbasic.a libgbasic-noqt.a src/eval-noqt.o $(OBJS) src/parser.tab.c src/parser.tab.h src/gbasic_win32.res.o
+	rm -f gbasic libgbasic.a libgbasic-noqt.a src/eval-noqt.o $(OBJS) src/parser.tab.c src/parser.tab.h src/gbasic_win32.res.o gbasic-program.res.o
 	rm -f src/docindex_gen src/docindex_gen.exe src/doc_index.h
 	rm -f third_party/yescrypt/*.o
 	rm -f gbasic-lsp $(LSP_OBJS)

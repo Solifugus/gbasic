@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  The application manifest of every program gbasic build makes on Windows,
+  linked in as gbasic-program.res.o (src/program_win32.rc). The same settings
+  as gbasic.exe's own (src/gbasic.manifest, which says why each matters), and
+  no assemblyIdentity: the program is the author's, not gBASIC's.
+
+  Without it a built program read its UTF-8 strings through the legacy code
+  page: write of a file named with a Greek pi made one named with two Latin-1
+  characters (measured 2026-12-09), where gbasic.exe running the same program
+  made the right one.
+
+  KEEP THIS COMMENT ASCII AND FREE OF TWO HYPHENS IN A ROW (XML).
+-->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+    </windowsSettings>
+  </application>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </application>
+  </compatibility>
+</assembly>

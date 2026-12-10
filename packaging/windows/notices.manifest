@@ -30,3 +30,28 @@ mingw-w64-ucrt-x86_64-gcc	GCC runtime (libgcc)	GPL-3.0-or-later WITH GCC-excepti
 curl	curl	curl (MIT-style)	@curl
 yescrypt	yescrypt	BSD-2-Clause	@yescrypt
 cjson	cJSON	MIT	third_party/cjson/LICENSE
+# Qt is linked DYNAMICALLY (LGPL-3), but its DLLs ship in the package and beside
+# every program --build makes that opens a window, so its notice ships too.
+mingw-w64-ucrt-x86_64-qt6-base	Qt 6 (Base)	LGPL-3.0-only	/ucrt64/share/licenses/qt6-base/LGPL-3.0-only.txt
+mingw-w64-ucrt-x86_64-qt6-svg	Qt 6 (SVG)	LGPL-3.0-only	/ucrt64/share/licenses/qt6-svg/LGPL-3.0-only.txt
+# What Qt needs, shipped as DLLs beside a gbasic.exe built with Qt and beside
+# each program it builds that opens a window (tools/make-notices.sh reads the
+# import tables). Where a library offers a choice, the permissive one is named.
+mingw-w64-ucrt-x86_64-libgcc	GCC runtime (libgcc_s)	GPL-3.0-or-later WITH GCC-exception-3.1	/ucrt64/share/licenses/libgcc/COPYING.RUNTIME
+mingw-w64-ucrt-x86_64-libstdc++	GCC C++ runtime (libstdc++)	GPL-3.0-or-later WITH GCC-exception-3.1	/ucrt64/share/licenses/libstdc++/COPYING.RUNTIME
+mingw-w64-ucrt-x86_64-libwinpthread	winpthreads (DLL)	MIT AND BSD-3-Clause-Clear	/ucrt64/share/licenses/libwinpthread/COPYING
+mingw-w64-ucrt-x86_64-libb2	libb2 (BLAKE2)	CC0-1.0	/ucrt64/share/licenses/libb2/LICENSE
+mingw-w64-ucrt-x86_64-double-conversion	double-conversion	BSD-3-Clause	/ucrt64/share/licenses/double-conversion/LICENSE
+mingw-w64-ucrt-x86_64-icu	ICU	Unicode-3.0 (ICU)	/ucrt64/share/icu/*/LICENSE
+mingw-w64-ucrt-x86_64-zstd	Zstandard	BSD-3-Clause	/ucrt64/share/licenses/zstd/LICENSE
+mingw-w64-ucrt-x86_64-freetype	FreeType	FTL	/ucrt64/share/licenses/freetype/FTL.TXT
+mingw-w64-ucrt-x86_64-brotli	Brotli	MIT	/ucrt64/share/licenses/brotli/LICENSE
+mingw-w64-ucrt-x86_64-bzip2	bzip2	bzip2-1.0.6	/ucrt64/share/licenses/bzip2/LICENSE
+mingw-w64-ucrt-x86_64-harfbuzz	HarfBuzz	MIT	/ucrt64/share/licenses/harfbuzz/COPYING
+mingw-w64-ucrt-x86_64-glib2	GLib	LGPL-2.1-or-later	/ucrt64/share/licenses/glib2/COPYING
+mingw-w64-ucrt-x86_64-gettext-runtime	libintl (gettext runtime)	LGPL-2.1-or-later	/ucrt64/share/licenses/gettext-runtime/intl/COPYING.LIB
+mingw-w64-ucrt-x86_64-libiconv	libiconv	LGPL-2.1-or-later	/ucrt64/share/licenses/libiconv/COPYING.LIB
+mingw-w64-ucrt-x86_64-graphite2	Graphite2	LGPL-2.1-or-later	/ucrt64/share/licenses/graphite2/COPYING
+mingw-w64-ucrt-x86_64-libpng	libpng	libpng-2.0	/ucrt64/share/licenses/libpng/LICENSE
+mingw-w64-ucrt-x86_64-md4c	MD4C	MIT	/ucrt64/share/licenses/md4c/LICENSE.md
+mingw-w64-ucrt-x86_64-libjpeg-turbo	libjpeg-turbo	IJG AND BSD-3-Clause AND Zlib	/ucrt64/share/licenses/libjpeg-turbo/LICENSE.md

@@ -637,8 +637,9 @@ void gb_child_release(GbChild *child);
  * KILL_ON_JOB_CLOSE, its own process group, an explicit inherit list) with the
  * parent's standard handles and ONE more: the write end of `control_fd`, a
  * pipe the child reports ready ('R') or failed ('E') on. 0 started, 1 not
- * (why says why). The caller still owns control_fd. */
-int gb_actor_launch(const char *exe, const char *entry, const char *program,
+ * (why says why). The caller still owns control_fd. `exe` is run, told it is
+ * `argv0` (a built program's GB_AOT_INTERNAL_ARGV0). */
+int gb_actor_launch(const char *exe, const char *argv0, const char *entry, const char *program,
                     const char *inbox_path, int control_fd, GbChild *child,
                     char *why, size_t why_size);
 

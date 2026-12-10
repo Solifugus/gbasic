@@ -29,6 +29,8 @@
 #include <errno.h>
 #ifdef _WIN32
 #include <process.h>   /* _spawnvp: --build runs the compiler */
+#include <direct.h>    /* _mkdir: the plugin folders beside a built program */
+#include <stdarg.h>    /* build_path */
 #else
 #include <sys/wait.h>
 #endif
@@ -1239,9 +1241,15 @@ static int licenses_mode(void) {
         char *slash = strrchr(exe, '/');
         if (slash) {
             *slash = '\0';
-            char path[4200];
-            snprintf(path, sizeof path, "%s/../share/doc/gbasic/THIRD-PARTY-NOTICES.txt", exe);
-            char *text = read_file_quiet(path);
+            /* a release tarball's place for it, then the Windows package's
+               (tools/build-msix.sh: bin\gbasic.exe, licenses\) */
+            static const char *const places[] = { "../share/doc/gbasic", "../licenses" };
+            char *text = NULL;
+            for (size_t i = 0; !text && i < sizeof places / sizeof places[0]; i++) {
+                char path[4200];
+                snprintf(path, sizeof path, "%s/%s/THIRD-PARTY-NOTICES.txt", exe, places[i]);
+                text = read_file_quiet(path);
+            }
             if (text) {
                 licenses_banner("Libraries compiled into this release");
                 fputs(text, stdout);
@@ -1625,6 +1633,286 @@ static int build_file_uses_ui(const char *path) {
     return uses;
 }
 
+#ifdef _WIN32
+/* WHAT A PROGRAM THAT OPENS A WINDOW NEEDS BESIDE IT ON WINDOWS
+ * (docs/aot_windows_design.md §2): Qt is the one library linked dynamically
+ * (LGPL-3), so such a program is its .exe plus Qt's DLLs, the C++ runtime's,
+ * and the DLLs those need, beside it, and Qt's plugins in the folders Qt looks
+ * in beside an application (platforms\qwindows.dll first: without it no
+ * window opens). Each DLL is found by reading the import tables of the .exe
+ * and of every DLL placed, and copied from beside this gbasic.exe or from a
+ * directory on PATH (MSYS2's bin); one in Windows' own System32, or an
+ * api-ms-/ext-ms- name, is the system's and is not copied. No windows.h: the
+ * file's own bytes and the C runtime are enough. */
+typedef struct {
+    char names[512][128];
+    size_t count;
+    size_t placed;
+} BuildDlls;
+
+static unsigned build_le16(const unsigned char *p) {
+    return (unsigned)p[0] | (unsigned)p[1] << 8;
+}
+
+static unsigned long build_le32(const unsigned char *p) {
+    return (unsigned long)p[0] | (unsigned long)p[1] << 8 | (unsigned long)p[2] << 16 |
+           (unsigned long)p[3] << 24;
+}
+
+static unsigned char *build_read_file(const char *path, size_t *len) {
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        return NULL;
+    }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    unsigned char *b = n > 0 ? malloc((size_t)n) : NULL;
+    if (b && fread(b, 1, (size_t)n, f) != (size_t)n) {
+        free(b);
+        b = NULL;
+    }
+    fclose(f);
+    *len = b ? (size_t)n : 0;
+    return b;
+}
+
+static int build_copy_file(const char *from, const char *to) {
+    size_t len = 0;
+    unsigned char *b = build_read_file(from, &len);
+    if (!b) {
+        return 0;
+    }
+    FILE *f = fopen(to, "wb");
+    int ok = f && fwrite(b, 1, len, f) == len;
+    if (f && fclose(f) != 0) {
+        ok = 0;
+    }
+    free(b);
+    return ok;
+}
+
+/* a relative virtual address as an offset in the file, by the section holding it */
+static size_t build_pe_offset(const unsigned char *b, size_t len, size_t sections, unsigned nsect,
+                              unsigned long rva) {
+    for (unsigned i = 0; i < nsect; i++) {
+        const unsigned char *s = b + sections + 40 * (size_t)i;
+        if (sections + 40 * (size_t)i + 40 > len) {
+            break;
+        }
+        unsigned long vsize = build_le32(s + 8), va = build_le32(s + 12);
+        unsigned long raw = build_le32(s + 16), at = build_le32(s + 20);
+        unsigned long span = vsize > raw ? vsize : raw;
+        if (rva >= va && rva < va + span) {
+            size_t off = (size_t)at + (rva - va);
+            return off < len ? off : 0;
+        }
+    }
+    return 0;
+}
+
+static void build_place_dll(BuildDlls *d, const char *name, const char *dest_dir);
+
+/* every DLL a PE file imports, ordinarily or delay-loaded, placed */
+static void build_place_imports(BuildDlls *d, const char *pe, const char *dest_dir) {
+    size_t len = 0;
+    unsigned char *b = build_read_file(pe, &len);
+    if (!b || len < 0x40) {
+        free(b);
+        return;
+    }
+    size_t coff = build_le32(b + 0x3c);
+    if (coff + 24 > len || memcmp(b + coff, "PE\0\0", 4) != 0) {
+        free(b);
+        return;
+    }
+    coff += 4;
+    unsigned nsect = build_le16(b + coff + 2);
+    size_t opt = coff + 20;
+    size_t sections = opt + build_le16(b + coff + 16);
+    unsigned magic = build_le16(b + opt);
+    size_t dirs = opt + (magic == 0x20b ? 112 : 96);
+    char found[64][128];
+    size_t nfound = 0;
+    /* data directory 1 is the import table (20 bytes a DLL, its name at 12);
+       13 the delay-load table (32 bytes a DLL, its name at 4) */
+    static const struct { unsigned dir, size, name; } tables[] = { { 1, 20, 12 }, { 13, 32, 4 } };
+    for (size_t t = 0; t < 2; t++) {
+        size_t at = dirs + 8 * (size_t)tables[t].dir;
+        if (at + 8 > len) {
+            continue;
+        }
+        size_t desc = build_pe_offset(b, len, sections, nsect, build_le32(b + at));
+        for (; desc && desc + tables[t].size <= len && nfound < 64; desc += tables[t].size) {
+            unsigned long name_rva = build_le32(b + desc + tables[t].name);
+            if (name_rva == 0) {
+                break;
+            }
+            size_t name = build_pe_offset(b, len, sections, nsect, name_rva);
+            if (!name) {
+                continue;
+            }
+            size_t n = 0;
+            while (name + n < len && b[name + n] && n < 127) {
+                n++;
+            }
+            memcpy(found[nfound], b + name, n);
+            found[nfound++][n] = '\0';
+        }
+    }
+    free(b);
+    for (size_t i = 0; i < nfound; i++) {
+        build_place_dll(d, found[i], dest_dir);
+    }
+}
+
+/* a path made from parts, or 0 where it would not fit: a path cut short
+   names another file */
+static int build_path(char *out, size_t size, const char *format, ...) {
+    va_list ap;
+    va_start(ap, format);
+    int n = vsnprintf(out, size, format, ap);
+    va_end(ap);
+    return n >= 0 && (size_t)n < size;
+}
+
+static int build_exists(const char *path) {
+    return access(path, R_OK) == 0;
+}
+
+/* where a DLL that is not Windows' own comes from: beside this gbasic.exe,
+   then each directory on PATH */
+static int build_find_dll(const char *name, char *out, size_t size) {
+    char exe[4096];
+    if (gb_exe_path(exe, sizeof exe)) {
+        char *slash = strrchr(exe, '/');
+        if (slash) {
+            *slash = '\0';
+            if (build_path(out, size, "%s/%s", exe, name) && build_exists(out)) {
+                return 1;
+            }
+        }
+    }
+    const char *path = getenv("PATH");
+    while (path && *path) {
+        const char *end = strchr(path, ';');
+        size_t n = end ? (size_t)(end - path) : strlen(path);
+        if (n > 0 && n < 4000) {
+            if (build_path(out, size, "%.*s/%s", (int)n, path, name) && build_exists(out)) {
+                return 1;
+            }
+        }
+        path = end ? end + 1 : NULL;
+    }
+    return 0;
+}
+
+static void build_place_dll(BuildDlls *d, const char *name, const char *dest_dir) {
+    for (size_t i = 0; i < d->count; i++) {
+        if (_stricmp(d->names[i], name) == 0) {
+            return;
+        }
+    }
+    if (d->count == sizeof d->names / sizeof d->names[0]) {
+        return;
+    }
+    if (!build_path(d->names[d->count], sizeof d->names[0], "%s", name)) {
+        return;
+    }
+    d->count++;
+    if (_strnicmp(name, "api-ms-", 7) == 0 || _strnicmp(name, "ext-ms-", 7) == 0) {
+        return;
+    }
+    char path[4200];
+    const char *root = getenv("SystemRoot");
+    if (!build_path(path, sizeof path, "%s/System32/%s", root ? root : "C:/Windows", name) || build_exists(path)) {
+        return;   /* Windows' own */
+    }
+    if (!build_find_dll(name, path, sizeof path)) {
+        return;   /* the program will say which when it starts */
+    }
+    char dest[4200];
+    if (build_path(dest, sizeof dest, "%s/%s", dest_dir, name) && _stricmp(path, dest) != 0 &&
+        build_copy_file(path, dest)) {
+        d->placed++;
+    }
+    build_place_imports(d, path, dest_dir);
+}
+
+/* Qt's plugins this program can need, each beside it in the folder Qt looks
+   in, and what each needs: from beside this gbasic.exe (an installed one, laid
+   out as windeployqt lays out an application), else Qt's own plugin folder
+   this gbasic was built against */
+static void build_place_qt(BuildDlls *d, const char *dest_dir) {
+    static const char *const plugins[] = {
+        "platforms/qwindows.dll", "styles/qmodernwindowsstyle.dll", "imageformats/qsvg.dll",
+        "imageformats/qjpeg.dll", "imageformats/qgif.dll", "imageformats/qico.dll",
+        "iconengines/qsvgicon.dll",
+    };
+    char from[4200], dir[4200], exe[4096];
+    const char *root = NULL;
+    if (gb_exe_path(exe, sizeof exe) && strrchr(exe, '/')) {
+        *strrchr(exe, '/') = '\0';
+        if (build_path(from, sizeof from, "%s/platforms/qwindows.dll", exe) && build_exists(from)) {
+            root = exe;
+        }
+    }
+#ifdef GBASIC_QT_PLUGIN_DIR
+    if (!root) {
+        root = GBASIC_QT_PLUGIN_DIR;
+    }
+#endif
+    if (!root) {
+        return;
+    }
+    for (size_t i = 0; i < sizeof plugins / sizeof plugins[0]; i++) {
+        char dest[4200];
+        if (!build_path(from, sizeof from, "%s/%s", root, plugins[i]) || !build_exists(from) ||
+            !build_path(dir, sizeof dir, "%s/%.*s", dest_dir, (int)(strchr(plugins[i], '/') - plugins[i]),
+                        plugins[i]) ||
+            !build_path(dest, sizeof dest, "%s/%s", dest_dir, plugins[i])) {
+            continue;
+        }
+        _mkdir(dir);
+        if (build_copy_file(from, dest)) {
+            d->placed++;
+        }
+        build_place_imports(d, from, dest_dir);
+    }
+}
+
+/* the DLLs and plugins a built program needs, beside it; how many were placed */
+static size_t build_place_beside(const char *out_path) {
+    char dest_dir[4200], exe[4200];
+    size_t n = strlen(out_path);
+    int suffix = n < 4 || _stricmp(out_path + n - 4, ".exe") != 0;   /* gcc adds it */
+    if (!build_path(dest_dir, sizeof dest_dir, "%s", out_path) ||
+        !build_path(exe, sizeof exe, "%s%s", out_path, suffix ? ".exe" : "")) {
+        return 0;
+    }
+    for (char *p = dest_dir; *p; p++) {
+        if (*p == '\\') {
+            *p = '/';
+        }
+    }
+    char *slash = strrchr(dest_dir, '/');
+    if (slash) {
+        *slash = '\0';
+    } else {
+        snprintf(dest_dir, sizeof dest_dir, ".");
+    }
+    BuildDlls *d = calloc(1, sizeof *d);
+    if (!d) {
+        abort();
+    }
+    build_place_imports(d, exe, dest_dir);
+    build_place_qt(d, dest_dir);
+    size_t placed = d->placed;
+    free(d);
+    return placed;
+}
+#endif
+
 static int build_mode(int argc, char **argv) {
     const char *path = NULL;
     const char *out_path = NULL;
@@ -1825,7 +2113,17 @@ static int build_mode(int argc, char **argv) {
     if (getenv("GBASIC_AOT_DEBUG")) {
         fprintf(stderr, "aot: %s, linked with %s\n", uses_ui ? "a window or ui." : "no window", runtime);
     }
+#ifdef _WIN32
+    /* the UTF-8 code page and long paths (src/program.manifest), from beside
+       the runtime; a gbasic with none links the program without it, as before */
+    char manifest[4200];
+    const char *link_args[] = { "-o", out_path, c_object, object, runtime, NULL, NULL };
+    if (build_runtime(manifest, sizeof manifest, "gbasic-program.res.o")) {
+        link_args[5] = manifest;
+    }
+#else
     const char *link_args[] = { "-o", out_path, c_object, object, runtime, NULL };
+#endif
     if (!build_run(link_args, 1, noqt)) {
         fprintf(stderr, "%s: not built: linking failed\n", path);
         build_hint(path);
@@ -1841,6 +2139,14 @@ static int build_mode(int argc, char **argv) {
     }
     fprintf(stderr, "built %s: %zu of %zu bodies compiled, %zu functions the program never names left interpreted\n",
             out_path, built, count, build_skipped);
+#ifdef _WIN32
+    if (!noqt) {
+        size_t placed = build_place_beside(out_path);
+        if (placed) {
+            fprintf(stderr, "placed beside it %zu libraries and plugins it needs (Qt's), to go wherever it goes\n", placed);
+        }
+    }
+#endif
     for (size_t i = 0; i < count; i++) {
         free(units[i].refs);
     }

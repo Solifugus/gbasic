@@ -22468,7 +22468,7 @@ static Value spawn_launch_win(const char *entry, char *exe, Value args_array) {
     }
     GbChild proc;
     char why[256];
-    if (gb_actor_launch(exe, entry, program_reexec_path(), path, ctrl[1],
+    if (gb_actor_launch(exe, gb_aot_active() ? GB_AOT_INTERNAL_ARGV0 : exe, entry, program_reexec_path(), path, ctrl[1],
                         &proc, why, sizeof why) != 0) {
         close(ctrl[0]);
         close(ctrl[1]);
