@@ -119,6 +119,7 @@ int gb_jit_mode(void) {
     X(LLVMTargetMachineOptionsSetABI) \
     X(LLVMTargetMachineOptionsSetCPU) \
     X(LLVMTargetMachineOptionsSetCodeGenOptLevel) \
+    X(LLVMTargetMachineOptionsSetCodeModel) \
     X(LLVMTargetMachineOptionsSetFeatures) \
     X(LLVMTargetMachineOptionsSetRelocMode) \
     X(LLVMDisposeBuilder) \
@@ -392,10 +393,30 @@ static int jit_start(void) {
     }
     char *cpu = llvm.LLVMGetHostCPUName();
     char *features = llvm.LLVMGetHostCPUFeatures();
-    LLVMTargetMachineRef tm = llvm.LLVMCreateTargetMachine(target, triple, cpu, features,
-                                                      LLVMCodeGenLevelLess,
-                                                      LLVMRelocDefault,
-                                                      LLVMCodeModelJITDefault);
+    LLVMTargetMachineRef tm;
+    if (strncmp(triple, "riscv64", 7) == 0) {
+        /* LLVM 18 detects no features of a RISC-V host, so the host's own
+           answer was rv64i with soft floats: every body met __floatdidf, a
+           helper the JIT cannot find, and fell back to the interpreter -- and
+           soft-float code would pass doubles to the hard-float runtime in the
+           wrong registers (the P550, 2026-12-09). Every riscv64 Linux is
+           rv64gc with lp64d, as `--build`'s target is (gb_aot_compile). */
+        char feat[1024];
+        snprintf(feat, sizeof feat, "%s%s+m,+a,+f,+d,+c", features ? features : "",
+                 features && *features ? "," : "");
+        LLVMTargetMachineOptionsRef options = llvm.LLVMCreateTargetMachineOptions();
+        llvm.LLVMTargetMachineOptionsSetCPU(options, cpu);
+        llvm.LLVMTargetMachineOptionsSetFeatures(options, feat);
+        llvm.LLVMTargetMachineOptionsSetABI(options, "lp64d");
+        llvm.LLVMTargetMachineOptionsSetCodeGenOptLevel(options, LLVMCodeGenLevelLess);
+        llvm.LLVMTargetMachineOptionsSetRelocMode(options, LLVMRelocDefault);
+        llvm.LLVMTargetMachineOptionsSetCodeModel(options, LLVMCodeModelJITDefault);
+        tm = llvm.LLVMCreateTargetMachineWithOptions(target, triple, options);
+        llvm.LLVMDisposeTargetMachineOptions(options);
+    } else {
+        tm = llvm.LLVMCreateTargetMachine(target, triple, cpu, features, LLVMCodeGenLevelLess,
+                                          LLVMRelocDefault, LLVMCodeModelJITDefault);
+    }
     llvm.LLVMDisposeMessage(features);
     llvm.LLVMDisposeMessage(cpu);
     llvm.LLVMDisposeMessage(triple);
