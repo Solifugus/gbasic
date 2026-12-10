@@ -280,6 +280,21 @@ fi
 # JIT taken away (GBASIC_REGEX_JIT=0), must cost more than that, or this
 # tier could not tell them apart.
 printf -- '-- shape (a block four times the size, under eight times the time)\n'
+# WHETHER PCRE2 HAS ITS JIT HERE, asked of the library: Ubuntu's PCRE2 10.42
+# for riscv64 is built without it (pcre2test -C jit: 0; the HiFive P550,
+# 2026-12-09), and with no JIT every match is the interpreter's, so the shape
+# below cannot hold and is not this tree's to fix.
+jit_here=1
+if command -v cc >/dev/null 2>&1; then
+    printf '#define PCRE2_CODE_UNIT_WIDTH 8\n#include <pcre2.h>\n#include <stdio.h>\nint main(void){uint32_t j=0;pcre2_config(PCRE2_CONFIG_JIT,&j);printf("%%u\\n",j);return 0;}\n' \
+        > "$tmp/jitq.c"
+    if cc -o "$tmp/jitq" "$tmp/jitq.c" -lpcre2-8 2>/dev/null && [ "$("$tmp/jitq")" = 0 ]; then
+        jit_here=0
+    fi
+fi
+if [ "$jit_here" = 0 ]; then
+    printf 'SKIP shape (this PCRE2 has no JIT, so every match is interpreted: a long subject costs its quadratic time here -- NOT measured)\n'
+else
 ms() {   # milliseconds for one run of the shape fixture: $1 lines, $2 jit
     local s e
     s=$(date +%s%N)
@@ -311,6 +326,7 @@ else
     printf 'FAIL shape: 8000 lines %s ms, 32000 %s ms; the interpreter (control) 6000 %s ms, 24000 %s ms\n' \
         "$small" "$big" "$csmall" "$cbig"
     status=1
+fi
 fi
 
 exit "$status"
