@@ -430,14 +430,18 @@ LLVM_CONFIG := $(shell for c in llvm-config llvm-config-22 llvm-config-21 llvm-c
   [ -f "$$($$p --includedir)/llvm-c/LLJIT.h" ] || continue; \
   [ "$$($$p --shared-mode 2>/dev/null)" = shared ] || continue; echo $$p; break; done)
 LLVM_AVAILABLE := $(if $(LLVM_CONFIG),1,0)
-ifeq ($(OS),Windows_NT)
-LLVM_AVAILABLE := 0
-endif
 ifeq ($(LLVM_AVAILABLE),1)
 CFLAGS += -DHAVE_LLVM=1
+ifeq ($(OS),Windows_NT)
+# WINDOWS: the DLL in llvm-config's bindir (MSYS2: libLLVM-22.dll), as a
+# Windows path for LoadLibrary; there is no libdl (src/jit.c, 2026-12-09)
+LLVM_LIB := $(shell cygpath -m "$(firstword $(wildcard $(shell $(LLVM_CONFIG) --bindir 2>/dev/null)/libLLVM*.dll))" 2>/dev/null)
+LLVM_CFLAGS := $(shell $(LLVM_CONFIG) --cflags 2>/dev/null) -DGBASIC_LLVM_LIB='"$(LLVM_LIB)"'
+else
 LLVM_LIB := $(shell readlink -f '$(shell $(LLVM_CONFIG) --libdir 2>/dev/null)/lib$(patsubst -l%,%,$(firstword $(shell $(LLVM_CONFIG) --libs 2>/dev/null))).so' 2>/dev/null)
 LLVM_CFLAGS := $(shell $(LLVM_CONFIG) --cflags 2>/dev/null) -DGBASIC_LLVM_LIB='"$(LLVM_LIB)"'
 LDLIBS += -ldl
+endif
 else
 CFLAGS += -DHAVE_LLVM=0
 LLVM_CFLAGS :=
@@ -617,8 +621,11 @@ third_party/cjson/cJSON.o: third_party/cjson/cJSON.c third_party/cjson/cJSON.h
 
 # Upstream's own flags (its Makefile builds -O2 -fomit-frame-pointer); kept off
 # our -Wpedantic because the code is vendored unmodified.
+# -Wno-cpp: yescrypt-opt.c's own #warning lines are notes from its authors
+# about which SIMD path it took (AVX/XOP off, x86-64 assembly on), printed on
+# every build that compiles it (Windows, 2026-12-09), not defects to fix here
 third_party/yescrypt/%.o: third_party/yescrypt/%.c third_party/yescrypt/yescrypt.h third_party/yescrypt/sha256.h third_party/yescrypt/yescrypt-platform.c
-	$(CC) -std=gnu99 -O2 -fomit-frame-pointer -Ithird_party/yescrypt -c $< -o $@
+	$(CC) -std=gnu99 -O2 -fomit-frame-pointer -Wno-cpp -Ithird_party/yescrypt -c $< -o $@
 
 src/parser.tab.c src/parser.tab.h: src/parser.y include/ast.h include/gb_decimal.h include/lexer.h include/diagnostics.h include/parse_ctx.h
 	bison -d -o src/parser.tab.c src/parser.y

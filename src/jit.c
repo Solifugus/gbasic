@@ -52,7 +52,33 @@ int gb_jit_mode(void) {
 
 #if HAVE_LLVM
 
+/* LLVM IS OPENED, NOT LINKED (the Makefile says why): dlopen on POSIX, and on
+ * Windows LoadLibrary of the DLL llvm-config's bindir holds, behind the same
+ * three names (docs/aot_windows_design.md §2) */
+#ifdef _WIN32
+#include <windows.h>
+#undef near
+#undef far
+#define RTLD_NOW 0
+#define RTLD_LOCAL 0
+static void *dlopen(const char *path, int flags) {
+    (void)flags;
+    return (void *)LoadLibraryA(path);
+}
+static void *dlsym(void *h, const char *name) {
+    FARPROC p = GetProcAddress((HMODULE)h, name);
+    void *out;
+    memcpy(&out, &p, sizeof out);
+    return out;
+}
+static char *dlerror(void) {
+    static char why[64];
+    snprintf(why, sizeof why, "LoadLibrary failed, error %lu", (unsigned long)GetLastError());
+    return why;
+}
+#else
 #include <dlfcn.h>
+#endif
 
 #include <llvm-c/Analysis.h>
 #include <llvm-c/Core.h>
