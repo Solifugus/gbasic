@@ -72,14 +72,26 @@ tier() {
 # --- unit
 cc=${CC:-cc}
 if command -v "$cc" >/dev/null 2>&1; then
-    san="-fsanitize=address,undefined -fno-omit-frame-pointer"
-    if ! printf 'int main(void){return 0;}\n' | "$cc" $san -x c - -o "$work/probe" >/dev/null 2>&1; then
-        san=""
-    fi
+    # A SANITIZER MUST RUN, NOT ONLY BUILD (run_gsql_table.sh's lesson,
+    # 2026-11-10): on a riscv64 kernel using sv48, GCC's AddressSanitizer
+    # builds and then dies in its own start-up -- this tier did, on the HiFive
+    # P550 (2026-12-09). Without a working ASan, UBSan alone, said.
+    san=""
+    for try in "-fsanitize=address,undefined -fno-omit-frame-pointer" "-fsanitize=undefined -fno-omit-frame-pointer"; do
+        if printf 'int main(void){return 0;}\n' | "$cc" $try -x c - -o "$work/probe" >/dev/null 2>&1 &&
+           "$work/probe" >/dev/null 2>&1; then
+            san=$try
+            break
+        fi
+    done
+    case "$san" in
+        *address*) ;;
+        *) printf 'NOTE AddressSanitizer cannot run a program here, so the unit tier'"'"'s memory errors are not measured\n' ;;
+    esac
     if "$cc" -std=c11 -Wall -Wextra -Wpedantic -Werror -g $san \
         -Iinclude -Isrc src/term.c tests/term/term_test.c -o "$work/term_test" 2>"$work/cc.log"; then
         if out=$("$work/term_test" 2>&1); then
-            printf 'PASS unit%s: %s\n' "${san:+ (ASan, UBSan)}" "$(printf '%s\n' "$out" | tail -1)"
+            printf 'PASS unit%s: %s\n' "$(case "$san" in *address*) echo ' (ASan, UBSan)';; *undefined*) echo ' (UBSan)';; esac)" "$(printf '%s\n' "$out" | tail -1)"
         else
             printf 'FAIL unit\n'
             printf '%s\n' "$out" | sed 's/^/    /'
