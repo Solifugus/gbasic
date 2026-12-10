@@ -1141,14 +1141,16 @@ static void build_hint(const char *path) {
 
 /* the compiler run with these arguments, then GBASIC_AOT_LDLIBS's words when
  * `link`; no shell, so a path is passed as it is */
-static int build_run(const char *const *args, int link) {
+static int build_run(const char *const *args, int link, int noqt) {
     const char *argv[256];
     size_t n = 0;
     argv[n++] = build_cc();
     for (size_t i = 0; args[i] && n < 200; i++) {
         argv[n++] = args[i];
     }
-    static char ldlibs[] = GBASIC_AOT_LDLIBS;
+    static char ldlibs_full[] = GBASIC_AOT_LDLIBS;
+    static char ldlibs_noqt[] = GBASIC_AOT_LDLIBS_NOQT;
+    char *ldlibs = noqt ? ldlibs_noqt : ldlibs_full;
     if (link) {
         for (char *w = strtok(ldlibs, " \t"); w && n < 255; w = strtok(NULL, " \t")) {
             argv[n++] = w;
@@ -1561,29 +1563,66 @@ static void build_collect(AstStmtList *program) {
  * installed one $PREFIX/lib/gbasic/libgbasic.a beside its bin/, then the
  * install path compiled in. It must be THIS gbasic's: the bodies call its
  * runtime by layout. */
-static int build_runtime(char *out, size_t size) {
+static int build_runtime(char *out, size_t size, const char *name) {
     char exe[4096];
     if (gb_exe_path(exe, sizeof exe)) {
         char *slash = strrchr(exe, '/');
         if (slash) {
             *slash = '\0';
-            snprintf(out, size, "%s/libgbasic.a", exe);
+            snprintf(out, size, "%s/%s", exe, name);
             if (access(out, R_OK) == 0) {
                 return 1;
             }
-            snprintf(out, size, "%s/../lib/gbasic/libgbasic.a", exe);
+            snprintf(out, size, "%s/../lib/gbasic/%s", exe, name);
             if (access(out, R_OK) == 0) {
                 return 1;
             }
         }
     }
 #ifdef GBASIC_AOT_LIBDIR
-    snprintf(out, size, "%s/libgbasic.a", GBASIC_AOT_LIBDIR);
+    snprintf(out, size, "%s/%s", GBASIC_AOT_LIBDIR, name);
     if (access(out, R_OK) == 0) {
         return 1;
     }
 #endif
     return 0;
+}
+
+/* WHETHER A PROGRAM OPENS A WINDOW (Matthew, 2026-12-09: "Qt only when used"):
+ * a `window` declaration or a call qualified `ui.` in the program or any
+ * library it loads, read by the lexer, so neither a string nor a comment
+ * counts. A program with neither links the runtime without Qt. */
+static int build_file_uses_ui(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        return 1;   /* unreadable: the full runtime, which can do anything */
+    }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *src = malloc(n > 0 ? (size_t)n + 1 : 1);
+    if (!src) {
+        abort();
+    }
+    size_t got = n > 0 ? fread(src, 1, (size_t)n, f) : 0;
+    src[got] = '\0';
+    fclose(f);
+    Lexer lx;
+    lexer_init_at(&lx, src, 1);
+    int uses = 0;
+    for (;;) {
+        Token t = lexer_next(&lx);
+        if (t.type == TOKEN_EOF || t.type == TOKEN_ERROR) {
+            break;
+        }
+        if (t.type == TOKEN_WINDOW_OPEN ||
+            (t.type == TOKEN_QUALIFIED_IDENT && t.length > 3 && strncmp(t.start, "ui.", 3) == 0)) {
+            uses = 1;
+            break;
+        }
+    }
+    free(src);
+    return uses;
 }
 
 static int build_mode(int argc, char **argv) {
@@ -1765,18 +1804,29 @@ static int build_mode(int argc, char **argv) {
     fclose(out);
 
     const char *compile[] = { "-O1", "-c", "-o", c_object, c_file, NULL };
-    if (!build_run(compile, 0)) {
+    if (!build_run(compile, 0, 0)) {
         fprintf(stderr, "%s: not built: compiling its image failed\n", path);
         build_hint(path);
         return 1;
     }
+    /* the runtime without Qt for a program that opens no window, where this
+       gbasic has one beside it; otherwise the full one */
+    int uses_ui = build_file_uses_ui(path);
+    for (size_t i = 0; !uses_ui && i < build_file_count; i++) {
+        size_t n = strlen(build_files[i]);
+        uses_ui = n > 4 && strcmp(build_files[i] + n - 4, ".bas") == 0 && build_file_uses_ui(build_files[i]);
+    }
     char runtime[4200];
-    if (!build_runtime(runtime, sizeof runtime)) {
+    int noqt = !uses_ui && build_runtime(runtime, sizeof runtime, "libgbasic-noqt.a");
+    if (!noqt && !build_runtime(runtime, sizeof runtime, "libgbasic.a")) {
         fprintf(stderr, "%s: not built: this gbasic's runtime (libgbasic.a) is not installed beside it\n", path);
         return 1;
     }
+    if (getenv("GBASIC_AOT_DEBUG")) {
+        fprintf(stderr, "aot: %s, linked with %s\n", uses_ui ? "a window or ui." : "no window", runtime);
+    }
     const char *link_args[] = { "-o", out_path, c_object, object, runtime, NULL };
-    if (!build_run(link_args, 1)) {
+    if (!build_run(link_args, 1, noqt)) {
         fprintf(stderr, "%s: not built: linking failed\n", path);
         build_hint(path);
         return 1;

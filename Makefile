@@ -576,6 +576,19 @@ dev: all gbasic-lsp
 libgbasic.a: $(LIB_OBJS)
 	$(AR) rcs $@ $(LIB_OBJS)
 
+# THE RUNTIME A PROGRAM THAT OPENS NO WINDOW IS BUILT WITH (`gbasic --build`,
+# Matthew 2026-12-09: "Qt only when used"): eval.c again with Qt switched off,
+# beside every other object but Qt's backend, so the program needs no Qt -- on
+# Windows one .exe that runs anywhere. Not in `all` (it compiles eval.c a
+# second time): `make install` and tests/run_aot.sh make it, and a gbasic that
+# finds none beside it links every program with the full runtime, as before.
+comma := ,
+NOQT_LIB_OBJS := $(filter-out src/eval.o $(QT_OBJS),$(LIB_OBJS)) src/eval-noqt.o
+src/eval-noqt.o: src/eval.o
+	$(CC) $(subst -DHAVE_QT=1,-DHAVE_QT=0,$(CFLAGS)) -c src/eval.c -o $@
+libgbasic-noqt.a: $(NOQT_LIB_OBJS)
+	$(AR) rcs $@ $(NOQT_LIB_OBJS)
+
 gbasic: src/main.o src/repl.o src/kernel.o src/lineedit.o src/docindex.o libgbasic.a $(WIN_RES)
 	$(CC) $(CFLAGS) -o $@ src/main.o src/repl.o src/kernel.o src/lineedit.o src/docindex.o $(WIN_RES) libgbasic.a $(LDLIBS)
 
@@ -696,6 +709,15 @@ src/main.o: CPPFLAGS += -DGBASIC_REVISION='"$(GBASIC_REVISION)"'
 # `--build` (docs/aot_design.md): the compiler, headers, runtime and link line
 # a built program is made with. PROTOTYPE: the build tree's, by absolute path.
 src/main.o: CPPFLAGS += -DGBASIC_AOT_LIBDIR='"$(PREFIX)/lib/gbasic"' -DGBASIC_AOT_LDLIBS='"$(LDFLAGS) $(LDLIBS)"'
+# THE LINK OF A PROGRAM THAT OPENS NO WINDOW (Matthew, 2026-12-09: "Qt only
+# when used"): the same libraries without Qt's, and on Windows every one of
+# them static, so such a program is one .exe that runs on any Windows
+ifeq ($(OS),Windows_NT)
+AOT_LDLIBS_NOQT := $(filter-out $(QT_LIBS) -lstdc++ -shared-libgcc -Wl$(comma)-Bstatic -Wl$(comma)-Bdynamic,$(LDLIBS)) -static
+else
+AOT_LDLIBS_NOQT := $(filter-out $(QT_LIBS) -lstdc++,$(LDLIBS))
+endif
+src/main.o: CPPFLAGS += -DGBASIC_AOT_LDLIBS_NOQT='"$(LDFLAGS) $(AOT_LDLIBS_NOQT)"'
 # a packaged gbasic names the package that brings --build's link
 # (tools/build-linux-package.sh): BUILD_HINT="..." on make's command line
 ifneq ($(BUILD_HINT),)
@@ -795,7 +817,7 @@ src/jit.o: src/jit.c include/gb_jit.h include/gb_aot.h include/gb_aot_image.h in
 src/actor.o: src/actor.c include/actor.h include/platform.h .buildswitch-stamp
 	$(CC) $(CFLAGS) -c $< -o $@
 
-install: gbasic libgbasic.a
+install: gbasic libgbasic.a $(if $(filter 11,$(LLVM_AVAILABLE)$(QT_AVAILABLE)),libgbasic-noqt.a)
 	install -d $(DESTDIR)$(BINDIR)
 	install -m 0755 gbasic $(DESTDIR)$(BINDIR)/gbasic
 ifeq ($(LLVM_AVAILABLE),1)
@@ -803,6 +825,9 @@ ifeq ($(LLVM_AVAILABLE),1)
 	@# so it would be 22 MB nothing reads (a prebuilt download)
 	install -d $(DESTDIR)$(PREFIX)/lib/gbasic
 	install -m 0644 libgbasic.a $(DESTDIR)$(PREFIX)/lib/gbasic/
+ifeq ($(QT_AVAILABLE),1)
+	install -m 0644 libgbasic-noqt.a $(DESTDIR)$(PREFIX)/lib/gbasic/
+endif
 endif
 	install -d $(DESTDIR)$(STDLIBDIR)
 	install -m 0644 stdlib/*.bas $(DESTDIR)$(STDLIBDIR)/
@@ -835,7 +860,7 @@ uninstall:
 	@echo "Removed gbasic from $(DESTDIR)$(BINDIR), $(DESTDIR)$(DATADIR) and $(DESTDIR)$(DOCDIR)"
 
 clean:
-	rm -f gbasic libgbasic.a $(OBJS) src/parser.tab.c src/parser.tab.h src/gbasic_win32.res.o
+	rm -f gbasic libgbasic.a libgbasic-noqt.a src/eval-noqt.o $(OBJS) src/parser.tab.c src/parser.tab.h src/gbasic_win32.res.o
 	rm -f src/docindex_gen src/docindex_gen.exe src/doc_index.h
 	rm -f third_party/yescrypt/*.o
 	rm -f gbasic-lsp $(LSP_OBJS)

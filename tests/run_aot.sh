@@ -44,6 +44,10 @@
 #   licenses   `gbasic --licenses` holds the sections this build compiled in,
 #              and every third-party library whose symbols are DEFINED in a
 #              built executable (compiled in, so redistributed) is named there.
+#   qt         Qt only when used (Matthew, 2026-12-09): a program that opens no
+#              window is linked with libgbasic-noqt.a and imports no Qt, one
+#              that declares one links the full runtime and does -- both
+#              directions, so a link that always took one runtime fails
 #   installed  `make install DESTDIR=...` (the default prefix, so nothing in
 #              this tree is relinked), then --build by the installed gbasic.
 #   valgrind   a built program under memcheck.
@@ -305,6 +309,30 @@ if command -v nm >/dev/null 2>&1; then
     pass "a built program: $carried_libs third-party libraries compiled in, each named by --licenses; $checked probes seen"
 else
     printf '  SKIP the symbol check: no nm\n'
+fi
+
+echo "--- TIER qt ---"
+if ./gbasic --modules | awk -F'\t' '$1 == "ui" { exit !($2 == "built" && $3 ~ /Qt/) }'; then
+    make -s libgbasic-noqt.a >/dev/null 2>"$tmp/noqt.err" || fail "make libgbasic-noqt.a: $(head -2 "$tmp/noqt.err")"
+    printf 'print "plain"\n' >"$tmp/plain.bas"
+    printf 'window w( title: "x" )\n    button b( text: "ok" )\nend window\nprint ui.can_display() or true\n' >"$tmp/gui.bas"
+    imports() {   # the shared libraries a built program names, one a line
+        if command -v ldd >/dev/null 2>&1 && ! ldd "$1" 2>&1 | grep -q "not a dynamic"; then ldd "$1" | awk '{print $1}'
+        else objdump -p "$1" | sed -n 's/.*DLL Name: //p'; fi
+    }
+    for f in plain gui; do
+        GBASIC_AOT_DEBUG=1 ./gbasic --build "$tmp/$f.bas" -o "$tmp/$f" >/dev/null 2>"$tmp/$f.err"
+        imports "$tmp/$f" >"$tmp/$f.libs" 2>/dev/null
+    done
+    if grep -q "libgbasic-noqt.a" "$tmp/plain.err" && ! grep -qi "qt6" "$tmp/plain.libs" &&
+       [ "$("$tmp/plain" 2>&1)" = plain ] &&
+       grep -q "/libgbasic.a" "$tmp/gui.err" && grep -qi "qt6" "$tmp/gui.libs" && [ -x "$tmp/gui" ]; then
+        pass "a program that opens no window links no Qt ($(wc -l < "$tmp/plain.libs") libraries); one that declares a window links Qt's"
+    else
+        fail "qt: plain $(grep -o 'linked with .*' "$tmp/plain.err") Qt $(grep -ci qt6 "$tmp/plain.libs"); gui $(grep -o 'linked with .*' "$tmp/gui.err") Qt $(grep -ci qt6 "$tmp/gui.libs")"
+    fi
+else
+    printf '  SKIP qt (this gbasic has no Qt, so every program links without it -- NOT measured)\n'
 fi
 
 echo "--- TIER installed ---"
