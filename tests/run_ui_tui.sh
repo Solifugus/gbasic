@@ -183,8 +183,11 @@ if ui_tier_tui; then
     fi
     # independent of the golden: the box's corners where the group's rows
     # are, the stretch's buttons ending at the last column, the caret
-    if sed -n 2p "$work/layout.txt" | grep -q '^┌ Customer ─.*┐$' && sed -n 5p "$work/layout.txt" | grep -q '^└─*┘$' \
-       && [ "$(sed -n 2p "$work/layout.txt" | wc -m)" = 51 ]; then
+    # in characters, so in a UTF-8 locale: under C (a non-interactive ssh to
+    # the HiFive P550, 2026-12-09) wc -m counted the box's bytes
+    if sed -n 2p "$work/layout.txt" | LC_ALL=C.UTF-8 grep -q '^┌ Customer ─.*┐$' &&
+       sed -n 5p "$work/layout.txt" | LC_ALL=C.UTF-8 grep -q '^└─*┘$' \
+       && [ "$(sed -n 2p "$work/layout.txt" | LC_ALL=C.UTF-8 wc -m)" = 51 ]; then
         pass "the group's box spans the 50 columns, its title in the top border"
     else
         fail "the group's box: $(sed -n 2,5p "$work/layout.txt" | tr '\n' '|')"
