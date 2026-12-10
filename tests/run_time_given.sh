@@ -53,7 +53,8 @@ run_case() {
     out=$(timeout 30 ./gbasic tests/time_given/case.bas "$1" "$2" 2>&1 | tr '\n' ' ' | sed 's/ $//')
     e=$(date +%s%N)
     echo $(( (e - s) / 1000000 )) >"$work/ms"
-    printf '%s %s: %s\n' "$1" "$2" "$out" | sed -e 's/after [0-9]* milliseconds/after N milliseconds/' -e 's/after [0-9]* ms:/after N ms:/'
+    printf '%s %s: %s\n' "$1" "$2" "$out" | sed -e 's/after [0-9]* milliseconds/after N milliseconds/' -e 's/after [0-9]* ms:/after N ms:/' \
+        -e "s/Couldn't connect to server/Could not connect to server/"
 }
 
 echo "--- TIER answers + timed ---"
