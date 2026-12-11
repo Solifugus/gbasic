@@ -28,10 +28,27 @@ ok()   { printf '  ok   %s\n' "$1"; pass=$((pass+1)); }
 bad()  { printf '  FAIL %s\n' "$1"; fail=$((fail+1)); }
 is()   { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: got [$2], want [$3]"; fi }
 
+# WHAT portable.sh MAY SHIM IS WHAT THIS MACHINE DOES NOT HAVE, and on a GNU
+# machine that is nothing at all -- the claim the first tier exists to hold, and
+# what makes adding a source line to 209 suites a no-op. MSYS2 has GNU coreutils
+# but NOT procps, so pgrep and pkill are shimmed there, behind
+# `_gb_portable_need pgrep`, which keeps it a statement about the MACHINE and not
+# about the platform. Four tiers wrote the expected list as "[]" or
+# "[timeout*50]" by hand, and all four called that shim a defect on the one
+# platform it was written for (measured on the win11 VM, 2026-12-11). So the
+# expectation is built: this machine's own shims, then whatever the tier asked
+# for, in the order portable.sh notes them.
+base_shims=""
+command -v pgrep >/dev/null 2>&1 || base_shims="pgrep=windows pkill=windows"
+shims() {   # the list portable.sh would print, with $* after the machine's own
+    local all="${base_shims:+$base_shims }$*"
+    printf '[%s]' "${all% }"
+}
+
 echo "TIER on this machine portable.sh must change nothing"
 # Adding a source line to 90 suites is only safe if it is a no-op here.
 out="$(bash -c '. tests/portable.sh; echo "[$GB_PORTABLE_SHIMS]"; type -t timeout')"
-is "no shim is installed where the native tool exists" "$(printf '%s' "$out" | head -1)" "[]"
+is "no shim is installed where the native tool exists" "$(printf '%s' "$out" | head -1)" "$(shims)"
 is "timeout is still the real binary, not a function" "$(printf '%s' "$out" | tail -1)" "file"
 
 echo "TIER the shell timeout fallback"
@@ -76,10 +93,10 @@ echo "TIER GATE_TIME_SCALE: a slow machine's patience, nothing else"
 sc() { GATE_TIME_SCALE="$1" bash -c '. tests/portable.sh; '"$2"; }
 is "durations are multiplied, rounded up to whole seconds" \
    "$(sc 50 'echo $(_gb_scale_duration 120) $(_gb_scale_duration 0.2) $(_gb_scale_duration 2m)')" "6000 10 6000"
-is "a scale of 1 installs nothing" "$(sc 1 'echo "[$GB_PORTABLE_SHIMS] $(type -t timeout)"')" "[] file"
-is "a scale below 1 is no scale" "$(sc 0.5 'echo "[$GB_PORTABLE_SHIMS]"')" "[]"
-is "and nonsense is no scale" "$(sc abc 'echo "[$GB_PORTABLE_SHIMS]"')" "[]"
-is "a scale says so among the shims" "$(sc 50 'echo "[$GB_PORTABLE_SHIMS]"')" "[timeout*50]"
+is "a scale of 1 installs nothing" "$(sc 1 'echo "[$GB_PORTABLE_SHIMS] $(type -t timeout)"')" "$(shims) file"
+is "a scale below 1 is no scale" "$(sc 0.5 'echo "[$GB_PORTABLE_SHIMS]"')" "$(shims)"
+is "and nonsense is no scale" "$(sc abc 'echo "[$GB_PORTABLE_SHIMS]"')" "$(shims)"
+is "a scale says so among the shims" "$(sc 50 'echo "[$GB_PORTABLE_SHIMS]"')" "$(shims 'timeout*50')"
 is "a command that finishes keeps its own exit status" "$(sc 50 'timeout 1 sh -c "exit 7"; echo "status=$?"')" "status=7"
 # the bound is real, and later: 0.02 s x 50 is 1 s, and a 1 s kill still comes
 t0=$(date +%s%N)
@@ -135,7 +152,7 @@ is "children of the suite's shell see it too" "$(sc 50 'bash -c "type -t timeout
 is "sourced again in a child, it wraps once and still works" \
    "$(command timeout 20 env GATE_TIME_SCALE=50 bash -c '. tests/portable.sh; bash -c ". tests/portable.sh; timeout 1 sh -c \"exit 7\"; echo status=\$?"')" "status=7"
 is "the shell fallback is scaled as well" \
-   "$(GB_PORTABLE_FORCE=timeout:timeout_shell sc 50 'echo "[$GB_PORTABLE_SHIMS]"')" "[timeout=shell timeout*50]"
+   "$(GB_PORTABLE_FORCE=timeout:timeout_shell sc 50 'echo "[$GB_PORTABLE_SHIMS]"')" "$(shims 'timeout=shell timeout*50')"
 is "premise_time_claims holds unscaled" "$(bash -c '. tests/premise.sh; premise_time_claims && echo yes || echo no')" "yes"
 is "and not at a scale" "$(GATE_TIME_SCALE=50 bash -c '. tests/premise.sh; premise_time_claims && echo yes || echo no')" "no"
 
