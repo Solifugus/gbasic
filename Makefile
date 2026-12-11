@@ -130,6 +130,19 @@ endif
 QT_CFLAGS := $(shell command -v pkg-config >/dev/null 2>&1 && pkg-config --cflags Qt6Widgets 2>/dev/null)
 QT_LIBS := $(shell command -v pkg-config >/dev/null 2>&1 && pkg-config --libs Qt6Widgets 2>/dev/null)
 CXX ?= c++
+# THE C++ RUNTIME the Qt backend links: GNU's, except on Windows under MSYS2's
+# CLANG64, whose clang, Qt and every C++ library use LLVM's libc++ (the
+# toolchain the build tools' package carries, docs/aot_windows_design.md §3);
+# a gcc-only flag joins GNU's on Windows (below)
+CXX_RUNTIME := -lstdc++
+ifeq ($(MSYSTEM),CLANG64)
+CXX_RUNTIME := -lc++
+# make's built-in CXX is g++, which CLANG64 has none of (`CXX ?=` above
+# cannot replace a built-in default)
+ifeq ($(origin CXX),default)
+CXX := c++
+endif
+endif
 QT_CXXFLAGS := -std=c++17 -fPIC -Wall -Wextra -Iinclude -Isrc/modules -g $(OPT)
 
 
@@ -164,7 +177,7 @@ LDAP_AVAILABLE := 0
 # exists, so a machine that has not built it still builds a gbasic.exe -- with
 # webclient/http/smtp refusing cleanly, the HAVE_* contract. Its dependencies
 # are zlib and Windows' own libraries: no LGPL (§19 of the status doc).
-CURL_WIN_PREFIX ?= $(shell cygpath -m "$$HOME/gbasic-deps/curl-schannel" 2>/dev/null)
+CURL_WIN_PREFIX ?= $(shell cygpath -m "$$HOME/gbasic-deps/curl-schannel$(if $(filter CLANG64,$(MSYSTEM)),-clang64)" 2>/dev/null)
 ifneq ($(wildcard $(CURL_WIN_PREFIX)/lib/libcurl.a),)
 LIBCURL_AVAILABLE := 1
 LIBCURL_CFLAGS := -I$(CURL_WIN_PREFIX)/include -DCURL_STATICLIB
@@ -397,12 +410,20 @@ QT_LIBS += $(shell pkg-config --libs Qt6Svg 2>/dev/null)
 else
 QT_CXXFLAGS += -DHAVE_QT_SVG=0
 endif
+# UNDER MSYS2's CLANG64 Qt's headers are SYSTEM headers: pkg-config names them
+# with -I, so clang warned 72 times inside them ('dllimport' ignored on members
+# redeclared inline), none about gBASIC's code
+ifeq ($(MSYSTEM),CLANG64)
+qt_isystem = $(foreach f,$(1),$(if $(findstring qt6,$(f)),$(patsubst -I%,-isystem%,$(f)),$(f)))
+QT_CFLAGS := $(call qt_isystem,$(QT_CFLAGS))
+QT_CXXFLAGS := $(call qt_isystem,$(QT_CXXFLAGS))
+endif
 
 ifeq ($(QT_AVAILABLE),1)
 CFLAGS += -DHAVE_QT=1
 QT_OBJS := src/modules/qt_backend.o
 ifneq ($(OS),Windows_NT)
-LDLIBS += $(QT_LIBS) -lstdc++
+LDLIBS += $(QT_LIBS) $(CXX_RUNTIME)
 endif
 else
 CFLAGS += -DHAVE_QT=0
@@ -467,6 +488,10 @@ CFLAGS += -DPCRE2_STATIC
 # advapi32 for the owner-only security descriptor temp_file/temp_dir create
 # with: named rather than left to MinGW's default library list, since only the
 # optional curl and crypto lines named it before.
+# winpthreads, which MSYS2's gcc links of itself (its thread model is posix)
+# and clang does not: under CLANG64 pthread_create and clock_gettime64 were
+# undefined
+WIN_PTHREAD := $(if $(filter CLANG64,$(MSYSTEM)),-lpthread)
 ifeq ($(QT_AVAILABLE),1)
 # QT IS THE ONE DYNAMIC LIBRARY (LGPL-3, see the Qt block above), so -static,
 # which would refuse its import libraries, becomes -Bstatic for everything
@@ -475,9 +500,9 @@ ifeq ($(QT_AVAILABLE),1)
 # C++ runtime in the process is safer than a second, static one beside it.
 # Such a gbasic.exe needs Qt's DLLs and plugins beside it (windeployqt); the
 # default Windows build stays without Qt and needs nothing.
-LDLIBS := -Wl,-Bstatic $(LDLIBS) -lws2_32 -lbcrypt -ladvapi32 -Wl,-Bdynamic $(QT_LIBS) -lstdc++ -shared-libgcc
+LDLIBS := -Wl,-Bstatic $(LDLIBS) -lws2_32 -lbcrypt -ladvapi32 $(WIN_PTHREAD) -Wl,-Bdynamic $(QT_LIBS) $(CXX_RUNTIME) $(if $(filter -lstdc++,$(CXX_RUNTIME)),-shared-libgcc)
 else
-LDLIBS += -lws2_32 -lbcrypt -ladvapi32 -static
+LDLIBS += -lws2_32 -lbcrypt -ladvapi32 $(WIN_PTHREAD) -static
 endif
 # AN 8 MB MAIN-THREAD STACK, the Linux default. Windows reserves 1 MB, and the
 # tree-walking evaluator and the JSON parser recurse: the parser's 10,000-level
@@ -643,8 +668,12 @@ third_party/cjson/cJSON.o: third_party/cjson/cJSON.c third_party/cjson/cJSON.h
 # -Wno-cpp: yescrypt-opt.c's own #warning lines are notes from its authors
 # about which SIMD path it took (AVX/XOP off, x86-64 assembly on), printed on
 # every build that compiles it (Windows, 2026-12-09), not defects to fix here
+# -Wno-tautological-constant-out-of-range-compare (clang only): its portable
+# overflow guard `p > SIZE_MAX / Salloc`, p 32 bits, cannot be true on a 64-bit
+# machine, which clang says (MSYS2 CLANG64, 2026-12-10)
+YESCRYPT_CLANG := $(if $(shell $(CC) --version 2>/dev/null | grep -i clang),-Wno-tautological-constant-out-of-range-compare)
 third_party/yescrypt/%.o: third_party/yescrypt/%.c third_party/yescrypt/yescrypt.h third_party/yescrypt/sha256.h third_party/yescrypt/yescrypt-platform.c
-	$(CC) -std=gnu99 -O2 -fomit-frame-pointer -Wno-cpp -Ithird_party/yescrypt -c $< -o $@
+	$(CC) -std=gnu99 -O2 -fomit-frame-pointer -Wno-cpp $(YESCRYPT_CLANG) -Ithird_party/yescrypt -c $< -o $@
 
 src/parser.tab.c src/parser.tab.h: src/parser.y include/ast.h include/gb_decimal.h include/lexer.h include/diagnostics.h include/parse_ctx.h
 	bison -d -o src/parser.tab.c src/parser.y
@@ -719,9 +748,9 @@ src/main.o: CPPFLAGS += -DGBASIC_AOT_LIBDIR='"$(PREFIX)/lib/gbasic"' -DGBASIC_AO
 # when used"): the same libraries without Qt's, and on Windows every one of
 # them static, so such a program is one .exe that runs on any Windows
 ifeq ($(OS),Windows_NT)
-AOT_LDLIBS_NOQT := $(filter-out $(QT_LIBS) -lstdc++ -shared-libgcc -Wl$(comma)-Bstatic -Wl$(comma)-Bdynamic,$(LDLIBS)) -static
+AOT_LDLIBS_NOQT := $(filter-out $(QT_LIBS) $(CXX_RUNTIME) -shared-libgcc -Wl$(comma)-Bstatic -Wl$(comma)-Bdynamic,$(LDLIBS)) -static
 else
-AOT_LDLIBS_NOQT := $(filter-out $(QT_LIBS) -lstdc++,$(LDLIBS))
+AOT_LDLIBS_NOQT := $(filter-out $(QT_LIBS) $(CXX_RUNTIME),$(LDLIBS))
 endif
 src/main.o: CPPFLAGS += -DGBASIC_AOT_LDLIBS_NOQT='"$(LDFLAGS) $(AOT_LDLIBS_NOQT)"'
 ifeq ($(OS)$(QT_AVAILABLE),Windows_NT1)
@@ -737,6 +766,15 @@ endif
 ifneq ($(BUILD_HINT),)
 src/main.o: CPPFLAGS += -DGBASIC_BUILD_HINT='"$(BUILD_HINT)"'
 endif
+# THE LINK LISTS ABOVE ARE COMPILED INTO main.o, so a change to them is a
+# change to main.o: without this a Makefile that gained a library kept linking
+# every program --build made without it (MSYS2 CLANG64's -lpthread,
+# 2026-12-10: pthread_create undefined in each built program, while gbasic.exe
+# itself, linked by the new list, was fine)
+AOT_LINK_SIG := $(LDFLAGS) $(LDLIBS)|$(LDFLAGS) $(AOT_LDLIBS_NOQT)|$(QT_PLUGIN_DIR)
+.aotlink-stamp: FORCE
+	@printf '%s' '$(AOT_LINK_SIG)' | cmp -s - $@ 2>/dev/null || printf '%s' '$(AOT_LINK_SIG)' > $@
+src/main.o: .aotlink-stamp
 src/aot_image_text.h: src/embed_gen include/gb_aot_image.h
 	./src/embed_gen aot_image_header=include/gb_aot_image.h > $@.tmp && mv $@.tmp $@
 src/main.o: src/aot_image_text.h
@@ -825,7 +863,7 @@ src/deprecated.o: src/deprecated.c include/deprecated.h .buildswitch-stamp
 # THE COMPILER, built in every build: without LLVM it is the few lines that
 # accept GBASIC_COMPILE and say, under `report`, that nothing is compiled.
 src/aot.o: src/aot.c include/gb_aot.h include/gb_aot_image.h include/gb_jit.h include/ast.h include/eval.h include/gbasic.h include/diagnostics.h include/platform.h .buildswitch-stamp
-src/jit.o: src/jit.c include/gb_jit.h include/gb_aot.h include/gb_aot_image.h include/ast.h .buildswitch-stamp
+src/jit.o: src/jit.c include/gb_jit.h include/gb_aot.h include/gb_aot_image.h include/ast.h .buildswitch-stamp include/platform.h
 	$(CC) $(CFLAGS) $(LLVM_CFLAGS) -c $< -o $@
 
 src/actor.o: src/actor.c include/actor.h include/platform.h .buildswitch-stamp
@@ -881,7 +919,7 @@ clean:
 	rm -f src/docindex_gen src/docindex_gen.exe src/doc_index.h
 	rm -f third_party/yescrypt/*.o
 	rm -f gbasic-lsp $(LSP_OBJS)
-	rm -f .stdlibdir-stamp .buildswitch-stamp .revision-stamp
+	rm -f .stdlibdir-stamp .buildswitch-stamp .revision-stamp .aotlink-stamp
 	rm -f src/modules/qt_backend.moc src/modules/qt_backend.o
 	rm -rf editors/kate/syntax
 

@@ -75,6 +75,16 @@
  */
 int gb_exe_path(char *buf, size_t size);
 
+/*
+ * Windows: the folder holding gBASIC's build tools (docs/aot_windows_design.md
+ * §8) -- clang and its libraries under bin\ and lib\, LLVM's DLL, gBASIC's
+ * runtime under lib\gbasic\ -- as `$GBASIC_BUILD_TOOLS` names it, else the
+ * installed optional package gBASIC.BuildTools when this gbasic runs from its
+ * MSIX package. '/' separators, no trailing one. 0 when there is none, and
+ * always on POSIX, where the system's compiler is --build's.
+ */
+int gb_build_tools_dir(char *buf, size_t size);
+
 /* A socket pair for actor mailboxes.
  *
  * LINUX: socketpair(AF_UNIX, SOCK_SEQPACKET).

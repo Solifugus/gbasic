@@ -55,10 +55,19 @@
 #if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 15
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunterminated-string-initialization"
+#elif defined(__clang__) && defined(__has_warning)
+#if __has_warning("-Wunterminated-string-initialization")   /* clang 21+ (MSYS2 CLANG64) */
+#define GB_BCRYPT_CLANG_PUSHED 1
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunterminated-string-initialization"
+#endif
 #endif
 #include "../vendor/bcrypt_pbkdf.c"
 #if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 15
 #pragma GCC diagnostic pop
+#elif defined(GB_BCRYPT_CLANG_PUSHED)
+#pragma clang diagnostic pop
+#undef GB_BCRYPT_CLANG_PUSHED
 #endif
 
 static void crypto_ssh_raise(const char *name, const char *what) {

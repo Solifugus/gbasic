@@ -55,3 +55,13 @@ mingw-w64-ucrt-x86_64-graphite2	Graphite2	LGPL-2.1-or-later	/ucrt64/share/licens
 mingw-w64-ucrt-x86_64-libpng	libpng	libpng-2.0	/ucrt64/share/licenses/libpng/LICENSE
 mingw-w64-ucrt-x86_64-md4c	MD4C	MIT	/ucrt64/share/licenses/md4c/LICENSE.md
 mingw-w64-ucrt-x86_64-libjpeg-turbo	libjpeg-turbo	IJG AND BSD-3-Clause AND Zlib	/ucrt64/share/licenses/libjpeg-turbo/LICENSE.md
+# The build tools (an MSIX optional package, built under CLANG64: these are
+# that environment's packages, named and placed as UCRT64 names them).
+mingw-w64-ucrt-x86_64-clang	clang	Apache-2.0 WITH LLVM-exception	/ucrt64/share/licenses/clang/LICENSE
+mingw-w64-ucrt-x86_64-clang-libs	clang (libclang-cpp)	Apache-2.0 WITH LLVM-exception	/ucrt64/share/licenses/clang-libs/LICENSE
+mingw-w64-ucrt-x86_64-lld	LLD	Apache-2.0 WITH LLVM-exception	/ucrt64/share/licenses/lld/LICENSE
+mingw-w64-ucrt-x86_64-llvm-libs	LLVM (libLLVM)	Apache-2.0 WITH LLVM-exception	/ucrt64/share/licenses/llvm-libs/LICENSE
+mingw-w64-ucrt-x86_64-libc++	libc++	Apache-2.0 WITH LLVM-exception	/ucrt64/share/licenses/libc++/LICENSE
+mingw-w64-ucrt-x86_64-libunwind	libunwind	Apache-2.0 WITH LLVM-exception	/ucrt64/share/licenses/libunwind/LICENSE
+mingw-w64-ucrt-x86_64-compiler-rt	compiler-rt	Apache-2.0 WITH LLVM-exception	/ucrt64/share/licenses/compiler-rt/LICENSE
+mingw-w64-ucrt-x86_64-libffi	libffi	MIT	/ucrt64/share/licenses/libffi/LICENSE

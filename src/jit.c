@@ -22,6 +22,7 @@
  * inside one (a `for each`'s body, a `do`'s) is interpreted. */
 #include "gb_jit.h"
 #include "gb_aot.h"
+#include "platform.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -63,7 +64,21 @@ int gb_jit_mode(void) {
 #define RTLD_LOCAL 0
 static void *dlopen(const char *path, int flags) {
     (void)flags;
-    return (void *)LoadLibraryA(path);
+    /* the DLL's own folder searched for what it needs (LLVM's libc++, zlib,
+       zstd, libxml2 beside it in the build tools' bin\), not only ours -- with
+       BACKSLASHES, since Windows leaves that search undefined for a path
+       written with '/', gBASIC's own form (measured: error 126, its
+       neighbours not found) */
+    char native[4200];
+    size_t n = strlen(path);
+    if (n >= sizeof native) {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return NULL;
+    }
+    for (size_t i = 0; i <= n; i++) {
+        native[i] = path[i] == '/' ? '\\' : path[i];
+    }
+    return (void *)LoadLibraryExA(native, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
 }
 static void *dlsym(void *h, const char *name) {
     FARPROC p = GetProcAddress((HMODULE)h, name);
@@ -223,7 +238,32 @@ static const char *jit_load(void) {
         return missing;
     }
     tried = 1;
-    void *h = dlopen(GBASIC_LLVM_LIB, RTLD_NOW | RTLD_LOCAL);
+    void *h = NULL;
+#ifdef _WIN32
+    /* GBASIC_LLVM_LIB is where it was on the machine gbasic was built on; an
+       installed gbasic has the same DLL beside itself or in the build tools'
+       bin\ (docs/aot_windows_design.md §8), looked for FIRST, so a package on
+       a machine that also has MSYS2 runs on its own LLVM */
+    const char *base = strrchr(GBASIC_LLVM_LIB, '/');
+    base = base ? base + 1 : GBASIC_LLVM_LIB;
+    char dirs[2][4096], path[8300];
+    int ndirs = 0;
+    if (gb_exe_path(dirs[0], sizeof dirs[0]) && strrchr(dirs[0], '/')) {
+        *strrchr(dirs[0], '/') = '\0';
+        ndirs = 1;
+    }
+    char tools[4000];
+    if (gb_build_tools_dir(tools, sizeof tools)) {
+        snprintf(dirs[ndirs++], sizeof dirs[0], "%s/bin", tools);
+    }
+    for (int i = 0; !h && i < ndirs; i++) {
+        snprintf(path, sizeof path, "%s/%s", dirs[i], base);
+        h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    }
+#endif
+    if (!h) {
+        h = dlopen(GBASIC_LLVM_LIB, RTLD_NOW | RTLD_LOCAL);
+    }
     if (!h) {
         missing = dlerror();
         return missing;

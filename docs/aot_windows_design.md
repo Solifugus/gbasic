@@ -41,6 +41,9 @@ What is POSIX in it:
 
 ## 3. What the installer carries: llvm-mingw
 
+**Revised 2026-12-10: MSYS2's CLANG64, the same toolchain with its libraries
+built, for the reason §7 gives.**
+
 Windows has no system C compiler, so gBASIC brings the build tools, from
 **llvm-mingw** (Martin Storsjö's distribution: clang, lld and the mingw-w64
 headers and runtime libraries, under Apache-2.0 with LLVM's exception, the
@@ -65,10 +68,12 @@ cost Matthew weighed when he ruled.
 ## 4. Decided here
 
 1. Object emission only; no ORC on Windows for `--build`.
-2. llvm-mingw, x86_64, UCRT, built programs static.
+2. ~~llvm-mingw~~ **MSYS2's CLANG64** (revised 2026-12-10, §7), x86_64, UCRT,
+   built programs static.
 3. gBASIC, its static libraries and `libgbasic.a` built with that same
    toolchain.
-4. The compiler found beside `gbasic.exe`; `$CC` overrides, as on Linux.
+4. The compiler found in the build tools' package (§7); `$CC` overrides, as
+   on Linux.
 
 ## 5. For Matthew
 
@@ -93,3 +98,76 @@ package beside gBASIC's; `--build` without them says how to get them.
   read with `llvm-objdump -p`: Windows system DLLs only;
 - `--licenses` naming llvm-mingw's runtime notices that a built program
   carries (the mingw-w64 CRT startup code is linked into every executable).
+
+## 7. CLANG64, measured (2026-12-10)
+
+**Why not llvm-mingw itself.** Its clang uses LLVM's C++ runtime (libc++),
+and the Qt gBASIC links on Windows was MSYS2 UCRT64's, built by gcc against
+libstdc++: the Qt backend compiled by one cannot link against the other.
+MSYS2's **CLANG64** environment is llvm-mingw's toolchain (clang, lld,
+libc++, compiler-rt, libunwind, the mingw-w64 runtime, UCRT) with Qt, LLVM,
+PCRE2, libxml2, SQLite, OpenSSL and zlib already built by it. Everything a
+build tools' package carries from it is under permissive licences (Apache-2.0
+with LLVM's exception; the mingw-w64 runtime's), where MSYS2's gcc would be
+GPL with an offer of source to carry.
+
+**gBASIC under CLANG64** (the VM, clang 22.1.8, Qt 6.11): builds with no
+warning and every module the UCRT64 build has (`--modules` identical). What it
+took: libcurl over Schannel built by tools/build-curl-windows.sh into its own
+folder; libc++ for the Qt backend (`CXX_RUNTIME`); `CXX` = c++ (make's built-in
+is g++); Qt's headers as system headers (clang warned 72 times inside them);
+`-lpthread` (gcc links winpthreads of itself, clang does not); two clang
+warnings in vendored code silenced at their site. And a defect for every
+platform: `--build`'s link lists are compiled into main.o, which nothing rebuilt
+when they changed, so built programs kept linking without `-lpthread`
+(`.aotlink-stamp` now). Suites passing natively under CLANG64: run_aot (every
+tier but valgrind), run_windows_suite, run_process, run_gsql_module.
+
+**Defender.** The clang-built gbasic.exe was quarantined as
+`Trojan:Win32/Bearfoos.B!ml` (a machine-learning verdict) while run_gsql_module
+had it start a G-SQL owner, which is the program running itself again,
+detached; the gcc-built gbasic.exe never has been, over many runs. The test
+folder is excluded on the VM (Matthew, 2026-12-10). The ~20 programs run_aot
+then built in an unexcluded folder were not flagged. A release gbasic.exe is
+signed, which such verdicts weigh; a program a user builds is not, so this
+stays a question to measure (§8).
+
+**What one `--build` reads** (clang's -H and lld's --reproduce):
+
+| program | files | bytes |
+|---|---|---|
+| plain (`libgbasic-noqt.a`) | 38 | 32 MB |
+| a window (`libgbasic.a`) | 43 | 50 MB |
+
+The headers are clang's own `stddef.h` family and nothing else (the image's
+C includes only stddef.h), so no mingw-w64 header is needed. The link takes
+crt2.o, crtbegin.o, crtend.o, compiler-rt's builtins, libunwind, the mingw-w64
+runtime (mingw32, mingwex, moldname, msvcrt, m, pthread), Windows' import
+libraries (kernel32, user32, advapi32, bcrypt, crypt32, secur32, ws2_32,
+iphlpapi, shell32, odbc32), the static libraries (pcre2-8, xml2, sqlite3,
+ssl, crypto, z, curl) and the runtime; a window adds libc++, libunwind's and
+Qt's import libraries. The tools: clang.exe (160 KB) and ld.lld.exe (5.8 MB),
+which need libclang-cpp.dll (61 MB), **libLLVM-22.dll (149 MB)**, libc++.dll,
+libffi, zlib, zstd, libxml2 and libiconv.
+
+**And a gap in the package as it is.** gbasic.exe opens LLVM by the absolute
+path it was built against (`GBASIC_LLVM_LIB`, MSYS2's bin): on a machine
+without MSYS2 the JIT and `--build` have no LLVM. LLVM's DLL belongs in the
+build tools' package, and gbasic.exe must find it there.
+
+## 8. The build tools' package (built 2026-12-10; windows_port_status §42)
+
+- **Contents:** bin\ (clang.exe, ld.lld.exe and their DLLs, LLVM's among
+  them), lib\ (the files above, laid out as CLANG64's lib\, so clang finds
+  its resource directory and the mingw-w64 runtime beside itself as it does
+  in /clang64), and gBASIC's runtime (libgbasic.a, libgbasic-noqt.a,
+  gbasic-program.res.o). About 260 MB unpacked, to be measured packed.
+- **Found by gbasic.exe** through `GetCurrentPackageInfo` with
+  `PACKAGE_FILTER_OPTIONAL`, which names an installed optional package's
+  folder: the compiler (`build_cc`), the runtime (`build_runtime`) and LLVM
+  (`jit_load`) are looked for there after beside gbasic.exe. Missing, `--build`
+  says how to get it, as a Linux package says today.
+- **Held by:** run_aot from the installed packages (the desktop: installing
+  needs one); a built program run on a Windows with neither installed; and
+  Defender's verdict on built programs, counted.
+

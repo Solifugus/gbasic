@@ -51,7 +51,21 @@ esac
 msix_version="$version.0"            # MSIX wants four parts
 
 out=build/msix
-stage="$out/stage"
+# MSIX_PACKAGE=tools: the BUILD TOOLS' optional package instead
+# (docs/aot_windows_design.md §8), staged and checked by
+# tools/build-msix-tools.sh, packed and signed below as gbasic's is
+package="${MSIX_PACKAGE:-main}"
+case "$package" in
+    main) stage="$out/stage" ;;
+    tools) stage=build/msix-tools/stage ;;
+    *) echo "build-msix: MSIX_PACKAGE must be main or tools, not '$package'" >&2; exit 1 ;;
+esac
+if [ "$package" = tools ]; then
+    bash tools/build-msix-tools.sh
+    mkdir -p "$stage/licenses"
+    cp LICENSE NOTICE LICENSING.md "$stage/licenses/"
+    NOTICES_TOOLS="$stage" bash tools/make-notices.sh "$stage/licenses/THIRD-PARTY-NOTICES.txt" >/dev/null
+else
 rm -rf "$stage"
 mkdir -p "$stage/bin" "$stage/share/gbasic" "$stage/licenses"
 
@@ -72,10 +86,10 @@ cp -r stdlib "$stage/share/gbasic/stdlib"
 place_dlls() {   # FILE: every DLL it imports that MSYS2 has, into bin\, and theirs
     local dll
     for dll in $(objdump -p "$1" | sed -n 's/.*DLL Name: //p' | tr -d '\r'); do
-        [ -f "/ucrt64/bin/$dll" ] || continue
+        [ -f "${MINGW_PREFIX:-/ucrt64}/bin/$dll" ] || continue
         [ -f "$stage/bin/$dll" ] && continue
-        cp "/ucrt64/bin/$dll" "$stage/bin/$dll"
-        place_dlls "/ucrt64/bin/$dll"
+        cp "${MINGW_PREFIX:-/ucrt64}/bin/$dll" "$stage/bin/$dll"
+        place_dlls "${MINGW_PREFIX:-/ucrt64}/bin/$dll"
     done
 }
 if objdump -p "$stage/bin/gbasic.exe" | grep -qi 'DLL Name: Qt6'; then
@@ -94,6 +108,7 @@ cp LICENSE NOTICE LICENSING.md "$stage/licenses/"
 # Every statically linked library's licence, generated from what the linker
 # actually used; it fails the build if one has no entry (tools/make-notices.sh).
 bash tools/make-notices.sh "$stage/licenses/THIRD-PARTY-NOTICES.txt" >/dev/null
+fi
 
 stage_win="$(cygpath -w "$stage")"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging/msix/make-assets.ps1 \
@@ -158,20 +173,27 @@ sign_files() {
     fi
 }
 
+template=packaging/msix/AppxManifest.xml.in
+pkg="$out/gbasic-$version-x64.msix"
+if [ "$package" = tools ]; then
+    template=packaging/msix/BuildTools.xml.in
+    pkg="$out/gbasic-build-tools-$version-x64.msix"
+fi
 sed -e "s|@IDENTITY_NAME@|${MSIX_IDENTITY_NAME:-gBASIC.gbasic}|" \
+    -e "s|@MAIN_IDENTITY@|${MSIX_IDENTITY_NAME:-gBASIC.gbasic}|" \
     -e "s|@PUBLISHER@|$publisher|" \
     -e "s|@PUBLISHER_DISPLAY@|${MSIX_PUBLISHER_DISPLAY:-gBASIC}|" \
     -e "s|@VERSION@|$msix_version|" \
-    packaging/msix/AppxManifest.xml.in > "$stage/AppxManifest.xml"
-
-pkg="$out/gbasic-$version-x64.msix"
+    "$template" > "$stage/AppxManifest.xml"
 rm -f "$pkg"
 # MSYS2 rewrites any argument that looks like a POSIX path -- including the
 # SDK tools' own switches, /o /d /p -- before a native program sees it.
 export MSYS2_ARG_CONV_EXCL='*'
 if [ "$sign_mode" = azure ]; then
     # The exes too, for anywhere they travel without the package around them.
-    sign_files "$(cygpath -w "$stage/bin/gbasic.exe")" "$(cygpath -w "$stage/bin/gbasic-lsp.exe")"
+    if [ "$package" = main ]; then
+        sign_files "$(cygpath -w "$stage/bin/gbasic.exe")" "$(cygpath -w "$stage/bin/gbasic-lsp.exe")"
+    fi
 fi
 if ! "$makeappx" pack /o /d "$stage_win" /p "$(cygpath -w "$pkg")" > "$out/makeappx.log" 2>&1; then
     cat "$out/makeappx.log" >&2

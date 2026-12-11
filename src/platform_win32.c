@@ -15,6 +15,7 @@
 #include "platform.h"
 
 #include <windows.h>
+#include <appmodel.h>
 #include <tlhelp32.h>
 #include <psapi.h>
 #include <bcrypt.h>
@@ -49,6 +50,67 @@ gb_off_t gb_ftell(FILE *file) { return _ftelli64(file); }
  *
  * Unlike /proc/self/exe this is already canonical, so there is no realpath step
  * (which macOS does need -- see platform_posix.c). */
+/* a wide path as UTF-8 with '/', or 0 where it does not fit */
+static int wide_path_utf8(const WCHAR *w, char *buf, size_t size) {
+    int need = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+    if (need <= 0 || (size_t)need > size || WideCharToMultiByte(CP_UTF8, 0, w, -1, buf, need, NULL, NULL) <= 0) {
+        return 0;
+    }
+    for (char *p = buf; *p; p++) {
+        if (*p == '\\') {
+            *p = '/';
+        }
+    }
+    size_t n = strlen(buf);
+    while (n > 1 && buf[n - 1] == '/') {
+        buf[--n] = '\0';
+    }
+    return 1;
+}
+
+int gb_build_tools_dir(char *buf, size_t size) {
+    if (!buf || size == 0) {
+        return 0;
+    }
+    const char *env = getenv("GBASIC_BUILD_TOOLS");
+    if (env && *env) {
+        int n = snprintf(buf, size, "%s", env);
+        if (n <= 0 || (size_t)n >= size) {
+            return 0;
+        }
+        for (char *p = buf; *p; p++) {
+            if (*p == '\\') {
+                *p = '/';
+            }
+        }
+        while (n > 1 && buf[n - 1] == '/') {
+            buf[--n] = '\0';
+        }
+        return 1;
+    }
+    /* an optional package of this gbasic's own MSIX package; an unpackaged
+       gbasic (MSYS2, a copied folder) is answered APPMODEL_ERROR_NO_PACKAGE */
+    UINT32 len = 0, count = 0;
+    if (GetCurrentPackageInfo(PACKAGE_FILTER_OPTIONAL, &len, NULL, &count) != ERROR_INSUFFICIENT_BUFFER || len == 0) {
+        return 0;
+    }
+    BYTE *info = malloc(len);
+    if (!info) {
+        return 0;
+    }
+    int found = 0;
+    if (GetCurrentPackageInfo(PACKAGE_FILTER_OPTIONAL, &len, info, &count) == ERROR_SUCCESS) {
+        const PACKAGE_INFO *pkg = (const PACKAGE_INFO *)info;
+        for (UINT32 i = 0; i < count && !found; i++) {
+            if (pkg[i].packageId.name && pkg[i].path && wcscmp(pkg[i].packageId.name, L"gBASIC.BuildTools") == 0) {
+                found = wide_path_utf8(pkg[i].path, buf, size);
+            }
+        }
+    }
+    free(info);
+    return found;
+}
+
 int gb_exe_path(char *buf, size_t size) {
     if (!buf || size == 0) {
         return 0;

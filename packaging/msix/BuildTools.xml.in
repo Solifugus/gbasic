@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The manifest of gBASIC's BUILD TOOLS, an OPTIONAL PACKAGE of gBASIC.gbasic
+  (Matthew's ruling (b), 2026-12-08; docs/aot_windows_design.md §8). Filled by
+  tools/build-msix.sh with MSIX_PACKAGE=tools.
+
+  It has no application. It is files (clang, lld, LLVM's DLL, the mingw-w64
+  runtime, the static libraries and gBASIC's runtime) that the installed
+  gbasic.exe finds through GetCurrentPackageInfo(PACKAGE_FILTER_OPTIONAL), by
+  this Name, and uses to build programs and for its compiler.
+  MainPackageDependency ties it to gbasic's package: same publisher, installed after it, removed
+  with it. 1709 is the first Windows with optional packages; the main
+  package's 1903 floor is the one that matters.
+
+  KEEP THIS COMMENT FREE OF TWO HYPHENS IN A ROW (XML).
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  IgnorableNamespaces="uap uap3">
+
+  <Identity Name="gBASIC.BuildTools"
+            Publisher="@PUBLISHER@"
+            Version="@VERSION@"
+            ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>gBASIC build tools</DisplayName>
+    <PublisherDisplayName>@PUBLISHER_DISPLAY@</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>What gbasic --build needs to make a program one .exe: the clang compiler and linker, LLVM, and gBASIC's runtime.</Description>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.18362.0" MaxVersionTested="10.0.26100.0" />
+    <uap3:MainPackageDependency Name="@MAIN_IDENTITY@" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+</Package>

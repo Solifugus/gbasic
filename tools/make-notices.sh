@@ -8,7 +8,7 @@
 # HOW IT KNOWS WHAT SHIPS. It relinks gbasic.exe to a scratch file with
 # -Wl,--trace, which prints every archive the linker took code from, and maps
 # each to its owner:
-#   - an archive under /ucrt64 -> the MSYS2 package owning it (pacman -Qo);
+#   - an archive under /ucrt64 (or /clang64) -> the MSYS2 package owning it (pacman -Qo);
 #   - libcurl.a from the pinned build (tools/build-curl-windows.sh) -> curl;
 #   - libgbasic.a is gBASIC's own, but it also carries the vendored yescrypt
 #     objects when the build includes them -> yescrypt.
@@ -21,15 +21,44 @@ cd "$(dirname "$0")/.."
 
 out="${1:-build/notices/THIRD-PARTY-NOTICES.txt}"
 manifest="packaging/windows/notices.manifest"
+# THE MSYS2 ENVIRONMENT this runs in: UCRT64 (gcc) or CLANG64 (clang). The
+# manifest names each package and licence file as UCRT64 does; CLANG64's
+# package of the same name is the same project, its files under /clang64
+prefix="${MINGW_PREFIX:-/ucrt64}"
+pkg_prefix="${MINGW_PACKAGE_PREFIX:-mingw-w64-ucrt-x86_64}"
+as_listed() { printf '%s' "${1/#$pkg_prefix-/mingw-w64-ucrt-x86_64-}"; }
 work="build/notices"
 mkdir -p "$work" "$(dirname "$out")"
 
+# THE BUILD TOOLS' PACKAGE (NOTICES_TOOLS=its stage, tools/build-msix.sh):
+# every file staged there is redistributed, so each one's package is named,
+# found by where the same file is under the MSYS2 prefix
+tools="${NOTICES_TOOLS:-}"
+: > "$work/trace.log"
+tool_files=""
+if [ -n "$tools" ]; then
+    while IFS= read -r f; do
+        rel="${f#"$tools"/}"
+        case "$rel" in
+            lib/libcurl.a|lib/gbasic/*) ;;   # gBASIC's own builds: the two lines below
+            licenses/*|Assets/*|AppxManifest.xml) ;;
+            *) tool_files="$tool_files
+$prefix/$rel" ;;
+        esac
+    done < <(find "$tools" -type f)
+    # its curl is gBASIC's own build, which the trace's rule names below
+    [ -f "$tools/lib/libcurl.a" ] && echo "$HOME/gbasic-deps/curl-schannel/lib/libcurl.a" >> "$work/trace.log"
+    [ -f "$tools/lib/gbasic/libgbasic.a" ] && echo "libgbasic.a" >> "$work/trace.log"
+fi
+
+if [ -z "$tools" ]; then
 make >/dev/null 2>&1 || { make; exit 1; }
 make gbasic-lsp >/dev/null 2>&1 || { make gbasic-lsp; exit 1; }
 
 # Every binary that ships, relinked as make would link it, with the trace on.
 # Both: gbasic-lsp is in the package too, and it alone carries cJSON.
-: > "$work/trace.log"
+# lld (CLANG64) has no --trace: its --reproduce writes every input into a tar,
+# whose members are the inputs' paths
 for bin in gbasic gbasic-lsp; do
     link="$(make -n -B "$bin" 2>/dev/null | grep -E -- "-o $bin(\.exe)? " | tail -1)"
     if [ -z "$link" ]; then
@@ -37,13 +66,25 @@ for bin in gbasic gbasic-lsp; do
         exit 1
     fi
     link="$(printf '%s' "$link" | sed -E "s#-o $bin(\.exe)? #-o $work/trace.exe #")"
-    eval "$link -Wl,--trace" >> "$work/trace.log" 2>&1 || {
-        cat "$work/trace.log" >&2
-        echo "make-notices: the traced link of $bin failed" >&2
-        exit 1
-    }
+    if [ "${MSYSTEM:-}" = CLANG64 ]; then
+        rm -f "$work/$bin.tar"
+        eval "$link -Wl,--reproduce=$(cygpath -m "$PWD/$work")/$bin.tar" > "$work/link.log" 2>&1 || {
+            cat "$work/link.log" >&2
+            echo "make-notices: the traced link of $bin failed" >&2
+            exit 1
+        }
+        # <name>/C/msys64/... is C:/msys64/...; a relative input stays as written
+        tar tf "$work/$bin.tar" | grep -v '/$' | sed -E 's#^[^/]+/##; s#^([A-Za-z])/#\1:/#' >> "$work/trace.log"
+    else
+        eval "$link -Wl,--trace" >> "$work/trace.log" 2>&1 || {
+            cat "$work/trace.log" >&2
+            echo "make-notices: the traced link of $bin failed" >&2
+            exit 1
+        }
+    fi
     rm -f "$work/trace.exe"
 done
+fi
 
 # Archives the linker opened: lines like "/path/libfoo.a(member.o)" or "/path/libfoo.a".
 archives="$(sed -n -E 's/^([^(]*\.a)(\(.*)?$/\1/p' "$work/trace.log" | sort -u)"
@@ -60,7 +101,7 @@ while IFS= read -r a; do
         libgbasic.a|*/libgbasic.a)
             if ar t libgbasic.a | grep -q '^yescrypt'; then add_owner yescrypt; fi
             continue ;;
-        *gbasic-deps/curl*/libcurl.a)
+        *gbasic-deps/curl*/libcurl.a|*/lib/libcurl.a)
             add_owner curl
             continue ;;
     esac
@@ -83,14 +124,14 @@ dll_seen=" "
 dll_closure() {   # FILE: each MSYS2 DLL it needs, transitively, one a line
     local dll
     for dll in $(objdump -p "$1" | sed -n 's/.*DLL Name: //p' | tr -d '\r'); do
-        [ -f "/ucrt64/bin/$dll" ] || continue
+        [ -f "$prefix/bin/$dll" ] || continue
         case "$dll_seen" in *" $dll "*) continue ;; esac
         dll_seen="$dll_seen$dll "
-        echo "/ucrt64/bin/$dll"
-        dll_closure "/ucrt64/bin/$dll"
+        echo "$prefix/bin/$dll"
+        dll_closure "$prefix/bin/$dll"
     done
 }
-if objdump -p gbasic.exe | grep -qi 'DLL Name: Qt6'; then
+if [ -z "$tools" ] && objdump -p gbasic.exe | grep -qi 'DLL Name: Qt6'; then
     plugins="$(cygpath -u "$(qtpaths6 --plugin-dir)")"
     shipped="$(dll_closure gbasic.exe
         for p in platforms/qwindows.dll styles/qmodernwindowsstyle.dll imageformats/qsvg.dll imageformats/qjpeg.dll \
@@ -109,6 +150,17 @@ if objdump -p gbasic.exe | grep -qi 'DLL Name: Qt6'; then
     done <<< "$shipped"
 fi
 
+while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    owner="$(pacman -Qoq "$f" 2>/dev/null || true)"
+    if [ -z "$owner" ]; then
+        unowned="$unowned
+  $f"
+    else
+        add_owner "$owner"
+    fi
+done <<< "$tool_files"
+
 if [ -n "$unowned" ]; then
     printf 'make-notices: no package owns these archives, so their licence is unknown:%s\n' "$unowned" >&2
     exit 1
@@ -116,7 +168,7 @@ fi
 
 missing=""
 for o in $owners; do
-    grep -q "^$o	" "$manifest" || missing="$missing $o"
+    grep -q "^$(as_listed "$o")	" "$manifest" || missing="$missing $(as_listed "$o")"
 done
 if [ -n "$missing" ]; then
     printf 'make-notices: linked into gbasic.exe or gbasic-lsp.exe, or shipped beside it, but not in %s:%s\n' "$manifest" "$missing" >&2
@@ -168,10 +220,11 @@ version_of() {
     printf 'opens a window). Each is listed with its version and the full text of its licence.\n'
     printf 'This file was generated by tools/make-notices.sh from the archives the linker used.\n\n'
     for o in $owners; do
-        line="$(grep "^$o	" "$manifest")"
+        line="$(grep "^$(as_listed "$o")	" "$manifest")"
         name="$(printf '%s' "$line" | cut -f2)"
         licence="$(printf '%s' "$line" | cut -f3)"
         text="$(printf '%s' "$line" | cut -f4)"
+        text="${text/#\/ucrt64\//$prefix/}"
         printf -- '-------------------------------------------------------------------------------\n'
         printf '%s %s\n' "$name" "$(version_of "$o")"
         printf 'Licence: %s\n' "$licence"
@@ -187,4 +240,4 @@ version_of() {
 } > "$out"
 
 count="$(printf '%s\n' $owners | wc -l)"
-printf 'wrote %s: %s components (%s)\n' "$out" "$count" "$(printf '%s ' $owners | sed 's/mingw-w64-ucrt-x86_64-//g')"
+printf 'wrote %s: %s components (%s)\n' "$out" "$count" "$(printf '%s ' $owners | sed "s/$pkg_prefix-//g")"

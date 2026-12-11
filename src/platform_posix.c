@@ -61,6 +61,12 @@ int gb_fseek(FILE *file, gb_off_t offset, int whence) {
 
 gb_off_t gb_ftell(FILE *file) { return (gb_off_t)ftell(file); }
 
+int gb_build_tools_dir(char *buf, size_t size) {
+    (void)buf;
+    (void)size;
+    return 0;
+}
+
 int gb_exe_path(char *buf, size_t size) {
     if (!buf || size == 0) {
         return 0;

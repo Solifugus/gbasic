@@ -57,6 +57,7 @@ dist/
 /build/
 .buildswitch-stamp
 .revision-stamp
+.aotlink-stamp
 
 # moc output: generated from src/modules/qt_backend.cpp at build time.
 src/modules/*.moc

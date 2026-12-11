@@ -2771,3 +2771,57 @@ and C:/ paths, libgbasic-noqt.a made FIRST (every tier before qt linked a
 stale one, which hid the G-SQL fix above -- true on Linux too), and the
 licenses tier checking the package's layout (`--licenses` now also reads
 `..\licenses\THIRD-PARTY-NOTICES.txt`, where the MSIX puts it).
+
+**At the desktop (Matthew, 2026-12-10):** the window program opened and
+printed `closed` with no other line, so the DPI-awareness warning above is the
+SSH session's. The package installed (0.12.0.0) and `gbasic --version` said
+Good BASIC; installing over SSH is refused (0x80070005), so installs are the
+desktop's.
+
+## 42. The build tools: CLANG64, an optional package, `--build` from an install (2026-12-10)
+
+**The toolchain is MSYS2's CLANG64** (docs/aot_windows_design.md §7): clang,
+lld, libc++, the mingw-w64 runtime and UCRT, with Qt, LLVM and the static
+libraries built by it, every piece the build tools carry under a permissive
+licence. gbasic.exe builds there with no warning and the UCRT64 build's
+modules; run_aot, run_windows_suite, run_process and run_gsql_module pass.
+
+**The build tools are an MSIX optional package, gBASIC.BuildTools**
+(Matthew's ruling (b), 2026-12-08), made by `MSIX_PACKAGE=tools
+tools/build-msix.sh`: tools/build-msix-tools.sh stages what two traced builds
+read (45 files: the mingw-w64 runtime, compiler-rt, libunwind, Windows' import
+libraries, the static libraries, gBASIC's runtime; a window adds libc++ and
+Qt's import libraries), clang.exe and ld.lld.exe with their DLLs (LLVM's), and
+clang's headers, then builds both programs with the stage ALONE (PATH only
+Windows' folders) and runs them. 295 MB staged, **93 MB packed**; gBASIC's own
+package is 39 MB. Notices: the eight LLVM-project packages (Apache-2.0 WITH
+LLVM-exception) and libffi (MIT) added; no GPL code in either package.
+
+**gbasic.exe finds them** (`gb_build_tools_dir`: GBASIC_BUILD_TOOLS, else
+GetCurrentPackageInfo(PACKAGE_FILTER_OPTIONAL) naming gBASIC.BuildTools): the
+compiler, the runtime, a link library named by its build-machine path, and
+LLVM's DLL (looked for beside gbasic.exe and in the tools before the build
+machine's path, by a backslashed path, since LOAD_WITH_ALTERED_SEARCH_PATH is
+undefined for '/': error 126 until then).
+
+**From the installed packages, at the desktop (Matthew, 2026-12-10):**
+`gbasic --build C:\Users\matth\hello_window.bas -o hello` in a plain cmd.exe
+made hello.exe (26 MB, 26 DLLs and plugins beside it), which opened its window.
+The first try failed: `_spawnvp` joins arguments UNQUOTED, and the tools under
+C:\Program Files\WindowsApps reached clang as `C:/Program` and `Files/...`.
+Each argument is now quoted as the C runtime splits them; run_aot's manifest
+tier builds in a folder with a space (failing on the unfixed build, the
+control). Defender flagged neither the installed gbasic.exe nor the program.
+
+**Defender and the dev build:** the unsigned CLANG64 gbasic.exe in the tree
+was quarantined as `Trojan:Win32/Bearfoos.B!ml` while run_gsql_module had it
+start its G-SQL owner; that folder is excluded on the VM (Matthew's choice).
+About twenty programs run_aot built elsewhere were not flagged.
+
+**Also found:** main.o kept the --build link lists it was compiled with
+(`.aotlink-stamp` now, every platform); `--build` assumed the output ended in
+.exe, which the linker adds only to a name with no extension.
+
+**Left for Windows 1.0:** the remaining Windows suites under CLANG64; the G-SQL
+paths and TLS drip tiers; `--build` without the tools saying how to get them;
+release signing (Azure) of both packages.

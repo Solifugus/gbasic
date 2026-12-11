@@ -42,7 +42,8 @@
 #              2.38's new fmod version was the one symbol a 24.04-linked
 #              program needed beyond a 22.04-compiled runtime's.
 #   manifest   Windows: a built program carries src/program.manifest, so it reads
-#              its strings as UTF-8 (a file named with a Greek pi), as gbasic.exe.
+#              its strings as UTF-8 (a file named with a Greek pi), as gbasic.exe;
+#              and a path with a space reaches the compiler whole.
 #   licenses   `gbasic --licenses` holds the sections this build compiled in,
 #              and every third-party library whose symbols are DEFINED in a
 #              built executable (compiled in, so redistributed) is named there.
@@ -290,6 +291,17 @@ if [ -n "$exe" ]; then
         pass "a built program names a file in UTF-8, as the interpreter does"
     else
         fail "manifest: the interpreter made '$(ls "$tmp/u8i")', the built program '$(ls "$tmp/u8b")'"
+    fi
+    # a SPACE in a path the compiler is given: _spawnvp joins arguments
+    # unquoted, and the build tools installed under C:\Program Files reached
+    # clang split in two (2026-12-10); the output's folder has one here
+    mkdir -p "$tmp/a space"
+    printf 'print "spaced"\n' >"$tmp/a space/s.bas"
+    if ./gbasic --build "$tmp/a space/s.bas" -o "$tmp/a space/s" >"$tmp/space.err" 2>&1 &&
+       [ "$("$tmp/a space/s$exe" 2>&1)" = spaced ]; then
+        pass "a program and its output in a folder with a space in its name build and run"
+    else
+        fail "space: $(tail -2 "$tmp/space.err")"
     fi
 else
     printf '  SKIP manifest (Windows only: elsewhere a program reads its strings as UTF-8 with no manifest)\n'

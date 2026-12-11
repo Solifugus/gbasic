@@ -1127,8 +1127,45 @@ static int build_file_bytes(FILE *out, size_t index, const char *path) {
 /* the system's C compiler, which links: $CC, else cc */
 static const char *build_cc(void) {
     const char *cc = getenv("CC");
-    return cc && *cc ? cc : "cc";
+    if (cc && *cc) {
+        return cc;
+    }
+#ifdef _WIN32
+    /* the build tools' clang (docs/aot_windows_design.md §8), which finds its
+       own headers and the mingw-w64 runtime beside itself */
+    static char tools_cc[4200];
+    char tools[4096];
+    if (gb_build_tools_dir(tools, sizeof tools) &&
+        snprintf(tools_cc, sizeof tools_cc, "%s/bin/clang.exe", tools) < (int)sizeof tools_cc &&
+        access(tools_cc, R_OK) == 0) {
+        return tools_cc;
+    }
+#endif
+    return "cc";
 }
+
+#ifdef _WIN32
+/* A LINK LIBRARY NAMED BY ITS PATH ON THE MACHINE GBASIC WAS BUILT ON
+ * (libcurl's, `-l` cannot name a file): where that path is not here, the
+ * build tools' lib\ holds the same file by its name */
+static const char *build_ldlib_here(const char *word) {
+    static char here[64][4200];
+    static size_t used;
+    size_t n = strlen(word);
+    int path = n > 2 && (word[0] == '/' || word[1] == ':');
+    if (!path || n < 3 || strcmp(word + n - 2, ".a") != 0 || access(word, R_OK) == 0 || used == 64) {
+        return word;
+    }
+    char tools[4096];
+    const char *base = strrchr(word, '/');
+    if (!gb_build_tools_dir(tools, sizeof tools) || !base ||
+        snprintf(here[used], sizeof here[used], "%s/lib%s", tools, base) >= (int)sizeof here[used] ||
+        access(here[used], R_OK) != 0) {
+        return word;
+    }
+    return here[used++];
+}
+#endif
 
 /* A PACKAGED gbasic names the package that brings what --build needs (the
  * compiler, LLVM, each library's development files: tools/build-linux-package.sh
@@ -1140,6 +1177,50 @@ static void build_hint(const char *path) {
     (void)path;
 #endif
 }
+
+#ifdef _WIN32
+/* An argument as Windows' C runtime reads it back from a command line: as it
+ * is when it holds no space, tab or quote; else in quotes, a quote escaped and
+ * the backslashes before a quote (or the closing one) doubled */
+static const char *build_quote_arg(const char *arg) {
+    if (*arg && !strpbrk(arg, " \t\"")) {
+        return arg;
+    }
+    size_t n = strlen(arg);
+    char *out = malloc(2 * n + 3);
+    if (!out) {
+        abort();
+    }
+    size_t o = 0;
+    out[o++] = '"';
+    for (size_t i = 0;; i++) {
+        size_t slashes = 0;
+        while (arg[i] == '\\') {
+            slashes++;
+            i++;
+        }
+        if (arg[i] == '\0') {
+            for (size_t k = 0; k < 2 * slashes; k++) {
+                out[o++] = '\\';
+            }
+            break;
+        }
+        if (arg[i] == '"') {
+            for (size_t k = 0; k < 2 * slashes + 1; k++) {
+                out[o++] = '\\';
+            }
+        } else {
+            for (size_t k = 0; k < slashes; k++) {
+                out[o++] = '\\';
+            }
+        }
+        out[o++] = arg[i];
+    }
+    out[o++] = '"';
+    out[o] = '\0';
+    return out;
+}
+#endif
 
 /* the compiler run with these arguments, then GBASIC_AOT_LDLIBS's words when
  * `link`; no shell, so a path is passed as it is */
@@ -1155,16 +1236,46 @@ static int build_run(const char *const *args, int link, int noqt) {
     char *ldlibs = noqt ? ldlibs_noqt : ldlibs_full;
     if (link) {
         for (char *w = strtok(ldlibs, " \t"); w && n < 255; w = strtok(NULL, " \t")) {
+#ifdef _WIN32
+            argv[n++] = build_ldlib_here(w);
+#else
             argv[n++] = w;
+#endif
         }
     }
     argv[n] = NULL;
     fflush(NULL);
 #ifdef _WIN32
-    /* no fork: the C runtime runs it and waits (docs/aot_windows_design.md §2) */
-    intptr_t rc = _spawnvp(_P_WAIT, argv[0], (const char *const *)argv);
+    /* no fork: the C runtime runs it and waits (docs/aot_windows_design.md §2).
+       _spawnvp JOINS the arguments into one command line WITHOUT QUOTING, so
+       each is quoted here as the child's C runtime splits them: the build
+       tools installed under C:/Program Files/WindowsApps reached clang as
+       `C:/Program` and `Files/...` (2026-12-10) */
+    const char *quoted[256];
+    for (size_t i = 0; i < n; i++) {
+        quoted[i] = build_quote_arg(argv[i]);
+    }
+    quoted[n] = NULL;
+    intptr_t rc = _spawnvp(_P_WAIT, argv[0], quoted);
+    for (size_t i = 0; i < n; i++) {
+        if (quoted[i] != argv[i]) {
+            free((char *)quoted[i]);
+        }
+    }
     if (rc == -1) {
-        fprintf(stderr, "--build: %s: %s\n", argv[0], strerror(errno));
+        int why = errno;
+        char tools[4096];
+        const char *cc = getenv("CC");
+        if (why == ENOENT && !(cc && *cc) && !gb_build_tools_dir(tools, sizeof tools)) {
+            /* Matthew's ruling (b), 2026-12-08: without the build tools'
+               package, --build says how to get them */
+            fprintf(stderr, "--build needs gBASIC's build tools, which are not installed: install the "
+                            "\"gBASIC build tools\" package (gbasic-build-tools-%s-x64.msix) beside "
+                            "gBASIC, or name a compiler in CC\n",
+                    gb_runtime_version());
+            return 0;
+        }
+        fprintf(stderr, "--build: %s: %s\n", argv[0], strerror(why));
         return 0;
     }
     return rc == 0;
@@ -1587,6 +1698,14 @@ static int build_runtime(char *out, size_t size, const char *name) {
             }
         }
     }
+#ifdef _WIN32
+    /* the build tools' package carries gBASIC's runtime (§8) */
+    char tools[4096];
+    if (gb_build_tools_dir(tools, sizeof tools) && snprintf(out, size, "%s/lib/gbasic/%s", tools, name) < (int)size &&
+        access(out, R_OK) == 0) {
+        return 1;
+    }
+#endif
 #ifdef GBASIC_AOT_LIBDIR
     snprintf(out, size, "%s/%s", GBASIC_AOT_LIBDIR, name);
     if (access(out, R_OK) == 0) {
@@ -1884,10 +2003,13 @@ static void build_place_qt(BuildDlls *d, const char *dest_dir) {
 /* the DLLs and plugins a built program needs, beside it; how many were placed */
 static size_t build_place_beside(const char *out_path) {
     char dest_dir[4200], exe[4200];
-    size_t n = strlen(out_path);
-    int suffix = n < 4 || _stricmp(out_path + n - 4, ".exe") != 0;   /* gcc adds it */
+    /* the linker adds .exe to a name with no extension, so `-o app` made
+       app.exe and `-o app.v2` made app.v2: the file is whichever is there */
     if (!build_path(dest_dir, sizeof dest_dir, "%s", out_path) ||
-        !build_path(exe, sizeof exe, "%s%s", out_path, suffix ? ".exe" : "")) {
+        !build_path(exe, sizeof exe, "%s", out_path)) {
+        return 0;
+    }
+    if (access(exe, R_OK) != 0 && !build_path(exe, sizeof exe, "%s.exe", out_path)) {
         return 0;
     }
     for (char *p = dest_dir; *p; p++) {

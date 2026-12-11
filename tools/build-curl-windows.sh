@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Build the libcurl that gbasic.exe links STATICALLY on Windows (milestone M5).
 #
-#     tools/build-curl-windows.sh [PREFIX]      (in an MSYS2 UCRT64 shell)
+#     tools/build-curl-windows.sh [PREFIX]      (in an MSYS2 UCRT64 or CLANG64 shell)
 #
-# PREFIX defaults to ~/gbasic-deps/curl-schannel, which is where the Makefile's
+# PREFIX defaults to ~/gbasic-deps/curl-schannel (CLANG64: curl-schannel-clang64),
+# which is where the Makefile's
 # Windows block looks; it switches webclient/http/smtp ON exactly when
 # PREFIX/lib/libcurl.a exists, so a machine that has not run this still builds.
 #
@@ -24,13 +25,19 @@ set -euo pipefail
 
 VERSION=8.22.0
 SHA256=f7ef3ae8a22e521f289803fe93543eb64c329b58aa73a9e224dfd915a2a5f4f7
-PREFIX="${1:-$HOME/gbasic-deps/curl-schannel}"
+# one per MSYS2 environment, as the Makefile looks for it: UCRT64's (gcc) and
+# CLANG64's (clang, libc++) objects are not mixed
+case "${MSYSTEM:-}" in
+    CLANG64) default_prefix="$HOME/gbasic-deps/curl-schannel-clang64" ;;
+    *) default_prefix="$HOME/gbasic-deps/curl-schannel" ;;
+esac
+PREFIX="${1:-$default_prefix}"
 SRC="$HOME/gbasic-deps/src"
 TARBALL="curl-$VERSION.tar.xz"
 
 case "${MSYSTEM:-}" in
-    UCRT64) ;;
-    *) echo "build-curl-windows: run this in an MSYS2 UCRT64 shell (MSYSTEM=${MSYSTEM:-unset})" >&2; exit 1 ;;
+    UCRT64|CLANG64) ;;
+    *) echo "build-curl-windows: run this in an MSYS2 UCRT64 or CLANG64 shell (MSYSTEM=${MSYSTEM:-unset})" >&2; exit 1 ;;
 esac
 
 mkdir -p "$SRC"
