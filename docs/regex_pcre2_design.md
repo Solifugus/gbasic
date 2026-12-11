@@ -152,3 +152,25 @@ with the same answers; the match limit holds under both). The JIT is off under
 valgrind, whose reports about the JIT's reading ahead are not about gBASIC,
 and `GBASIC_REGEX_JIT=0` turns it off for run_regex's control. Tier 7 of
 tests/run_regex.sh holds the shape.
+
+### Where the JIT is absent: riscv64 (2026-12-09)
+
+Ubuntu's PCRE2 10.42 for riscv64 is built **without** the JIT
+(`pcre2test -C` reports `jit: 0`; measured on the HiFive P550). PCRE2's JIT is
+sljit, which has no RISC-V backend in that build, so `pcre2_jit_compile`
+cannot succeed and every match there is the interpreter's. gBASIC asks the
+library rather than assuming: the JIT is attempted, the interpreter is used
+when it is unavailable, and the answers and the match limit are the same
+either way — so a program behaves identically, and only its speed differs.
+
+What this costs is exactly the shape the addendum above measured: on a pattern
+whose interpreted cost grows with the whole subject, a long block is quadratic
+on riscv64. There is nothing in this tree to fix; the remedy is a PCRE2 built
+with the JIT.
+
+`tests/run_regex.sh`'s shape tier therefore asks the library itself — a C
+probe calling `pcre2_config(PCRE2_CONFIG_JIT, ...)` — and **skips, saying the
+shape was not measured**, rather than failing, where the answer is 0. It does
+not skip quietly: on a machine whose PCRE2 does have the JIT the tier runs,
+and its control (`GBASIC_REGEX_JIT=0`) must cost more, or the tier could not
+tell the two apart.

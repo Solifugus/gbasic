@@ -18,7 +18,11 @@ examples/gbasic_site/csrf_token.txt
 examples/gbasic_site/server_port.txt
 examples/gbasic_site/tmp_port.txt
 examples/gbasic_site/backups/
-tests/__pycache__/
+# Python's own cache, wherever a test's helper is imported from. A
+# tests/serialize/__pycache__/decode_v3.cpython-314.pyc was COMMITTED in
+# 53f627fc and then deleted by a `sudo make install` -- a tracked file no
+# one meant to keep.
+__pycache__/
 tests/tmp_*.txt
 .stdlibdir-stamp
 examples/tmp_*.xlsx
