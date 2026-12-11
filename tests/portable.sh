@@ -9,6 +9,18 @@
 # and is a FALSE POSITIVE -- those are `ls` followed by a `-----` separator line
 # in a suite's own output.
 #
+# PYTHON READS AND WRITES TEXT IN THE LOCALE'S ENCODING, and on Windows that is
+# a code page, not UTF-8. A helper that opens a source file -- the tree's files
+# are UTF-8 -- then dies with a UnicodeDecodeError where cp1252 has no character
+# for a byte: measured on the win11 VM 2026-12-11, where tests/make_deps_check.py
+# died on every object AND ON ITS OWN CONTROLS, so the suite reported a failure
+# that said nothing and could not have reported a real gap. UTF-8 mode is the
+# shim, installed only where the platform needs it, so that the rule above --
+# this file defines NOTHING on Linux -- still holds.
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) export PYTHONUTF8=1 ;;
+esac
+
 # ON LINUX THIS FILE DEFINES NOTHING. Every shim is installed only when the
 # native tool is ABSENT, so sourcing it on a machine with coreutils changes
 # nothing at all -- which is what makes adding it to 90 suites a safe edit

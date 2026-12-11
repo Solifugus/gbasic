@@ -38,7 +38,14 @@ for obj, prereq in sorted(rules.items()):
     files = [src] + [c for c in listed if c.endswith('.c') and c != src and os.path.exists(c)]
     incs = set()
     for f in files:
-        for h in re.findall(r'#include "([^"]+)"', open(f).read()):
+        # READ AS BYTES. A source's own encoding is not this check's question --
+        # an include line is ASCII -- and `open(f)` uses the LOCALE's encoding,
+        # which on Windows is cp1252: src/eval.c holds a byte cp1252 has no
+        # character for, so every run there died with a UnicodeDecodeError and
+        # the suite's own control went unreported (measured on the win11 VM,
+        # 2026-12-11).
+        for h in re.findall(rb'#include "([^"]+)"', open(f, 'rb').read()):
+            h = h.decode('ascii', 'replace')
             incs.add((os.path.dirname(f), h))
     for base, h in sorted(incs):
         cands = [os.path.normpath(os.path.join(base, h)), os.path.join('include', h)]
