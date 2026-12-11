@@ -413,8 +413,15 @@ endif
 # UNDER MSYS2's CLANG64 Qt's headers are SYSTEM headers: pkg-config names them
 # with -I, so clang warned 72 times inside them ('dllimport' ignored on members
 # redeclared inline), none about gBASIC's code
+#
+# `-isystem DIR`, TWO WORDS: gcc takes the joined `-isystemDIR` too, clang does
+# NOT -- it takes the whole thing for something else and searches no such
+# directory, so `#include <QApplication>` is "file not found". The joined form
+# was written first and went unmeasured: nothing makes a C++ object depend on
+# this Makefile, so the already-built qt_backend.o was never recompiled and the
+# CLANG64 build looked well until the first `make clean` (2026-12-11).
 ifeq ($(MSYSTEM),CLANG64)
-qt_isystem = $(foreach f,$(1),$(if $(findstring qt6,$(f)),$(patsubst -I%,-isystem%,$(f)),$(f)))
+qt_isystem = $(foreach f,$(1),$(if $(findstring qt6,$(f)),$(patsubst -I%,-isystem %,$(f)),$(f)))
 QT_CFLAGS := $(call qt_isystem,$(QT_CFLAGS))
 QT_CXXFLAGS := $(call qt_isystem,$(QT_CXXFLAGS))
 endif
@@ -716,7 +723,14 @@ FORCE:
 # a packaged gbasic's hint for --build (tools/build-linux-package.sh), in the
 # signature so a build without it does not keep the last one's
 BUILD_HINT ?=
-BUILD_SWITCH_SIG := $(LDAP_AVAILABLE)|$(LIBCRYPTO_AVAILABLE)|$(LIBCURL_AVAILABLE)|$(LIBPQ_AVAILABLE)|$(LIBSSL_AVAILABLE)|$(LIBXCRYPT_AVAILABLE)|$(LIBXML2_AVAILABLE)|$(ODBC_AVAILABLE)|$(QT_AVAILABLE)|$(LLVM_AVAILABLE)|$(KSYNTAX_AVAILABLE)|$(QT_SVG_AVAILABLE)|$(SQLITE3_AVAILABLE)|$(ZLIB_AVAILABLE)|$(YESCRYPT_VENDORED)|$(OPT)|$(BUILD_HINT)
+# QT_CFLAGS AND QT_CXXFLAGS ARE IN IT, not only QT_AVAILABLE, because the
+# switch's VALUE is not the only thing a Qt object is compiled with. Measured
+# 2026-12-11: the CLANG64 change turning Qt's -I into -isystem moved no switch,
+# so nothing rebuilt, src/modules/qt_backend.o stayed as it was, and a flag
+# form clang does not accept went a day unseen -- until the first `make clean`,
+# where the build failed outright. A Qt upgrade that moves its include paths is
+# the same shape, and now rebuilds.
+BUILD_SWITCH_SIG := $(LDAP_AVAILABLE)|$(LIBCRYPTO_AVAILABLE)|$(LIBCURL_AVAILABLE)|$(LIBPQ_AVAILABLE)|$(LIBSSL_AVAILABLE)|$(LIBXCRYPT_AVAILABLE)|$(LIBXML2_AVAILABLE)|$(ODBC_AVAILABLE)|$(QT_AVAILABLE)|$(LLVM_AVAILABLE)|$(KSYNTAX_AVAILABLE)|$(QT_SVG_AVAILABLE)|$(SQLITE3_AVAILABLE)|$(ZLIB_AVAILABLE)|$(YESCRYPT_VENDORED)|$(OPT)|$(BUILD_HINT)|$(QT_CFLAGS)|$(QT_CXXFLAGS)
 .buildswitch-stamp: FORCE
 	@printf '%s' '$(BUILD_SWITCH_SIG)' | cmp -s - $@ 2>/dev/null || printf '%s' '$(BUILD_SWITCH_SIG)' > $@
 

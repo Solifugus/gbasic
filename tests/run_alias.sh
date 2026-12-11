@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 . "$(dirname "$0")/portable.sh"   # GNU coreutils behaviour where the tools are BSD
+. "$(dirname "$0")/premise.sh"    # whether this machine can make a real symbolic link
 set -uo pipefail
 
 # `load NAME as ALIAS` -- THE NAME A FILE CALLS A LIBRARY BY.
@@ -273,13 +274,23 @@ for where in src .; do
         fail "util.bas and web/../util.bas are one library (run from $where): $(head -c 200 "$scratch/sp.err")"
     fi
 done
-ln -s util.bas "$tw/src/util_link.bas"
+# ONE FILE REACHED THROUGH A LINK IS ONE LIBRARY -- where this machine can
+# make a link at all. MSYS2's `ln -s` COPIES by default, and then there really
+# are two files, which gBASIC is right to call two libraries: the tier would
+# fail for the filesystem's reason and not gBASIC's (measured on the win11 VM,
+# 2026-12-11). So the premise is probed, and the link made is asked whether it
+# is one, as tests/premise.sh says each link must be.
 printf 'load util from "util.bas"\nload util from "util_link.bas"\nprint util.hi()\n' >"$tw/src/linked.bas"
-if (cd "$tw/src" && timeout -k 5 30 "$here/gbasic" linked.bas) >"$scratch/sp.out" 2>"$scratch/sp.err" \
-   && [ "$(cat "$scratch/sp.out")" = hi ]; then
-    pass "a symbolic link to the file is the same file"
+if premise_real_symlink && ln -s util.bas "$tw/src/util_link.bas" 2>/dev/null \
+   && [ -L "$tw/src/util_link.bas" ]; then
+    if (cd "$tw/src" && timeout -k 5 30 "$here/gbasic" linked.bas) >"$scratch/sp.out" 2>"$scratch/sp.err" \
+       && [ "$(cat "$scratch/sp.out")" = hi ]; then
+        pass "a symbolic link to the file is the same file"
+    else
+        fail "a symbolic link to the file is the same file: $(head -c 200 "$scratch/sp.err")"
+    fi
 else
-    fail "a symbolic link to the file is the same file: $(head -c 200 "$scratch/sp.err")"
+    printf '  SKIP a symbolic link to the file is the same file (`ln -s` here makes no link -- NOT measured)\n'
 fi
 printf 'library a\nload b from "sub/b.bas"\nfunction fa()\n    return 1\nend function\nend library\n' \
     >"$tw/cyc/a.bas"
