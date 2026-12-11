@@ -171,3 +171,16 @@ build tools' package, and gbasic.exe must find it there.
   needs one); a built program run on a Windows with neither installed; and
   Defender's verdict on built programs, counted.
 
+
+## 9. Installed together, too (Matthew, 2026-12-10)
+
+"Options are good but installing together is a convenience worth having, as
+well." So each piece stays its own package, and the download offers them
+together as well: an **App Installer file** (`.appinstaller`, hosted on the
+site) naming gBASIC.gbasic with gBASIC.BuildTools as an optional package
+installs both in one step (and keeps them updated), beside the plain package
+for someone who only runs programs. **Studio** (after 1.0) is a third
+optional package of gBASIC.gbasic, not a package carrying its own gbasic.exe
+(two packages would both claim the `gbasic` alias), offered alone and in an
+`.appinstaller` with gBASIC (and the build tools); on Linux a `gbasic-studio`
+package depending on `gbasic`. Not built yet: the `.appinstaller` and its test.
