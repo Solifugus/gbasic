@@ -521,8 +521,18 @@ run_one() {
         fi
     elif [ "$rc" -eq 124 ]; then
         printf 'FAIL\tTIMEOUT after %ss\t\n' "$timeout_said" >"$res"
+    elif grep -qE '^ *FAIL( |$)' "$log"; then
+        printf 'FAIL\texit %d\t%s\n' "$rc" \
+            "$(grep -m1 -E '^ *FAIL( |$)' "$log" | cut -c1-70)" >"$res"
     else
-        printf 'FAIL\texit %d\t\n' "$rc" >"$res"
+        # A SILENT RED, NAMED AS ONE. A suite under `set -e` whose premise
+        # command fails simply STOPS: nonzero, no FAIL line, nothing to grep
+        # for -- and three Windows suites did exactly that (run_glob,
+        # run_webclient, run_bag_smoke, 2026-12-11), which cost hours to place
+        # because the gate said only "exit 1". The last line it managed to
+        # print is where it got to, so that is what is reported.
+        printf 'FAIL\texit %d with no FAIL line\tstopped after: %s\n' "$rc" \
+            "$(grep -v '^ *$' "$log" | tail -1 | cut -c1-70)" >"$res"
     fi
 }
 

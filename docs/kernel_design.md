@@ -206,3 +206,73 @@ launch, with new pipes. Studio launches the kernel itself with
 `process.start` and said so (2026-11-29), so it needs no `restart` request.
 None was added: a request that only did what `shutdown` does would be one
 more thing to remember.
+
+## 5. On Windows (2026-12-11)
+
+`--kernel` printed "not available on Windows yet" and returned 2. Everything
+above is portable — JSON lines in and out, the session, the declarations, the
+framing, the interrupt's bookkeeping — so what had to be written twice is
+four mechanisms, each in a shim at the top of `src/kernel.c` with the POSIX
+form beside it.
+
+**Asking a pipe what it holds, and waiting on one.** `ioctl(FIONREAD)` and
+`poll` are POSIX's; `PeekNamedPipe` answers the first, and the wait is a peek
+and a 1 ms nap — the shape `output_drain` has had since it was written. A
+broken pipe is the writer gone, which is that reader's end, and
+`PeekNamedPipe` says so.
+
+**The wake channel is a SOCKET PAIR, and that is the one decision that shaped
+the port.** Between chunks the kernel serves the event loop and must be woken
+when a request arrives, so it hands the loop a descriptor to watch. The loop
+waits in `poll`, which on Windows is `WSAPoll` and **takes sockets only** — a
+pipe handed to it is simply not polled. `src/modules/net.c` met the same wall
+for the resolver's wake and answered it with a connected loopback TCP pair,
+the listener alive only for the instant it takes to connect and the accepted
+peer checked to BE the socket it connected; the kernel uses the same shape,
+and uses it on both platforms so that the thing the loop waits on is one
+thing with one behaviour. The stdout/stderr capture pipes stay pipes: only the
+reader threads wait on those.
+
+**A stream that collects bytes in memory**, for `gb_diag_write_json`, which
+writes to a `FILE *`. `open_memstream` is POSIX's; `tmpfile()` is what the C
+standard leaves, and a diagnostic is a few hundred bytes written once.
+
+**A child's inherited output.** `dup2` moves a C-runtime descriptor; a child
+inherits the process's STD HANDLES, which is a different thing `dup2` does not
+touch. Without `SetStdHandle` after each `dup2`, a program that started a
+child would hand it the kernel's own stdout — the protocol's stream — and the
+child's first line would corrupt a reply, which is the one thing this file
+promises cannot happen.
+
+The actor file now uses `gb_make_temp_dir` and `gb_rename_replace` rather than
+`mkdtemp` and `rename`: Windows has no `mkdtemp`, its `rename` refuses a name
+that exists, and the directory is private on both platforms (0700, or an
+owner-only DACL). It is written with `GB_O_BINARY`, since it is gBASIC source
+a child reads and its bytes are its own.
+
+**What is NOT the same, and is the one open question.** On POSIX the interrupt
+sets the session's flag and then sends `SIGUSR2`, whose only job is to make a
+call that is *sleeping* return early so the flag is seen at once. Windows has
+no such signal, and no way to make a blocked C-runtime or Winsock call in
+another thread return. The flag is still set, so a chunk that is RUNNING stops
+at its next statement exactly as on POSIX, and the `interrupt` reply reports
+what actually happened either way because it waits on the chunk's own
+bookkeeping rather than on the signal; a chunk sitting in `sleep(10)` stops
+when the sleep ends instead of at once.
+
+Nor is there a SIGINT to send from outside: the Windows C runtime raises
+SIGINT for a console Ctrl-C, so a person pressing it is served, but
+`CTRL_C_EVENT` reaches every process sharing a console (a test driver
+included) and `CTRL_BREAK_EVENT` arrives as SIGBREAK, which this file does not
+listen for. **Whether Ctrl-Break should be the kernel's interrupt on Windows
+is a decision for Matthew**, and it is not free: `process.stop`'s polite form
+is CTRL_BREAK and the webserver's drain already owns SIGBREAK, so a chunk that
+starts a server would be in two minds about it. Until then run_kernel's driver
+says that one check went unmeasured there, and the `interrupt` request — which
+is how a notebook actually stops a cell, and what Studio uses — is measured on
+both platforms.
+
+`tests/run_platform.sh` syntax-checks `src/kernel.c` against real `windows.h`
+with the cross-compiler, as it has long done for `src/platform_win32.c` and
+for the same reason: the Windows half is in no build on a Linux machine, so
+without that tier it would rot until somebody tried the port.

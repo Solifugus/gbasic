@@ -3160,3 +3160,84 @@ that run_book_gaps' and run_resolve's entries are answered above.
 Worth considering after this: every suite that runs under `set -e` reports
 WHERE it stopped. The gate already reports the suite as FAIL(1), so detection
 is not the gap -- diagnosis is, and today it cost hours.
+
+## 45. `--kernel` on Windows, and two defects found by reading for it (2026-12-11, night)
+
+### 45.1 `--kernel` is no longer refused
+
+It printed "not available on Windows yet" and returned 2, which is what
+§43.2 recorded as the second genuine handicap and what Studio's live session
+needs. docs/kernel_design.md §5 is the account; in short, everything in the
+protocol is portable and four mechanisms were not: asking a pipe what it
+holds (`PeekNamedPipe`), waiting on one (a peek and a 1 ms nap, since WSAPoll
+takes sockets only), a stream that collects bytes in memory (`tmpfile`, there
+being no `open_memstream`), and a child's inherited output (`SetStdHandle`
+after each `dup2`, because `dup2` moves a C-runtime descriptor and a child
+inherits the process's STD HANDLES).
+
+**The wake channel is a loopback socket pair on both platforms**, and that is
+the decision the port turned on: between chunks the kernel hands the event
+loop a descriptor to watch, the loop waits in `poll`, and on Windows that is
+`WSAPoll`, which does not poll a pipe at all. `src/modules/net.c` had already
+met this for the resolver's wake and answered it the same way.
+
+**One thing is genuinely weaker there**, stated rather than papered over: on
+POSIX the interrupt sets the session's flag and then sends `SIGUSR2` to make a
+SLEEPING call return at once. Windows has no such signal. A chunk that is
+running stops at its next statement as it does on POSIX; a chunk sitting in
+`sleep(10)` stops when the sleep ends. The `interrupt` reply is accurate
+either way, because it waits on the chunk's own bookkeeping.
+
+**And one question for Matthew**: there is no SIGINT to send from outside. The
+Windows C runtime raises SIGINT for a console Ctrl-C, so a person pressing it
+is served; but `CTRL_C_EVENT` reaches every process sharing a console and
+`CTRL_BREAK_EVENT` arrives as SIGBREAK, which the kernel does not listen for.
+Making Ctrl-Break the kernel's interrupt there is not free -- `process.stop`'s
+polite form is CTRL_BREAK and the webserver's drain already owns SIGBREAK --
+so nothing was changed. run_kernel's driver says that one check went
+unmeasured on Windows, and the `interrupt` request, which is how a notebook
+actually stops a cell, is measured on both.
+
+`tests/run_platform.sh` now syntax-checks `src/kernel.c` against real
+`windows.h` with the cross-compiler, as it has long done for
+`src/platform_win32.c`: the Windows half is in no build on a Linux machine,
+so without that tier it would rot until somebody tried the port.
+
+### 45.2 The profiler wrote a path an editor could not open
+
+`--profile=FILE.json` answers each row's file twice: as the report shows it,
+and absolute, for an editor to open. "Absolute" was `path[0] == '/'`, so on
+Windows `C:/Users/m/p.bas` was read as RELATIVE and the working directory was
+written in front of it:
+
+```
+"path": "C:/Users/m/C:/Users/m/p.bas"
+```
+
+`path_is_absolute` is the question, and it has known `C:/`, `C:\` and a UNC
+share since the path builtins were written. This is §43.5's run_profile "json
+names" row, answered.
+
+### 45.3 A glob pattern that is absolute in Windows' spelling matched nothing
+
+Found by reading, not by a failing test, and worth more than the test it now
+has. `glob_split_pattern` refuses a pattern beginning with `/`, saying so, and
+its own comment explains why: in ETL a pattern usually arrives from
+configuration, and "matched nothing" is indistinguishable from a quiet day.
+`C:/data/*.csv` was not refused. It split into the segments `C:`, `data` and
+`*.csv`, and the walk looked for a directory literally named `C:` under the one
+it was given -- so `files(d, "C:/data/*.csv")` on Windows answered an empty
+list, quietly, which is the exact outcome that refusal exists to prevent.
+
+It asks `path_is_absolute` now and the message names both forms. run_glob
+pins it by asking the INTERPRETER whether that spelling is absolute here
+(`is_absolute_path("C:/data")`) rather than asking `uname`, because on POSIX
+`C:` is an ordinary directory name and the same pattern is a legal relative
+one -- so the refusal is required exactly where the spelling means what it
+says.
+
+**Still open, and a decision rather than a defect**: a pattern is split on `/`
+only, so `data\*.csv` on Windows is one literal segment and matches nothing,
+quietly. Accepting `\` as a separator there would be friendlier; refusing it
+would at least be loud. Both change what the language takes, so neither was
+done.

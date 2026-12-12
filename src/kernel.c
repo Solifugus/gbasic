@@ -26,7 +26,9 @@
  * program's output is its bytes. A multi-byte character cut by a pipe read is
  * held for the next read rather than sent split. */
 
+#ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "kernel.h"
 
@@ -34,30 +36,275 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef _WIN32
-
-int kernel_main(void) {
-    fprintf(stderr, "gbasic --kernel is not available on Windows yet\n");
-    return 2;
-}
-
-#else
-
 #include <errno.h>
 #include <fcntl.h>
-#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include <time.h>
+
+#ifdef _WIN32
+#include "posix_compat.h"   /* winsock2 FIRST, and poll -> WSAPoll */
+#include <windows.h>        /* PeekNamedPipe, SetHandleInformation, Sleep */
+#include <io.h>
+#else
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
-#include <time.h>
 #include <unistd.h>
+#endif
 
 #include "ast.h"
 #include "diagnostics.h"
 #include "eval.h"
 #include "gbasic.h"
 #include "platform.h"
+
+/* ---- THE FOUR MECHANISMS THIS FILE NEEDS FROM THE PLATFORM ---------------
+ *
+ * The protocol is portable -- JSON lines in and out -- and so is everything
+ * above these: the session, the declarations, the framing, the interrupt's
+ * bookkeeping. What is NOT portable is how you ask a pipe what it holds, how
+ * you wait on one, how a thread wakes the main thread out of a sleeping call,
+ * and (the one that decides the shape) how the EVENT LOOP is woken by a
+ * request arriving while it serves a server or a timer between chunks.
+ *
+ * That last one is why the wake channel is a SOCKET PAIR rather than a pipe.
+ * The loop waits in poll(), which on Windows is WSAPoll and TAKES SOCKETS
+ * ONLY (include/posix_compat.h says so, and include/platform.h records that
+ * the loop's pollfd set holds zero process pipes, which is what made that
+ * workable). A pipe handed to it is simply not polled. src/modules/net.c met
+ * the same wall for the resolver's wake and answered it the same way: a
+ * connected loopback TCP pair, the listener alive only for the instant it
+ * takes to connect, and the accepted peer checked to BE the socket this
+ * function connected, so nothing else can slip in as the wake. The pair is
+ * used the same way on both platforms rather than one each, so the thing the
+ * loop waits on is one thing with one behaviour.
+ *
+ * The stdout/stderr capture pipes stay pipes: only the reader threads wait on
+ * those, never the loop, and there the wait is a peek and a 1 ms nap -- the
+ * shape output_drain has had since it was written. */
+
+/* a stream that collects bytes in memory; see kmem_open below */
+typedef struct {
+    FILE  *f;
+    char  *buf;
+    size_t len;
+} KMem;
+
+#ifdef _WIN32
+
+/* bytes readable now; -1 when the pipe is broken, which is its writer gone */
+static int kern_avail(int fd, int *avail) {
+    HANDLE h = (HANDLE)_get_osfhandle(fd);
+    DWORD n = 0;
+    if (h == INVALID_HANDLE_VALUE || !PeekNamedPipe(h, NULL, 0, NULL, &n, NULL)) {
+        return -1;
+    }
+    *avail = (int)n;
+    return 0;
+}
+
+static int kern_pipe(int fds[2]) {
+    return _pipe(fds, 1 << 16, _O_BINARY) == 0 ? 0 : -1;
+}
+
+/* A descriptor a child must not inherit. There is no FD_CLOEXEC here: the
+ * handle's own inherit flag is the same rule by another name, and gb_child_start
+ * passes only the three standard handles on. */
+static void kern_no_inherit(int fd) {
+    HANDLE h = (HANDLE)_get_osfhandle(fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+    }
+}
+
+#define KERN_DEVNULL "NUL"
+
+/* See the block above: a connected loopback TCP pair, net.c's own shape. */
+static int kern_wake_pair(int fds[2]) {
+    SOCKET l = socket(AF_INET, SOCK_STREAM, 0), c = INVALID_SOCKET, a = INVALID_SOCKET;
+    struct sockaddr_in in, peer, mine;
+    int n = sizeof in;
+    memset(&in, 0, sizeof in);
+    in.sin_family = AF_INET;
+    in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (l == INVALID_SOCKET || bind(l, (struct sockaddr *)&in, sizeof in) != 0 ||
+        listen(l, 1) != 0 || getsockname(l, (struct sockaddr *)&in, &n) != 0) {
+        goto fail;
+    }
+    c = socket(AF_INET, SOCK_STREAM, 0);
+    if (c == INVALID_SOCKET || connect(c, (struct sockaddr *)&in, sizeof in) != 0) {
+        goto fail;
+    }
+    n = sizeof peer;
+    a = accept(l, (struct sockaddr *)&peer, &n);
+    int mn = sizeof mine;
+    if (a == INVALID_SOCKET || getsockname(c, (struct sockaddr *)&mine, &mn) != 0 ||
+        peer.sin_port != mine.sin_port || peer.sin_addr.s_addr != mine.sin_addr.s_addr) {
+        goto fail;
+    }
+    closesocket(l);
+    u_long nb = 1;
+    ioctlsocket(a, FIONBIO, &nb);     /* the read end never blocks the drain */
+    fds[0] = (int)a;
+    fds[1] = (int)c;
+    return 0;
+fail:
+    if (a != INVALID_SOCKET) closesocket(a);
+    if (c != INVALID_SOCKET) closesocket(c);
+    if (l != INVALID_SOCKET) closesocket(l);
+    return -1;
+}
+
+static void kern_wake_poke(int fd) {
+    char b = 1;
+    send(fd, &b, 1, 0);
+}
+
+static void kern_wake_drain(int fd) {
+    char buf[64];
+    while (recv(fd, buf, sizeof buf, 0) > 0) {
+    }
+}
+
+/* Wait until a request has arrived on the wake channel. A socket, so this is
+ * the poll the loop itself uses. */
+static int kern_wake_wait(int fd) {
+    struct pollfd p = { (SOCKET)fd, POLLIN, 0 };
+    int rc = poll(&p, 1, -1);
+    return rc >= 0 || errno == EINTR;
+}
+
+static void kern_nap_ms(int ms) {
+    Sleep((DWORD)ms);
+}
+
+/* dup2 MOVES A CRT DESCRIPTOR; A CHILD INHERITS THE PROCESS'S STD HANDLES, and
+ * those are a different thing that dup2 does not touch. Without this a program
+ * that starts a child would hand it the kernel's OWN stdout -- the protocol's
+ * stream -- and the child's first line would corrupt a reply, which is the one
+ * thing this file promises cannot happen. POSIX has one notion of fd 1 and
+ * needs no such call. */
+static void kern_std_follow(int fd, DWORD which) {
+    HANDLE h = (HANDLE)_get_osfhandle(fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        SetStdHandle(which, h);
+    }
+}
+#define KERN_STD_FOLLOW(fd, which) kern_std_follow(fd, which)
+
+/* A FILE THAT COLLECTS BYTES IN MEMORY, for gb_diag_write_json, which writes to
+ * a stream. open_memstream is POSIX's and Windows' C runtime has none, so what
+ * is left is tmpfile(): unnamed, deleted when closed, and a diagnostic is a few
+ * hundred bytes written once. */
+static int kmem_open(KMem *m) {
+    m->buf = NULL;
+    m->len = 0;
+    m->f = tmpfile();
+    return m->f != NULL;
+}
+
+static char *kmem_take(KMem *m, size_t *len) {
+    char *out = NULL;
+    *len = 0;
+    if (fflush(m->f) == 0 && fseek(m->f, 0, SEEK_END) == 0) {
+        long n = ftell(m->f);
+        if (n >= 0 && fseek(m->f, 0, SEEK_SET) == 0 && (out = malloc((size_t)n + 1)) != NULL) {
+            size_t got = n > 0 ? fread(out, 1, (size_t)n, m->f) : 0;
+            out[got] = '\0';
+            *len = got;
+        }
+    }
+    fclose(m->f);
+    return out;
+}
+
+/* WAKING A SLEEPING CALL IS THE ONE THING WINDOWS DOES NOT DO HERE. On POSIX
+ * the interrupt sets the session's flag and then sends SIGUSR2, whose only job
+ * is to make a call that is SLEEPING return early (`sleep`, a poll) so the flag
+ * is seen at once. Windows has no such signal and no way to make a blocked
+ * CRT or Winsock call in another thread return. The flag is still set, so a
+ * chunk that is RUNNING stops at its next statement, exactly as on POSIX; a
+ * chunk sitting in `sleep(10)` stops when the sleep ends instead of at once,
+ * and the interrupt's reply reports what actually happened either way because
+ * it waits on the chunk's own bookkeeping, not on the signal. */
+static void kern_wake_main(void) {
+}
+
+#else
+
+static int kern_avail(int fd, int *avail) {
+    return ioctl(fd, FIONREAD, avail) < 0 ? -1 : 0;
+}
+
+static int kern_pipe(int fds[2]) {
+    return pipe(fds);
+}
+
+static void kern_no_inherit(int fd) {
+    int flags = fcntl(fd, F_GETFD);
+    if (flags >= 0) {
+        fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+    }
+}
+
+#define KERN_DEVNULL "/dev/null"
+
+static int kern_wake_pair(int fds[2]) {
+    if (pipe(fds) != 0) {
+        return -1;
+    }
+    kern_no_inherit(fds[0]);
+    kern_no_inherit(fds[1]);
+    fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL) | O_NONBLOCK);
+    return 0;
+}
+
+static void kern_wake_poke(int fd) {
+    char b = 1;
+    while (write(fd, &b, 1) < 0 && errno == EINTR) {
+    }
+}
+
+static void kern_wake_drain(int fd) {
+    char buf[64];
+    while (read(fd, buf, sizeof buf) > 0) {
+    }
+}
+
+static int kern_wake_wait(int fd) {
+    struct pollfd p = { fd, POLLIN, 0 };
+    return poll(&p, 1, -1) >= 0 || errno == EINTR;
+}
+
+static void kern_nap_ms(int ms) {
+    struct timespec nap = { ms / 1000, (long)(ms % 1000) * 1000000L };
+    nanosleep(&nap, NULL);
+}
+
+/* one notion of fd 1 here; see the Windows half */
+#define KERN_STD_FOLLOW(fd, which) ((void)0)
+
+static int kmem_open(KMem *m) {
+    m->buf = NULL;
+    m->len = 0;
+    m->f = open_memstream(&m->buf, &m->len);
+    return m->f != NULL;
+}
+
+static char *kmem_take(KMem *m, size_t *len) {
+    fclose(m->f);
+    *len = m->len;
+    return m->buf;   /* open_memstream NUL-terminates it */
+}
+
+static pthread_t kern_main_thread;
+
+static void kern_wake_main(void) {
+    pthread_kill(kern_main_thread, SIGUSR2);
+}
+
+#endif
 
 #define KERNEL_PROTOCOL 1
 #define KERNEL_DEFAULT_PATH "<kernel>"
@@ -259,7 +506,7 @@ static void reader_take(Reader *r, unsigned char *data, size_t n, int final) {
 /* read what the pipe holds now, under the lock; 0 at its end */
 static int reader_pump(Reader *r) {
     int avail = 0;
-    if (ioctl(r->fd, FIONREAD, &avail) < 0) {
+    if (kern_avail(r->fd, &avail) < 0) {
         return 0;
     }
     if (avail <= 0) {
@@ -281,6 +528,19 @@ static int reader_pump(Reader *r) {
 static void *reader_loop(void *arg) {
     Reader *r = arg;
     for (;;) {
+#ifdef _WIN32
+        /* No poll for a pipe here: WSAPoll takes sockets only. The wait is a
+         * peek and a 1 ms nap, output_drain's own shape. A broken pipe is the
+         * writer gone, which is this reader's end -- kern_avail says so, and
+         * reader_pump answers 0 for the same reason. */
+        int avail = 0;
+        while (kern_avail(r->fd, &avail) == 0 && avail == 0) {
+            Sleep(1);
+        }
+        pthread_mutex_lock(&proto_lock);
+        int alive = reader_pump(r);
+        pthread_mutex_unlock(&proto_lock);
+#else
         struct pollfd p = { r->fd, POLLIN, 0 };
         int rc = poll(&p, 1, -1);
         if (rc < 0 && errno == EINTR) {
@@ -289,10 +549,11 @@ static void *reader_loop(void *arg) {
         pthread_mutex_lock(&proto_lock);
         int alive = rc > 0 && reader_pump(r);
         int avail = 0;
-        if (alive && (p.revents & (POLLHUP | POLLERR)) && ioctl(r->fd, FIONREAD, &avail) == 0 && avail == 0) {
+        if (alive && (p.revents & (POLLHUP | POLLERR)) && kern_avail(r->fd, &avail) == 0 && avail == 0) {
             alive = 0;
         }
         pthread_mutex_unlock(&proto_lock);
+#endif
         if (!alive) {
             return NULL;
         }
@@ -305,13 +566,12 @@ static void *reader_loop(void *arg) {
 static void output_drain(void) {
     fflush(stdout);
     fflush(stderr);
-    struct timespec nap = { 0, 1000000 };
     for (int tries = 0; tries < 5000; tries++) {
         pthread_mutex_lock(&proto_lock);
         int pending = 0;
         for (int i = 0; i < 2; i++) {
             int avail = 0;
-            if (ioctl(readers[i].fd, FIONREAD, &avail) == 0 && avail > 0) {
+            if (kern_avail(readers[i].fd, &avail) == 0 && avail > 0) {
                 pending = 1;
             }
         }
@@ -326,7 +586,7 @@ static void output_drain(void) {
             return;
         }
         pthread_mutex_unlock(&proto_lock);
-        nanosleep(&nap, NULL);
+        kern_nap_ms(1);
     }
 }
 
@@ -597,14 +857,16 @@ static void send_done(int ok, const char *error, int exit_code) {
 /* each diagnostic as --json-diagnostics writes it, inside a reply */
 static void send_diagnostics(const gb_diagnostics *diags) {
     for (size_t i = 0; i < gb_diagnostics_count(diags); i++) {
-        char *json = NULL;
-        size_t len = 0;
-        FILE *m = open_memstream(&json, &len);
-        if (!m) {
+        KMem m;
+        if (!kmem_open(&m)) {
             continue;
         }
-        gb_diag_write_json(m, gb_diagnostics_at(diags, i));
-        fclose(m);
+        gb_diag_write_json(m.f, gb_diagnostics_at(diags, i));
+        size_t len = 0;
+        char *json = kmem_take(&m, &len);
+        if (!json) {
+            continue;
+        }
         while (len && (json[len - 1] == '\n' || json[len - 1] == '\r')) {
             json[--len] = '\0';
         }
@@ -749,11 +1011,14 @@ static void actor_file_write(void) {
     }
     char tmp[4300];
     snprintf(tmp, sizeof tmp, "%s.tmp", actor_file);
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    /* GB_O_BINARY: this file is gBASIC SOURCE a child reads, so its bytes are
+     * its own and Windows' text mode must not turn each "\n" into "\r\n"
+     * (platform.h names the session cache that came back with a CR a line). */
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | GB_O_BINARY, 0600);
     if (fd < 0) {
         return;
     }
-    FILE *f = fdopen(fd, "w");
+    FILE *f = fdopen(fd, "wb");
     if (!f) {
         close(fd);
         unlink(tmp);
@@ -768,15 +1033,18 @@ static void actor_file_write(void) {
     for (size_t i = 0; i < ndecls; i++) {
         fputs(decls[i].text, f);
     }
-    if (fclose(f) != 0 || rename(tmp, actor_file) != 0) {
+    /* gb_rename_replace, not rename(): the CRT's refuses a name that exists,
+     * and this file is rewritten after every declaration. */
+    if (fclose(f) != 0 || gb_rename_replace(tmp, actor_file) != 0) {
         unlink(tmp);
     }
 }
 
 static void actor_file_open(void) {
-    const char *base = getenv("TMPDIR");
-    snprintf(actor_dir, sizeof actor_dir, "%s/gbasic-kernel-XXXXXX", base && *base ? base : "/tmp");
-    if (!mkdtemp(actor_dir)) {
+    /* gb_make_temp_dir, not mkdtemp: one call that is private on both platforms
+     * -- 0700 on POSIX, an owner-only DACL on Windows, where mkdtemp does not
+     * exist at all -- and it picks the system's temporary directory itself. */
+    if (gb_make_temp_dir(NULL, "gbasic-kernel-", actor_dir, sizeof actor_dir) != 0) {
         actor_dir[0] = '\0';
         /* Never the document: a path no child can open, so spawn refuses and
            names it rather than running whatever is on disk. */
@@ -1027,7 +1295,6 @@ static int chunk_running = 0;
 static unsigned char chunk_outcome[KERNEL_OUTCOMES];
 static char running_id[256] = "null";   /* the running chunk's id, as JSON */
 static unsigned long chunks_done = 0;
-static pthread_t main_thread;
 
 /* How long an interrupt waits for the chunk to stop before saying it did not.
  * An interrupt is seen at a loop's next pass or a block's start, and by
@@ -1049,9 +1316,7 @@ static void queue_push(char *text) {
     }
     queue_tail = r;
     pthread_mutex_unlock(&queue_lock);
-    char b = 1;
-    while (write(wake_pipe[1], &b, 1) < 0 && errno == EINTR) {
-    }
+    kern_wake_poke(wake_pipe[1]);
 }
 
 /* 1 with *text set (NULL at the end of input), 0 when nothing is queued */
@@ -1074,9 +1339,7 @@ static int queue_pop(char **text) {
 }
 
 static void wake_drain(void) {
-    char buf[64];
-    while (read(wake_pipe[0], buf, sizeof buf) > 0) {
-    }
+    kern_wake_drain(wake_pipe[0]);
 }
 
 static void ts_add_ms(struct timespec *t, long ms) {
@@ -1124,7 +1387,7 @@ static void answer_interrupt(const char *id) {
     for (;;) {
         if (chunk_running && chunks_done == seq) {
             gb_session_interrupt();
-            pthread_kill(main_thread, SIGUSR2);
+            kern_wake_main();
         }
         struct timespec step;
         clock_gettime(CLOCK_REALTIME, &step);
@@ -1219,45 +1482,42 @@ static int wait_for_request(int *exit_code) {
                 *exit_code = gb_session_exit_code();
                 return 1;
             }
-        } else {
-            struct pollfd p = { wake_pipe[0], POLLIN, 0 };
-            if (poll(&p, 1, -1) < 0 && errno != EINTR) {
-                return 0;
-            }
+        } else if (!kern_wake_wait(wake_pipe[0])) {
+            return 0;
         }
         wake_drain();
     }
 }
 
-static void set_cloexec(int fd) {
-    int flags = fcntl(fd, F_GETFD);
-    if (flags >= 0) {
-        fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
-    }
-}
-
 int kernel_main(void) {
+    if (!gb_net_init()) {   /* the wake channel is a socket; see the block above */
+        fprintf(stderr, "gbasic --kernel: could not start its sockets\n");
+        return 2;
+    }
     /* the protocol's own ends, kept from the program's */
     int in_fd = dup(STDIN_FILENO);
     proto_fd = dup(STDOUT_FILENO);
     int out_pipe[2], err_pipe[2];
-    if (in_fd < 0 || proto_fd < 0 || pipe(out_pipe) != 0 || pipe(err_pipe) != 0) {
+    if (in_fd < 0 || proto_fd < 0 || kern_pipe(out_pipe) != 0 || kern_pipe(err_pipe) != 0) {
         fprintf(stderr, "gbasic --kernel: could not set up its streams: %s\n", strerror(errno));
         return 2;
     }
-    set_cloexec(in_fd);
-    set_cloexec(proto_fd);
-    set_cloexec(out_pipe[0]);
-    set_cloexec(err_pipe[0]);
-    int devnull = open("/dev/null", O_RDONLY);
+    kern_no_inherit(in_fd);
+    kern_no_inherit(proto_fd);
+    kern_no_inherit(out_pipe[0]);
+    kern_no_inherit(err_pipe[0]);
+    int devnull = open(KERN_DEVNULL, O_RDONLY);
     if (devnull >= 0) {
         dup2(devnull, STDIN_FILENO);
         close(devnull);
+        KERN_STD_FOLLOW(STDIN_FILENO, STD_INPUT_HANDLE);
     }
     fflush(stdout);
     fflush(stderr);
     dup2(out_pipe[1], STDOUT_FILENO);
     dup2(err_pipe[1], STDERR_FILENO);
+    KERN_STD_FOLLOW(STDOUT_FILENO, STD_OUTPUT_HANDLE);
+    KERN_STD_FOLLOW(STDERR_FILENO, STD_ERROR_HANDLE);
     close(out_pipe[1]);
     close(err_pipe[1]);
     gb_stdout_line_buffered();
@@ -1265,14 +1525,21 @@ int kernel_main(void) {
     readers[0] = (Reader){ out_pipe[0], "out", {0}, 0 };
     readers[1] = (Reader){ err_pipe[0], "err", {0}, 0 };
     pthread_t threads[2];
+#ifndef _WIN32
     sigset_t all, old;
     sigfillset(&all);
     pthread_sigmask(SIG_BLOCK, &all, &old);   /* SIGINT is the main thread's */
+#endif
     for (int i = 0; i < 2; i++) {
         pthread_create(&threads[i], NULL, reader_loop, &readers[i]);
     }
+#ifndef _WIN32
     pthread_sigmask(SIG_SETMASK, &old, NULL);
+#endif
+    /* Ctrl-C ends the running chunk, not the kernel. gb_on_signal has a
+     * Windows body of its own (a console handler), so this line is portable. */
     gb_on_signal(SIGINT, kernel_on_interrupt, 1);
+#ifndef _WIN32
     {
         /* no SA_RESTART: a call it lands in returns, as Ctrl-C's would */
         struct sigaction wake;
@@ -1281,6 +1548,9 @@ int kernel_main(void) {
         sigemptyset(&wake.sa_mask);
         sigaction(SIGUSR2, &wake, NULL);
     }
+#else
+    (void)kernel_on_wake;   /* nothing to wake a sleeping call here; see kern_wake_main */
+#endif
 
     gb_session_open();
     actor_file_open();
@@ -1297,19 +1567,22 @@ int kernel_main(void) {
         free(ready.p);
     }
 
-    if (pipe(wake_pipe) != 0) {
+    if (kern_wake_pair(wake_pipe) != 0) {
         fprintf(stderr, "gbasic --kernel: could not set up its streams: %s\n", strerror(errno));
         return 2;
     }
-    set_cloexec(wake_pipe[0]);
-    set_cloexec(wake_pipe[1]);
-    fcntl(wake_pipe[0], F_SETFL, fcntl(wake_pipe[0], F_GETFL) | O_NONBLOCK);
-    main_thread = pthread_self();
+#ifndef _WIN32
+    kern_main_thread = pthread_self();   /* SIGUSR2's target; see kern_wake_main */
+#endif
     gb_session_defer_loop(1);
     pthread_t request_thread;
+#ifndef _WIN32
     pthread_sigmask(SIG_BLOCK, &all, &old);
+#endif
     pthread_create(&request_thread, NULL, request_loop, &in_fd);
+#ifndef _WIN32
     pthread_sigmask(SIG_SETMASK, &old, NULL);
+#endif
 
     int status = 0;
     char *text;
@@ -1389,4 +1662,3 @@ int kernel_main(void) {
     return status;
 }
 
-#endif

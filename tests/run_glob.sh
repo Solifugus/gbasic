@@ -567,7 +567,22 @@ refuse() {
     fi
 }
 refuse "an empty pattern says to omit it"        '""'          'the pattern is empty; omit it to list every entry'
-refuse "an absolute pattern is refused by name"  '"/data/*"'   "may not begin with '/'"
+refuse "an absolute pattern is refused by name"  '"/data/*"'   "may not begin with '/' or a drive"
+# AND IN WINDOWS' SPELLING, WHERE THAT SPELLING IS ABSOLUTE. `C:/data/*` was
+# not refused there: it split into the segments `C:`, `data`, `*` and looked
+# for a directory named `C:` under the one given, which matched nothing -- and
+# a glob that matches nothing reads exactly like a quiet day, which is what
+# these refusals exist to prevent (2026-12-11). On POSIX `C:` is an ordinary
+# directory name and the same pattern is a legal relative one, so the question
+# is put to the interpreter rather than to `uname`: is_absolute_path is the
+# same answer glob_split_pattern now asks for.
+printf 'print is_absolute_path("C:/data")\n' > "$work/abs.bas"
+if [ "$(./gbasic "$work/abs.bas" 2>&1)" = true ]; then
+    refuse "a drive-letter pattern is refused too"   '"C:/data/*"'    "may not begin with '/' or a drive"
+    refuse "and a backslashed drive"                 '"C:\\\\data"'   "may not begin with '/' or a drive"
+else
+    printf '  ok   SKIP a drive-letter pattern (`C:/data` is an ordinary relative name here -- NOT measured)\n'
+fi
 refuse "an empty segment is refused"             '"a//b"'      'the pattern has an empty segment'
 refuse "a trailing slash is an empty segment"    '"a/"'        'the pattern has an empty segment'
 refuse "'..' may not escape the directory"       '"../*"'      "may not contain '.' or '..'"

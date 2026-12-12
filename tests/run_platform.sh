@@ -82,6 +82,18 @@ if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
     else
         bad "src/platform_win32.c: $(head -1 /tmp/gb_win32.log)"
     fi
+    # AND src/kernel.c, which is the one other file with a Windows half of its
+    # own (2026-12-11): its pipes, its wake channel and its memory stream are
+    # written twice, and the Windows half is in no build HERE, so without this
+    # it rots exactly as platform_win32.c would. Only errors count, as above: a
+    # cross-compiler built against msvcrt warns about `%zu`, which the real
+    # build's UCRT takes (eval.c uses it 66 times and builds clean there).
+    if x86_64-w64-mingw32-gcc -std=c11 -Wall -Wextra -Iinclude -D_WIN32_WINNT=0x0601 \
+           -fsyntax-only src/kernel.c 2>/tmp/gb_kernel_win.log; then
+        ok "src/kernel.c's Windows half compiles against real windows.h"
+    else
+        bad "src/kernel.c for Windows: $(grep -m1 ' error' /tmp/gb_kernel_win.log)"
+    fi
     # EVERY function the header declares must HAVE a Windows body, or the port
     # discovers the gap on a machine we are borrowing -- and that sentence is now
     # TRUE, which it was not. This was a hand-written list of SEVEN names under

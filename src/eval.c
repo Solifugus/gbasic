@@ -2145,13 +2145,21 @@ static void profile_json_string(FILE *out, const char *s) {
     fputc('"', out);
 }
 
+static int path_is_absolute(const char *path);   /* with the path builtins, far below */
+
 /* A file twice: as the text report shows it, and absolute, for an editor. */
 static void profile_json_file(FILE *out, const char *path, const char *cwd) {
     const char *shown = profile_shown_path(path, cwd);
     fprintf(out, "\"file\": ");
     profile_json_string(out, shown);
     char absolute[8300];
-    if (path[0] == '/' || !cwd) {
+    /* ABSOLUTE IS NOT "STARTS WITH /". On Windows it is `C:/...`, `C:\...` or
+     * a `\\server\share`, so this read `C:/Users/m/p.bas` as RELATIVE and wrote
+     * the working directory in front of it: the `path` field an editor is
+     * meant to open came out `C:/Users/m/C:/Users/m/p.bas` (run_profile's json
+     * tier, win11, 2026-12-11). path_is_absolute is the question, and it has
+     * known both spellings since the path builtins were written. */
+    if (path_is_absolute(path) || !cwd) {
         snprintf(absolute, sizeof(absolute), "%s", path);
     } else {
         while (path[0] == '.' && path[1] == '/') {
@@ -16125,11 +16133,17 @@ static int glob_split_pattern(const char *name, const char *pattern,
         runtime_error_raise(message, 1003, "invalid function call");
         return 0;
     }
-    if (pattern[0] == '/') {
+    /* ABSOLUTE IN EITHER SPELLING. A pattern beginning `/` was refused and one
+     * beginning `C:` was not: it split into the segments `C:`, `data` and the
+     * last one, and looked for a directory literally named `C:` under the one
+     * it was given, which matched nothing
+     * -- the very outcome the paragraph above says this function exists to
+     * prevent, since "matched nothing" and "a quiet day" read alike. */
+    if (path_is_absolute(pattern)) {
         char message[256];
         snprintf(message, sizeof(message),
                  "%s: the pattern is relative to the directory, so it may not "
-                 "begin with '/': %s", name, pattern);
+                 "begin with '/' or a drive: %s", name, pattern);
         runtime_error_raise(message, 1003, "invalid function call");
         return 0;
     }

@@ -804,7 +804,7 @@ src/main.o: src/main.c include/gb_aot.h include/gb_aot_image.h include/gb_jit.h 
 src/docindex.o: src/docindex.c include/docindex.h include/builtins.h include/eval.h include/lexer.h include/platform.h src/doc_index.h include/deprecated.h .stdlibdir-stamp .buildswitch-stamp
 
 src/repl.o: src/repl.c include/ast.h include/eval.h include/gbasic.h include/diagnostics.h include/repl.h include/lineedit.h include/platform.h .buildswitch-stamp
-src/kernel.o: src/kernel.c include/kernel.h include/ast.h include/eval.h include/gbasic.h include/diagnostics.h include/platform.h .buildswitch-stamp
+src/kernel.o: src/kernel.c include/kernel.h include/ast.h include/eval.h include/gbasic.h include/diagnostics.h include/platform.h include/posix_compat.h .buildswitch-stamp
 
 src/lineedit.o: src/lineedit.c include/lineedit.h include/platform.h .buildswitch-stamp
 	$(CC) $(CFLAGS) -c $< -o $@
