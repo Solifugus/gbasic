@@ -41304,14 +41304,48 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
                          1003, "webserver", value_null());
         }
 
-        struct timespec rem;
         PROFILE_WAIT(1);
+#ifdef _WIN32
+        /* NO SIGNAL BREAKS A SLEEP HERE, so the look is taken in slices. A
+         * Windows process cannot be made to return early from a blocked call
+         * by another thread, so the POSIX loop below -- which waits for
+         * nanosleep to be interrupted BY a signal -- would never end a sleep
+         * early and `interrupt` during `sleep(10)` would wait out the ten
+         * seconds (measured on the win11 VM, 2026-12-12: run_kernel's "an
+         * interrupt ends a sleep" was the one check still failing there).
+         * Fifty milliseconds a slice is 20 looks a second while sleeping and
+         * at most 50 ms of extra latency on an interrupt, against a POSIX
+         * signal's immediacy.
+         *
+         * THE GUARANTEE IS KEPT: each slice subtracts what it ASKED for, not
+         * what it took, and a sleep always takes at least what it asked -- so
+         * the sum asked is still `secs` and the elapsed time is still at least
+         * that, which is what the monitor loop depends on (edgar_design §7). */
+        {
+            double left = secs;
+            while (left > 0.0 && !interrupt_requested) {
+                double slice = left < 0.05 ? left : 0.05;
+                struct timespec one;
+                one.tv_sec = (time_t)slice;
+                one.tv_nsec = (long)((slice - (double)one.tv_sec) * 1e9);
+                if (one.tv_nsec < 0) {
+                    one.tv_nsec = 0;
+                } else if (one.tv_nsec > 999999999L) {
+                    one.tv_nsec = 999999999L;
+                }
+                nanosleep(&one, NULL);
+                left -= slice;
+            }
+        }
+#else
+        struct timespec rem;
         /* Except for an interrupt a session asked for (Ctrl-C at the prompt, a
          * kernel's `interrupt`), which is no signal a program sent itself:
          * the sleep ends there and raises it, as a loop's next pass would. */
         while (nanosleep(&req, &rem) == -1 && errno == EINTR && !interrupt_requested) {
             req = rem;
         }
+#endif
         PROFILE_WAIT(0);
         if (interrupt_requested) {
             interrupt_requested = 0;
