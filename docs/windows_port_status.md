@@ -3420,6 +3420,14 @@ rather than facts:
   optional: it is announced, and installed. Taken with 47.1 -- where the one
   removal route tried took the main package with it -- "optional" currently
   means "always installed, and removable only by a route nobody has measured".
+
+  **Ruled 2026-12-12 (Matthew): keep both.** The `.appinstaller` is the
+  everything-works front door and `--build` works the moment it finishes. That
+  makes the LEAN PATH the thing that must be documented, since it is the only
+  way to 39 MB: the plain `gbasic-<version>-x64.msix` installed on its own,
+  measured working, with the tools package added later if ever -- which
+  `--build` itself names. README's platform paragraph and
+  docs/aot_windows_design.md §9 now say so.
 - **"By installing, you agree that this app will automatically check for and
   install updates"** comes from `<UpdateSettings><OnLaunch
   HoursBetweenUpdateChecks="24"/>`. On a local-path install it buys nothing

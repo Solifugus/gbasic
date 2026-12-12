@@ -30,7 +30,12 @@ supported toolchain, gcc 11), builds and tests against **musl** as a statically
 linked binary, and riscv64 is a supported target.
 
 **Windows is supported as of 0.7.0** — a signed installer and a statically
-linked `gbasic.exe` that needs nothing beside it. The distinction worth knowing
+linked `gbasic.exe` that needs nothing beside it. Two shapes of install: the
+**`.appinstaller`** is the one-click front door and brings the build tools with
+it (about 132 MB), so `gbasic --build` works the moment it finishes; the plain
+**`gbasic-<version>-x64.msix`** on its own is the lean install (about 39 MB)
+for someone who only runs programs, and `--build` there names the build-tools
+package when you want it. The distinction worth knowing
 is that it is **built and tested by hand rather than in CI**, so it is a weaker
 guarantee than the Linux figure above; `tests/run_windows_suite.sh` runs on
 *every* platform, which is how a Windows-only assumption shows up on Linux too.

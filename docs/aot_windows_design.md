@@ -183,4 +183,29 @@ for someone who only runs programs. **Studio** (after 1.0) is a third
 optional package of gBASIC.gbasic, not a package carrying its own gbasic.exe
 (two packages would both claim the `gbasic` alias), offered alone and in an
 `.appinstaller` with gBASIC (and the build tools); on Linux a `gbasic-studio`
-package depending on `gbasic`. Not built yet: the `.appinstaller` and its test.
+package depending on `gbasic`.
+
+**Built and tested at the desktop 2026-12-12** (windows_port_status §47):
+`tools/build-appinstaller.sh` reads every identity from the packages
+themselves, and installing from the file brought in both packages in 13
+seconds, after which `--build` made a Qt executable from a folder whose name
+holds a space.
+
+**THE DIALOG HAS NO OPT-OUT BOX**, and that is the thing to know about this
+choice. Windows announces the optional package -- "The following app(s) will
+also be installed: gBASIC build tools" -- and installs it; there is no
+checkbox. So the `.appinstaller` is the *everything works* front door, 132 MB,
+where `--build` works the moment it finishes.
+
+**Ruled 2026-12-12 (Matthew): keep both.** The lean path is therefore the one
+that has to be documented, because it is the only way to get 39 MB: install
+`gbasic-<version>-x64.msix` **on its own**, which was measured working, and add
+`gbasic-build-tools-<version>-x64.msix` later if you ever want `--build` --
+which `--build` itself tells you, naming the package. Both orders work.
+
+One cost is still unmeasured and is recorded as an open item in §47.4: the one
+removal route tried (`Remove-AppxPackage` on the optional package) took the
+main package with it, and the routes Microsoft documents for removing an
+optional package -- Settings > Apps, and `RemoveOptionalPackagesAsync` -- have
+not been tried. Until one of them works, the 93 MB that the front door
+installs is a one-way door.
