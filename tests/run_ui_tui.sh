@@ -75,6 +75,7 @@
 #                 only the terminal could draw.
 #   [T] valgrind  the drive, parts, dialogs, editor and highlight fixtures.
 . "$(dirname "$0")/portable.sh"
+. "$(dirname "$0")/premise.sh"
 set -u
 cd "$(dirname "$0")/.."
 source tests/build_has.sh
@@ -672,8 +673,8 @@ for t in live live_parts live_dialogs live_editor needs; do
     if ! ui_tier_tui; then
         continue
     fi
-    if ! command -v python3 >/dev/null 2>&1; then
-        printf '  SKIP (no python3: nothing drove a pty -- NOT measured)\n'
+    if ! premise_pty; then
+        printf '  SKIP (python3 here has no pty: nothing drove one -- NOT measured)\n'
         continue
     fi
     if [ "$t" = live ] && ! build_has qt; then

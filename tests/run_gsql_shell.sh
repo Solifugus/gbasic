@@ -26,7 +26,7 @@
 #   pty       through a real terminal (tests/repl_pty.py): the prompt, the
 #             continuation prompt, gsql*> in a transaction, Ctrl-D, and the
 #             history kept between sessions (Up recalls yesterday's line);
-#             skips without python3
+#             skips where python3 has no pty (Windows)
 #   valgrind  the script, no invalid access, no definite leak
 . "$(dirname "$0")/portable.sh"
 . "$(dirname "$0")/valgrind_tier.sh"
@@ -153,7 +153,9 @@ else
 fi
 
 printf 'TIER pty: through a real terminal\n'
-if command -v python3 >/dev/null 2>&1; then
+# A PTY, not just python3: `import pty` is POSIX-only and absent on Windows,
+# where this tier cannot be built at all (premise.sh).
+if premise_pty; then
     pty() { printf '%s' "$1" | GBASIC_GSQL_HISTORY="$2" python3 "$root/tests/repl_pty.py" "$GB" --gsql "$work/p/db" --create 2>/dev/null |
             tr -d '\r' | sed $'s/\033\\[[0-9]*[A-Za-z]//g'; }
     one=$(pty $'select 41 + 1 as v;\nselect\n 2 as w;\nbegin;\nselect 3 as x;\ncommit;\n.quit\n' "$work/hist")

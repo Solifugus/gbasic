@@ -18,6 +18,7 @@
 # comparison said false -- an exactness hole in compound `=`, `contains` on
 # nested values and the watchers.
 . "$(dirname "$0")/portable.sh"
+. "$(dirname "$0")/premise.sh"
 set -uo pipefail
 cd "$(dirname "$0")/.."
 source tests/valgrind_tier.sh
@@ -69,7 +70,7 @@ printf 'TIER shape\n'
 # each time, 12 s at 40,000 and about 75 s at this size. Releasing a value
 # this deep needs more than 8 MB of stack (run_limitations), so 64 MB.
 printf 'v = 1\ni = 0\nwhile i < 100000\n  v = { inner: v }\n  i = i + 1\nend while\nprint "built"\n' > "$work/deep.bas"
-if ( ulimit -s 65536 ) 2>/dev/null; then
+if premise_stack_limit 65536; then
     ( ulimit -s 65536; timeout -k 5 20 ./gbasic "$work/deep.bas" > "$work/deep.out" 2>&1 )
     drc=$?
     if [ "$drc" = "0" ] && grep -qx built "$work/deep.out"; then

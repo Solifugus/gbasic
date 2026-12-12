@@ -15,8 +15,10 @@
 #   2. REFUSALS -- a path that is not there raises naming it, a NUL, a number,
 #      no argument; has_builtin answers true.
 #   3. VALGRIND.
-# Skips the agreement tier without python3, saying nothing was compared.
+# Skips the agreement tier where python3 has no os.statvfs (Windows), saying
+# nothing was compared.
 . "$(dirname "$0")/portable.sh"   # GNU coreutils behaviour where the tools are BSD
+. "$(dirname "$0")/premise.sh"
 set -u
 cd "$(dirname "$0")/.."
 . "$(dirname "$0")/valgrind_tier.sh"
@@ -41,7 +43,10 @@ if ! ./gbasic tests/disk_space_test.bas "$work/a.txt" "${paths[@]}" -- "$missing
 fi
 
 printf -- '-- agreement with os.statvfs and df\n'
-if command -v python3 >/dev/null 2>&1; then
+# os.statvfs, NOT just python3: the module is POSIX-only and absent on Windows
+# (premise.sh), where the same numbers would have to come from the very call
+# under test and so would be no oracle at all.
+if premise_statvfs; then
     if python3 -I - "$work/out" <<'PY'
 import os, subprocess, sys
 bad, n = [], 0
@@ -81,7 +86,7 @@ sys.exit(1 if bad or len(rows) < 3 else 0)
 PY
     then :; else status=1; fi
 else
-    printf 'SKIP agreement (no python3; no answer was compared)\n'
+    printf 'SKIP agreement (python3 here has no os.statvfs; no answer was compared)\n'
 fi
 
 printf -- '-- refusals\n'

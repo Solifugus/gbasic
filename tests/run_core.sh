@@ -13,6 +13,7 @@
 # the bottom. (Found while red-proving the timezone tier: the deliberately
 # broken binary produced no FAIL line at all.)
 set -uo pipefail
+. "$(dirname "$0")/premise.sh"
 
 cd "$(dirname "$0")/.."
 
@@ -284,7 +285,7 @@ rm -rf "$rec_dir"
 rec_out="$(CALLS=100 ./gbasic tests/recursion_guard_test.bas 2>&1)"
 grep -qx 'returned 100' <<<"$rec_out"
 check "the control: recursion 100 deep still returns" $?
-if ( ulimit -s 2048 ) 2>/dev/null; then
+if premise_stack_limit 2048; then
     rec_out="$( ( ulimit -s 2048; CALLS=100000 ./gbasic tests/recursion_guard_test.bas 2>&1 ) )"; rec_st=$?
     [[ "$rec_st" -eq 0 ]] && grep -qx 'caught code=1005 source=recursion' <<<"$rec_out"
     check "and at a 2 MB stack the same (exit $rec_st)" $?

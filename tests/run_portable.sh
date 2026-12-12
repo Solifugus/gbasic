@@ -231,12 +231,13 @@ fi
 # and the suite stays GREEN while measuring nothing. Demonstrated, not reasoned.
 . "$(dirname "$0")/premise.sh"
 
-for p in premise_mode_bits premise_rss_meter premise_fifo premise_real_symlink premise_stack_limit; do
+for p in premise_mode_bits premise_rss_meter premise_fifo premise_real_symlink premise_stack_limit \
+         premise_pty premise_statvfs; do
     if ! command -v "$p" >/dev/null 2>&1; then
         bad "$cap is not defined by premise.sh"
     fi
 done
-ok "premise.sh defines all five probes"
+ok "premise.sh defines all seven probes"
 
 # EVERY CALLER MUST SOURCE IT. The grep is for a CALL in command position, so a
 # mention in a comment does not count.
@@ -274,7 +275,8 @@ rm -rf "$probe_dir"
 # ON A FULL MACHINE EVERY PROBE ANSWERS YES, so nothing here is silently
 # skipping. If one of these goes to SKIP on this machine, a suite somewhere has
 # quietly stopped measuring something and this is where it shows.
-for p in premise_mode_bits premise_rss_meter premise_fifo premise_real_symlink premise_stack_limit; do
+for p in premise_mode_bits premise_rss_meter premise_fifo premise_real_symlink premise_stack_limit \
+         premise_pty premise_statvfs; do
     if $p; then ok "$p answers yes here"; else printf '  SKIP %s answers no on this machine -- the tiers resting on it measure NOTHING here\n' "$p"; fi
 done
 

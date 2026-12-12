@@ -19,6 +19,7 @@
 #
 # Headless, GI-independent, no display, no python3. Runs everywhere.
 . "$(dirname "$0")/portable.sh"   # GNU coreutils behaviour where the tools are BSD
+. "$(dirname "$0")/premise.sh"    # can this machine lower the stack limit at all?
 set -u
 
 cd "$(dirname "$0")/.."
@@ -194,7 +195,7 @@ fi
 # cannot create its own premise must say so rather than pass.
 printf 'r = try_decode(repeat("[", 9999) + "1" + repeat("]", 9999))\nprint "ok=" + r.ok\n' \
     >"$work/at_cap.bas"
-if ! ( ulimit -s 2048 ) 2>/dev/null; then
+if ! premise_stack_limit 2048; then
     printf 'SKIP decode_cap_vs_stack (this shell cannot set ulimit -s; NOTHING was\n'
     printf '     checked about the cap being reachable before the stack)\n'
 else
@@ -247,7 +248,7 @@ end function
 d = number(env("DOC_DEPTH"))
 print down(750, repeat("[", d) + "1" + repeat("]", d))
 GB
-if ! ( ulimit -s 2048 ) 2>/dev/null; then
+if ! premise_stack_limit 2048; then
     printf 'SKIP decode_held_stack (this shell cannot set ulimit -s)\n'
 else
     held_at() {   # $1 = document depth -> the fixture's answer at 2 MB, or CRASH

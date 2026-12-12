@@ -42,6 +42,7 @@
 #
 # The pty tiers skip without python3.
 . "$(dirname "$0")/portable.sh"
+. "$(dirname "$0")/premise.sh"
 set -u
 cd "$(dirname "$0")/.."
 . "$(dirname "$0")/valgrind_tier.sh"
@@ -150,8 +151,8 @@ case "$got" in
     *)  printf 'FAIL refuse: without load: %s\n' "$got"; status=1 ;;
 esac
 
-if ! command -v python3 >/dev/null 2>&1; then
-    printf 'SKIP keys, watch, restore, screen, valgrind (no python3: nothing drove a pty)\n'
+if ! premise_pty; then
+    printf 'SKIP keys, watch, restore, screen, valgrind (python3 here has no pty: nothing drove one)\n'
     exit $status
 fi
 py=python3

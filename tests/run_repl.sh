@@ -33,6 +33,7 @@
 # loop would be reported as an error instead of waiting for `next` -- so the two
 # wordings are asserted against what the binary actually emits.
 . "$(dirname "$0")/portable.sh"   # GNU coreutils behaviour where the tools are BSD
+. "$(dirname "$0")/premise.sh"
 set -u
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -1044,7 +1045,7 @@ if ! has_cap lineedit; then
     # history. A known gap (docs/windows_port_status.md), not an editor that
     # broke; typeahead is skipped with it, being the editor's own window.
     echo "SKIP editing and typeahead tiers (the line editor is not available on this platform yet)"
-elif command -v python3 >/dev/null 2>&1; then
+elif premise_pty; then
     # Strip the redraw: every keystroke repaints the row, so what a tier wants
     # is the program's output, not the repainting.
     # Keystrokes are written with ANSI-C quoting ($'...') at the call sites, so
@@ -1215,7 +1216,7 @@ elif command -v python3 >/dev/null 2>&1; then
     check "and it really was typed while the command was running" "2" \
         "$(printf '%s\n' "$ahead" | grep -c 'print 6\*7')"
 else
-    echo "SKIP editing tier (no python3 for the pty)"
+    echo "SKIP editing tier (python3 here has no pty -- the line editor was NOT measured)"
 fi
 
 # LOAD-BEARING FOR EVERY OTHER TIER IN THIS FILE: the editor must be OFF for a

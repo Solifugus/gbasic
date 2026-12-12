@@ -160,15 +160,65 @@ premise_real_symlink() {
     [ "$_premise_symlink" = yes ]
 }
 
-# Can this shell lower AND raise the stack limit? Where it cannot -- Windows,
-# where the reserve is set by the linker -- a tier about recursion depth is
-# measuring the machine's default and not the bound it names.
+# Can this shell lower AND raise the stack limit, with the value TAKEN? Where
+# it cannot -- Windows, where the reserve is set by the linker -- a tier about
+# recursion depth is measuring the machine's default and not the bound it names.
+#
+# THE READ-BACK IS THE WHOLE PROBE, and it is what the first draft got wrong.
+# MSYS2's bash ACCEPTS `ulimit -s 65536` and answers 0, and `ulimit -s` still
+# reads 2032 afterwards (measured on the win11 VM, 2026-12-11; a child bash
+# reads 2032 too, and a gBASIC fixture recursed exactly as deep at 2 MB as at
+# 8 MB). So asking whether the command succeeded says yes on the one platform
+# the probe exists for. Asking what the limit is afterwards says no.
+#
+# Takes the size a tier is about, in KB, since a shell may take one value and
+# not another: a tier that runs at 64 MB asks `premise_stack_limit 65536`.
+# The cache is per SIZE, so the forcing seam every other probe has still works:
+# `_premise_stack_65536=no premise_stack_limit 65536` takes the skip path.
 premise_stack_limit() {
-    if [ -z "${_premise_stack:-}" ]; then
-        _premise_stack=no
-        if ( ulimit -s 8192 ) >/dev/null 2>&1; then
-            _premise_stack=yes
+    _premise_stack_kb=${1:-8192}
+    eval "_premise_stack_was=\${_premise_stack_$_premise_stack_kb:-}"
+    if [ -z "$_premise_stack_was" ]; then
+        if ( ulimit -s "$_premise_stack_kb" 2>/dev/null && [ "$(ulimit -s)" = "$_premise_stack_kb" ] ) \
+               >/dev/null 2>&1; then
+            _premise_stack_was=yes
+        else
+            _premise_stack_was=no
+        fi
+        eval "_premise_stack_$_premise_stack_kb=\$_premise_stack_was"
+    fi
+    [ "$_premise_stack_was" = yes ]
+}
+
+# A PSEUDO-TERMINAL FROM PYTHON, which is how every tier here drives a program
+# that reads keys: tests/repl_pty.py, tests/term/drive.py, the kernel's driver.
+# Python's `pty` module is POSIX-only and is simply absent on Windows (measured:
+# `import pty` fails there), so a tier that needs one cannot be built at all and
+# must say which behaviour went unmeasured. ConPTY is Windows' own answer and
+# nothing here speaks it yet.
+premise_pty() {
+    if [ -z "${_premise_pty:-}" ]; then
+        _premise_pty=no
+        if command -v python3 >/dev/null 2>&1 \
+           && python3 -c 'import pty, os; pid, fd = pty.fork(); os._exit(0) if pid == 0 else os.close(fd)' \
+                >/dev/null 2>&1; then
+            _premise_pty=yes
         fi
     fi
-    [ "$_premise_stack" = yes ]
+    [ "$_premise_pty" = yes ]
+}
+
+# `os.statvfs` FROM PYTHON, the independent oracle for disk_space(). Absent on
+# Windows (measured), where the same numbers come from GetDiskFreeSpaceExW and
+# an oracle would have to call that -- which is the call under test, so it would
+# be no oracle at all.
+premise_statvfs() {
+    if [ -z "${_premise_statvfs:-}" ]; then
+        _premise_statvfs=no
+        if command -v python3 >/dev/null 2>&1 \
+           && python3 -c 'import os; os.statvfs(".")' >/dev/null 2>&1; then
+            _premise_statvfs=yes
+        fi
+    fi
+    [ "$_premise_statvfs" = yes ]
 }

@@ -52,6 +52,7 @@
 # Headless, GI-independent. Never skips.
 
 . "$(dirname "$0")/portable.sh"   # GNU coreutils behaviour where the tools are BSD
+. "$(dirname "$0")/premise.sh"    # can this machine lower the stack limit at all?
 set -u
 cd "$(dirname "$0")/.."
 
@@ -156,7 +157,7 @@ probe_deep_value_teardown() {
     # the program is known to work.
     printf 'program main(args)\n  v = 1\n  i = 0\n  while i < 140000\n    v = { inner: v }\n    i = i + 1\n  end while\n  print "built"\n  v = 0\n  print "released"\nend program\n' \
         > "$WORK/deep.bas"
-    if ! ( ulimit -s 65536 ) 2>/dev/null; then
+    if ! premise_stack_limit 65536 || ! premise_stack_limit 8192; then
         skipped "deep value teardown (this shell cannot raise ulimit -s to 64 MB, so the"
         printf '     CONTROL half is unavailable and the crash half alone proves nothing)\n'
         return
