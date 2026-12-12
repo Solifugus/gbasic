@@ -160,6 +160,25 @@ premise_real_symlink() {
     [ "$_premise_symlink" = yes ]
 }
 
+# DOES THIS FILESYSTEM DISTINGUISH CASE? Not a question about the platform: a
+# Linux CIFS or FAT mount does not, macOS's default does not, and NTFS does not
+# either (it can be told to, per directory). Where it does not, `f.txt` and
+# `F.txt` ARE one file, so a tier about naming must assert the OPPOSITE answer
+# rather than skip -- `same_path` of those two is true there and false here,
+# and both are right.
+premise_case_sensitive_fs() {
+    if [ -z "${_premise_case:-}" ]; then
+        _premise_case=no
+        _premise_probe="$(mktemp -d)"
+        printf 'x' > "$_premise_probe/case"
+        if [ ! -e "$_premise_probe/CASE" ]; then
+            _premise_case=yes
+        fi
+        rm -rf "$_premise_probe"
+    fi
+    [ "$_premise_case" = yes ]
+}
+
 # Can this shell lower AND raise the stack limit, with the value TAKEN? Where
 # it cannot -- Windows, where the reserve is set by the linker -- a tier about
 # recursion depth is measuring the machine's default and not the bound it names.

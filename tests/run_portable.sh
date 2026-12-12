@@ -232,12 +232,12 @@ fi
 . "$(dirname "$0")/premise.sh"
 
 for p in premise_mode_bits premise_rss_meter premise_fifo premise_real_symlink premise_stack_limit \
-         premise_pty premise_statvfs; do
+         premise_pty premise_statvfs premise_case_sensitive_fs; do
     if ! command -v "$p" >/dev/null 2>&1; then
         bad "$cap is not defined by premise.sh"
     fi
 done
-ok "premise.sh defines all seven probes"
+ok "premise.sh defines all eight probes"
 
 # EVERY CALLER MUST SOURCE IT. The grep is for a CALL in command position, so a
 # mention in a comment does not count.
@@ -282,7 +282,7 @@ rm -rf "$probe_dir"
 # skipping. If one of these goes to SKIP on this machine, a suite somewhere has
 # quietly stopped measuring something and this is where it shows.
 for p in premise_mode_bits premise_rss_meter premise_fifo premise_real_symlink premise_stack_limit \
-         premise_pty premise_statvfs; do
+         premise_pty premise_statvfs premise_case_sensitive_fs; do
     if $p; then ok "$p answers yes here"; else printf '  SKIP %s answers no on this machine -- the tiers resting on it measure NOTHING here\n' "$p"; fi
 done
 

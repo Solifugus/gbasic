@@ -33,12 +33,15 @@
 #              and same_path over 3000 generated paths, judged by python3's
 #              posixpath.normpath and isabs (two leading slashes the one
 #              stated difference: gBASIC writes one); same_path by hand where it
-#              must answer FALSE (other files, case on POSIX, a link spelled two
-#              ways, since it is lexical) and true across relative/absolute
+#              must answer FALSE (another file, a link spelled two ways, since
+#              it is lexical) and true across relative/absolute; case is the
+#              FILESYSTEM's answer (premise_case_sensitive_fs), so the
+#              expectation flips where `f` and `F` are one file
 #   DATADIR    user_data_dir(name) under XDG_DATA_HOME absolute, relative
 #              (ignored, as the spec says), only HOME, and neither (unknown)
 #   VALGRIND   `stem` is a new allocation path, and the NUL check moved.
 . "$(dirname "$0")/portable.sh"   # GNU coreutils behaviour where the tools are BSD
+. "$(dirname "$0")/premise.sh"      # is this filesystem case-sensitive? can it make a link?
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -199,19 +202,45 @@ else
 fi
 mkdir -p "$work/sp/real"
 : >"$work/sp/real/f.txt"
-ln -s "$work/sp/real" "$work/sp/link"
+# gBASIC names a path as the PLATFORM spells it, and `pwd` as MSYS does, so a
+# path handed in from the shell is converted where cygpath exists; on Linux
+# there is none and nothing changes.
+here="$PWD"
+if command -v cygpath >/dev/null 2>&1; then
+    here="$(cygpath -m "$here")"
+fi
+# CASE IS THE FILESYSTEM'S ANSWER, not the platform's (tests/premise.sh). Where
+# `f.txt` and `F.txt` are one file -- NTFS, a CIFS or FAT mount, macOS's
+# default -- same_path must say TRUE of them, which is the OPPOSITE expectation
+# and not a skipped one. Both answers are right about their own filesystem.
+if premise_case_sensitive_fs; then case_want=false; else case_want=true; fi
 cat >"$work/same.bas" <<EOS
-print same_path("tests/../README.md", "$PWD/README.md")
+print same_path("tests/../README.md", "$here/README.md")
 print same_path("README.md", "CHANGELOG.md")
 print same_path("$work/sp/real/f.txt", "$work/sp/real/F.txt")
-print same_path("$work/sp/link/f.txt", "$work/sp/real/f.txt")
-print same_path(real_path("$work/sp/link/f.txt"), "$work/sp/real/f.txt")
 print same_path("/a/b/", "/a//b")
 EOS
 got=$(./gbasic "$work/same.bas" 2>&1 | tr '\n' ' ')
-[ "$got" = "true false false false true true " ] \
-    && pass "same_path: relative and absolute true; other file, case, a link false; real_path settles the link" \
-    || fail "same_path by hand: $got"
+[ "$got" = "true false $case_want true " ] \
+    && pass "same_path: relative and absolute true; another file false; case $case_want, as this filesystem reads it" \
+    || fail "same_path by hand: $got (wanted true false $case_want true)"
+
+# THE LINK HALF needs a REAL link: MSYS `ln -s` copies by default, and a copy
+# satisfies "they are two different files" vacuously, which is the whole reason
+# premise_real_symlink exists.
+if premise_real_symlink && ln -s "$work/sp/real" "$work/sp/link" 2>/dev/null \
+   && [ -L "$work/sp/link" ]; then
+    cat >"$work/samelink.bas" <<EOS
+print same_path("$work/sp/link/f.txt", "$work/sp/real/f.txt")
+print same_path(real_path("$work/sp/link/f.txt"), "$work/sp/real/f.txt")
+EOS
+    got=$(./gbasic "$work/samelink.bas" 2>&1 | tr '\n' ' ')
+    [ "$got" = "false true " ] \
+        && pass "same_path: a link spelled two ways is false, since it is lexical; real_path settles it" \
+        || fail "same_path through a link: $got (wanted false true)"
+else
+    printf '  SKIP the link half of same_path (`ln -s` makes no link here -- NOT measured)\n'
+fi
 
 printf 'TIER datadir: user_data_dir\n'
 printf 'print user_data_dir("studio")\n' >"$work/dd.bas"
