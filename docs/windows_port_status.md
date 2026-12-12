@@ -3298,3 +3298,104 @@ What is left to do, in order, for Windows to be a first-class 1.0 platform:
    highlighter belong in the Windows build; and whether Windows needs a
    memory-checking story at all before 1.0. (Ctrl-Break as the kernel's
    interrupt was ruled yes on 2026-12-12 and is built.)
+
+## 47. The packages installed and tested at the desktop (2026-12-12)
+
+A Claude session at the VM's desktop did what SSH cannot: MSIX installs are
+refused over SSH (`0x80070005`), so §42's install was Matthew's by hand and the
+`.appinstaller` path had never been exercised at all. Its report is
+`C:\Users\matth\msix-test\msix-report.md` on the VM. What it measured:
+
+- `packaging/msix/check-installed.ps1` against the existing install: **11 ok, 0
+  failures** (the installed `gbasic` alias, a library load, an actor,
+  `process.run`, the LSP over a framed request, a write).
+- `tools/build-appinstaller.sh` with no `APPINSTALLER_BASE`, which is the local
+  form written for exactly this test: 1,225 bytes, its own read-back checks
+  passing.
+- **Both packages removed, then installed from the `.appinstaller`**:
+  succeeded in 13 s, and it brought in BOTH `gBASIC.gbasic` and
+  `gBASIC.BuildTools`, with the main package listing the tools among its
+  dependencies. `check-installed.ps1` again: 0 failures.
+- `gbasic --build` **from the installed packages**, with `GBASIC_PATH` and
+  `GBASIC_BUILD_TOOLS` unset, in a folder whose name holds a space: a console
+  program (finance, money, an actor) built in ~3 s and ran; `examples/ui/
+  orders.bas` built in ~2 s with 33 Qt DLLs and plugins placed beside it (37
+  files, 127 MB), passed `orders.exe check`, and at the desktop put up its
+  window and closed with status 0.
+
+That is the shipping path working end to end for the first time, from a package
+file to a built GUI executable.
+
+### 47.1 Removing the build tools removes gBASIC — and the finding is incomplete
+
+`Remove-AppxPackage gBASIC.BuildTools...` took the main package with it, twice
+(event 855's `removePackageList` naming both). The report concluded that a user
+who wants the 93 MB back cannot drop only the tools.
+
+**Read against Microsoft's own documentation, that conclusion does not follow
+yet, and the next measurement is named.** "Optional packages and related set
+authoring" says a related set is NOT what `uap3:MainPackageDependency` makes:
+
+> "A related set consists of a main package and an optional package that are
+> tightly coupled via metadata that is specified in the .appxbundle or
+> .msixbundle file of the main package."
+
+gBASIC ships plain `.msix` files with no bundle and no `Bundle.Mapping.txt`, so
+these two are a main package and an optional package and **not** a related set.
+And the documented ways to remove an optional package are neither of the ones
+tried:
+
+> "Users can go into their Settings app and remove the optional packages.
+> Similarly, developers can use the RemoveOptionalPackageAsync to remove a list
+> of optional packages."
+
+`Remove-AppxPackage` on an optional package is not described there at all. So
+what has been measured is that the UNDOCUMENTED route takes both; **Settings >
+Apps and `RemoveOptionalPackagesAsync` are untested**, and either may do what a
+user wants. Whether the answer then needs a packaging change or a sentence in
+the install notes is Matthew's call; the measurement comes first.
+
+### 47.2 `--build` without the tools: the message exists and was SUPPRESSED
+
+With the main package alone, `--build` said:
+
+```
+--build: cc: No such file or directory
+hello.bas: not built: compiling its image failed
+```
+
+§42 listed "`--build` without the tools saying how to get them" as open, and the
+report read this as that item still being open. It is not: the sentence was
+written for Matthew's ruling (b) of 2026-12-08 and is in `src/main.c`,
+
+> `--build needs gBASIC's build tools, which are not installed: install the
+> "gBASIC build tools" package (gbasic-build-tools-<version>-x64.msix) beside
+> gBASIC, or name a compiler in CC`
+
+printed only when all three of these hold: the spawn failed with `ENOENT`, `CC`
+is empty, and `gb_build_tools_dir()` answers 0. So something made one of them
+false, and **a suppressed diagnostic is a worse defect than a missing one**,
+because the code looks right.
+
+One of the two ways that can happen was visible from here and is fixed:
+`gb_build_tools_dir` answered 1 for a `GBASIC_BUILD_TOOLS` naming a directory
+that is not there, which both sends `--build` after a compiler that cannot
+exist and replaces the helpful sentence with the generic one. A named directory
+that is not there is now none, as the header always promised.
+
+The other way is `CC` being set in that shell. That needs the two values from
+the session that saw it — `echo "[$CC]"` and `echo "[$GBASIC_BUILD_TOOLS]"` in
+the shell where the main package stood alone — and until then this is not
+closed.
+
+### 47.3 What is still not seen
+
+The **App Installer dialog itself**: the desktop session drove the scriptable
+route (`Add-AppxPackage -AppInstallerFile`) and has no screen access, so what
+the dialog says, and whether it offers the optional package, is still unseen by
+anybody. That one wants Matthew's own eyes, and it is the part a user meets
+first.
+
+No https base, no Azure release signing, and no `.gbas` file association: all
+three are Matthew's decisions, and the manifest deliberately declares no file
+type today.

@@ -87,6 +87,20 @@ int gb_build_tools_dir(char *buf, size_t size) {
         while (n > 1 && buf[n - 1] == '/') {
             buf[--n] = '\0';
         }
+        /* A NAMED DIRECTORY THAT IS NOT THERE IS NONE, which is what the header
+         * promises and what the callers need. Answering 1 for a stale variable
+         * costs more than a wrong path: --build's "install the build tools
+         * package, or name a compiler in CC" is printed only when this answers
+         * 0, so a leftover GBASIC_BUILD_TOOLS silently replaced that sentence
+         * with `--build: cc: No such file or directory` -- the generic failure
+         * of a tool that could not have been there. (A desktop session on the
+         * win11 VM met that generic message where the helpful one was expected,
+         * 2026-12-12; this is one of the two ways it can happen, and the only
+         * one visible from here.) */
+        DWORD attrs = GetFileAttributesA(buf);
+        if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+            return 0;
+        }
         return 1;
     }
     /* an optional package of this gbasic's own MSIX package; an unpackaged

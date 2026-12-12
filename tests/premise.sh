@@ -183,12 +183,22 @@ premise_case_sensitive_fs() {
 # it cannot -- Windows, where the reserve is set by the linker -- a tier about
 # recursion depth is measuring the machine's default and not the bound it names.
 #
-# THE READ-BACK IS THE WHOLE PROBE, and it is what the first draft got wrong.
-# MSYS2's bash ACCEPTS `ulimit -s 65536` and answers 0, and `ulimit -s` still
-# reads 2032 afterwards (measured on the win11 VM, 2026-12-11; a child bash
-# reads 2032 too, and a gBASIC fixture recursed exactly as deep at 2 MB as at
-# 8 MB). So asking whether the command succeeded says yes on the one platform
-# the probe exists for. Asking what the limit is afterwards says no.
+# THE READ-BACK MUST BE MADE BY ANOTHER PROCESS, and it took two tries to get
+# this right -- both failures said yes on the one platform the probe exists for.
+#
+#   1. Asking whether `ulimit -s 65536` SUCCEEDED. MSYS2's bash answers 0 and
+#      changes nothing.
+#   2. Asking the SAME SHELL what the limit is afterwards. Measured on the
+#      win11 VM (2026-12-12):
+#
+#          asked  65536: same shell says 65536    child says 2032
+#          asked   2048: same shell says 2048     child says 2032
+#
+#      The shell reports its own bookkeeping, not the operating system's. A
+#      CHILD process reports what a program will actually get -- 2032 either
+#      way there -- which is what every tier resting on this needs to know. A
+#      gBASIC fixture recursed exactly as deep at 2 MB as at 8 MB, which is the
+#      same fact from the other side.
 #
 # Takes the size a tier is about, in KB, since a shell may take one value and
 # not another: a tier that runs at 64 MB asks `premise_stack_limit 65536`.
@@ -198,8 +208,10 @@ premise_stack_limit() {
     _premise_stack_kb=${1:-8192}
     eval "_premise_stack_was=\${_premise_stack_$_premise_stack_kb:-}"
     if [ -z "$_premise_stack_was" ]; then
-        if ( ulimit -s "$_premise_stack_kb" 2>/dev/null && [ "$(ulimit -s)" = "$_premise_stack_kb" ] ) \
-               >/dev/null 2>&1; then
+        # `sh`, not "$SHELL": the variable may be unset or name something that
+        # is not a shell, and `ulimit -s` is a builtin of every shell here.
+        if [ "$( ( ulimit -s "$_premise_stack_kb" 2>/dev/null; sh -c 'ulimit -s' ) 2>/dev/null )" \
+             = "$_premise_stack_kb" ]; then
             _premise_stack_was=yes
         else
             _premise_stack_was=no
