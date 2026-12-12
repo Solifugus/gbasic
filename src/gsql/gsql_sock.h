@@ -214,11 +214,23 @@ static inline int gs_dir_trust(const char *path, int strict) {
     BYTE sys_buf[SECURITY_MAX_SID_SIZE], adm_buf[SECURITY_MAX_SID_SIZE];
     DWORD sl = sizeof sys_buf, al = sizeof adm_buf;
     PSID sys = (PSID)sys_buf, adm = (PSID)adm_buf;
-    if (!user || !GetTokenInformation(token, TokenUser, user, need, &need) ||
+    /* Read the descriptor through a HANDLE, not GetNamedSecurityInfoA(path):
+     * that call does not follow a reparse point, so for a database reached
+     * through a symlink or a junction it reads the LINK's descriptor, whose
+     * owner is not this user, and the socket in the real directory was called
+     * somebody else's -- `gsql.connect` refused a database that opens by its
+     * real path. Measured on the win11 VM (2026-12-11) by a probe making both
+     * calls on one linked directory: CreateFileA follows the link and
+     * GetSecurityInfo answers the TARGET's owner and DACL, while
+     * GetNamedSecurityInfoA answers the link's. gs_dir_identity opens the same
+     * way, so the two now speak about the same directory. */
+    HANDLE dh = CreateFileA(path, READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (!user || dh == INVALID_HANDLE_VALUE || !GetTokenInformation(token, TokenUser, user, need, &need) ||
         !CreateWellKnownSid(WinLocalSystemSid, NULL, sys, &sl) ||
         !CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, adm, &al) ||
-        GetNamedSecurityInfoA(path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner,
-                              NULL, &dacl, NULL, &sd) != ERROR_SUCCESS) {
+        GetSecurityInfo(dh, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, NULL,
+                        &dacl, NULL, &sd) != ERROR_SUCCESS) {
         goto done;
     }
     BOOL admin_member = FALSE;
@@ -253,6 +265,9 @@ static inline int gs_dir_trust(const char *path, int strict) {
 done:
     if (sd) {
         LocalFree(sd);
+    }
+    if (dh != INVALID_HANDLE_VALUE) {
+        CloseHandle(dh);
     }
     free(user);
     CloseHandle(token);

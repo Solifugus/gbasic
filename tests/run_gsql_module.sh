@@ -58,6 +58,7 @@
 #   valgrind    the main phase again, no invalid access, no definite leak
 #   leftovers   no owner outlives the suite, read-only
 . "$(dirname "$0")/portable.sh"
+. "$(dirname "$0")/premise.sh"
 . "$(dirname "$0")/valgrind_tier.sh"
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -1164,6 +1165,66 @@ fi
 # stdout is then empty and the cause is a runtime error on stderr, among
 # valgrind's own ==pid== lines (two fixtures exited 1 on s390x saying nothing).
 vg_program_stderr() { grep -v '^==[0-9]*==' "$1" | tail -5 | sed 's/^/       stderr: /'; }
+# A DATABASE REACHED THROUGH A SYMLINK TO ITS DIRECTORY is the same database
+# (2026-12-11). gsql_socket_path asks whether anybody but this user could have
+# put the socket in the database's directory, and on Windows it asked
+# GetNamedSecurityInfoA(path), which does NOT follow a reparse point: it read
+# the LINK's own descriptor -- inherited from the parent folder, with
+# Authenticated Users holding write -- and answered "can be written by other
+# users", so the open was refused MISUSE through the link while the real path
+# worked. It reads the descriptor through the handle now (gs_dir_trust), the
+# same handle gs_dir_identity already opens and which does follow the link.
+#
+# THE PAIR OF DIRECTORIES IS THE POINT: the link's parent must be one other
+# accounts may write and the database's own must not, or the two descriptors
+# are identical and the tier measures nothing. That is exactly what temp_dir
+# gives on both platforms -- 0700 on POSIX, an owner-only DACL on Windows --
+# inside a scratch directory that is not. Measured: with the old call the
+# linked path answered verdict 2 and the real one verdict 0; with this one both
+# answer 0.
+printf 'TIER linked: a database reached through a symlink to its directory\n'
+if premise_real_symlink; then
+    mkdir -p "$work/linked"
+    cat >"$work/linked/make.bas" <<'BAS'
+load gsql
+d = temp_dir({ in: env("LINK_PARENT") })
+print string(d)
+db = gsql.connect(string(d) + "/shop.gsql", { create: true, linger: 0 })
+gsql.exec(db, "CREATE TABLE t (id NUMBER PRIMARY KEY, name TEXT)")
+gsql.exec(db, "INSERT INTO t VALUES (1, 'a')")
+print gsql.close(db, { wait: 30 })
+BAS
+    cat >"$work/linked/read.bas" <<'BAS'
+load gsql
+db = gsql.connect(env("LINK_DB"), { linger: 0 })
+rows = gsql.query(db, "SELECT name FROM t WHERE id = 1")
+print rows[0].name
+db = gsql.close(db, { wait: 30 })
+BAS
+    real=$(LINK_PARENT="$work/linked" timeout -k 5 120 ./gbasic "$work/linked/make.bas" \
+               2>"$work/linked/make.err" | head -1)
+    if [ -n "$real" ] && ln -s "$real" "$work/linked/link" 2>/dev/null && [ -L "$work/linked/link" ]; then
+        if out=$(LINK_DB="$work/linked/link/shop.gsql" timeout -k 5 120 ./gbasic "$work/linked/read.bas" \
+                     2>"$work/linked/read.err") && [ "$out" = a ]; then
+            pass "linked: the database opens through a symlink to its directory"
+        else
+            fail "linked: through the link: $(head -c 300 "$work/linked/read.err")$out"
+        fi
+        # the control: the same database by its real path, so a failure above
+        # is about the link and not about the database
+        if out=$(LINK_DB="$real/shop.gsql" timeout -k 5 120 ./gbasic "$work/linked/read.bas" \
+                     2>"$work/linked/real.err") && [ "$out" = a ]; then
+            pass "linked: CONTROL the same database by its real path"
+        else
+            fail "linked: by its real path: $(head -c 300 "$work/linked/real.err")$out"
+        fi
+    else
+        fail "linked: the fixture made no database and link: $(head -c 300 "$work/linked/make.err")"
+    fi
+else
+    printf '  SKIP linked (`ln -s` makes no link here -- NOT measured)\n'
+fi
+
 printf 'TIER valgrind: the main phase, no invalid access, no definite leak\n'
 if vg_available; then
     mkdir -p "$work/vg"
