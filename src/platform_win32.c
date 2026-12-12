@@ -16,6 +16,7 @@
 
 #include <windows.h>
 #include <appmodel.h>
+#include <aclapi.h>
 #include <tlhelp32.h>
 #include <psapi.h>
 #include <bcrypt.h>
@@ -2563,6 +2564,63 @@ int gb_disk_space(const char *path, unsigned long long *total, unsigned long lon
     return 0;
 }
 
+/* WHO OWNS IT, by name (book gap G65). The IDS stay -1: a Windows account is a
+ * SID, not a number, and inventing one would be a claim nothing here supports.
+ * The NAMES are a real answer, so `permissions(f).owner_name` said "" on
+ * Windows for no reason but that nobody had asked the question -- the owner and
+ * group are in the file's security descriptor, and LookupAccountSid turns each
+ * SID into the account's name. DOMAIN\name where the account is a domain's, so
+ * two accounts of one name on different domains are not read as one; the bare
+ * name where there is no domain part (a local account, or a well-known SID like
+ * Administrators). Quiet on failure -- a file on a filesystem with no security
+ * (FAT32, a network share that does not answer) leaves "" as before, which is
+ * what the field means. */
+static void sid_name(PSID sid, char *out, size_t cap) {
+    if (!sid || !IsValidSid(sid) || cap == 0) {
+        return;
+    }
+    WCHAR name[256], domain[256];
+    DWORD nl = 256, dl = 256;
+    SID_NAME_USE use;
+    if (!LookupAccountSidW(NULL, sid, name, &nl, domain, &dl, &use)) {
+        return;
+    }
+    WCHAR joined[520];
+    if (domain[0]) {
+        _snwprintf(joined, 520, L"%ls\\%ls", domain, name);
+    } else {
+        _snwprintf(joined, 520, L"%ls", name);
+    }
+    joined[519] = L'\0';
+    char *utf8 = wide_to_utf8(joined);
+    if (utf8) {
+        /* cut on a WHOLE character: a name cut mid-sequence is not UTF-8 */
+        size_t n = strlen(utf8);
+        if (n >= cap) {
+            n = cap - 1;
+            while (n > 0 && ((unsigned char)utf8[n] & 0xC0) == 0x80) {
+                n--;
+            }
+        }
+        memcpy(out, utf8, n);
+        out[n] = '\0';
+        free(utf8);
+    }
+}
+
+static void owner_group_names(const WCHAR *wpath, GbPermissions *out) {
+    PSID owner = NULL, group = NULL;
+    PSECURITY_DESCRIPTOR sd = NULL;
+    if (GetNamedSecurityInfoW((LPCWSTR)wpath, SE_FILE_OBJECT,
+                              OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION,
+                              &owner, &group, NULL, NULL, &sd) != ERROR_SUCCESS) {
+        return;
+    }
+    sid_name(owner, out->owner_name, sizeof out->owner_name);
+    sid_name(group, out->group_name, sizeof out->group_name);
+    LocalFree(sd);
+}
+
 int gb_permissions(const char *path, GbPermissions *out) {
     out->owner_id = -1;
     out->group_id = -1;
@@ -2588,13 +2646,52 @@ int gb_permissions(const char *path, GbPermissions *out) {
     /* UNKNOWN, not false: Windows has no execute bit and decides by extension,
      * so `false` would be a claim nothing here supports. */
     out->executable = -1;
+    owner_group_names(wpath, out);
     free(wpath);
     return 0;
 }
 
+/* The id stays -1 (see owner_group_names: a Windows account is a SID, not a
+ * number), and the NAME comes from this process's token through the same
+ * LookupAccountSid that names a file's owner -- NOT from GetUserNameW, which
+ * answers the bare `matth` where the descriptor says `LAPHOPPER\matth`. Two
+ * spellings of one account would break the thing a program actually asks:
+ * whether the file it is looking at is its own. GetUserNameW is the fallback,
+ * for a token this cannot read. */
 long gb_current_user(char *name, size_t cap) {
-    if (cap) {
-        name[0] = '\0';
+    if (!cap) {
+        return -1;
+    }
+    name[0] = '\0';
+    HANDLE token = NULL;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+        DWORD need = 0;
+        GetTokenInformation(token, TokenUser, NULL, 0, &need);
+        TOKEN_USER *user = need ? malloc(need) : NULL;
+        if (user && GetTokenInformation(token, TokenUser, user, need, &need)) {
+            sid_name(user->User.Sid, name, cap);
+        }
+        free(user);
+        CloseHandle(token);
+    }
+    if (name[0] == '\0') {
+        WCHAR wide[256];
+        DWORD n = 256;
+        if (GetUserNameW(wide, &n)) {
+            char *utf8 = wide_to_utf8(wide);
+            if (utf8) {
+                size_t len = strlen(utf8);
+                if (len >= cap) {
+                    len = cap - 1;
+                    while (len > 0 && ((unsigned char)utf8[len] & 0xC0) == 0x80) {
+                        len--;
+                    }
+                }
+                memcpy(name, utf8, len);
+                name[len] = '\0';
+                free(utf8);
+            }
+        }
     }
     return -1;
 }

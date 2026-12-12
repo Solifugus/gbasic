@@ -52,15 +52,43 @@ fi
 
 echo "--- TIER owner ---"
 printf 'x\n' > "$tmp/owned.txt"
-printf 'p = permissions("%s")\nme = process.self()\nprint string(p.owner) + " " + p.owner_name + " " + string(p.group) + " " + p.group_name + " " + string(me.uid) + " " + me.user\n' \
-    "$tmp/owned.txt" > "$tmp/owner.bas"
-got="$(./gbasic "$tmp/owner.bas" 2>&1)"
-want="$(stat -c '%u %U %g %G' "$tmp/owned.txt") $(id -u) $(id -un)"
-if [ "$got" = "$want" ]; then
-    printf 'PASS owner (permissions and self agree with stat and id: %s)\n' "$got"
-else
-    printf 'FAIL owner (got [%s], stat and id say [%s])\n' "$got" "$want"; status=1
-fi
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*)
+        # WINDOWS HAS NO NUMERIC IDS. An account there is a SID, so owner,
+        # group and uid stay unknown and permissions() answers the NAMES, which
+        # is what the platform can say: `LAPHOPPER\matth`, domain and account,
+        # so two accounts of one name on different domains are not read as one.
+        # The oracle is PowerShell's Get-Acl, which reaches the same descriptor
+        # by another road than ours (GetNamedSecurityInfoW, then
+        # LookupAccountSid). process.self().user is held to the owner of a file
+        # this process has just made, which is the invariant a program asks
+        # for -- and the one that caught GetUserNameW answering the bare name
+        # where the descriptor says the qualified one.
+        printf 'p = permissions("%s")\nme = process.self()\nprint p.owner_name + " | " + p.group_name + " | " + me.user\n' \
+            "$tmp/owned.txt" > "$tmp/owner.bas"
+        got="$(./gbasic "$tmp/owner.bas" 2>&1)"
+        acl="$(powershell.exe -NoProfile -Command \
+                 "\$a = Get-Acl '$(cygpath -w "$tmp/owned.txt")'; \$a.Owner + ' | ' + \$a.Group" \
+               2>/dev/null | tr -d '\r')"
+        want="$acl | $(printf '%s' "$acl" | sed 's/ | .*//')"
+        if [ -n "$acl" ] && [ "$got" = "$want" ]; then
+            printf 'PASS owner (permissions and self agree with Get-Acl: %s)\n' "$got"
+        else
+            printf 'FAIL owner (got [%s], Get-Acl says [%s])\n' "$got" "$want"; status=1
+        fi
+        ;;
+    *)
+        printf 'p = permissions("%s")\nme = process.self()\nprint string(p.owner) + " " + p.owner_name + " " + string(p.group) + " " + p.group_name + " " + string(me.uid) + " " + me.user\n' \
+            "$tmp/owned.txt" > "$tmp/owner.bas"
+        got="$(./gbasic "$tmp/owner.bas" 2>&1)"
+        want="$(stat -c '%u %U %g %G' "$tmp/owned.txt") $(id -u) $(id -un)"
+        if [ "$got" = "$want" ]; then
+            printf 'PASS owner (permissions and self agree with stat and id: %s)\n' "$got"
+        else
+            printf 'FAIL owner (got [%s], stat and id say [%s])\n' "$got" "$want"; status=1
+        fi
+        ;;
+esac
 
 echo "--- TIER trylock ---"
 printf 'f {file}= "%s/job.lock"\nlock(f)\nprint "held"\nsleep(3)\n' "$tmp" > "$tmp/holder.bas"
