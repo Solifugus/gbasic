@@ -889,6 +889,73 @@ widths and screen, `tests/term/term_test.c`), and `run_ui_tui`'s no-terminal
 tiers (`GBASIC_TUI_SCREEN`: drive, layout, parts, dialogs, editor, highlight),
 which use no console at all once the backend compiles.
 
+### 7.2 Increment 2 is in: `term` ships on Windows in 1.0 (Matthew, 2026-12-12)
+
+"I would like term." So the Windows console is 1.0 work, not after it, and
+§7.1's brief is the plan. This section is what three weeks have added to it:
+§7.1's claims re-checked against the tree, and an ANSWER to the open question
+it ends on, which another port has since measured.
+
+**§7.1 still holds, almost line for line** (checked 2026-12-12):
+
+| its claim | today |
+|---|---|
+| portable C up to `term_unusable()`, "about line 760" | it is line 762, so ~740 of `src/term.c`'s 985 lines carry over: widths, the key decoder, the screen, the redraw |
+| "about 220 lines" of POSIX to write | 223 (762 to 985): `term_unusable`, `term_write`, holding stderr, raw mode, the signal handlers, `term_enter`, `term_leave`, `term_size`, `term_take_resized` |
+| the Makefile builds no `src/term.o` on Windows | unchanged, `TERM_OBJS :=` with `-DGBASIC_TERM=0` (Makefile 554) |
+| `ui.c` includes `ui_tui.c` only under `#if GBASIC_TERM` | unchanged (ui.c 44) |
+| three places wait on fd 0 | unchanged: `ui_tui.c:1901`, and `term_poll_timeout_ms` / `term_loop_service` / `term_holds_stdin` in `src/modules/term.c` |
+
+**THE OPEN QUESTION HAS AN ANSWER NOW, and it is the second of the two §7.1
+offered.** It asked whether the Windows event loop should wait on HANDLES
+(`WaitForMultipleObjects`, sockets turned into events) or whether "a thread
+reads console input into something the loop already waits on", and said the
+choice depends on how the Windows loop is built by then. It is built, and
+`--kernel` met the identical problem on 2026-12-11 and answered it the second
+way, in production code that passes its suite on Windows:
+
+- the loop still waits in `poll`, which on Windows is `WSAPoll` and takes
+  sockets only -- `include/platform.h` records that the loop's pollfd set holds
+  **zero process pipes**, which is what keeps that workable;
+- so the kernel's wake channel is a **connected loopback TCP pair**: a
+  listener alive only for the instant it takes to connect, and the accepted
+  peer checked to BE the socket it connected. `src/modules/net.c` had already
+  done this for the resolver's wake. `src/kernel.c`'s `kern_wake_pair` is the
+  third instance.
+- it is used on BOTH platforms rather than one each, deliberately, so that the
+  thing the loop waits on is one thing with one behaviour.
+
+For `term` that shape is: a reader thread on the console (`ReadConsoleInputW`,
+which also delivers `WINDOW_BUFFER_SIZE_EVENT`, so **the resize arrives on the
+same channel as the keys** and `term_take_resized` needs no polling), writing
+the key events' bytes into one end of such a pair; the loop waits on the other
+end exactly as it waits on a socket today. Nothing in the event loop changes,
+which is the argument for it over `WaitForMultipleObjects`: that would rewrite
+the wait for every source to serve one.
+
+**What the harness already does, which §7.1 did not have.** `tests/premise.sh`
+gained `premise_pty` on 2026-12-11: python's `pty` module is POSIX-only, so
+run_term's keys/watch/restore/screen tiers and run_ui_tui's live tiers now SKIP
+on Windows saying what went unmeasured, rather than failing. That is the
+correct state until somebody writes a ConPTY driver, and it means the increment
+can be built and measured in stages:
+
+1. the module compiles and `term.can()` answers true -- then run_term's `unit`
+   tier (the decoder, widths and screen, under ASan/UBSan) and run_ui_tui's
+   no-terminal tiers (`GBASIC_TUI_SCREEN`: drive, layout, parts, dialogs,
+   editor, highlight) run unattended, using no console at all;
+2. the by-hand list at the end of §7.1, in both Windows Terminal and conhost;
+3. a ConPTY driver for `tests/term/drive.py`, which is the only way the ten
+   restoration paths and the live tiers become automatic. This is the
+   expensive part and it is separable -- do it last, and until it exists
+   `premise_pty` tells the truth.
+
+**The other thing the increment brings with it**, worth knowing before
+starting: `ui_tui.c` rides on this layer, so turning it on makes the `[T]`
+tiers of about twenty GUI suites runnable on Windows for the first time
+(`tests/ui_backend.sh` runs every `run_ui_*` suite once per built backend).
+Expect that surface to find things; that is what it is for.
+
 ## 8. Questions for Matthew
 
 - **Q1. Our own terminal layer instead of ncurses**, with an xterm-compatible

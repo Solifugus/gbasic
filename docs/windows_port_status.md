@@ -3252,16 +3252,25 @@ done.
 
 §43.6 listed five things that would make Windows first-class. Four are done:
 the trust-check fix (§44.1), a broken stdout ending the program (§44.2),
-`owner_name` (§44.3) and `--kernel` (§45.1). **The terminal is the one left**,
-and it is the one that needs a session at the VM's desktop rather than over
-SSH, because a console backend has to be driven in a real console to be seen.
+`owner_name` (§44.3) and `--kernel` (§45.1). **The terminal is the one left,
+and Matthew ruled on 2026-12-12 that it ships in 1.0** ("I would like term") --
+so it is work, not a documented absence. It is also the one piece that needs a
+session at the VM's desktop rather than over SSH, because a console backend has
+to be driven in a real console to be seen. The plan is docs/tui_design.md §7.1
+(the brief, written 2026-11-20) and §7.2, which re-checks that brief against
+today's tree and answers the open question it ends on -- the event loop's wait
+on a console handle -- with the shape `--kernel` measured on Windows the day
+before: a reader thread and a loopback socket pair, so nothing in the loop
+changes.
 
 What a Windows gBASIC user still cannot do, as of tonight:
 
 1. Use the `term` module -- a full-screen terminal program. `term.can()`
    answers false and `term.open` refuses, naming it. The `ui` module's
    terminal backend rests on the same layer, so a `window` drawn in cells is
-   out too; Qt windows work.
+   out too; Qt windows work. **Ruled 2026-12-12: this ships in 1.0**
+   (tui_design §7.2), so it is the one item on this list with a date against
+   it rather than a decision.
 2. `process.exec` -- become another program in place. The Windows equivalent
    is not an exec at all; it is CreateProcess plus a wait, which changes the
    pid and so changes what a supervisor sees.
