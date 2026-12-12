@@ -3388,13 +3388,55 @@ the session that saw it — `echo "[$CC]"` and `echo "[$GBASIC_BUILD_TOOLS]"` in
 the shell where the main package stood alone — and until then this is not
 closed.
 
-### 47.3 What is still not seen
+### 47.3 The App Installer dialog, as a user meets it
 
-The **App Installer dialog itself**: the desktop session drove the scriptable
-route (`Add-AppxPackage -AppInstallerFile`) and has no screen access, so what
-the dialog says, and whether it offers the optional package, is still unseen by
-anybody. That one wants Matthew's own eyes, and it is the part a user meets
-first.
+Read through UI Automation with both packages uninstalled, then Matthew clicked
+Install (2026-12-12, 13:00:59; the Add finished 13 s later, both packages
+installed, `check-installed.ps1` 0 failures, `--build` working from cmd):
+
+```
+Install gBASIC (Good BASIC)?
+Publisher: gBASIC Test Build
+Version: 0.12.0.0
+Source: ...\gbasic-0.12.0-x64.msix
+Capabilities:
+  * Uses all system resources
+The following app(s) will also be installed:
+  gBASIC build tools
+  Publisher: gBASIC Test Build
+By installing, you agree that this app will automatically check for and install updates.
+[Install] [Cancel]  About
+```
+
+Every line of that traces to something we wrote, and two of them are decisions
+rather than facts:
+
+- **"Uses all system resources"** is how Windows renders `runFullTrust`, which
+  a desktop-bridge console program must declare. Expected, and not negotiable
+  for an interpreter that runs other programs.
+- **"The following app(s) will also be installed: gBASIC build tools"** comes
+  from `<OptionalPackages>` in the `.appinstaller`, **and the dialog offers no
+  box to leave it out**. So by this route the 93 MB optional package is not
+  optional: it is announced, and installed. Taken with 47.1 -- where the one
+  removal route tried took the main package with it -- "optional" currently
+  means "always installed, and removable only by a route nobody has measured".
+- **"By installing, you agree that this app will automatically check for and
+  install updates"** comes from `<UpdateSettings><OnLaunch
+  HoursBetweenUpdateChecks="24"/>`. On a local-path install it buys nothing
+  (`Get-AppxPackageAutoUpdateSettings` printed nothing, there being no https
+  base to check); on a release it is the mechanism that keeps an installed
+  gBASIC current. The consent sentence is the price of having it at all.
+
+### 47.4 What is still not measured
+
+- **Whether the build tools can be removed on their own** by the routes
+  Microsoft documents -- Settings > Apps, or `RemoveOptionalPackagesAsync`
+  (47.1). This is the input to the decision above and it is two minutes of
+  work at the desktop.
+- **Why `--build`'s helpful message was suppressed** in the one case that saw
+  it (47.2): `echo "[$CC]"` and `echo "[$GBASIC_BUILD_TOOLS]"` in the shell
+  where the main package stood alone. One of the two possible causes is fixed;
+  this would say whether it was the one.
 
 No https base, no Azure release signing, and no `.gbas` file association: all
 three are Matthew's decisions, and the manifest deliberately declares no file
