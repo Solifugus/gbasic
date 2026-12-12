@@ -250,6 +250,15 @@ that exists, and the directory is private on both platforms (0700, or an
 owner-only DACL). It is written with `GB_O_BINARY`, since it is gBASIC source
 a child reads and its bytes are its own.
 
+It **names the directory from `TMPDIR` itself** rather than letting the
+platform choose, and that is a correction to this very change: the platform's
+own choice on Windows is `GetTempPathW`, which reads TMP and TEMP and NOT
+TMPDIR, so passing NULL put the actor directory somewhere the caller had not
+asked for and run_kernel's check that the file is the kernel's own found an
+empty directory (measured on the win11 VM the next day, 2026-12-12). Naming it
+keeps the behaviour this function always had on POSIX and gives Windows the
+same one, without touching what `temp_dir()` means for a program.
+
 **What is NOT the same, and is the one open question.** On POSIX the interrupt
 sets the session's flag and then sends `SIGUSR2`, whose only job is to make a
 call that is *sleeping* return early so the flag is seen at once. Windows has
@@ -260,17 +269,28 @@ what actually happened either way because it waits on the chunk's own
 bookkeeping rather than on the signal; a chunk sitting in `sleep(10)` stops
 when the sleep ends instead of at once.
 
-Nor is there a SIGINT to send from outside: the Windows C runtime raises
-SIGINT for a console Ctrl-C, so a person pressing it is served, but
-`CTRL_C_EVENT` reaches every process sharing a console (a test driver
-included) and `CTRL_BREAK_EVENT` arrives as SIGBREAK, which this file does not
-listen for. **Whether Ctrl-Break should be the kernel's interrupt on Windows
-is a decision for Matthew**, and it is not free: `process.stop`'s polite form
-is CTRL_BREAK and the webserver's drain already owns SIGBREAK, so a chunk that
-starts a server would be in two minds about it. Until then run_kernel's driver
-says that one check went unmeasured there, and the `interrupt` request — which
-is how a notebook actually stops a cell, and what Studio uses — is measured on
-both platforms.
+**Ctrl-Break is the interrupt there** (Matthew's ruling, 2026-12-12: "CTRL-BREAK
+on windows sounds fine"). There is no SIGINT to send from outside: the Windows
+C runtime raises SIGINT for a console Ctrl-C, so a person pressing it is
+served, but `CTRL_C_EVENT` reaches every process sharing a console — a test
+driver included — while `CTRL_BREAK_EVENT` can be sent to ONE process group and
+arrives as SIGBREAK.
+
+**The kernel claims SIGBREAK as each chunk starts, not once at start-up**, and
+that is the whole subtlety of the ruling. SIGBREAK has another owner: a
+`server` block installs `webserver_term_handler` on it for the drain,
+CTRL_BREAK being `process.stop`'s polite form, and `gb_on_signal` holds ONE
+handler per signal. Installed once, a cell that started a server would take the
+key away from every later cell, SILENTLY. Claimed per chunk, the running chunk
+always owns it; between chunks the last installer does, which is the server's
+drain if a cell started one — and between chunks a server is the only thing
+running, so that is the right owner. The `interrupt` request is unaffected
+either way, and is what a notebook actually uses.
+
+run_kernel's driver sends each platform's own signal — SIGINT on POSIX,
+CTRL_BREAK_EVENT on Windows, where it launches the kernel with
+`CREATE_NEW_PROCESS_GROUP` so the event reaches the kernel alone — so the same
+behaviour is measured on both rather than skipped on one.
 
 `tests/run_platform.sh` syntax-checks `src/kernel.c` against real `windows.h`
 with the cross-compiler, as it has long done for `src/platform_win32.c` and

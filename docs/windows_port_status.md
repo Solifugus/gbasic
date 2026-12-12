@@ -3188,15 +3188,17 @@ running stops at its next statement as it does on POSIX; a chunk sitting in
 `sleep(10)` stops when the sleep ends. The `interrupt` reply is accurate
 either way, because it waits on the chunk's own bookkeeping.
 
-**And one question for Matthew**: there is no SIGINT to send from outside. The
-Windows C runtime raises SIGINT for a console Ctrl-C, so a person pressing it
-is served; but `CTRL_C_EVENT` reaches every process sharing a console and
-`CTRL_BREAK_EVENT` arrives as SIGBREAK, which the kernel does not listen for.
-Making Ctrl-Break the kernel's interrupt there is not free -- `process.stop`'s
-polite form is CTRL_BREAK and the webserver's drain already owns SIGBREAK --
-so nothing was changed. run_kernel's driver says that one check went
-unmeasured on Windows, and the `interrupt` request, which is how a notebook
-actually stops a cell, is measured on both.
+**Ctrl-Break is the interrupt there, ruled 2026-12-12** ("CTRL-BREAK on windows
+sounds fine"). There is no SIGINT to send from outside -- `CTRL_C_EVENT`
+reaches every process sharing a console, a test driver included -- while
+`CTRL_BREAK_EVENT` goes to one process group and arrives as SIGBREAK. The
+kernel claims SIGBREAK **as each chunk starts** rather than once at start-up,
+because a `server` block installs its drain on the same signal and
+`gb_on_signal` holds one handler per signal: installed once, a cell that
+started a server would take the key from every later cell in silence. So the
+running chunk always owns it, and between chunks the server's drain does, which
+is the only thing running then. run_kernel's driver sends each platform's own
+signal and measures the same behaviour on both (docs/kernel_design.md §5).
 
 `tests/run_platform.sh` now syntax-checks `src/kernel.c` against real
 `windows.h` with the cross-compiler, as it has long done for
@@ -3287,8 +3289,8 @@ What is left to do, in order, for Windows to be a first-class 1.0 platform:
 3. The `.appinstaller` installed and tested at the desktop, and both packages
    signed.
 4. Then the decisions that are Matthew's and not mine: whether `process.exec`
-   gets a Windows form or is documented as a platform difference; whether
-   Ctrl-Break is the kernel's interrupt there; whether a glob pattern may use
-   `\` as its separator; whether `pg`, `ldap` and the highlighter belong in
-   the Windows build; and whether Windows needs a memory-checking story at
-   all before 1.0.
+   gets a Windows form or is documented as a platform difference; whether a
+   glob pattern may use `\` as its separator; whether `pg`, `ldap` and the
+   highlighter belong in the Windows build; and whether Windows needs a
+   memory-checking story at all before 1.0. (Ctrl-Break as the kernel's
+   interrupt was ruled yes on 2026-12-12 and is built.)

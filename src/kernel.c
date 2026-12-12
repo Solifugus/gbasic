@@ -84,6 +84,8 @@
  * those, never the loop, and there the wait is a peek and a 1 ms nap -- the
  * shape output_drain has had since it was written. */
 
+static void kernel_on_interrupt(int sig);   /* with the signal handlers, below */
+
 /* a stream that collects bytes in memory; see kmem_open below */
 typedef struct {
     FILE  *f;
@@ -219,6 +221,26 @@ static char *kmem_take(KMem *m, size_t *len) {
     return out;
 }
 
+/* CTRL-BREAK IS THE INTERRUPT HERE (Matthew's ruling, 2026-12-12). Windows has
+ * no SIGINT to send from outside: the C runtime raises SIGINT for a console
+ * Ctrl-C, so a person pressing it is served, but CTRL_C_EVENT reaches every
+ * process sharing a console -- a test driver included -- while CTRL_BREAK_EVENT
+ * can be sent to one process group and arrives as SIGBREAK.
+ *
+ * CLAIMED BEFORE EVERY CHUNK, NOT ONCE AT START, because SIGBREAK has another
+ * owner: a `server` block installs webserver_term_handler on it for the drain
+ * (src/eval.c, where CTRL_BREAK is process.stop's polite form), and
+ * gb_on_signal holds ONE handler per signal. So a cell that starts a server
+ * would take the key away from every later cell, silently. Claiming it as each
+ * chunk starts means the running chunk always owns it; BETWEEN chunks the last
+ * installer does, which is the server's drain if a cell started one -- and
+ * between chunks a server is the only thing running, so that is the right
+ * owner. The `interrupt` request is unaffected either way, and is what a
+ * notebook actually uses. */
+static void kern_claim_break(void) {
+    gb_on_signal(SIGBREAK, kernel_on_interrupt, 1);
+}
+
 /* WAKING A SLEEPING CALL IS THE ONE THING WINDOWS DOES NOT DO HERE. On POSIX
  * the interrupt sets the session's flag and then sends SIGUSR2, whose only job
  * is to make a call that is SLEEPING return early (`sleep`, a poll) so the flag
@@ -284,6 +306,10 @@ static void kern_nap_ms(int ms) {
 
 /* one notion of fd 1 here; see the Windows half */
 #define KERN_STD_FOLLOW(fd, which) ((void)0)
+
+/* SIGINT is the interrupt here and nothing competes for it. */
+static void kern_claim_break(void) {
+}
 
 static int kmem_open(KMem *m) {
     m->buf = NULL;
@@ -1043,8 +1069,20 @@ static void actor_file_write(void) {
 static void actor_file_open(void) {
     /* gb_make_temp_dir, not mkdtemp: one call that is private on both platforms
      * -- 0700 on POSIX, an owner-only DACL on Windows, where mkdtemp does not
-     * exist at all -- and it picks the system's temporary directory itself. */
-    if (gb_make_temp_dir(NULL, "gbasic-kernel-", actor_dir, sizeof actor_dir) != 0) {
+     * exist at all.
+     *
+     * TMPDIR IS READ HERE, as this function always read it. Passing NULL lets
+     * the platform pick, and on Windows that is GetTempPathW, which reads TMP
+     * and TEMP and NOT TMPDIR -- so the actor directory went to the user's
+     * temporary folder instead of the one the caller named, and run_kernel's
+     * check that the file is the kernel's own found an empty directory
+     * (measured on the win11 VM, 2026-12-12; a regression this file introduced
+     * the day before, when gb_make_temp_dir replaced mkdtemp). Naming the
+     * directory keeps the old behaviour on POSIX exactly and gives Windows the
+     * same one, without touching what temp_dir() means for a program. */
+    const char *tmp = getenv("TMPDIR");
+    if (gb_make_temp_dir(tmp && *tmp ? tmp : NULL, "gbasic-kernel-",
+                         actor_dir, sizeof actor_dir) != 0) {
         actor_dir[0] = '\0';
         /* Never the document: a path no child can open, so spawn refuses and
            names it rather than running whatever is on disk. */
@@ -1539,6 +1577,7 @@ int kernel_main(void) {
     /* Ctrl-C ends the running chunk, not the kernel. gb_on_signal has a
      * Windows body of its own (a console handler), so this line is portable. */
     gb_on_signal(SIGINT, kernel_on_interrupt, 1);
+    kern_claim_break();   /* and Ctrl-Break on Windows, which can be SENT */
 #ifndef _WIN32
     {
         /* no SA_RESTART: a call it lands in returns, as Ctrl-C's would */
@@ -1616,6 +1655,8 @@ int kernel_main(void) {
             if (!r.code) {
                 send_done(0, "run needs its code, as text", -1);
             } else {
+                /* the running chunk owns Ctrl-Break; see kern_claim_break */
+                kern_claim_break();
                 pthread_mutex_lock(&run_lock);
                 chunk_running = 1;
                 chunk_was_interrupted = 0;

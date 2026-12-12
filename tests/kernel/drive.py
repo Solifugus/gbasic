@@ -35,15 +35,6 @@ def check(label, got, want):
         print(f"MISMATCH {label}: got {got!r}, want {want!r}")
 
 
-def skip(what):
-    """A check this machine cannot build the premise for, said out loud. It
-    counts as a check so the suite's floor still holds, and it never passes
-    silently."""
-    global checks
-    checks += 1
-    print(f"ok   SKIP {what} -- NOT measured")
-
-
 _kernels = []
 
 
@@ -58,8 +49,13 @@ def _no_orphans():
 class Kernel:
     def __init__(self):
         # a TMPDIR of its own, so the actor file's removal can be seen
+        # A PROCESS GROUP OF ITS OWN ON WINDOWS, so CTRL_BREAK_EVENT can be sent
+        # to the kernel alone. Without it a console event reaches every process
+        # sharing this console, THIS DRIVER INCLUDED.
+        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
         self.p = subprocess.Popen([GB, "--kernel"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, cwd=WORK, env=dict(os.environ, TMPDIR=KTMP))
+                                  stderr=subprocess.PIPE, cwd=WORK, env=dict(os.environ, TMPDIR=KTMP),
+                                  creationflags=flags)
         _kernels.append(self.p)
         self.lines = []
         self.cv = threading.Condition()
@@ -234,33 +230,29 @@ rid = k.n
 k.send({"id": rid, "op": "run", "code": 'print "started"\nwhile true\n    n = 1\nend while'})
 started = k._next(lambda m: m.get("id") == rid and m.get("text") == "started\n", 30)
 check("the busy chunk said it started", (started or {}).get("text"), "started\n")
-# WINDOWS HAS NO SIGINT TO SEND. Python's send_signal there accepts only
-# SIGTERM (TerminateProcess, which is no interrupt) and the console events --
-# CTRL_C_EVENT reaches every process sharing this console, THIS DRIVER
-# INCLUDED, and CTRL_BREAK_EVENT arrives as SIGBREAK, which the kernel does not
-# listen for. So this one check says what it could not measure, and the
-# `interrupt` REQUEST below -- which is how a notebook actually stops a cell,
-# and is what Studio uses -- is measured on both.
+# ON WINDOWS THE SIGNAL IS CTRL-BREAK (Matthew's ruling, 2026-12-12). There is
+# no SIGINT to send there: Python's send_signal accepts only SIGTERM
+# (TerminateProcess, which is no interrupt) and the console events, and
+# CTRL_C_EVENT reaches every process sharing this console -- this driver
+# included -- while CTRL_BREAK_EVENT goes to one process group and arrives as
+# SIGBREAK, which the kernel now claims as each chunk starts. So the SAME
+# behaviour is measured on both platforms, by each platform's own signal.
 if os.name == "nt":
-    skip("SIGINT stops a busy chunk (no signal to send on Windows; the "
-         "interrupt request below covers stopping a chunk)")
-    k.ask({"op": "interrupt"})
-    while True:
-        m = k._next(lambda m: m.get("id") == rid, 30)
-        if m is None or m.get("eof") or m.get("done"):
-            break
+    k.p.send_signal(signal.CTRL_BREAK_EVENT)
+    said = "Ctrl-Break"
 else:
     k.p.send_signal(signal.SIGINT)
-    got = []
-    while True:
-        m = k._next(lambda m: m.get("id") == rid, 30)
-        if m is None or m.get("eof"):
-            got.append({"lost": True})
-            break
-        got.append(m)
-        if m.get("done"):
-            break
-    check("SIGINT stops a busy chunk", got[-1].get("ok"), False)
+    said = "SIGINT"
+got = []
+while True:
+    m = k._next(lambda m: m.get("id") == rid, 30)
+    if m is None or m.get("eof"):
+        got.append({"lost": True})
+        break
+    got.append(m)
+    if m.get("done"):
+        break
+check(f"{said} stops a busy chunk", got[-1].get("ok"), False)
 check("and keeps the session", out(k.run("print kept")), "7\n")
 
 # ---- increment 2: the interrupt request ------------------------------------
