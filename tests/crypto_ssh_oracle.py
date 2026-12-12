@@ -221,7 +221,7 @@ def make(d):
                        "key": H(bcrypt.kdf(p, s, n, r, ignore_few_rounds=True))}
                       for (p, s, r, n) in cases]
     out.update(make_needed())
-    with open(os.path.join(d, "py.json"), "w") as f:
+    with open(os.path.join(d, "py.json"), "w", newline="\n") as f:
         json.dump(out, f)
 
 

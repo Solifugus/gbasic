@@ -112,7 +112,7 @@ def gen(seed, path):
             pool[i] = list(q)
         k = rng.choice([1, 5, 10, rows, rows + 50])
         out.append("rank r%d %d %s %s" % (r, k, hexof(q), " ".join(hexof(v) for v in pool)))
-    with open(path, "w") as f:
+    with open(path, "w", newline="\n") as f:
         f.write("\n".join(out) + "\n")
 
 

@@ -142,8 +142,8 @@ for doc in range(count):
         census["statements" if s["kind"] == "statements" else "decls"] += 1
     census["sections"] += len(sections)
     census["prose"] += len(prose)
-    with open(f"{out}/{doc:04d}.bas", "w") as f:
+    with open(f"{out}/{doc:04d}.bas", "w", newline="\n") as f:
         f.write(text)
-    with open(f"{out}/{doc:04d}.want.json", "w") as f:
+    with open(f"{out}/{doc:04d}.want.json", "w", newline="\n") as f:
         json.dump({"ok": not broken, "sections": sections, "prose": prose}, f)
 print(" ".join(f"{k} {v}" for k, v in census.items()))

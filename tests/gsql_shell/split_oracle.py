@@ -39,7 +39,7 @@ def main():
             t += ";" + rnd.choice(["", " ", "\n", " -- after", " /* after */", "/* open", "'"])
         texts.append(t)
     path = os.path.join(work, "split_cases.json")
-    with open(path, "w") as f:
+    with open(path, "w", newline="\n") as f:
         json.dump(texts, f)
     out = subprocess.run([gb, cases_bas, path], capture_output=True, text=True, env=dict(os.environ, GBASIC_PATH="stdlib"))
     got = out.stdout.split()

@@ -42,7 +42,7 @@ def main():
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind(("127.0.0.1", 0))
     s.listen(2)
-    with open(sys.argv[1], "w") as f:
+    with open(sys.argv[1], "w", newline="\n") as f:
         f.write(str(s.getsockname()[1]))
     s.settimeout(120)
     held = []

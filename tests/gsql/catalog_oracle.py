@@ -140,7 +140,7 @@ def main():
         seed, count, d = int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
         rng = random.Random(seed)
         for n in range(count):
-            with open(os.path.join(d, f"schema_{n}.sql"), "w") as f:
+            with open(os.path.join(d, f"schema_{n}.sql"), "w", newline="\n") as f:
                 f.write("\n".join(gen_schema(rng)) + "\n")
         return 0
     d = sys.argv[2]

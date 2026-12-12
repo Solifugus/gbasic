@@ -364,10 +364,10 @@ check("and a later chunk sees what its watch did", out(k.run("print G.n")), "5\n
 # ---- increment 3: spawn from a cell ----------------------------------------
 # A library beside the document, and the document on disk holding a STALE
 # worker: increment 1 pointed an actor at the chunk's path, so it ran this.
-with open(os.path.join(WORK, "helper.bas"), "w") as f:
+with open(os.path.join(WORK, "helper.bas"), "w", newline="\n") as f:
     f.write("library helper\n    function twice(n)\n        return n * 2\n    end function\nend library\n")
 doc = os.path.join(WORK, "notebook.bas")
-with open(doc, "w") as f:
+with open(doc, "w", newline="\n") as f:
     f.write('function worker(parent)\n    send(parent, "STALE: the document as saved")\nend function\n'
             'function stale_only(parent)\n    send(parent, "only on disk")\nend function\n')
 

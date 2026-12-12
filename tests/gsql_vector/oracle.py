@@ -97,7 +97,7 @@ def gen(seed, path):
         acl = rng.choice(ACLS + ["*"])
         k = rng.choice([1, 5, 10, 40, n + 5])
         out.append("query q%d %s %s %s %d %s" % (qn, metric, spelling, acl, k, hexof(q)))
-    with open(path, "w") as f:
+    with open(path, "w", newline="\n") as f:
         f.write("\n".join(out) + "\n")
 
 

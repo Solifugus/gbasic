@@ -30,7 +30,7 @@ def handler(scheme):
             n = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(n).decode("utf-8", "replace") if n else ""
             if scheme == "http":
-                with open(log_path, "a") as f:
+                with open(log_path, "a", newline="\n") as f:
                     f.write("%s %s %s\n" % (self.command, self.path, body))
             go, code = None, 302
             if scheme == "https" and self.path in ("/down", "/down307"):
@@ -64,7 +64,7 @@ secure.socket = ctx.wrap_socket(secure.socket, server_side=True)
 ports["http"] = plain.server_address[1]
 ports["https"] = secure.server_address[1]
 threading.Thread(target=plain.serve_forever, daemon=True).start()
-with open(sys.argv[1] + ".tmp", "w") as f:
+with open(sys.argv[1] + ".tmp", "w", newline="\n") as f:
     f.write("%d %d\n" % (ports["https"], ports["http"]))
 import os
 os.rename(sys.argv[1] + ".tmp", sys.argv[1])

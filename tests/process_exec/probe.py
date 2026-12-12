@@ -5,7 +5,7 @@ lock = sys.argv[1]
 fds = sorted(int(n) for n in os.listdir("/proc/self/fd"))
 status = dict(line.split(":", 1) for line in open("/proc/self/status"))
 try:
-    with open(lock, "a") as f:
+    with open(lock, "a", newline="\n") as f:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     free = "free"
 except OSError:

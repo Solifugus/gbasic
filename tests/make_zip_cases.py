@@ -147,5 +147,5 @@ whole = open(p, "rb").read()
 open(os.path.join(out, "trunc.zip"), "wb").write(whole[:-60])
 open(os.path.join(out, "short.zip"), "wb").write(whole[:-10])
 
-with open(os.path.join(out, "expect.txt"), "w", encoding="utf-8") as f:
+with open(os.path.join(out, "expect.txt"), "w", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(expect) + "\n")

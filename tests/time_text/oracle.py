@@ -88,9 +88,9 @@ if mode == "make":
         durations.append(t)
         kinds.append("valid")
     datetimes = [rfc3339(rnd) for _ in range(count)]
-    open(f"{d}/durations.txt", "w").write("\n".join(durations) + "\n")
-    open(f"{d}/datetimes.txt", "w").write("\n".join(datetimes) + "\n")
-    json.dump(kinds, open(f"{d}/duration_kinds.json", "w"))
+    open(f"{d}/durations.txt", "w", newline="\n").write("\n".join(durations) + "\n")
+    open(f"{d}/datetimes.txt", "w", newline="\n").write("\n".join(datetimes) + "\n")
+    json.dump(kinds, open(f"{d}/duration_kinds.json", "w", newline="\n"))
     sys.exit(0)
 
 import isodate  # noqa: E402  (only the judge needs it)

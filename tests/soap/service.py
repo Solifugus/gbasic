@@ -205,7 +205,7 @@ def main():
             headers = {k[5:].replace("_", "-").lower(): v for k, v in env.items() if k.startswith("HTTP_")}
             headers["content-type"] = env.get("CONTENT_TYPE", "")
             case = env.get("QUERY_STRING", "").replace("case=", "") or "empty"
-            with open(os.path.join(record, case + ".json"), "w") as f:
+            with open(os.path.join(record, case + ".json"), "w", newline="\n") as f:
                 json.dump({"headers": headers, "body": body}, f)
             # a case with no canned answer is recorded and answered with an
             # empty Body, for a test that reads only what was sent
@@ -221,7 +221,7 @@ def main():
             case = env.get("QUERY_STRING", "").replace("case=", "") or "ok"
             n = int(env.get("CONTENT_LENGTH") or 0)
             body = env["wsgi.input"].read(n).decode("utf-8")
-            with open(os.path.join(record, "signed_" + case + ".json"), "w") as f:
+            with open(os.path.join(record, "signed_" + case + ".json"), "w", newline="\n") as f:
                 json.dump({"body": body}, f)
             start("200 OK", [("Content-Type", "text/xml")])
             return [signed_answer(case).encode("utf-8")]

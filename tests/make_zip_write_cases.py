@@ -44,5 +44,5 @@ for k in range(20):
         with open(os.path.join(d, f"m_{i}"), "wb") as f:
             f.write(data)
         lines.append(f"{i}\t{name}")
-    with open(os.path.join(out, f"case_{k}.spec"), "w", encoding="utf-8") as f:
+    with open(os.path.join(out, f"case_{k}.spec"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")

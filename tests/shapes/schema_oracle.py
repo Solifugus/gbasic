@@ -215,7 +215,7 @@ def a_document(r):
 
 def generate(schema_path, docs_path):
     r = random.Random(20261126)
-    with open(docs_path, "w", encoding="utf-8") as out:
+    with open(docs_path, "w", encoding="utf-8", newline="\n") as out:
         for _ in range(COUNT):
             out.write(json.dumps(a_document(r), ensure_ascii=False) + "\n")
 
