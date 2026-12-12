@@ -23,6 +23,7 @@
 # program per kind of rule that refuses from its own action (GB_REFUSE in
 # src/parser.y); bison's YYERROR popped those rules' symbols without their
 # destructors, and 16 of the 31 leaked, measured, before GB_REFUSE.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

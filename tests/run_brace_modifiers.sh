@@ -15,6 +15,7 @@
 #
 # The second is the point of the whole change: it was pinned as a permanent
 # defect in tests/negative_clause_residual.bas, and it is now a passing case.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

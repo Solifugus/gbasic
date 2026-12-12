@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -euo pipefail
 
 # Meta-analysis in stats.bas -- combining findings ACROSS studies, medicine's

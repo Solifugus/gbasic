@@ -4,6 +4,7 @@
 # `gbasic --json-diagnostics FILE` emits collected diagnostics as JSON lines on
 # stderr; the default (no-flag) path must stay byte-exact legacy format (that is
 # guarded by the negative suite — spot-checked here too).
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -u
 
 cd "$(dirname "$0")/.."

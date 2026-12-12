@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -uo pipefail
 
 # The valgrind policy itself (tests/valgrind_tier.sh), which 35 suites now

@@ -173,6 +173,14 @@ echo "== SOURCE TREE: a binary still where it was built loads that tree's stdlib
 # path -- a check that "it loaded" passes from the installed copy too.
 printf 'load dates\nprint dates.days_between("nope", 3)\n' > "$P/e.bas"
 tree="$(cd "$PWD" && pwd -P)"
+# gBASIC names a path the way WINDOWS spells it (`C:/Users/...`) and `pwd` the
+# way MSYS does (`/c/Users/...`), so these two were one path written two ways
+# and the check read as a failure (win11, 2026-12-11). Converted where cygpath
+# exists, which is the same seam tests/portable.sh uses for TMPDIR; on Linux
+# there is no cygpath and nothing changes.
+if command -v cygpath >/dev/null 2>&1; then
+    tree="$(cygpath -m "$tree")"
+fi
 got="$( unset GBASIC_PATH; cd "$P" && "$ORIG" e.bas 2>&1 | grep -o 'at [^ ]*dates.bas' | head -1 )"
 want "the tree's binary loads the tree's dates.bas" "at $tree/stdlib/dates.bas" "$got"
 # THE DIFFERENCE: the same bytes copied out of the tree do not, and a stdlib

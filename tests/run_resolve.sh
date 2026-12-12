@@ -43,6 +43,7 @@
 #             callgrind_annotate's tree.) A call through a function value is
 #             left out: it still finds its function by the value's name.
 #   valgrind  the fixtures under memcheck.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -u
 cd "$(dirname "$0")/.." || exit 1
 make -s >/dev/null || { echo "FAIL build"; exit 1; }

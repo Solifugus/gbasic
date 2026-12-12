@@ -20,6 +20,7 @@
 # read as the wrong one is REFUSED rather than half-decoded. That matters
 # because the three are not interchangeable and the failure is silent in C:
 # PDF's /FlateDecode wants zlib, a ZIP member wants raw.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

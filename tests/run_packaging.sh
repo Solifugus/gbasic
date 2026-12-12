@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # GATE-LANE: exclusive -- runs packaging/build-deb.sh, which does `make clean` and a LEAN rebuild IN THIS TREE, so every other suite's plain `make` then relinks the binary back under it
 # GATE-ROUTINE: when ^packaging/ ^Makefile$ ^install\.sh$ ^tools/build- ^tests/run_packaging\.sh$ -- builds a package with a lean rebuild; a routine gate runs it when packaging or the build moved
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -uo pipefail
 
 # The shipping path: source -> lean interpreter -> .deb -> a running service.

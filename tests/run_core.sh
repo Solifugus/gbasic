@@ -12,6 +12,7 @@
 # must survive its own failures; the exit status comes from the fail counter at
 # the bottom. (Found while red-proving the timezone tier: the deliberately
 # broken binary produced no FAIL line at all.)
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -uo pipefail
 . "$(dirname "$0")/premise.sh"
 

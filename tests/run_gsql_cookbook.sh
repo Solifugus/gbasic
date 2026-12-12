@@ -17,6 +17,7 @@
 # Recipe 4's `database` block names a literal relative file, found from the
 # directory the harness runs in (the repository root); it removes it before
 # and after. Skips, saying so, on a build without G-SQL (POSIX only).
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 COOKBOOK=gsql
 RECIPE_GLOB='examples/gsql_cookbook/*.bas'
 

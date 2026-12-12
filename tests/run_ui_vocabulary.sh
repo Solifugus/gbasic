@@ -7,6 +7,7 @@
 # Three lists that must agree, so this holds them to each other in both
 # directions, with a planted word as the control. Then the refusals a program
 # meets, at load time, which need no Qt and no display.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 cd "$(dirname "$0")/.."
 export LC_ALL=C   # sort and comm must agree on one order
 status=0

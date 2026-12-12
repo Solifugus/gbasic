@@ -5,6 +5,7 @@
 # build. The negative control removes include/lexer.h from frontend.o's rule in
 # a copy and requires the check to report it, so the check cannot pass by
 # checking nothing.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 cd "$(dirname "$0")/.."
 status=0
 if out=$(python3 tests/make_deps_check.py Makefile); then

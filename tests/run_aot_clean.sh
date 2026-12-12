@@ -23,6 +23,7 @@
 #            system you ship to).
 #
 # GATE-LANE: serial -- container builds use most of the machine's cores
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -u
 cd "$(dirname "$0")/.." || exit 1
 status=0

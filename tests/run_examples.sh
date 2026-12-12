@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # GATE-LANE: exclusive -- runs `make clean && make`, which removes ./gbasic while another suite may be running it
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

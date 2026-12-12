@@ -14,6 +14,7 @@
 #
 # The suite is written from the observable side: start a child, kill the parent
 # with an uncatchable signal, and look for the child.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

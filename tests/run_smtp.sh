@@ -49,6 +49,7 @@
 #
 # Skips without python3 (the sink and the oracle); the TLS tier additionally
 # needs openssl. Everything is loopback; nothing leaves the machine.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . "$(dirname "$0")/valgrind_tier.sh"

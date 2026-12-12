@@ -36,6 +36,7 @@
 #          15 mismatches -- which is the evidence it is not vacuous.
 #
 # Headless, no Node or VS Code needed. Skips only without a working python3.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -u
 cd "$(dirname "$0")/.."
 

@@ -20,6 +20,7 @@
 #
 # Skips cleanly when the build has no zlib/libxml2 (no xlsx at all); the two
 # recipes that need sqlite skip independently.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 COOKBOOK=xlsx
 RECIPE_GLOB='examples/xlsx_cookbook/*.bas'
 

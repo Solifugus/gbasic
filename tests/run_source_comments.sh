@@ -44,7 +44,15 @@ fi
 printf -- '-- corpus\n'
 if command -v python3 >/dev/null 2>&1; then
     find stdlib examples tests -name '*.bas' -size -400k | sort >"$work/files"
-    if timeout 300 ./gbasic tests/source_comments/corpus_emit.bas $(cat "$work/files") >"$work/got.jsonl" 2>"$work/emit.err" &&
+    # IN BATCHES, because a command line has a length. The whole tier died on
+    # Windows with "Argument list too long": 1,400 paths is about 56,000
+    # characters and the limit there is 32,767 (win11, 2026-12-11). `-s 30000`
+    # keeps every run inside that on any platform -- a few runs here instead of
+    # one, each appending its own lines, so the corpus the checker reads is the
+    # same corpus.
+    : >"$work/got.jsonl"; : >"$work/emit.err"
+    if timeout 300 xargs -s 30000 ./gbasic tests/source_comments/corpus_emit.bas \
+           <"$work/files" >>"$work/got.jsonl" 2>>"$work/emit.err" &&
        [ ! -s "$work/emit.err" ] && o=$(python3 -I tests/source_comments/check_corpus.py "$work/got.jsonl" 2>&1); then
         printf 'PASS corpus (%s; %s checks)\n' "$(printf '%s\n' "$o" | sed -n 's/^files: //p')" "$(printf '%s\n' "$o" | sed -n 's/^checks: //p')"
     else

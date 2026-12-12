@@ -20,6 +20,7 @@
 # which is what catches an unescaped parenthesis (ordinary invoice text that
 # ends a PDF string literal early) and a WinAnsi conversion that took the low
 # byte of a Euro sign.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

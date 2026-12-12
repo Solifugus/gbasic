@@ -21,6 +21,7 @@
 # must be told, with the remedy, rather than quietly served a different library.
 # Measured before the change: across the whole gate, ZERO libraries resolved via
 # the recursive search, so this cost the tree nothing.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -euo pipefail
 cd "$(dirname "$0")/.."
 gb="$PWD/gbasic"

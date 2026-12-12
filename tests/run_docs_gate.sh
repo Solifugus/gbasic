@@ -8,6 +8,7 @@
 # either named in a tests/*.sh case list, or covered by a directory glob a runner
 # uses (e.g. run_gui_parse.sh globs examples/gi/*.bas). It does not re-run the
 # programs; the suites already do that.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -u
 
 cd "$(dirname "$0")/.."

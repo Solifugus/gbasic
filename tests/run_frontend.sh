@@ -8,6 +8,7 @@
 #
 # Skips cleanly when no C compiler is available. Exit status is nonzero only if a
 # test that is supposed to pass does not.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -u
 
 cd "$(dirname "$0")/.."

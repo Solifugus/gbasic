@@ -41,6 +41,7 @@
 #                `or`/`and` after a dot still ends its line, `=` still ends
 #                its, and a file ending in an operator names it and its
 #                line, nonzero, nothing run.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . "$(dirname "$0")/valgrind_tier.sh"

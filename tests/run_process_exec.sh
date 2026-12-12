@@ -20,6 +20,7 @@
 #   failed     a command that cannot run raises, catchably, and puts back the
 #              environment and directory it changed for the command
 #   refuse     an unknown option is refused by name
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -uo pipefail
 cd "$(dirname "$0")/.."
 make >/dev/null

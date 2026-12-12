@@ -12,6 +12,7 @@
 # design's whole argument: rule 1 (a second raise while one is pending
 # escapes the frame) and rule 2 (returning -- or ending the program -- with a
 # pending unacknowledged error re-raises instead of vanishing).
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

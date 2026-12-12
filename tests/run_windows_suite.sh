@@ -14,6 +14,7 @@
 # that silently stopped asserting cannot pass here. A last line beginning
 # `SKIP` is reported as a skip, with the file's own reason (odbc_unicode needs
 # GBASIC_ODBC_CONNECTION). Anything else, or a nonzero exit, is a failure.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -u
 cd "$(dirname "$0")/.."
 make >/dev/null || { printf 'FAIL build\n'; exit 1; }

@@ -19,6 +19,7 @@
 # as the LOOP AGAINST THE SLICE on the same bytes in the same run -- never an
 # absolute time and never the loop's growth alone, both of which were tried and
 # are recorded at the gate below with what they measured instead.
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -97,15 +97,25 @@ checks=0
 pass() { checks=$((checks + 1)); printf '  ok   %s\n' "$1"; }
 fail() { checks=$((checks + 1)); failures=$((failures + 1)); printf '  FAIL %s\n' "$1"; }
 
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+# A FRESH DIRECTORY PER PAGE, not one deleted and remade. On Windows a
+# directory that is any live process's cwd CANNOT be deleted, and a doc example
+# that leaves a child behind made the `rm -rf` between pages fail, printing
+# "Device or resource busy" twice (win11, 2026-12-11). A new name per page
+# cannot collide with a process still holding the last one, and the whole tree
+# goes at EXIT, where one stubborn directory is in nobody's way -- best effort
+# there, since the suite's verdict is not about the housekeeping.
+all_work="$(mktemp -d)"
+trap 'rm -rf "$all_work" 2>/dev/null || true' EXIT
+page=0
 
 grand_total=0
 
 for entry in $DOCS; do
 DOC="${entry%%:*}"; MODE="${entry##*:}"
 printf '\n== %s (%s) ==\n' "$DOC" "$MODE"
-rm -rf "$work"; mkdir -p "$work"
+page=$((page + 1))
+work="$all_work/page$page"
+mkdir -p "$work"
 
 # Split the page into one file per fenced gbasic block, plus a manifest naming
 # each block's line number and whichever marker precedes it. Done in python

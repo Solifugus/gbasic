@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # GATE-LANE: exclusive -- runs `make clean` to build against the 22.04 libcurl floor
+. "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -uo pipefail
 
 # gBASIC MUST COMPILE AGAINST THE libcurl OF THE PLATFORM IT SHIPS FOR.
