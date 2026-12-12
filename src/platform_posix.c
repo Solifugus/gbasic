@@ -462,6 +462,12 @@ void gb_pipe_guard_install(void) {
     sigaction(SIGPIPE, &sa, NULL);
 }
 
+/* See the header: nothing to do -- gb_sigpipe_handler already ends the program
+ * when the broken pipe is stdout, and it ends it the way a command-line program
+ * should, by the signal itself. */
+void gb_stdout_broken_check(void) {
+}
+
 void gb_stdio_binary(void) {
     /* POSIX has no text mode: bytes are bytes. */
 }

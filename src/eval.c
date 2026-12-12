@@ -7803,6 +7803,11 @@ static void value_print_to(FILE *out, Value value) {
     }
     fputc('\n', out);
     value_free(text);
+    if (out == stdout) {
+        /* Windows' form of death by SIGPIPE: see gb_stdout_broken_check. On
+         * POSIX this does nothing -- the signal has already done it. */
+        gb_stdout_broken_check();
+    }
 }
 
 /* VARIABLE NAMES, INTERNED (docs/llvm_backend_design.md, increment 1). Every

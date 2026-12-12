@@ -107,6 +107,15 @@ else
     printf 'SKIP plat_stderr_memory (valgrind not installed)\n'
 fi
 
+# WINDOWS HAS NO SIGPIPE, so there the same rule is kept by looking at the
+# stream (gb_stdout_broken_check) and the program ends with status 13 --
+# SIGPIPE's own number, since no process there can die by a signal. Everything
+# else below is identical on both, which is the point of asserting it this way.
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) broken_stdout_status=13 ;;
+    *)                    broken_stdout_status=-13 ;;
+esac
+
 # A BROKEN PIPE KILLS ONLY THROUGH STDOUT (2026-11-09; DOGFOOD 2026-11-09). A
 # diagnostic on a stderr whose reader had gone killed the program by SIGPIPE
 # (measured: exit -13, the next statement never ran), which in a detached
@@ -142,10 +151,11 @@ PY
             printf 'FAIL a broken stderr: %s\n' "$(printf '%s' "$bp_res" | head -1)"; status=1 ;;
     esac
     case "$bp_res" in
-        *"out -13 False"*)
-            printf 'PASS a broken stdout still ends the program by SIGPIPE\n' ;;
+        *"out $broken_stdout_status False"*)
+            printf 'PASS a broken stdout still ends the program (status %s)\n' "$broken_stdout_status" ;;
         *)
-            printf 'FAIL a broken stdout: %s\n' "$(printf '%s' "$bp_res" | tail -1)"; status=1 ;;
+            printf 'FAIL a broken stdout: %s (wanted status %s)\n' \
+                   "$(printf '%s' "$bp_res" | tail -1)" "$broken_stdout_status"; status=1 ;;
     esac
 else
     printf 'SKIP broken pipes (no python3 to read a death by signal; nothing measured)\n'

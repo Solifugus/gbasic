@@ -2042,6 +2042,34 @@ void gb_stdout_line_buffered(void) {
 void gb_pipe_guard_install(void) {
 }
 
+/* See the header: the same rule, kept by LOOKING, since no signal carries it
+ * here. The condition is read from what a failed write to a dead pipe actually
+ * reports (measured on the win11 VM, 2026-12-11), not from what POSIX would
+ * report. Only a PIPE: stdout on a full disk sets the error flag too, and that
+ * is not this rule. ExitProcess, not exit(), so nothing on the way out writes
+ * to the broken stream again -- as the signal's default did nothing either. */
+void gb_stdout_broken_check(void) {
+    if (!ferror(stdout)) {
+        return;
+    }
+    /* THE TEST IS "the error flag is set and stdout is a pipe", not the errno.
+     * MEASURED on the win11 VM (2026-12-11) with a probe writing to a pipe
+     * whose read end the launcher had closed: the write reports errno EINVAL
+     * (22) -- not EPIPE -- and GetLastError ERROR_NO_DATA (232), unbuffered at
+     * the fwrite and buffered at the flush. EINVAL is far too general a code to
+     * end a program on, and GetLastError is set by any call that runs between
+     * the failure and this check, so neither is the condition. What is left is
+     * exact enough: a write to a pipe does not fail while its reader lives -- a
+     * full pipe blocks, it does not fail -- so the flag and the file type
+     * together say the reader has gone. A file (a redirect to a full disk) or a
+     * console is left alone, as on POSIX, where the signal is about pipes. */
+    HANDLE h = (HANDLE)_get_osfhandle(_fileno(stdout));
+    if (h == INVALID_HANDLE_VALUE || GetFileType(h) != FILE_TYPE_PIPE) {
+        return;
+    }
+    ExitProcess(GB_STDOUT_BROKEN_STATUS);
+}
+
 /* See the header: Ctrl-Break's effect, reached by an event when no console
  * carries it. */
 static DWORD WINAPI stop_event_thread(LPVOID event) {

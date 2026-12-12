@@ -756,6 +756,24 @@ void gb_stdout_line_buffered(void);
  * no SIGPIPE, and this does nothing there. */
 void gb_pipe_guard_install(void);
 
+/* THE SAME RULE WHERE THERE IS NO SIGNAL (Windows; 2026-12-11). A broken stdout
+ * ends the program, so `gbasic prog | head` stops when head has read enough,
+ * as it does on POSIX -- there by SIGPIPE's default, which Windows has not got.
+ * Called after a print to stdout: if the stream's error flag is set and stdout
+ * is a pipe whose reader has gone, the process ends at once and silently with
+ * GB_STDOUT_BROKEN_STATUS, which is the nearest thing to dying by the signal
+ * that a process can do here. Only stdout, and only a pipe: a failed write to
+ * stderr or to a file leaves the program running, as it does on POSIX.
+ * POSIX: nothing -- gb_pipe_guard_install's handler already does this. */
+void gb_stdout_broken_check(void);
+
+/* The status a program ends with when its stdout pipe broke. POSIX cannot be
+ * matched exactly: there the program DIES BY SIGPIPE, which a shell reports as
+ * 141 and waitpid as a signal death, and no Windows process can die by a
+ * signal. 13 is SIGPIPE's own number, so a script that checks for it is reading
+ * the same cause under both. */
+#define GB_STDOUT_BROKEN_STATUS 13
+
 /* THE POLITE STOP WITHOUT A CONSOLE (Windows; 2026-11-13). process.stop's
  * polite form is CTRL_BREAK, and Ctrl-Break reaches only a process sharing the
  * sender's console: under a supervisor with none -- a service, a scheduled
