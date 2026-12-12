@@ -86,10 +86,21 @@ printf '    interpreter links %s shared libraries\n' "$libs"
 #    @RUNTIME@ in the sources is substituted here, so an application can load
 #    by absolute path (the safe form) without being nailed to one prefix.
 install -d "$stage$RUNTIME/app"
-for f in "$appdir"/app/*.bas; do
+# EVERY SOURCE SPELLING (include/source_ext.h): `.gbas` is the default since
+# 2026-12-12 and `.bas` is read for good, so an application written in either --
+# or in both, a `.gbas` entry loading a `.bas` library it has not moved yet --
+# is carried whole. A glob of `*.bas` alone would have packaged a `.gbas`
+# application as an empty app directory and failed at the first request.
+shopt -s nullglob
+for f in "$appdir"/app/*.gbas "$appdir"/app/*.bas "$appdir"/app/*.gb; do
     sed -e "s|@RUNTIME@|$RUNTIME|g" "$f" > "$stage$RUNTIME/app/$(basename "$f")"
     chmod 0644 "$stage$RUNTIME/app/$(basename "$f")"
 done
+shopt -u nullglob
+if [ -z "$(ls -A "$stage$RUNTIME/app")" ]; then
+    printf 'error: %s/app holds no gBASIC source (.gbas, .bas or .gb)\n' "$appdir" >&2
+    exit 1
+fi
 if grep -RIlq '@RUNTIME@' "$stage$RUNTIME/app/"; then
     printf 'error: @RUNTIME@ survived substitution\n' >&2; exit 1
 fi

@@ -9,6 +9,7 @@
 #include "builtins.h"
 #include "gb_decimal.h"
 #include "gb_vector.h"
+#include "source_ext.h"
 #include "platform.h"
 #include "actor.h"
 #include "diagnostics.h"
@@ -11334,19 +11335,17 @@ static char *join_path(const char *dir, const char *name) {
     return path;
 }
 
-static int has_bas_extension(const char *path) {
-    size_t len = strlen(path);
-    return len >= 4 && strcmp(path + len - 4, ".bas") == 0;
-}
-
-static char *library_filename(const char *name) {
+/* `NAME` plus one extension: the file a `load NAME` looks for. See
+ * include/source_ext.h for the list and why the order is a preference. */
+static char *library_filename_ext(const char *name, const char *ext) {
     size_t name_len = strlen(name);
-    char *filename = malloc(name_len + strlen(".bas") + 1);
+    size_t ext_len = strlen(ext);
+    char *filename = malloc(name_len + ext_len + 1);
     if (!filename) {
         abort();
     }
     memcpy(filename, name, name_len);
-    memcpy(filename + name_len, ".bas", strlen(".bas") + 1);
+    memcpy(filename + name_len, ext, ext_len + 1);
     return filename;
 }
 
@@ -11639,11 +11638,11 @@ static void search_file_for_library(const char *path,
                                     const char *name,
                                     LibraryMatch **matches,
                                     size_t *match_count) {
-    if (has_bas_extension(path) && library_match_seen(*matches, *match_count, path)) {
+    if (gb_source_ext_of(path) && library_match_seen(*matches, *match_count, path)) {
         library_search_found_again = 1;
         return;
     }
-    if (!has_bas_extension(path) ||
+    if (!gb_source_ext_of(path) ||
         path_equal(path, root_source_path) ||
         path_equal(path, current_import_path)) {
         return;
@@ -11654,17 +11653,22 @@ static void search_file_for_library(const char *path,
      * `load watchers` is what asked went from a parse error naming the file to
      * `library not found`, which hides the author's own syntax error behind a
      * sentence about something else. The whole point of DOGFOOD 42 is not to
-     * blame a file that has nothing to do with the request -- and `<name>.bas`
-     * plainly has everything to do with it.
+     * blame a file that has nothing to do with the request -- and `<name>.gbas`
+     * or `<name>.bas` plainly has everything to do with it.
      *
      * So the quiet skip is for the OTHER files in the directory. This one
      * still fails loudly, on the same principle as `load x from "..."`: the
-     * author said which file they meant, here by naming it after the library. */
-    char *expected = library_filename(name);
+     * author said which file they meant, here by naming it after the library --
+     * in ANY source spelling, since `util.gbas` and `util.bas` are each the
+     * file a `load util` names (include/source_ext.h). */
     const char *base = strrchr(path, '/');
     base = base ? base + 1 : path;
-    int is_the_named_file = strcmp(base, expected) == 0;
-    free(expected);
+    int is_the_named_file = 0;
+    for (size_t i = 0; !is_the_named_file && gb_source_exts[i]; i++) {
+        char *expected = library_filename_ext(name, gb_source_exts[i]);
+        is_the_named_file = strcmp(base, expected) == 0;
+        free(expected);
+    }
 
     LoadedFile *loaded = loaded_file_get_opt(path, !is_the_named_file);
     if (!loaded) {
@@ -11677,18 +11681,23 @@ static void search_file_for_library(const char *path,
     }
 }
 
-static void search_directory_for_library(const char *dir_path,
-                                         const char *name,
-                                         int recursive,
-                                         int exact_filename,
-                                         LibraryMatch **matches,
-                                         size_t *match_count) {
+/* ONE PASS, FOR ONE SPELLING. `expected_filename` is NULL in the non-exact
+ * mode, which parses every source file in the directory looking for a
+ * `library` block; otherwise it is `NAME` plus one extension, and the caller
+ * walks the list in order so that where both `util.gbas` and `util.bas` are
+ * present the WINNER IS THE LIST'S CHOICE and not readdir's (the loser is
+ * reported by warning 2103, as a shadowed stdlib copy is). */
+static void search_directory_one_spelling(const char *dir_path,
+                                          const char *name,
+                                          int recursive,
+                                          char *expected_filename,
+                                          LibraryMatch **matches,
+                                          size_t *match_count) {
     GbDir *dir = gb_opendir(dir_path);
     if (!dir) {
         return;
     }
 
-    char *expected_filename = exact_filename ? library_filename(name) : NULL;
     const char *entry = NULL;
     while ((entry = gb_readdir(dir)) != NULL) {
         if (strcmp(entry, ".") == 0 || strcmp(entry, "..") == 0) {
@@ -11699,7 +11708,7 @@ static void search_directory_for_library(const char *dir_path,
         struct stat st;
         if (gb_stat(path, &st) == 0) {
             if (S_ISREG(st.st_mode)) {
-                if (!exact_filename || strcmp(entry, expected_filename) == 0) {
+                if (!expected_filename || strcmp(entry, expected_filename) == 0) {
                     search_file_for_library(path, name, matches, match_count);
                 }
                 if (error_action_pending()) {
@@ -11707,7 +11716,7 @@ static void search_directory_for_library(const char *dir_path,
                     break;
                 }
             } else if (recursive && S_ISDIR(st.st_mode)) {
-                search_directory_for_library(path, name, 1, exact_filename, matches, match_count);
+                search_directory_one_spelling(path, name, 1, expected_filename, matches, match_count);
                 if (error_action_pending()) {
                     free(path);
                     break;
@@ -11717,8 +11726,28 @@ static void search_directory_for_library(const char *dir_path,
         free(path);
     }
 
-    free(expected_filename);
     gb_closedir(dir);
+}
+
+/* Every spelling, in the list's order (include/source_ext.h). */
+static void search_directory_for_library(const char *dir_path,
+                                         const char *name,
+                                         int recursive,
+                                         int exact_filename,
+                                         LibraryMatch **matches,
+                                         size_t *match_count) {
+    if (!exact_filename) {
+        search_directory_one_spelling(dir_path, name, recursive, NULL, matches, match_count);
+        return;
+    }
+    for (size_t i = 0; gb_source_exts[i]; i++) {
+        char *expected = library_filename_ext(name, gb_source_exts[i]);
+        search_directory_one_spelling(dir_path, name, recursive, expected, matches, match_count);
+        free(expected);
+        if (error_action_pending()) {
+            return;
+        }
+    }
 }
 
 /* THE STDLIB THAT SHIPPED WITH THIS BINARY.

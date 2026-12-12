@@ -290,4 +290,64 @@ got="$( (cd "$two/d" && env -u GBASIC_PATH ../inst/bin/gbasic direct.bas 2>&1) |
 [ "$got" = "DECOY" ] || fail "the made install layout's stdlib was not found at all, so the check above proves nothing: [$got]"
 tier_pass 'one file is one match, and a library GBASIC_PATH found is not looked for in the installed stdlib'
 
+# --- WHAT A LIBRARY FILE MAY BE CALLED (2026-12-12, Matthew's ruling) ---------
+# `.gbas` is the default and `.bas` is read for good, so `load util` looks for
+# `util.gbas` and then `util.bas` (include/source_ext.h). Both halves are
+# asserted, and so is the order -- which is the part that could be wrong
+# invisibly, since the directory walk returns entries in the FILESYSTEM's order
+# and the loader must not: with both files present the preference, not readdir,
+# decides, and the loser is named by warning 2103 exactly as a stdlib copy
+# shadowed by a local one is.
+#
+# AND THE LIMIT, asserted so it cannot drift silently: `.gb` still RUNS as a
+# program and is still highlighted, but it is not a library spelling -- it never
+# was -- so `load util` does not find `util.gb` and says the library is missing.
+tier
+ext="$work/ext"
+rm -rf "$ext"; mkdir -p "$ext"
+printf 'load util
+print util.hi()
+' >"$ext/prog.gbas"
+ext_run() { (cd "$ext" && "$gb" prog.gbas 2>"$ext/err.txt") || true; }
+mk_util() { printf 'library util
+    function hi()
+        return "%s"
+    end function
+end library
+' "$2" >"$ext/util.$1"; }
+
+mk_util gbas GBAS
+out="$(ext_run)"
+[ "$out" = GBAS ] || { cat "$ext/err.txt"; fail "a .gbas library was not found by name (got '$out')"; }
+[ -s "$ext/err.txt" ] && { cat "$ext/err.txt"; fail "loading a .gbas library warned about something"; }
+
+mk_util bas BAS
+out="$(ext_run)"
+[ "$out" = GBAS ] || { cat "$ext/err.txt"; fail ".gbas does not win over .bas beside it (got '$out')"; }
+grep -qF 'ALSO FOUND and not used' "$ext/err.txt" && grep -qF 'util.bas' "$ext/err.txt"     || { cat "$ext/err.txt"; fail "the .bas it did not use was not named (2103)"; }
+
+rm -f "$ext/util.gbas"
+out="$(ext_run)"
+[ "$out" = BAS ] || { cat "$ext/err.txt"; fail "a .bas library is no longer found by name (got '$out')"; }
+
+# a .bas PROGRAM reads a .gbas library, and the other way round: the program's
+# own extension decides nothing
+mk_util gbas GBAS
+printf 'load util
+print util.hi()
+' >"$ext/old.bas"
+out="$( (cd "$ext" && "$gb" old.bas 2>/dev/null) || true )"
+[ "$out" = GBAS ] || fail "a .bas program could not load a .gbas library (got '$out')"
+
+# the limit: .gb is not a library spelling
+rm -f "$ext/util.gbas" "$ext/util.bas"
+mk_util gb GB
+out="$(ext_run)"
+case "$(cat "$ext/err.txt")" in
+    *"library"*"util"*) : ;;
+    *) cat "$ext/err.txt"; fail "a util.gb was taken as the library (got '$out')" ;;
+esac
+[ "$out" = GB ] && fail "a util.gb was loaded by name, which is not a library spelling"
+tier_pass 'spellings (.gbas first, .bas still read, the order is the preference not readdir, and .gb is not a library name)'
+
 exit $status

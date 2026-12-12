@@ -4,6 +4,12 @@ All notable changes to the gBASIC VS Code extension are documented here.
 
 ## [Unreleased]
 
+### Added
+- **`.gbas` is claimed outright**, gBASIC's own extension since 2026-12-12.
+  `.gb` is still claimed (it was the earlier one) and `.bas` is still opted in
+  per workspace, for the reason this README has always given: it belongs to
+  several BASIC dialects at once.
+
 ### Changed
 - The problem matcher catches `syntax error at FILE:LINE:COL`, the one word
   gBASIC prints since 2026-11-20 for a file written wrong (it was `lexer

@@ -226,7 +226,7 @@ examples=(
     nested_lvalue_test.bas
     nested_array_mutation_test.bas
     parser_hardening_test.bas
-    print_parens_test.bas
+    print_parens_test.gbas
     split_find_join_integration_test.bas
     split_join_test.bas
     serialization_test.bas

@@ -523,6 +523,14 @@ make                                    # build ./gbasic
 ./gbasic examples/adventure/adventure.bas
 ```
 
+A gBASIC source file is **`.gbas`** — a program or a library. `.bas` is read
+too, for good: it is what the books teach and what every program written before
+2026-12-12 is called, and `load util` finds `util.gbas` first and then
+`util.bas`. `.gbas` is the default because `.bas` belongs to several BASIC
+dialects at once, so an editor, a file manager and a web search all guess wrong
+about it (`.gb`, gBASIC's earlier alternative, still runs, but it is the Game
+Boy ROM extension).
+
 Install it so `gbasic` is on your `PATH` and finds its standard library with no
 environment setup:
 
@@ -534,7 +542,7 @@ make install PREFIX=$HOME/.local        # or without root
 The install path is baked in at build time, so changing `PREFIX` rebuilds only
 the two objects that carry it — no `make clean` needed. `GBASIC_PATH` still
 takes precedence when you want a different stdlib, which is how you work in the
-source tree: `GBASIC_PATH=stdlib ./gbasic program.bas`. Remove with
+source tree: `GBASIC_PATH=stdlib ./gbasic program.gbas`. Remove with
 `sudo make uninstall`.
 
 ### Shipping an application
@@ -550,13 +558,13 @@ zlib rather than vendoring them, so an auditor can see them.
 **[docs/shipping_applications.md](docs/shipping_applications.md)** is the
 guide, and it opens with the hazard worth knowing before you start: a bare
 `load NAME` searches the program's own directory tree *first*, so a stray
-`stats.bas` under your application silently replaces the real one.
+`stats.gbas` under your application silently replaces the real one.
 
 ### Building an executable
 
-`./gbasic --build app.bas -o app` writes one executable: the program, every
+`./gbasic --build app.gbas -o app` writes one executable: the program, every
 library it loads and each library's data directory, with the functions it
-reaches compiled to machine code. It answers as `gbasic app.bas` does, starts as
+reaches compiled to machine code. It answers as `gbasic app.gbas` does, starts as
 fast, and is never measurably slower -- up to 3.6x faster on loops. Every
 argument is the program's; gbasic's flags become environment variables
 (`GBASIC_LINE_BUFFERED=1`, ...). Ship `gbasic --licenses`' text with it, and know
@@ -577,20 +585,20 @@ has the details.
 ## Command line
 
 ```sh
-./gbasic program.bas
-./gbasic --tokens program.bas        # dump lexer tokens
-./gbasic --ast program.bas           # dump the parsed AST
-./gbasic --add-loads program.bas     # print source with suggested `load` lines
-./gbasic --json-diagnostics prog.bas # diagnostics as JSON on stderr
-./gbasic --check prog.bas            # parse it and what it loads, run nothing; JSON on stdout
-./gbasic --build prog.bas -o prog    # an executable of the program (needs LLVM 18+ at build time)
+./gbasic program.gbas
+./gbasic --tokens program.gbas       # dump lexer tokens
+./gbasic --ast program.gbas          # dump the parsed AST
+./gbasic --add-loads program.gbas    # print source with suggested `load` lines
+./gbasic --json-diagnostics prog.gbas # diagnostics as JSON on stderr
+./gbasic --check prog.gbas           # parse it and what it loads, run nothing; JSON on stdout
+./gbasic --build prog.gbas -o prog   # an executable of the program (needs LLVM 18+ at build time)
 ./gbasic --licenses                  # the notices to ship with gbasic and what it builds
 ./gbasic --doc starts_with           # a builtin's, verb's or library function's entry, from this build
 ./gbasic --explain 1003              # what a diagnostic, error or warning code means
 ./gbasic --rules                     # the sixteen traps a model writing gBASIC meets first
-./gbasic --line-buffered program.bas # flush stdout per completed line
-./gbasic --full-trace program.bas    # list every frame inside a library
-./gbasic --profile program.bas       # each function's and line's runs and share of the time
+./gbasic --line-buffered program.gbas # flush stdout per completed line
+./gbasic --full-trace program.gbas   # list every frame inside a library
+./gbasic --profile program.gbas      # each function's and line's runs and share of the time
 ./gbasic --version
 ```
 
@@ -603,7 +611,7 @@ something is reading your output as it is produced. It costs roughly one
 
 Flags are order-independent and imply nothing about each other. A flag-looking
 argument *after* the file belongs to the program, so
-`./gbasic prog.bas --line-buffered` passes that text to `program main(args)`.
+`./gbasic prog.gbas --line-buffered` passes that text to `program main(args)`.
 
 The older `use` / `--add-uses` syntax remains supported for compatibility;
 prefer `load` / `--add-loads`.
@@ -721,7 +729,7 @@ without a test going red. Eighteen of them:
 
 **Ship it**
 
-- [Shipping applications](docs/shipping_applications.md) — turning a `.bas`
+- [Shipping applications](docs/shipping_applications.md) — turning a `.gbas`
   program into a `.deb` a customer installs
 
 **Writing gBASIC with an AI agent**

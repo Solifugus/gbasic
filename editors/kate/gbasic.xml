@@ -9,7 +9,7 @@
           version="2"
           kateversion="5.0"
           section="Sources"
-          extensions="*.bas;*.gb"
+          extensions="*.gbas;*.bas;*.gb"
           mimetype="text/x-gbasic"
           author="gBASIC project"
           license="MIT"

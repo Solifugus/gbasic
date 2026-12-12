@@ -25,13 +25,16 @@ the program (see *Running & clickable errors* below).
 
 ## The `.bas` ambiguity (read this)
 
-`.bas` is shared by many BASIC dialects (VB/VBA, QB64, FreeBASIC, …), so this
-extension deliberately **does not claim `.bas` globally** — that would fight
-other BASIC extensions and mislabel unrelated files. Instead it disambiguates in
-three layers:
+**gBASIC's own extension is `.gbas`** (since 2026-12-12). `.bas` is read for
+good — it is what the books teach and what every program written before then is
+called — but it is shared by many BASIC dialects (VB/VBA, QB64, FreeBASIC, …),
+so this extension deliberately **does not claim `.bas` globally**: that would
+fight other BASIC extensions and mislabel unrelated files. Instead it
+disambiguates in three layers:
 
-1. **`.gb` is claimed outright.** gBASIC's own extension is effectively unique, so
-   `.gb` files highlight as gBASIC everywhere.
+1. **`.gbas` and `.gb` are claimed outright.** Both are gBASIC's own, so those
+   files highlight as gBASIC everywhere. (`.gb` is also the Game Boy ROM
+   extension, which is why `.gbas` is the one to use for new work.)
 2. **`.bas` is opted in per workspace.** Add this to a project's
    `.vscode/settings.json`:
    ```json

@@ -11,6 +11,7 @@
 #include "eval.h"
 #include "lexer.h"
 #include "deprecated.h"
+#include "source_ext.h"
 #include "platform.h"
 
 #include <ctype.h>
@@ -120,22 +121,27 @@ static char *doc_library_file(const char *library) {
         const char *end = strchr(gp, GB_PATH_LIST_SEP);
         size_t len = end ? (size_t)(end - gp) : strlen(gp);
         if (len > 0 && len < 3000) {
-            snprintf(path, sizeof path, "%.*s/%s.bas", (int)len, gp, library);
-            FILE *f = fopen(path, "rb");
-            if (f) {
-                fclose(f);
-                return doc_copy(path);
+            /* every spelling, in the loader's own order (include/source_ext.h) */
+            for (size_t e = 0; gb_source_exts[e]; e++) {
+                snprintf(path, sizeof path, "%.*s/%s%s", (int)len, gp, library, gb_source_exts[e]);
+                FILE *f = fopen(path, "rb");
+                if (f) {
+                    fclose(f);
+                    return doc_copy(path);
+                }
             }
         }
         gp = end ? end + 1 : NULL;
     }
     for (int i = 1; i < 3; i++) {
         if (dirs[i]) {
-            snprintf(path, sizeof path, "%s/%s.bas", dirs[i], library);
-            FILE *f = fopen(path, "rb");
-            if (f) {
-                fclose(f);
-                return doc_copy(path);
+            for (size_t e = 0; gb_source_exts[e]; e++) {
+                snprintf(path, sizeof path, "%s/%s%s", dirs[i], library, gb_source_exts[e]);
+                FILE *f = fopen(path, "rb");
+                if (f) {
+                    fclose(f);
+                    return doc_copy(path);
+                }
             }
         }
     }

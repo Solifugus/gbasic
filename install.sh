@@ -231,7 +231,7 @@ say "Optional modules built:${built:- none}"
 left=$(printf '%s\n' "$mods" | awk -F'\t' '$2 == "left out" { printf "\n    %s (needs %s)", $1, $3 }')
 [ -n "$left" ] && say "Left out, their libraries not installed:$left"
 case ":$PATH:" in
-    *":$prefix/bin:"*) say "Run it as: gbasic program.bas" ;;
+    *":$prefix/bin:"*) say "Run it as: gbasic program.gbas" ;;
     *) say ""
        say "$prefix/bin is not on your PATH. Add it, for example:"
        say "    echo 'export PATH=\"$prefix/bin:\$PATH\"' >> ~/.bashrc"

@@ -12,6 +12,7 @@
 #include "gbasic.h"
 #include "repl.h"
 #include "kernel.h"
+#include "source_ext.h"
 #include "docindex.h"
 #include "lexer.h"
 #include "deprecated.h"
@@ -252,10 +253,6 @@ static char *join_path_main(const char *dir, const char *name) {
     return path;
 }
 
-static int has_bas_extension_main(const char *path) {
-    size_t len = strlen(path);
-    return len >= 4 && strcmp(path + len - 4, ".bas") == 0;
-}
 
 static const char *basename_main(const char *path) {
     const char *slash = strrchr(path, '/');
@@ -364,12 +361,19 @@ static int library_provides_modifier(AstStmt *library, const char *name, const c
     return 0;
 }
 
+/* `NAME` plus any source extension (include/source_ext.h). */
 static int provider_file_matches_library(const char *path, const char *library_name) {
     const char *base = basename_main(path);
     size_t name_len = strlen(library_name);
-    return strlen(base) == name_len + strlen(".bas") &&
-        strncmp(base, library_name, name_len) == 0 &&
-        strcmp(base + name_len, ".bas") == 0;
+    if (strncmp(base, library_name, name_len) != 0) {
+        return 0;
+    }
+    for (size_t i = 0; gb_source_exts[i]; i++) {
+        if (strcmp(base + name_len, gb_source_exts[i]) == 0) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void scan_program_for_provider(AddUsesContext *ctx,
@@ -404,7 +408,7 @@ static void scan_file_for_provider(AddUsesContext *ctx,
                                    const char *context,
                                    int is_modifier,
                                    int require_provider_filename) {
-    if (!has_bas_extension_main(path) || strcmp(path, ctx->root_path) == 0) {
+    if (!gb_source_ext_of(path) || strcmp(path, ctx->root_path) == 0) {
         return;
     }
     ParsedFile *file = parsed_file_get(ctx, path);
@@ -1653,10 +1657,10 @@ static void build_collect(AstStmtList *program) {
     size_t libraries = build_file_count;
     for (size_t i = 0; i < libraries; i++) {
         const char *lib = build_files[i];
-        size_t n = strlen(lib);
-        if (n > 4 && strcmp(lib + n - 4, ".bas") == 0) {
+        const char *ext = gb_source_ext_of(lib);
+        if (ext) {
             char dir[4096];
-            snprintf(dir, sizeof dir, "%.*s", (int)(n - 4), lib);
+            snprintf(dir, sizeof dir, "%.*s", (int)(strlen(lib) - strlen(ext)), lib);
             build_data_dir(dir, 0);
         }
     }
@@ -2223,8 +2227,7 @@ static int build_mode(int argc, char **argv) {
        gbasic has one beside it; otherwise the full one */
     int uses_ui = build_file_uses_ui(path);
     for (size_t i = 0; !uses_ui && i < build_file_count; i++) {
-        size_t n = strlen(build_files[i]);
-        uses_ui = n > 4 && strcmp(build_files[i] + n - 4, ".bas") == 0 && build_file_uses_ui(build_files[i]);
+        uses_ui = gb_source_ext_of(build_files[i]) != NULL && build_file_uses_ui(build_files[i]);
     }
     char runtime[4200];
     int noqt = !uses_ui && build_runtime(runtime, sizeof runtime, "libgbasic-noqt.a");

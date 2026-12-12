@@ -1,6 +1,7 @@
 # START HERE — writing gBASIC as an AI agent
 
-You are about to write or modify **gBASIC** source (`.bas` / `.gb`). gBASIC looks
+You are about to write or modify **gBASIC** source (`.gbas`, the default since
+2026-12-12; `.bas` and `.gb` are read too). gBASIC looks
 like BASIC but diverges from QBasic/VB intuition in ways that will silently bite
 you. Read this layer first; it is short by design.
 

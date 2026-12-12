@@ -2586,16 +2586,25 @@ Load from a specific file:
 
 <!--needs-context-->
 ```basic
-load tools from "libs/tools.bas"
+load tools from "libs/tools.gbas"
 ```
 
-Unqualified `load NAME` search order:
+A gBASIC source file is **`.gbas`** (the default since *2026-12-12*); `.bas` is
+read for good, and both are library spellings. Where a directory holds both
+`util.gbas` and `util.bas`, the `.gbas` one is used and warning 2103 names the
+other, as it does for a local library shadowing the standard one. `.gb` still
+**runs** as a program and is still highlighted, but it is not a library
+spelling: `load util` does not look for `util.gb`, though
+`load util from "util.gb"` reads it.
+
+Unqualified `load NAME` search order (`NAME.gbas`, then `NAME.bas`, at each
+step):
 
 1. Same-file libraries
-2. Current directory file named `NAME.bas`
-3. Subdirectories for files named `NAME.bas`
-4. `GBASIC_PATH` directories for files named `NAME.bas`
-5. If no named match is found, other `.bas` files containing `library NAME`
+2. Current directory file named `NAME.gbas` or `NAME.bas`
+3. Subdirectories for files named `NAME.gbas` or `NAME.bas`
+4. `GBASIC_PATH` directories for files named `NAME.gbas` or `NAME.bas`
+5. If no named match is found, other source files containing `library NAME`
 
 `GBASIC_PATH` is a list of directories separated as `PATH` is: by `:`, and on
 Windows by `;` (*2026-11-28*), since a Windows directory (`C:\lib`) holds a `:`.

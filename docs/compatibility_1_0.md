@@ -686,3 +686,44 @@ refused, unknown options refused, `zip.extract` not overwriting).
    one real case (scifi-writer's) already fixed by its author. So the trap is
    taught where writers meet it instead: rules card rule 16, UNLEARN, and the
    first sentence of the verbs' reference entry (`--doc sort`).
+
+## 7. The source file extension: `.gbas` (ruled 2026-12-12)
+
+Matthew: "The `.bas` extension has been a concern for me and I wonder if we
+should adopt a new extension. I mean, read `.bas` still but start defaulting to
+something new, perhaps." **Ruled: `.gbas` is the default; `.bas` and `.gb` are
+read for good.**
+
+**What the measurement said before the choice.** `.gb` already existed and was
+already half-adopted: both extensions ran, the VS Code extension claimed `.gb`
+alone and documented `.bas` as the one you opt into per workspace, and Kate took
+both. But a LIBRARY could only ever be a `.bas` file -- `library_filename` built
+exactly `NAME + ".bas"` and the directory search skipped everything else -- so a
+new default extension was never a cosmetic change: it is a change to how `load`
+resolves. The tree held 1,915 `.bas` files to 20 `.gb`, and README, the tutorial
+and the reference said `.bas` 99 times between them and `.gb` not once. The MSIX
+declares no file-type association at all, so the Windows cost of the change was
+zero on the day it was made, and would stop being zero the moment a listing went
+live -- which is why this was a question to settle before 1.0 rather than after.
+
+`.gbas` over `.gb` because `.gb` is the Game Boy ROM extension (and `.gbs`,
+`.gbc` are Game Boy Sound and Color); over `.bas` because that one belongs to
+VB/VBA, QB64 and FreeBASIC at once -- run_ksyntax measures the consequence
+every run: **`*.bas` is claimed by two definitions on this machine and a lookup
+by extension picks FreeBASIC.**
+
+**What it means.** A gBASIC source file is `.gbas`. `load util` reads
+`util.gbas` and then `util.bas`; where both sit in one directory the `.gbas` one
+is used and warning 2103 names the other, which is the rule a local library
+shadowing the standard one already follows. `.gb` still runs as a program and is
+still highlighted, but it was never a library spelling and still is not.
+The list lives in **include/source_ext.h**, in one place, because five files
+asked the question with a hand-written `strcmp(path + len - 4, ".bas")`.
+
+**What deliberately did NOT move.** The standard library is still
+`stdlib/*.bas`, and so are the examples (bar one, kept as a demonstration), the
+tests and the books: `.bas` is read for good, so renaming 1,915 files buys
+nothing a reader can see and would move every `.err` golden that pins a
+`stdlib/<lib>.bas` line, the install glob, the tarball's sweep, the roster check
+and the books' text. Whether gBASIC's own libraries should be renamed is a
+separate decision, with that cost attached.

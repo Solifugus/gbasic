@@ -73,8 +73,14 @@ print("hello, world")
 Run it:
 
 ```sh
-./gbasic hello.bas
+./gbasic hello.gbas
 ```
+
+**`.gbas` is what a gBASIC file is called** — a program or a library. `.bas` is
+read too and always will be, since it is what the books teach and what every
+program written before 2026-12-12 is named; `.gbas` is the default because
+`.bas` belongs to several BASIC dialects at once, so editors and file managers
+guess wrong about it.
 
 Programs may be wrapped explicitly in a `program` block:
 
@@ -100,12 +106,12 @@ Keeping them apart is what lets your program be used in a pipeline: the reader
 downstream gets the data alone, and the messages still reach the terminal.
 
 ```sh
-./gbasic report.bas > data.csv       # messages on screen, data in the file
-./gbasic report.bas 2>/dev/null      # or hide the messages entirely
+./gbasic report.gbas > data.csv      # messages on screen, data in the file
+./gbasic report.gbas 2>/dev/null     # or hide the messages entirely
 ```
 
 Useful CLI flags:
-`./gbasic --tokens file.bas` (dump tokens), `--ast` (dump the parse tree),
+`./gbasic --tokens file.gbas` (dump tokens), `--ast` (dump the parse tree),
 `--add-loads` (suggest `load` lines), `--line-buffered` (flush stdout at every
 line, so output is visible as it is printed when you pipe it somewhere),
 `--version`.
@@ -1343,10 +1349,11 @@ Load from another file with `load NAME from "path"`:
 
 <!--needs-context-->
 ```basic
-load tools from "libs/tools.bas"
+load tools from "libs/tools.gbas"
 ```
 
-Unqualified `load NAME` searches same-file libraries, then `NAME.bas` in the
+Unqualified `load NAME` searches same-file libraries, then `NAME.gbas` (then
+`NAME.bas`) in the
 current directory and subdirectories, then `GBASIC_PATH` (colon-separated), and
 finally any `.bas` containing `library NAME`. (`use` is a deprecated alias for
 `load`.)
@@ -1356,8 +1363,8 @@ the same name, add `as` and choose your own:
 
 <!--needs-context-->
 ```basic
-load toolkit from "vendor/a/toolkit.bas" as tools_a
-load toolkit from "vendor/b/toolkit.bas" as tools_b
+load toolkit from "vendor/a/toolkit.gbas" as tools_a
+load toolkit from "vendor/b/toolkit.gbas" as tools_b
 ```
 
 The alias is what the library is called *in this file* — `tools_a.describe()`.
@@ -1629,7 +1636,7 @@ whole surface. The same trick works for your own programs, and it is worth
 writing as you go rather than afterwards.
 
 ```sh
-QT_QPA_PLATFORM=offscreen ./gbasic mywindow.bas check
+QT_QPA_PLATFORM=offscreen ./gbasic mywindow.gbas check
 ```
 
 That platform is not a test-only arrangement: it is how a gBASIC GUI program

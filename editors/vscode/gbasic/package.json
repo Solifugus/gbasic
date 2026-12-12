@@ -47,6 +47,7 @@
           "gbasic"
         ],
         "extensions": [
+          ".gbas",
           ".gb"
         ],
         "firstLine": "^\\s*(program\\s+[A-Za-z_]\\w*\\s*\\(|library\\s+[A-Za-z_]\\w*\\b|load\\s+\\w+\\s+from\\b|'.*\\bgbasic\\b)",
