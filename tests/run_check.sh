@@ -174,7 +174,10 @@ GBASIC_PATH=stdlib "$G" --check tests/check/calls.bas >"$work/calls.json"
 python3 -c '
 import json,sys
 for l in open(sys.argv[1]):
-    d=json.loads(l); print(d["path"].split("/")[-1], d["start"]["line"], d["start"]["column"], d["message"])' \
+    # the file name, under EITHER separator: a path can be spelled with
+    # backslashes on Windows, and then the whole path became the "name" and
+    # every line of this tier and the one below it stopped matching
+    d=json.loads(l); print(d["path"].replace("\\", "/").split("/")[-1], d["start"]["line"], d["start"]["column"], d["message"])' \
     "$work/calls.json" >"$work/calls.got"
 if diff -u tests/check/calls.expect "$work/calls.got" >"$work/calls.diff"; then
     pass "the twelve mistakes in calls.bas (six names renamed before 1.0: a builtin, native verbs, library stubs) and one in its library, and nothing else"

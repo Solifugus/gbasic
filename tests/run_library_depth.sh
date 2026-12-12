@@ -270,7 +270,16 @@ printf 'library b\n    function g()\n        return "SIBLING"\n    end function\
 printf 'library b\n    function g()\n        return "DECOY"\n    end function\nend library\n' >"$two/inst/share/gbasic/stdlib/b.bas"
 printf 'load a\nprint a.f()\n' >"$two/prog.bas"
 cp "$gb" "$two/inst/bin/gbasic"
-got="$( (cd "$two" && GBASIC_PATH="sl:$two/sl" "$gb" prog.bas 2>&1) || true )"
+# THE LIST SEPARATOR IS THE PLATFORM'S, as it is in PATH: `;` on Windows,
+# where a `:` is part of `C:/...` (include/platform.h's GB_PATH_LIST_SEP, which
+# gBASIC has always had). Written `:` here, the whole thing was ONE entry
+# spelled `sl:C:/Users/...`, which names no directory, so the tier was about
+# nothing (win11, 2026-12-11).
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) path_sep=';' ;;
+    *)                    path_sep=':' ;;
+esac
+got="$( (cd "$two" && GBASIC_PATH="sl$path_sep$two/sl" "$gb" prog.bas 2>&1) || true )"
 [ "$got" = "SIBLING" ] || fail "one file on GBASIC_PATH under two spellings was not one match: [$got]"
 got="$( (cd "$two" && GBASIC_PATH="sl" inst/bin/gbasic prog.bas 2>&1) || true )"
 [ "$got" = "SIBLING" ] || fail "a sibling found on GBASIC_PATH still consulted the installed stdlib: [$got]"
