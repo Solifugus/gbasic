@@ -3181,12 +3181,16 @@ loop a descriptor to watch, the loop waits in `poll`, and on Windows that is
 `WSAPoll`, which does not poll a pipe at all. `src/modules/net.c` had already
 met this for the resolver's wake and answered it the same way.
 
-**One thing is genuinely weaker there**, stated rather than papered over: on
-POSIX the interrupt sets the session's flag and then sends `SIGUSR2` to make a
-SLEEPING call return at once. Windows has no such signal. A chunk that is
-running stops at its next statement as it does on POSIX; a chunk sitting in
-`sleep(10)` stops when the sleep ends. The `interrupt` reply is accurate
-either way, because it waits on the chunk's own bookkeeping.
+**One mechanism is weaker there, and `sleep` is not.** On POSIX the interrupt
+sets the session's flag and then sends `SIGUSR2` to make a SLEEPING call return
+at once; Windows has no such signal. A chunk that is running stops at its next
+statement as it does on POSIX, and `sleep` stops at once too since 2026-12-12
+-- it goes in 50 ms slices there and looks at the flag between them, keeping
+`elapsed >= requested` because each slice subtracts what it asked for rather
+than what it took. What is still weaker is a read or a wait blocked inside a
+module, which an interrupt reaches when that call returns. The `interrupt`
+reply is accurate in every case, because it waits on the chunk's own
+bookkeeping.
 
 **Ctrl-Break is the interrupt there, ruled 2026-12-12** ("CTRL-BREAK on windows
 sounds fine"). There is no SIGINT to send from outside -- `CTRL_C_EVENT`
