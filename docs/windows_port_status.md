@@ -3016,3 +3016,147 @@ In order: the trust-check fix (small); `--kernel` (moderate, and Studio needs
 it); the terminal (large, scoped as increment 2); a broken stdout ending the
 program (small); `owner_name` (small). Then the harness classes above, which
 are most of the 51 and none of which are about gBASIC.
+
+## 44. §43's census acted on: two product changes and eight harness classes (2026-12-11, night)
+
+Matthew's go-ahead for the two product changes §43 held back, and then the
+harness work. Every claim below is a measurement made on the win11 VM under
+CLANG64 with a probe written for it; where a measurement CORRECTED §43, the
+correction is named.
+
+### 44.1 A G-SQL database opens through a symlink to its directory
+
+The fix is the one §43.3 proposed: `gs_dir_trust` reads the security
+descriptor through the handle `gs_dir_identity` already opens, not by name.
+
+The control is what makes it evidence. A probe computed this function's
+verdict BOTH ways on one pair of directories -- a database directory
+`temp_dir` had made owner-only, and a symlink to it in MSYS's `/tmp`, which
+grants Authenticated Users:
+
+```
+...\gbasic-4765b18295ebcfc4   by name:   verdict 0      by handle: verdict 0
+...\linkdir                   by name:   verdict 2  <-  by handle: verdict 0
+```
+
+Verdict 2 is the refusal. A G-SQL database in that directory then answered
+`rows=1` through the link as it does by its real path.
+
+**The first attempt at the control measured nothing**, which is worth
+recording: a link made beside an ordinary `mkdir` directory under the user
+profile answers verdict 0 BOTH ways, because the link and the target inherit
+the same ACEs. The fault needs the pair -- the database's own directory not
+writable by others and the link's parent writable -- so run_gsql_module's new
+`linked` tier builds exactly that pair with `temp_dir`, and skips where
+`ln -s` makes no link.
+
+### 44.2 A broken stdout ends the program
+
+`gbasic prog | head -3` did all 20,000 iterations on Windows and then its own
+work after the loop. It now ends with status 13 -- SIGPIPE's number, since no
+Windows process can die by a signal -- and the four cases measured together:
+
+```
+stdout cut:  rc=13  the statement after the loop did NOT run
+stderr cut:  rc=0   the program went on and printed `out`   (unchanged)
+to a file:   rc=0   20000 lines, the work after the loop done
+| head -3:   three lines, then it stops
+```
+
+**The condition is measured, not translated.** A probe writing to a pipe whose
+read end the launcher had closed reports `errno EINVAL (22)` -- NOT EPIPE --
+and `GetLastError ERROR_NO_DATA (232)`, at the `fwrite` unbuffered and at the
+flush buffered. EINVAL is too general a code to end a program on and
+GetLastError is clobbered by any call in between, so the test is "stdout's
+error flag is set and stdout is a pipe": a write to a pipe does not fail while
+its reader lives, because a full pipe blocks.
+
+### 44.3 Who owns a file
+
+`permissions(f).owner_name`, `group_name` and `process.self().user` answer
+now, from the security descriptor through `LookupAccountSid`:
+`LAPHOPPER\matth`. The IDS STAY UNKNOWN and deliberately -- an account there
+is a SID, not a number -- which is the rule `executable` already follows.
+
+`process.self().user` takes this process's token through the SAME call rather
+than `GetUserNameW`, which answers the bare `matth` where the descriptor says
+the qualified name: two spellings of one account would break the thing a
+program actually asks, whether the file in front of it is its own.
+run_book_gaps holds all three to PowerShell's `Get-Acl`.
+
+### 44.4 The premise probes, and the one that was vacuous
+
+`premise_stack_limit` asked whether `( ulimit -s N )` SUCCEEDED. MSYS2's bash
+answers 0 to `ulimit -s 65536` and `ulimit -s` still reads 2032 afterwards; a
+child bash reads 2032 too, and a gBASIC fixture recursed exactly as deep at
+2 MB as at 8 MB. So the probe said yes on the one platform it exists for, and
+four suites went past it and failed for the wrong reason (run_limitations and
+run_same_value with exit 127, run_try_decode with the cap not biting). It
+reads the limit back now, and takes the size the tier is about.
+
+Two probes added, each for a premise Windows cannot build at all:
+`premise_pty` (python3's `pty` is POSIX-only and absent there, so repl_pty.py,
+term/drive.py, ui_tui's live tiers and the G-SQL shell's prompts cannot be
+driven -- ConPTY is Windows' own answer and nothing here speaks it yet) and
+`premise_statvfs` (absent too, and disk_space()'s oracle cannot be the call
+under test).
+
+And run_portable's own tripwire was too loose: it wanted `premise.sh` to
+appear SOMEWHERE in a suite that calls a probe, and a comment satisfied it --
+a line written in this very session passed the check while the file sourced
+nothing, and the guard died with "premise_rss_meter: command not found", which
+`if !` reads as "cannot". It wants the `.`/`source` command now, and found
+run_gsql_shell in the same state immediately.
+
+### 44.5 §43.4's classes, closed
+
+- **The colon class.** Eight strippers in seven suites cut `file:line:column: `
+  with `[^:]*`, which stops at a drive letter. Each takes a colon as part of
+  the path when a separator follows it -- a drive spelling and nothing else,
+  since a message's own `: ` is followed by a space.
+- **TMPDIR, which was the real cause of more than it looked.** Sixty-four
+  suites did not source portable.sh, so run standalone they handed the
+  interpreter MSYS's `/tmp/...`, which a native gbasic.exe cannot open.
+  **This CORRECTS §43.4's last bullet**: run_ui_vocabulary's two failures were
+  not filenames built out of tier titles -- the fixture path was
+  `/tmp/tmp.xp54vkRahv/....bas: No such file or directory`, a path gBASIC
+  could not open, with the title merely in it.
+- **run_relocatable's one path**: gBASIC names a path as Windows spells it and
+  `pwd` as MSYS does, so two spellings of one path read as a mismatch.
+  Converted with cygpath, the same seam portable.sh uses.
+- **A command line has a length.** run_source_comments' corpus tier passed
+  1,883 paths -- about 56,000 characters -- where Windows allows 32,767. Now
+  through `xargs -s 30000`: 1,883 files, 71,823 checks, as before.
+- **A live process's cwd cannot be deleted on Windows.** run_doc_examples
+  deleted and remade one scratch directory per page; it takes a fresh one per
+  page now, and the tree goes at EXIT where nothing is waiting on it.
+- **A bash parse error that is real, and not where it looked.** `grep -qi
+  "^content-length: $(wc -c <$f)"$'\r'"\?$"` is "unexpected EOF while looking
+  for matching `)'" under MSYS2's bash 5.3.20 -- reproduced on its own line,
+  on both greps of that shape. The length goes in a variable and `tr` takes
+  the CR off. No other site in tests/ or tools/ mixes the two forms in one
+  word.
+- **run_scratch asked for mode bits where there are none.** `stat -c %a` reads
+  what `_wstat` synthesises (0644/0755), and the tier read that as "a secret
+  written to it is readable". It is not: gBASIC writes the privacy as an
+  owner-only DACL. The tier asserts THAT now, and it is the stronger check --
+  every entry in the access list must name this account, SYSTEM or the
+  Administrators, each of which can reach any file anyway, and nothing else.
+- **A pid space is a fact about the machine.** tests/resolve/builtins.bas
+  called `process.alive(1)`; pid 1 is init on Linux and nothing on Windows, so
+  the total was 15 where the suite wanted 18. It asks about its own pid now,
+  read once outside the loop so the loop still makes one native call a pass.
+
+### 44.6 What is still open
+
+The silent-stop class is diagnosed but not closed: a trace on the VM shows
+run_glob ending inside its symlink tier (`./gbasic link.bas odd` returning
+non-zero, `set -e` ending the suite with no line printed) and run_webclient
+ending just after its downgrade tier's `mktemp` -- which was an MSYS `/tmp`
+path, so 44.5's TMPDIR class may already have closed it. Both need the fresh
+sweep's stderr. The §43.5 unknowns are unchanged pending that sweep, except
+that run_book_gaps' and run_resolve's entries are answered above.
+
+Worth considering after this: every suite that runs under `set -e` reports
+WHERE it stopped. The gate already reports the suite as FAIL(1), so detection
+is not the gap -- diagnosis is, and today it cost hours.
