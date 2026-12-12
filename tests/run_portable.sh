@@ -38,17 +38,20 @@ is()   { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: got [$2], want [$3]"; f
 # platform it was written for (measured on the win11 VM, 2026-12-11). So the
 # expectation is built: this machine's own shims, then whatever the tier asked
 # for, in the order portable.sh notes them.
+# COMPARED AS A SET, not in order: portable.sh notes each shim where it installs
+# it, so this machine's own sit WHERE THEY FALL among the ones a tier asks for
+# (timeout=shell before pgrep, the scale after both) -- writing them as a prefix
+# got the forced-shell tier wrong, which is what reading the order off one
+# platform's output does.
 base_shims=""
 command -v pgrep >/dev/null 2>&1 || base_shims="pgrep=windows pkill=windows"
-shims() {   # the list portable.sh would print, with $* after the machine's own
-    local all="${base_shims:+$base_shims }$*"
-    printf '[%s]' "${all% }"
-}
+set_of() { printf '%s' "$1" | tr -d '[]' | tr ' ' '\n' | sort | tr '\n' ' '; }
+shims() { set_of "${base_shims:+$base_shims }$*"; }
 
 echo "TIER on this machine portable.sh must change nothing"
 # Adding a source line to 90 suites is only safe if it is a no-op here.
 out="$(bash -c '. tests/portable.sh; echo "[$GB_PORTABLE_SHIMS]"; type -t timeout')"
-is "no shim is installed where the native tool exists" "$(printf '%s' "$out" | head -1)" "$(shims)"
+is "no shim is installed where the native tool exists" "$(set_of "$(printf '%s' "$out" | head -1)")" "$(shims)"
 is "timeout is still the real binary, not a function" "$(printf '%s' "$out" | tail -1)" "file"
 
 echo "TIER the shell timeout fallback"
@@ -93,10 +96,11 @@ echo "TIER GATE_TIME_SCALE: a slow machine's patience, nothing else"
 sc() { GATE_TIME_SCALE="$1" bash -c '. tests/portable.sh; '"$2"; }
 is "durations are multiplied, rounded up to whole seconds" \
    "$(sc 50 'echo $(_gb_scale_duration 120) $(_gb_scale_duration 0.2) $(_gb_scale_duration 2m)')" "6000 10 6000"
-is "a scale of 1 installs nothing" "$(sc 1 'echo "[$GB_PORTABLE_SHIMS] $(type -t timeout)"')" "$(shims) file"
-is "a scale below 1 is no scale" "$(sc 0.5 'echo "[$GB_PORTABLE_SHIMS]"')" "$(shims)"
-is "and nonsense is no scale" "$(sc abc 'echo "[$GB_PORTABLE_SHIMS]"')" "$(shims)"
-is "a scale says so among the shims" "$(sc 50 'echo "[$GB_PORTABLE_SHIMS]"')" "$(shims 'timeout*50')"
+got="$(sc 1 'echo "[$GB_PORTABLE_SHIMS] $(type -t timeout)"')"
+is "a scale of 1 installs nothing" "$(set_of "${got% *}") ${got##* }" "$(shims) file"
+is "a scale below 1 is no scale" "$(set_of "$(sc 0.5 'echo "[$GB_PORTABLE_SHIMS]"')")" "$(shims)"
+is "and nonsense is no scale" "$(set_of "$(sc abc 'echo "[$GB_PORTABLE_SHIMS]"')")" "$(shims)"
+is "a scale says so among the shims" "$(set_of "$(sc 50 'echo "[$GB_PORTABLE_SHIMS]"')")" "$(shims 'timeout*50')"
 is "a command that finishes keeps its own exit status" "$(sc 50 'timeout 1 sh -c "exit 7"; echo "status=$?"')" "status=7"
 # the bound is real, and later: 0.02 s x 50 is 1 s, and a 1 s kill still comes
 t0=$(date +%s%N)
@@ -152,7 +156,7 @@ is "children of the suite's shell see it too" "$(sc 50 'bash -c "type -t timeout
 is "sourced again in a child, it wraps once and still works" \
    "$(command timeout 20 env GATE_TIME_SCALE=50 bash -c '. tests/portable.sh; bash -c ". tests/portable.sh; timeout 1 sh -c \"exit 7\"; echo status=\$?"')" "status=7"
 is "the shell fallback is scaled as well" \
-   "$(GB_PORTABLE_FORCE=timeout:timeout_shell sc 50 'echo "[$GB_PORTABLE_SHIMS]"')" "$(shims 'timeout=shell timeout*50')"
+   "$(set_of "$(GB_PORTABLE_FORCE=timeout:timeout_shell sc 50 'echo "[$GB_PORTABLE_SHIMS]"')")" "$(shims 'timeout=shell timeout*50')"
 is "premise_time_claims holds unscaled" "$(bash -c '. tests/premise.sh; premise_time_claims && echo yes || echo no')" "yes"
 is "and not at a scale" "$(GATE_TIME_SCALE=50 bash -c '. tests/premise.sh; premise_time_claims && echo yes || echo no')" "no"
 
