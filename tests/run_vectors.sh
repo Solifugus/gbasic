@@ -71,7 +71,7 @@ echo "--- TIER refusals ---"
 said() {
     printf '%s\n' "$1" >"$tmp/r.bas"
     { timeout -k 5 30 ./gbasic "$tmp/r.bas" 2>&1 </dev/null || true; } | head -1 |
-        sed 's/^[a-z]* error at [^:]*:[0-9]*:[0-9]*: //'
+        sed -E 's@^[a-z]+ error at [^:]*(:/|:\\)?[^:]*:[0-9]+:[0-9]+: @@'
 }
 refuse() {
     local got; got="$(said "$2")"

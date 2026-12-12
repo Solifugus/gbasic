@@ -68,7 +68,7 @@ run tests/key/collision_test.bas 2 "cell identity"
 echo "--- TIER 3: refusals, each beside its nearest legal neighbour ---"
 say() {
     printf '%s\n' "$1" >"$tmp/p.bas"
-    { ./gbasic "$tmp/p.bas" 2>&1 || true; } | head -1 | sed 's/^[^:]*:[0-9]*:[0-9]*: //'
+    { ./gbasic "$tmp/p.bas" 2>&1 || true; } | head -1 | sed -E 's@^[^:]*(:/|:\\)?[^:]*:[0-9]+:[0-9]+: @@'
 }
 want() {
     local got; got="$(say "$2")"

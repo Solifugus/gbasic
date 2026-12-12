@@ -174,7 +174,7 @@ echo "--- TIER 4: refusals as pinned messages ---"
 say() {
     printf '%s\n' "$1" >"$tmp/p.bas"
     { GBASIC_PATH=stdlib ./gbasic "$tmp/p.bas" 2>&1 </dev/null || true; } \
-        | head -1 | sed 's/^[^:]*:[0-9]*:[0-9]*: //'
+        | head -1 | sed -E 's@^[^:]*(:/|:\\)?[^:]*:[0-9]+:[0-9]+: @@'
 }
 want() {
     local got; got="$(say "$2")"

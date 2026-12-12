@@ -53,7 +53,7 @@ trap 'rm -rf "$tmp"' EXIT
 # run_http.sh records from the other direction.
 say() {
     printf '%s\n' "$1" >"$tmp/p.bas"
-    { ./gbasic "$tmp/p.bas" 2>&1 || true; } | head -1 | sed 's/^[^:]*:[0-9]*:[0-9]*: //'
+    { ./gbasic "$tmp/p.bas" 2>&1 || true; } | head -1 | sed -E 's@^[^:]*(:/|:\\)?[^:]*:[0-9]+:[0-9]+: @@'
 }
 
 want() {   # want <label> <source> <substring>
@@ -416,7 +416,7 @@ spelled() {
     checks=$((checks + 1))
     printf '%s\n' "$2" >"$tmp/s.bas"
     # MEANT to fail: under pipefail the failure would end the suite here
-    out="$({ ./gbasic "$tmp/s.bas" 2>&1 || true; } | head -1 | sed 's/^[^:]*:[0-9]*:[0-9]*: //')"
+    out="$({ ./gbasic "$tmp/s.bas" 2>&1 || true; } | head -1 | sed -E 's@^[^:]*(:/|:\\)?[^:]*:[0-9]+:[0-9]+: @@')"
     if [ "$out" = "$3" ]; then
         printf 'ok   spelled: %s\n' "$1"
     else
