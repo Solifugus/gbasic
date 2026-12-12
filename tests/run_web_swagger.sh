@@ -129,7 +129,14 @@ if grep -E 'https?://|//[a-z]' "$scratch/page.html" "$scratch/init.js" "$scratch
 fi
 get -I "$base/docs/$version/swagger-ui.css"
 status_is 200 "served HEAD"
-grep -qi "^content-length: $(wc -c <$ui/swagger-ui.css | tr -d ' ')"$'\r'"\?$" "$scratch/h" \
+# THE LENGTH IN ITS OWN VARIABLE, and the CR taken off by `tr` rather than
+# written into the pattern. The one-word form -- a command substitution with
+# $'\r' glued to it -- is a bash parse error under MSYS2 (bash 5.3.20, cygwin):
+# "unexpected EOF while looking for matching `)'", so the tier died there and
+# the suite stopped with no verdict (win11, 2026-12-11). Reproduced on its own
+# and fixed by taking the two apart.
+want_len=$(wc -c <"$ui/swagger-ui.css" | tr -d ' ')
+tr -d '\r' <"$scratch/h" | grep -qi "^content-length: $want_len$" \
     || fail "served (HEAD's length: $(cat "$scratch/h"))"
 get -X POST "$base/docs"
 status_is 404 "served (a POST to the page is the routes', which have none)"
