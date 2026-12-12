@@ -7,3 +7,38 @@
 #   -text        no line-ending conversion in either direction
 #   -whitespace  trailing space is data; do not flag it as an error
 examples/fixtures/ari/*.rpt -text -whitespace
+
+# GITHUB MUST NOT CALL THIS FREEBASIC (2026-12-12).
+#
+# `.bas` is claimed by seven languages in Linguist's languages.yml -- B4X,
+# BASIC, BBC BASIC, FreeBASIC, QuickBASIC, VBA and Visual Basic 6.0 -- and
+# heuristics.yml picks between them. THIS is the rule that catches gBASIC, and
+# it is not a fallback but a positive match on gBASIC's most ordinary line:
+#
+#     - language: FreeBASIC
+#       and:
+#       - pattern: '(?i)^[ \t]*return '
+#       - negative_pattern: '(?i)[ \t]*gosub '
+#
+# A file with a line starting `return ` and no `gosub` anywhere is FreeBASIC to
+# GitHub. Measured 2026-12-12: 67 of 67 stdlib files match, 559 of 1,359 test
+# files, 145 of 456 examples. So every gBASIC repository is published under
+# another language's name, which is wrong about the code and wrong about its
+# author.
+#
+# `-linguist-detectable` takes them out of the language statistics, which is the
+# ONLY honest move available: Linguist's docs/overrides.md says a language "not
+# yet mentioned in languages.yml will not be included in the language
+# statistics, even if you specify something like `*.mycola
+# linguist-language=MyCoolLang linguist-detectable`", so gBASIC cannot be named
+# until Linguist knows it. The bar then shows C, which is what this repository
+# mostly is: a C11 interpreter.
+#
+# `.gbas`, the default extension since 2026-12-12, is claimed by NO language in
+# languages.yml, so it needs no override -- which is the better fix, and the one
+# that protects everybody else's repositories without each of them knowing this
+# file exists. The line below stays for as long as any `.bas` is left here.
+# Spelled as gdash's and transward's already are, so the fix reads the same in
+# every gBASIC repository.
+*.bas linguist-detectable=false
+*.gb  linguist-detectable=false
