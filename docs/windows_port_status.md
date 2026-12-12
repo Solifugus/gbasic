@@ -3241,3 +3241,54 @@ only, so `data\*.csv` on Windows is one literal segment and matches nothing,
 quietly. Accepting `\` as a separator there would be friendlier; refusing it
 would at least be loud. Both change what the language takes, so neither was
 done.
+
+## 46. Where Windows stands after the night's work (2026-12-11)
+
+§43.6 listed five things that would make Windows first-class. Four are done:
+the trust-check fix (§44.1), a broken stdout ending the program (§44.2),
+`owner_name` (§44.3) and `--kernel` (§45.1). **The terminal is the one left**,
+and it is the one that needs a session at the VM's desktop rather than over
+SSH, because a console backend has to be driven in a real console to be seen.
+
+What a Windows gBASIC user still cannot do, as of tonight:
+
+1. Use the `term` module -- a full-screen terminal program. `term.can()`
+   answers false and `term.open` refuses, naming it. The `ui` module's
+   terminal backend rests on the same layer, so a `window` drawn in cells is
+   out too; Qt windows work.
+2. `process.exec` -- become another program in place. The Windows equivalent
+   is not an exec at all; it is CreateProcess plus a wait, which changes the
+   pid and so changes what a supervisor sees.
+3. Have G-SQL fork readers for a parallel scan. Reads are served by the owner
+   in slices, which is correct and slower.
+4. Set mode bits with `chmod`: only the read-only attribute moves, and the
+   call says what it dropped. Privacy IS available -- a temp file and a temp
+   directory get an owner-only DACL -- and `permissions()` answers the owner
+   and group by name (§44.3), but never a numeric id, because an account there
+   is a SID.
+5. Measure memory with valgrind or anything like it, so no memory claim is
+   checked on Windows.
+6. Use `pg`, `ldap` or KSyntaxHighlighting, which are not in the Windows
+   build: no PostgreSQL module, no directory bind, and a `source` part with no
+   highlighter.
+7. Interrupt a kernel chunk that is SLEEPING at the instant it is asked
+   (§45.1); it stops when the sleep ends.
+
+What is left to do, in order, for Windows to be a first-class 1.0 platform:
+
+1. The fresh sweep that includes tonight's fixes, and whatever it still shows.
+   §43.5's unknowns are the list to close: run_tools and run_mcp (a pooled
+   server's response ids), run_xml_sign (a certificate the suite writes and
+   openssl then cannot open -- the `<(...)` process substitution is the first
+   thing to measure), run_ui_notebook and run_ui_source (a build with no
+   KSyntaxHighlighting), and the silent stops in run_glob and run_webclient,
+   which the gate now names (§45's commit) even when a suite prints nothing.
+2. The terminal increment, at the desktop.
+3. The `.appinstaller` installed and tested at the desktop, and both packages
+   signed.
+4. Then the decisions that are Matthew's and not mine: whether `process.exec`
+   gets a Windows form or is documented as a platform difference; whether
+   Ctrl-Break is the kernel's interrupt there; whether a glob pattern may use
+   `\` as its separator; whether `pg`, `ldap` and the highlighter belong in
+   the Windows build; and whether Windows needs a memory-checking story at
+   all before 1.0.
