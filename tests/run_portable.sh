@@ -247,10 +247,16 @@ ok "premise.sh defines all seven probes"
 # sweep that renamed every reference could not match THIS line, the filename
 # being spelled `premise\.sh` inside a regex. So the one place the rename
 # missed was the check, and the check reported it by name.
+# A MENTION IS NOT A SOURCE LINE, and that is not a hypothetical: a comment
+# added above a guard saying "(premise.sh, measured on the win11 VM)" satisfied
+# a `grep -q 'premise\.sh'` while the file sourced nothing, and the guard died
+# with "premise_rss_meter: command not found" -- which `if !` reads as "cannot",
+# so the tier skipped (2026-12-11, found by this very check being too loose).
+# The pattern now wants the `.`/`source` command that actually defines them.
 missing=""
 for f in tests/run_*.sh; do
     if grep -qE '^[[:space:]]*(if ! |if |elif ! |elif )?premise_[a-z_]+' "$f" \
-       && ! grep -q 'premise\.sh' "$f"; then
+       && ! grep -qE '^[[:space:]]*(\.|source)[[:space:]].*premise\.sh' "$f"; then
         missing="$missing $f"
     fi
 done

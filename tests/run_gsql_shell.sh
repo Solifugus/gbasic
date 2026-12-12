@@ -29,6 +29,7 @@
 #             skips where python3 has no pty (Windows)
 #   valgrind  the script, no invalid access, no definite leak
 . "$(dirname "$0")/portable.sh"
+. "$(dirname "$0")/premise.sh"    # can python3 here open a pty at all?
 . "$(dirname "$0")/valgrind_tier.sh"
 cd "$(dirname "$0")/.."
 root=$(pwd)

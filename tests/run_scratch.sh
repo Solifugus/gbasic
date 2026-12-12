@@ -182,20 +182,63 @@ rm -rf "$work/md"; mkdir -p "$work/md"
 ./gbasic "$work/mode.bas" "$work/md" > "$work/mode.out"
 mf=$(sed -n 1p "$work/mode.out")
 md=$(sed -n 2p "$work/mode.out")
-set +e
-fmode=$(stat -c %a "$mf" 2>/dev/null); fmode=${fmode:-absent}
-dmode=$(stat -c %a "$md" 2>/dev/null); dmode=${dmode:-absent}
-set -e
-if [ "$fmode" = "600" ]; then
-    pass "the file is 0600 ($mf)"
-else
-    fail "the file's mode is $fmode, wanted 600 -- a secret written to it is readable (absent = it was never created)"
-fi
-if [ "$dmode" = "700" ]; then
-    pass "the directory is 0700"
-else
-    fail "the directory's mode is $dmode, wanted 700"
-fi
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*)
+        # WINDOWS HAS NO MODE BITS, so `stat -c %a` reports what _wstat
+        # SYNTHESISES there -- 0644 and 0755 unless the read-only attribute is
+        # set -- and the tier read that as "a secret written to it is readable"
+        # (win11, 2026-12-11). It is not: gBASIC writes the privacy as an
+        # owner-only DACL instead (gb_make_temp_file's `D:P(A;;FA;;;<sid>)`),
+        # which is the same property 0600 spells. THAT is what is asserted
+        # here, and it is a stronger check than the mode: every entry in the
+        # file's and the directory's access list must name this account, SYSTEM
+        # or the Administrators -- each of which can reach any file on the
+        # machine anyway -- and nothing else, no Authenticated Users, no
+        # Everyone, no Users. The reader is PowerShell's Get-Acl, as in
+        # run_book_gaps' owner tier, since it prints one identity a line and an
+        # identity has a space in it.
+        acl_outsiders() {
+            local me
+            me="$(powershell.exe -NoProfile -Command \
+                    '[System.Security.Principal.WindowsIdentity]::GetCurrent().Name' \
+                  2>/dev/null | tr -d '\r' | sed '/^$/d')"
+            powershell.exe -NoProfile -Command \
+                "(Get-Acl '$(cygpath -w "$1")').Access | ForEach-Object { \$_.IdentityReference.Value }" \
+              2>/dev/null | tr -d '\r' | sed '/^$/d' |
+                grep -Fxv -e "$me" -e 'NT AUTHORITY\SYSTEM' -e 'BUILTIN\Administrators'
+        }
+        if [ ! -e "$mf" ]; then
+            fail "the temp file was never created ($mf)"
+        elif [ -z "$(acl_outsiders "$mf")" ]; then
+            pass "the file is reachable by nobody else ($mf)"
+        else
+            fail "the file's access list names somebody else: $(acl_outsiders "$mf" | tr '\n' ' ')"
+        fi
+        if [ ! -d "$md" ]; then
+            fail "the temp directory was never created ($md)"
+        elif [ -z "$(acl_outsiders "$md")" ]; then
+            pass "the directory is reachable by nobody else"
+        else
+            fail "the directory's access list names somebody else: $(acl_outsiders "$md" | tr '\n' ' ')"
+        fi
+        ;;
+    *)
+        set +e
+        fmode=$(stat -c %a "$mf" 2>/dev/null); fmode=${fmode:-absent}
+        dmode=$(stat -c %a "$md" 2>/dev/null); dmode=${dmode:-absent}
+        set -e
+        if [ "$fmode" = "600" ]; then
+            pass "the file is 0600 ($mf)"
+        else
+            fail "the file's mode is $fmode, wanted 600 -- a secret written to it is readable (absent = it was never created)"
+        fi
+        if [ "$dmode" = "700" ]; then
+            pass "the directory is 0700"
+        else
+            fail "the directory's mode is $dmode, wanted 700"
+        fi
+        ;;
+esac
 
 printf 'TIER crossdev: the measurement `in:` exists for\n'
 sys_tmp="${TMPDIR:-/tmp}"

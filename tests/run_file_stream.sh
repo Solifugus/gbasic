@@ -37,6 +37,7 @@
 #                 must EXCEED the gate, or "streaming is flat" is being asserted
 #                 by a harness that cannot tell flat from proportional.
 . "$(dirname "$0")/portable.sh"
+. "$(dirname "$0")/premise.sh"    # is there a peak-RSS meter here at all?
 . "$(dirname "$0")/valgrind_tier.sh"   # the ONE valgrind policy every suite shares
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -101,8 +102,13 @@ peak() {   # <fixture> <file> -> peak RSS in kB
         | awk '/Maximum resident/{print $NF}'
 }
 gen() { awk -v n="$1" 'BEGIN{for(i=0;i<n;i++) printf "%d,customer-%d,2026-01-01,%d.%02d\n", i, i, i%997, i%100}' > "$2"; }
-if ! command -v /usr/bin/time >/dev/null 2>&1; then
-    printf 'SKIP memory (/usr/bin/time absent) -- the headline claim was NOT measured\n'
+# A METER, not merely the program: MSYS2 ships a /usr/bin/time whose answer for
+# a NATIVE program is its own wrapper's memory -- a control that should grow by
+# megabytes read 6020 -> 6024 kB -- so the control tier failed saying it could
+# not tell flat from proportional, which was true and was about the meter
+# (premise.sh, measured on the win11 VM).
+if ! premise_rss_meter; then
+    printf 'SKIP memory (no peak-RSS meter here) -- the headline claim was NOT measured\n'
 else
     gen 50000  "$work/small.csv"
     gen 500000 "$work/large.csv"
