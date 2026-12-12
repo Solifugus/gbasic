@@ -2825,3 +2825,194 @@ About twenty programs run_aot built elsewhere were not flagged.
 **Left for Windows 1.0:** the remaining Windows suites under CLANG64; the G-SQL
 paths and TLS drip tiers; `--build` without the tools saying how to get them;
 release signing (Azure) of both packages.
+
+## 43. The whole suite on Windows: a capability census (2026-12-11)
+
+**Every suite run on Windows, one at a time, under CLANG64 at 1d827849**
+(`GATE_TIME_SCALE=2`, the VM being slower than the host). This is the first
+time gBASIC's whole suite has been run there, so it is the first number of its
+kind, and it is a number about THE SUITE as much as about Windows.
+
+| pass | fail | excluded | total |
+|---|---|---|---|
+| 222 | 62 | 6 | 290 |
+| **233** | **51** | 6 | 290 |
+
+The second row is after the day's fixes below. The six excluded are
+`run_all` (the runner), the two `MANUAL` suites and the three opt-in ones
+(`run_aot_clean`, `run_postgres`, `run_gbasic_site_postgres`).
+
+**What cleared 11 suites was two lines, not a dozen edits.** 247 of the 289
+suites take their scratch directory from `mktemp -d`, which on MSYS answers
+`/tmp/tmp.XXXXXX` -- a path only MSYS knows, being its own mount of
+`C:\msys64\tmp`. A suite then WRITES THAT PATH INTO A FIXTURE'S SOURCE, where
+no tool can convert it, and `gbasic.exe`, a native Windows program with no
+mount table, cannot find the file. It surfaced as "permissions could not read
+/tmp/...", "SQLite connection failed: unable to open database file",
+"xlsx.open: cannot read ...", and in `run_exact_decimal` as **"an exact
+integer parameter lost a digit"**, which was nothing of the sort. MSYS's own
+tools read the `C:/...` form too, so `tests/portable.sh` points `TMPDIR` at it
+and `mktemp -d` answers a path both sides understand. Beside it,
+`PYTHONUTF8=1`, because Python reads text in the locale's encoding and on
+Windows that is a code page: `tests/make_deps_check.py` died on every object
+AND ON ITS OWN TWO CONTROLS, so the suite whose whole job is to catch a stale
+object was, on Windows, catching nothing.
+
+Cleared by those two: run_csv, run_exact_decimal, run_nap_fs, run_string_nul,
+run_xlsx, run_shapes, run_repl, run_source_sections (git installed in MSYS2
+too -- the gate needs it for its own stamps), run_alias, run_make_deps and
+**run_net**, which closes "tls client drip", one of the two items section 39
+left open.
+
+### 43.1 What is fully available on Windows
+
+Measured, not assumed: the interpreter, the compiler and `--build` (section
+40-42), G-SQL's storage, SQL, table, owner and module layers, sqlite, ODBC,
+xml, xlsx, zip, webclient, http, smtp's wire, tls, crypto, password_hash, Qt
+and the `ui` module, the REPL and its line editor, actors, the web server and
+its worker pool, exact numbers and decimals, money, vectors, columns, frames,
+shapes, regex, the profiler's counting, `--doc`, `--explain`, `--check`,
+`--licenses`, and the whole of `run_aot`. 233 suites' worth.
+
+Three asked of the platform directly, because a suite's complaint suggested
+otherwise and was wrong:
+
+- **Named time zones work.** `zone_offset(now(), "Asia/Kolkata")` answers
+  `5 hours 30 minutes` and `"America/New_York"` `-5 hours`. What does NOT work
+  is `TZ` in the environment overriding the system zone -- with
+  `TZ=Asia/Kolkata` the `local` zone still answers `-5 hours`. That is how
+  run_dates and run_utc_clock vary the zone, so they fail; the CAPABILITY is
+  whole.
+- **A temporary file is private.** `permissions()` reports `0666` because
+  `_wstat` synthesises the mode, but `icacls` on what `temp_file` made says
+  `laphopper\matth:(F)` and NOTHING else, where an ordinary file in the same
+  folder grants `BUILTIN\Users:(RX)` and `Authenticated Users:(M)`.
+  `gb_make_temp_file` creates it with an owner-only DACL
+  (`D:P(A;;FA;;;<SID>)`). run_scratch asserts the mode bits, so it fails
+  while the property it is about holds.
+- **`--doc` answers.** run_self_doc's coverage tier passes (267 builtins,
+  every one with an entry) and `--doc abs` and `--doc gsql.query` print their
+  entries; only its python oracle disagrees.
+
+### 43.2 Genuine handicaps
+
+- **No terminal.** `GBASIC_TERM=0` on Windows: `--modules` says
+  `term  left out  a POSIX system (the Windows console is not yet built)`,
+  `term.can("screen")` answers false and `term.open()` refuses by name --
+  "the Windows console is the next increment (docs/tui_design.md section 7)".
+  So `docs/tui_design.md`'s whole surface, and the terminal `ui` backend, are
+  absent. The console APIs are the equivalent and the work is scoped already.
+- **No `--kernel`.** `src/kernel.c`'s Windows `kernel_main` prints "not
+  available on Windows yet" and returns 2. It is pipes, `poll`, pthreads and
+  signals; the pipes and threads have Windows forms (and winpthread is
+  already linked under CLANG64), so this is implementable, not impossible.
+  **It is what gBASIC Studio's live notebook session speaks.**
+- **No `process.exec`.** Raises "not available on Windows yet". Windows has no
+  exec that keeps the pid, which is the property run_process_exec measures, so
+  the verb cannot be given its POSIX meaning there.
+- **No forked G-SQL readers.** `fork` is the mechanism; the owner answers
+  every read instead, so correctness is unaffected and only read parallelism
+  is lost.
+- **`chmod` sets only the read-only bit**, and `permissions().executable`,
+  `.owner`, `.owner_name`, `.group` are `unknown` -- honest answers for a
+  model Windows does not have. `owner_name` is the one of these with a clean
+  Windows answer (`GetSecurityInfo` + `LookupAccountSid`).
+- **A broken stdout does not end the program.** `gbasic prog.bas | head -2`
+  runs the program to completion on Windows (measured: exit 0) where SIGPIPE
+  ends it on POSIX.
+- **No memory checker.** Every valgrind tier skips, saying so. Dr. Memory is
+  the nearest equivalent and nothing in the tree speaks to it.
+- **No KSyntaxHighlighting** (`-DHAVE_KSYNTAX=0`), so a Qt `source` widget has
+  no highlighting; and **no libpq or OpenLDAP**, so `pg`, `ldap` and
+  `stdlib/retrieval.bas` are out of the build.
+
+### 43.3 The one gBASIC bug the sweep found
+
+**A G-SQL database cannot be opened through a symlinked path on Windows.**
+`gsql_socket_path` asks `gs_dir_trust(db)` whether anybody else could put a
+socket in the database directory, and on a symlink it answers 2 -- "can be
+written by other users" -- so the open is refused MISUSE.
+
+Measured with a C probe calling gBASIC's own two calls on a directory and on a
+symlink to it (`MSYS=winsymlinks:nativestrict`, so the link is real):
+
+```
+<the real directory>        identity: vol 866555cc index 0019000000014b7c
+                            trust: owner <us>, 1 ACE (ours)           -> verdict 0
+<a symlink to it>           identity: vol 866555cc index 0019000000014b7c
+                            trust: owner <us>, 5 ACEs, S-1-5-11 mask 0x001301bf -> verdict 2
+```
+
+`CreateFileA` FOLLOWS the reparse point -- the file index is identical, so
+`gs_dir_identity` is right -- but `GetNamedSecurityInfoA` does NOT: it returned
+the link's own descriptor, inherited from the parent folder, with
+`Authenticated Users` holding write access. On POSIX the same check reads
+`stat()`, which follows the link, which is why only Windows fails.
+
+The fix is to ask the handle rather than the name: `GetSecurityInfo` on the
+handle `gs_dir_identity` already opens, or resolve first with
+`GetFinalPathNameByHandleW` (`gb_realpath` already uses it). Small, and no
+behaviour changes on POSIX. **Not made yet: it is a change to product
+behaviour and Matthew sees the evidence first.**
+
+### 43.4 Harness faults, and the classes they fall into
+
+Five were fixed today: the `TMPDIR` and `PYTHONUTF8` lines above,
+`make_deps_check.py` reading sources as bytes, run_alias's symlink tier behind
+`premise_real_symlink` (which tests/premise.sh defined and NO suite used), and
+run_portable's shim list, which four tiers wrote out by hand and which
+therefore called MSYS2's pgrep shim a defect on the one platform it was
+written for.
+
+The classes left:
+
+- **A `file:line:column:` prefix stripped by colon** breaks on `C:/...`, so a
+  message that matches exactly is reported as a mismatch. run_vectors'
+  "got" and "want" are character-identical after the prefix.
+  run_qbasic_diagnostics, run_conditional and probably run_time_given are the
+  same shape.
+- **A premise Windows cannot build, reported as a failure rather than a skip**:
+  an RSS meter (`/proc/self/status`, so run_file_stream's control "cannot tell
+  flat from proportional"), `ulimit` (exit 127 in run_limitations,
+  run_same_value, run_try_decode), a FIFO, `/proc`, `/dev/shm`, a pty
+  (python's `pty` module is POSIX-only: run_gsql_shell, run_stdin_lines,
+  run_kernel's driver), `os.statvfs` (run_disk_space's oracle), and pid 1
+  (run_resolve's fixture calls `process.alive(1)`, so 18 becomes 15).
+- **A path written as MSYS spells it** where gBASIC reports Windows'
+  (run_relocatable wants `/c/Users/...`, gets `C:/Users/...`), and the 15
+  suites that do not source `tests/portable.sh` and so miss the `TMPDIR` line
+  when run standalone (run_smtp and run_sqlite failed exactly that way).
+- **A tier whose premise command fails under `set -e`, so the suite ends with
+  NO FAIL line at all** -- run_glob, run_webclient and run_bag_smoke each stop
+  mid-tier printing nothing. The tree treats a silent red as worse than a red.
+- **Windows' own limits on the harness**: the command line is 32,767
+  characters, so run_source_comments' corpus tier dies with "Argument list too
+  long"; and a directory that is a live process's cwd cannot be deleted, which
+  is run_doc_examples' "Device or resource busy".
+- **Fixture filenames built out of tier titles** (run_ui_vocabulary): "Qt's
+  name for an option is refused, naming the word.bas" cannot be created.
+- A shell syntax error that only triggers there (run_web_swagger, line 132).
+
+### 43.5 Still unknown, and what to ask next
+
+Each of these was looked at and not settled; the next step is named.
+
+| suite | what was seen | next |
+|---|---|---|
+| run_tools | `webserver response id does not match a pending request` inside the pooled server, twice | run_web_pool passes, so compare the two arrangements |
+| run_mcp | streamable: "two workers served the one session: got 1, want 2" | whether one worker took both requests, or the session is not shared |
+| run_check | the 5 expected `undefined function` lines missing, though `--check` prints all 5 with the right lines and columns | the suite's extraction into calls.got |
+| run_xml_sign | openssl "Could not open file or uri" for a pem it had just written; `not_before` equals `not_after` | whether the certificate generation failed first |
+| run_zip | `could not read .../w/case_2/m_2`, while write_test.bas passes 19 checks | the fixture's own member paths |
+| run_path_split | exit 127, and `same_path by hand` differing in one case | the missing tool, then that one case |
+| run_profile | "json names" and "signal" | signals are POSIX; json names is not obviously so |
+| run_library_depth | one file under two GBASIC_PATH spellings was not one match | path identity on Windows |
+| run_ui_notebook, run_ui_source | floors unmet; `-DHAVE_KSYNTAX=0` explains the source editor's | split the highlighting tiers from the rest |
+| run_read_at, run_book_gaps, run_glob | a FAIL with no tier line, or a silent stop | find the first failing command |
+
+### 43.6 What would make Windows first-class
+
+In order: the trust-check fix (small); `--kernel` (moderate, and Studio needs
+it); the terminal (large, scoped as increment 2); a broken stdout ending the
+program (small); `owner_name` (small). Then the harness classes above, which
+are most of the 51 and none of which are about gBASIC.

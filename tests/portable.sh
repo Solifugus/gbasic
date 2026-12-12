@@ -17,8 +17,31 @@
 # that said nothing and could not have reported a real gap. UTF-8 mode is the
 # shim, installed only where the platform needs it, so that the rule above --
 # this file defines NOTHING on Linux -- still holds.
+#
+# A TEMPORARY DIRECTORY IN A FORM BOTH WORLDS READ, for the same reason. 247 of
+# the 289 suites take theirs from `mktemp -d`, which on MSYS answers
+# /tmp/tmp.XXXXXX -- a path only MSYS knows, since it is MSYS's own mount of
+# C:\msys64\tmp. A suite then WRITES THAT PATH INTO A FIXTURE'S SOURCE, where
+# no tool can convert it, and gbasic.exe, a native Windows program with no
+# mount table, cannot find the file: measured on the win11 VM 2026-12-11 as
+# "permissions could not read /tmp/...", "file_modified could not read ...",
+# "SQLite connection failed: unable to open database file", "xlsx.open: cannot
+# read ...", across a dozen suites, one of which reported it as "an exact
+# integer parameter lost a digit". MSYS's own tools read the C:/... form too,
+# so pointing TMPDIR at it makes `mktemp -d` answer a path BOTH sides
+# understand and leaves every suite unchanged.
 case "$(uname -s 2>/dev/null)" in
-    MINGW*|MSYS*|CYGWIN*) export PYTHONUTF8=1 ;;
+    MINGW*|MSYS*|CYGWIN*)
+        export PYTHONUTF8=1
+        if [ -z "${GB_TMPDIR_NATIVE:-}" ] && command -v cygpath >/dev/null 2>&1; then
+            _gb_tmp="$(cygpath -m "${TMPDIR:-/tmp}" 2>/dev/null || true)"
+            if [ -n "$_gb_tmp" ] && [ -d "$_gb_tmp" ]; then
+                TMPDIR="$_gb_tmp"
+                export TMPDIR GB_TMPDIR_NATIVE=1
+            fi
+            unset _gb_tmp
+        fi
+        ;;
 esac
 
 # ON LINUX THIS FILE DEFINES NOTHING. Every shim is installed only when the
