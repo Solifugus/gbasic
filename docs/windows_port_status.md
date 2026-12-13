@@ -3472,3 +3472,79 @@ rather than facts:
 No https base, no Azure release signing, and no `.gbas` file association: all
 three are Matthew's decisions, and the manifest deliberately declares no file
 type today.
+
+## 48. The three suites the terminal session flagged, measured (2026-12-13)
+
+It reported run_net, run_doc_examples and run_core as "probably unrelated to
+this work, but I didn't run them on unchanged code". All three reproduce on
+pushed master with none of its patches, so it was right. Two are fixed; the
+third is localised and open.
+
+### 48.1 run_core asked the SHELL a question about the PROGRAM
+
+`[ -r /proc/version ]` is true in an MSYS2 shell, which gives its own
+processes a `/proc`, while the native `gbasic.exe` cannot open the file at all
+-- so the tier ran and failed saying gBASIC could not read it, which is a fact
+about the shell's `/proc` and not about reading a file whose `st_size` is 0.
+The guard runs its probe through `./gbasic` now.
+
+**This is the third time the same mistake has been found in a week**, after
+`premise_stack_limit`'s two drafts (§44.4, and the read-back correction of
+2026-12-12). The rule it keeps teaching: **a premise must be demonstrated by
+the thing that will do the work** -- not by the shell, and not by the command's
+exit status.
+
+### 48.2 An example in the reference could not run where gBASIC runs
+
+`docs/reference.md`'s inline-modifier section read `/etc/hostname`. That is not
+a harness problem: run_doc_examples' run tier failed on Windows, and so would
+any reader who copied the line. It writes its own file and measures that now,
+which shows the modifier twice and needs nothing of the machine.
+
+### 48.3 `tls client drip`: all 10 MiB arrive and the close_notify does not
+
+Measured, and the measurement was worth making before theorising. Three runs
+on Windows: the drip tier fails **every** time, while the client-certificate
+check ("got reset, want tls_failed") failed **once in three** -- so they are
+two different things, a defect and a race, and only the first is deterministic.
+
+The oracle was made to say how far it got, because an exception escaping
+`check_drip` could not tell "all 10 MiB and then no close_notify" from
+"stopped after 9", which are different defects. With that:
+
+```
+FAIL drip: 10485760 of 10485760 bytes arrived, then the connection ended with
+     no close_notify (SSLEOFError)
+```
+
+So the writable-driven write path is correct to the last byte; **only the
+final `close_notify` is missing**, and only there -- the `flood` tier, which
+writes the same 10 MiB in ONE call, ends with a close_notify on Windows.
+
+What is already in place, and reads correctly:
+
+- `net_tls_close_notify` exists for exactly this case, and its comment names
+  it: "behind a slow reader the kernel's buffer is still full when the queue
+  has drained into it: the shutdown was refused for want of room, never
+  retried, and the peer saw a truncation instead of an end (tls_peer's drip on
+  Windows, whose send buffer is smaller)". It sets `tls_notify_wait` and
+  answers 0.
+- The loop asks for `POLLOUT` while `tls_notify_wait` is set
+  (`net_collect_fds`).
+- The retry site is `s->closing && s->out.len == 0 && s->open` in the service
+  walk, re-evaluated every iteration.
+- A closing socket still counts as live (`net_socket_live` tests `s->open`),
+  so the loop does not end under it.
+
+So the parts are all there and the dynamics are wrong, which reading cannot
+settle. **The next measurement is instrumentation on Windows**: count the calls
+to `net_tls_close_notify` for the drip connection and log what `SSL_shutdown`
+answers each time, and whether a `POLLOUT` ever arrives for that socket after
+`tls_notify_wait` is set. Three outcomes to tell apart -- the retry never runs,
+it runs and `SSL_shutdown` keeps answering `WANT_WRITE`, or the socket is torn
+down before room appears.
+
+The racy client-certificate check is deliberately NOT being widened to accept
+`reset`: an assertion loosened to fit a flake is how a real regression gets
+through later. What it is about -- whether a fatal alert or an RST reaches the
+client first when a handshake is refused -- wants its own measurement.

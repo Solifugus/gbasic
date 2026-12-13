@@ -324,10 +324,20 @@ def check_drip(d, port):
     h = hashlib.sha256()
     total = 0
     reads = 0
+    ragged = None
     while True:
         try:
             chunk = c.recv(4096)
         except ssl.SSLZeroReturnError:
+            break
+        except ssl.SSLEOFError as e:
+            # A CLOSE WITHOUT close_notify, and HOW FAR IT GOT. The exception
+            # used to escape, so the run said only that the peer had gone --
+            # which cannot tell "all 10 MiB and then no close_notify" from
+            # "stopped after 9". They are different defects and the count is
+            # what separates them (Windows, 2026-12-13: the drip tier fails
+            # there every run while the one-write flood tier does not).
+            ragged = e
             break
         if not chunk:
             break
@@ -338,6 +348,9 @@ def check_drip(d, port):
             time.sleep(0.001)
     c.close()
     want = b"0123456789abcdef" * 4096 * 160
+    if ragged is not None:
+        fail("drip: %d of %d bytes arrived, then the connection ended with no "
+             "close_notify (%s)" % (total, len(want), ragged.__class__.__name__))
     if total != len(want) or h.digest() != hashlib.sha256(want).digest():
         fail("drip: received %d of %d bytes, sha256 %s" % (total, len(want), h.hexdigest()))
     print("PASS 10 MiB in 160 writes made on writable events reached a slow reader whole and in order")
