@@ -671,16 +671,21 @@ fi
 mkdir -p "$work/livepick"
 : >"$work/livepick/a.txt"; : >"$work/livepick/b.txt"
 export TUI_PICK="$work/livepick"
+# Asked for by name: `build_has qt` calls ui.run(), which the terminal answers
+# too, so it says yes of a build with no Qt in it.
+printf 'print ui.backend()\n' >"$work/which.bas"
+export TUI_HAS_QT=0
+[ "$(QT_QPA_PLATFORM=offscreen "$GB" --ui=qt "$work/which.bas" 2>/dev/null)" = qt ] && TUI_HAS_QT=1
 for t in live live_parts live_dialogs live_editor needs; do
     printf 'TIER [T] %s: a real terminal\n' "$t"
     if ! ui_tier_tui; then
         continue
     fi
-    if ! premise_pty; then
-        printf '  SKIP (python3 here has no pty: nothing drove one -- NOT measured)\n'
+    if ! premise_pty && ! python3 -B tests/term/conpty.py --probe >/dev/null 2>&1; then
+        printf '  SKIP (python3 here has no pty and no pseudoconsole: nothing drove one -- NOT measured)\n'
         continue
     fi
-    if [ "$t" = live ] && ! build_has qt; then
+    if [ "$t" = live ] && [ "$TUI_HAS_QT" = 0 ]; then
         printf '  note: no Qt in this build, so the display half of the rule is not measured\n'
     fi
     out=$(timeout 120 "${TERM_PYTHON:-python3}" -B tests/ui_tui/terminal.py "$t" "$GB" "$PWD/tests/ui_tui" 2>&1); rc=$?

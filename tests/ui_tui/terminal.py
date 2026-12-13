@@ -15,6 +15,9 @@ from drive import Run, check, fresh_settings, settings_equal  # noqa: E402
 NO_DISPLAY = {"DISPLAY": "", "WAYLAND_DISPLAY": "", "QT_QPA_PLATFORM": "", "GBASIC_UI": "",
               "GBASIC_TUI_SCREEN": ""}
 
+# run_ui_tui.sh says whether this build has Qt: two checks are about it
+HAS_QT = os.environ.get("TUI_HAS_QT", "1") == "1"
+
 
 def tier_live(gbasic, fixtures):
     prog = os.path.join(fixtures, "live.bas")
@@ -54,6 +57,9 @@ def tier_live(gbasic, fixtures):
     check(settings_equal(r.settings(), fresh_settings()), "Ctrl-Q: the pty's settings after equal a fresh pty's")
     r.close()
 
+    if not HAS_QT:
+        print("SKIP a display as well as a terminal (no Qt in this build to come first)")
+        return
     env = dict(NO_DISPLAY)
     env["QT_QPA_PLATFORM"] = "offscreen"
     r = Run(gbasic, [prog], cols=40, rows=12, env=env)
@@ -163,7 +169,10 @@ def tier_needs(gbasic, fixtures):
     prog = os.path.join(fixtures, "needs.bas")
     r = Run(gbasic, [prog], cols=40, rows=12, env=NO_DISPLAY)
     r.finish(10)
-    check("this program's windows need `docking`, and no backend that can draw here has it -- it is qt's, which cannot draw here" in r.err(),
+    want = "this program's windows need `docking`, and no backend that can draw here has it"
+    if HAS_QT:
+        want += " -- it is qt's, which cannot draw here"
+    check(want + "\n" in r.err(),
           "declared needs: the terminal, lacking `docking`, was skipped and the refusal names who has it: %r" % r.err())
     r.close()
 

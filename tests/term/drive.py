@@ -6,19 +6,35 @@ comes back to what it wrote; it reads the pty's settings itself before and
 after; and the screen tier hands the output to pyte, a terminal emulator
 that is not ours.
 
+On Windows the terminal is a pseudoconsole (conpty.py) and the settings are
+the console's modes; Run and the functions beside it are the same from
+outside, so a driver written over them runs on both.
+
 usage: drive.py TIER GBASIC FIXTURE_DIR
 
 Each tier prints PASS/FAIL lines and exits 1 on any failure, 77 to skip."""
 import os
-import pty
-import select
+import re
 import signal
-import struct
 import sys
 import tempfile
-import termios
-import fcntl
 import time
+
+WINDOWS = os.name == "nt"
+if WINDOWS:
+    import conpty
+    # A Windows status is an exit code and never a signal, so the questions
+    # asked of a POSIX one have these answers (include/posix_compat.h's).
+    os.WIFEXITED = lambda st: True
+    os.WEXITSTATUS = lambda st: st
+    os.WIFSIGNALED = lambda st: False
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+else:
+    import fcntl
+    import pty
+    import select
+    import struct
+    import termios
 
 try:
     SCALE = max(1.0, float(os.environ.get("GATE_TIME_SCALE", "1") or "1"))
@@ -92,6 +108,24 @@ class Run:
         """The pty's line discipline settings, read on the master side."""
         return termios.tcgetattr(self.master)
 
+    def raw(self):
+        """Whether keys come as they are typed: no line to finish, no echo."""
+        lflag = self.settings()[3]
+        return not (lflag & termios.ICANON) and not (lflag & termios.ECHO)
+
+    def cooked(self):
+        lflag = self.settings()[3]
+        return bool(lflag & termios.ICANON) and bool(lflag & termios.ECHO)
+
+    def write(self, data):
+        os.write(self.master, data)
+
+    def resize(self, cols, rows):
+        fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+    def children(self):
+        return [int(c) for c in open("/proc/%d/task/%d/children" % (self.pid, self.pid)).read().split()]
+
     def pump(self, seconds):
         end = time.time() + seconds
         while time.time() < end:
@@ -106,7 +140,7 @@ class Run:
                 self.out += data
 
     def send(self, data, pause=0.05):
-        os.write(self.master, data)
+        self.write(data)
         self.pump(pause)
 
     def err(self):
@@ -154,6 +188,83 @@ class Run:
             os.unlink(self.err_path)
 
 
+class ConsoleRun(Run):
+    """The same program in a Windows pseudoconsole."""
+
+    def __init__(self, gbasic, args, cols=80, rows=24, stderr_tty=False, env=None, job=False):
+        self.err_path = None
+        if not stderr_tty:
+            fd, self.err_path = tempfile.mkstemp(prefix="term-err-")
+            os.close(fd)
+        e = dict(os.environ)
+        e.update({"TERM": "xterm-256color", "COLORTERM": ""})
+        if env:
+            e.update(env)
+        self.out = b""
+        self.status = None
+        self.job = None
+        self.console = conpty.Console([os.path.abspath(gbasic)] + args, e, cols, rows, self.err_path, self._feed)
+        self.pid = self.console.pid
+
+    def _feed(self, data):
+        self.out += data
+
+    def settings(self):
+        """The console's modes and code pages, read by a process inside it."""
+        return self.console.ask("modes")
+
+    def raw(self):
+        return not (self.settings()[0] & (conpty.ENABLE_LINE_INPUT | conpty.ENABLE_ECHO_INPUT))
+
+    def cooked(self):
+        both = conpty.ENABLE_LINE_INPUT | conpty.ENABLE_ECHO_INPUT
+        return self.settings()[0] & both == both
+
+    def write(self, data):
+        self.console.write(data)
+
+    def resize(self, cols, rows):
+        self.console.resize(cols, rows)
+
+    def children(self):
+        return conpty.children(self.pid)
+
+    def pump(self, seconds):
+        time.sleep(max(0, seconds))     # a thread of the console's own reads
+
+    def finish(self, seconds=10.0):
+        end = time.time() + seconds * SCALE
+        while time.time() < end:
+            st = self.console.ask("poll")
+            if st is not None:
+                self.status = st & 0xFFFFFFFF
+                self.pump(0.2)
+                return self.status
+            time.sleep(0.05)
+        try:
+            os.kill(self.pid, signal.SIGTERM)       # TerminateProcess
+        except OSError:
+            pass
+        return None
+
+    def close(self):
+        self.console.close()
+        if self.err_path:
+            os.unlink(self.err_path)
+
+
+if WINDOWS:
+    Run = ConsoleRun
+
+
+def drawn(out):
+    """The text in what a terminal was sent, its sequences taken out. A
+    pseudoconsole writes sequences of its own -- its modes, and the ordinary
+    screen again, cleared line by line -- so on Windows "nothing was drawn"
+    is asked of this and not of the bytes."""
+    return re.sub(rb"\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]", b"", out).strip()
+
+
 def err_lines(run):
     return [l for l in run.err().split("\n") if l]
 
@@ -161,9 +272,9 @@ def err_lines(run):
 def tier_keys(gbasic, fixtures):
     r = Run(gbasic, [os.path.join(fixtures, "waited.bas")], cols=100, rows=30)
     check(r.wait_err("ready 100x30"), "the program saw the pty's size: 100x30")
-    raw = r.settings()
-    check(not (raw[3] & termios.ICANON) and not (raw[3] & termios.ECHO), "raw mode: ICANON and ECHO off")
-    check(bool(raw[3] & termios.ISIG), "ISIG stays on, so Ctrl-C still interrupts")
+    check(r.raw(), "raw mode: no line input and no echo")
+    if not WINDOWS:     # there Ctrl-C comes as a character and is raised again: tier restore types one
+        check(bool(r.settings()[3] & termios.ISIG), "ISIG stays on, so Ctrl-C still interrupts")
     check(b"\x1b[?1049h" in r.out, "the alternate screen was entered")
     check(b"\x1b[?1006h" in r.out and b"\x1b[?2004h" in r.out, "SGR mouse and bracketed paste were asked for")
     # (bytes the terminal sends, the line the program must write)
@@ -208,24 +319,27 @@ def tier_keys(gbasic, fixtures):
     check(got and len(err_lines(r)) == before + 1, "a lone ESC -> key escape")
     check(took < 1.0 * SCALE, "it arrived %.0f ms after it was typed (the wait is 30 ms)" % (took * 1000))
     # a sequence split across two writes is still one key
-    before = len(err_lines(r))
-    os.write(r.master, b"\x1b[1;")
-    time.sleep(0.005)
-    os.write(r.master, b"5A")
-    got = r.wait_err("key ctrl+up []\n", 3.0)
-    check(got and len(err_lines(r)) == before + 1, "ESC [1; then 5A five ms later -> one key, ctrl+up")
+    if WINDOWS:
+        print("NOTE a sequence split across two writes is not measured through a pseudoconsole, which reads each "
+              "write by itself and drops the first half before any program sees it; the unit tier splits at every byte")
+    else:
+        before = len(err_lines(r))
+        r.write(b"\x1b[1;")
+        time.sleep(0.005)
+        r.write(b"5A")
+        got = r.wait_err("key ctrl+up []\n", 3.0)
+        check(got and len(err_lines(r)) == before + 1, "ESC [1; then 5A five ms later -> one key, ctrl+up")
     # a resize: the pty's size changed, as a terminal window's does
     before = len(err_lines(r))
-    fcntl.ioctl(r.master, termios.TIOCSWINSZ, struct.pack("HHHH", 20, 60, 0, 0))
+    r.resize(60, 20)
     got = r.wait_err("resize 60x20\nsize 60x20\n", 3.0)
-    check(got, "TIOCSWINSZ to 60x20 -> a resize event, and term.size() agrees")
+    check(got, "the terminal made 60x20 -> a resize event, and term.size() agrees")
     r.send(b"q", 0)
     r.wait_err("closed", 3.0)
     st = r.finish()
     check(st is not None and os.WIFEXITED(st) and os.WEXITSTATUS(st) == 0, "q ends it, exit 0")
-    after = r.settings()
-    check(after[3] & termios.ICANON and after[3] & termios.ECHO, "after close: ICANON and ECHO back on")
-    check(r.out.rstrip().endswith(b"\x1b[?1049l"), "the last thing written leaves the alternate screen")
+    check(r.cooked(), "after close: line input and echo back on")
+    check(drawn(r.out[r.out.rfind(b"\x1b[?1049l"):]) == b"" if WINDOWS else r.out.rstrip().endswith(b"\x1b[?1049l"), "the last thing written leaves the alternate screen")
     check(b"\x1b[?1006l" in r.out and b"\x1b[?2004l" in r.out, "mouse reporting and bracketed paste were turned off")
     r.close()
 
@@ -252,6 +366,13 @@ def tier_watch(gbasic, fixtures):
 
 
 def fresh_settings():
+    if WINDOWS:
+        # a pseudoconsole of our own, its modes before any program ran in it
+        if not hasattr(fresh_settings, "modes"):
+            c = conpty.Console([conpty.CMD, "/c", "exit"], dict(os.environ), 80, 24, None, lambda d: None)
+            fresh_settings.modes = c.before
+            c.close()
+        return fresh_settings.modes
     m, sl = pty.openpty()
     try:
         return termios.tcgetattr(sl)
@@ -260,42 +381,65 @@ def fresh_settings():
         os.close(sl)
 
 
+BREAK, WINDOW_CLOSED = "Ctrl-Break", "the window closed"
+
+
 def settings_equal(a, b):
+    if WINDOWS:
+        return a == b
     # iflag, oflag, cflag, lflag and the control characters; speeds aside
     return a[0:4] == b[0:4] and a[6] == b[6]
 
 
 def tier_restore(gbasic, fixtures):
     prog = os.path.join(fixtures, "endings.bas")
-    for how, ending in [("end", None), ("close", None), ("raise", None), ("warn", None), ("actor", "q"),
-                        ("wait", signal.SIGINT), ("wait", signal.SIGTERM), ("wait", signal.SIGHUP),
-                        ("wait", b"\x03"), ("keys", signal.SIGTSTP)]:
-        r = Run(gbasic, [prog, how], stderr_tty=True, job=(ending == signal.SIGTSTP))
+    endings = [("end", None), ("close", None), ("raise", None), ("warn", None), ("actor", "q")]
+    if WINDOWS:     # no signals from outside, and no jobs to stop: the console's own two events
+        endings += [("wait", b"\x03"), ("wait", BREAK), ("wait", WINDOW_CLOSED)]
+    else:
+        endings += [("wait", signal.SIGINT), ("wait", signal.SIGTERM), ("wait", signal.SIGHUP),
+                    ("wait", b"\x03"), ("keys", signal.SIGTSTP)]
+    for how, ending in endings:
+        r = Run(gbasic, [prog, how], stderr_tty=True, job=(not WINDOWS and ending == signal.SIGTSTP))
         # what the pty held before the program: a fresh pty's settings, read
         # from a pair of our own, since reading this one races the program
         before = fresh_settings()
         label = how if ending is None else "%s, then %s" % (how, ending if isinstance(ending, str) else
                                                             ("Ctrl-C typed" if isinstance(ending, bytes) else signal.Signals(ending).name))
-        if not r.wait_out(b"open", 5.0):
+        # not `open` alone: a pseudoconsole titles itself with the program's path
+        if not r.wait_out(b"open", 5.0) or not r.wait_out(b"\x1b[?1049h", 5.0):
             check(False, "%s: the screen came up" % label)
-            os.kill(r.pid, signal.SIGKILL)
+            os.kill(r.pid, signal.SIGTERM if WINDOWS else signal.SIGKILL)
             r.finish()
             r.close()
             continue
         if how == "actor":
             r.pump(0.8)     # its "actor started" is held with stderr, so it cannot be waited for
-            kids = open("/proc/%d/task/%d/children" % (r.pid, r.pid)).read().split()
+            kids = r.children()
             for k in kids:
-                os.kill(int(k), signal.SIGTERM)
+                os.kill(k, signal.SIGTERM)
             r.pump(0.5)
             check(len(kids) >= 1, "actor: the actor is a child process (%d)" % len(kids))
-            check(not (r.settings()[3] & termios.ICANON) and b"\x1b[?1049l" not in r.out,
-                  "actor: killed by SIGTERM, it left the parent's terminal raw and its screen up")
+            check(r.raw() and b"\x1b[?1049l" not in r.out,
+                  "actor: killed, it left the parent's terminal raw and its screen up")
             r.send(ending.encode(), 0)
         elif isinstance(ending, bytes):
             r.pump(0.2)
             r.send(ending, 0)
-        elif ending == signal.SIGTSTP:
+        elif ending == BREAK:
+            r.pump(0.2)
+            r.console.ask("break")
+        elif ending == WINDOW_CLOSED:
+            # nothing is left to read the modes of: what can be held is that
+            # the program goes with its window
+            r.pump(0.2)
+            process = conpty.open_process(r.pid)
+            check(not conpty.ended_within(process, 0), "%s: running before it" % label)
+            r.console.hang_up()
+            check(conpty.ended_within(process, 8 * SCALE), "%s: the program ended with it" % label)
+            r.close()
+            continue
+        elif not WINDOWS and ending == signal.SIGTSTP:
             r.pump(0.2)
             # Ctrl-Z typed, as a person suspends a job
             os.write(r.master, b"\x1a")
@@ -327,7 +471,9 @@ def tier_restore(gbasic, fixtures):
                   "warn: stderr written while the screen was up is shown after it, and not before")
         if how == "close":
             check(b"after close" in tail, "close: output after term.close() reaches the normal screen")
-        if isinstance(ending, int) and ending in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if WINDOWS and (ending == BREAK or isinstance(ending, bytes)):
+            check(st == conpty.EXIT_CONTROL_C, "%s: the program ended as Windows ends one so (0x%x)" % (label, st or 0))
+        if not WINDOWS and isinstance(ending, int) and ending in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             check(st is not None and os.WIFSIGNALED(st) and os.WTERMSIG(st) == ending,
                   "%s: the program died by that signal, not an exit status" % label)
         r.close()
@@ -337,7 +483,7 @@ def tier_refuse(gbasic, fixtures):
     r = Run(gbasic, [os.path.join(fixtures, "waited.bas")], env={"TERM": "dumb"})
     r.finish()
     check("TERM is dumb" in r.err(), "TERM=dumb: refused, naming it")
-    check(b"\x1b[" not in r.out, "TERM=dumb: nothing was drawn")
+    check(b"\x1b[?1049h" not in r.out and drawn(r.out) == b"" if WINDOWS else b"\x1b[" not in r.out, "TERM=dumb: nothing was drawn")
     r.close()
 
 

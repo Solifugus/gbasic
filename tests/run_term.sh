@@ -40,7 +40,10 @@
 #            that has it.
 #   valgrind the keys tier with the program under valgrind.
 #
-# The pty tiers skip without python3.
+# The pty tiers skip without python3. On Windows they run through a
+# pseudoconsole (tests/term/conpty.py), where the restoring is asked of the
+# console's modes, and the endings are the five with no signal, Ctrl-C,
+# Ctrl-Break and the window closed.
 . "$(dirname "$0")/portable.sh"
 . "$(dirname "$0")/premise.sh"
 set -u
@@ -63,6 +66,7 @@ tier() {
         printf '%s\n' "$out" | grep '^SKIP' | head -1
     elif [ "$rc" = 0 ]; then
         printf 'PASS %s (%s checks)\n' "$name" "$(printf '%s\n' "$out" | grep -c '^PASS')"
+        printf '%s\n' "$out" | grep '^NOTE'
     else
         printf 'FAIL %s (rc %s)\n' "$name" "$rc"
         printf '%s\n' "$out" | grep -v '^PASS' | sed 's/^/    /'
@@ -154,8 +158,8 @@ case "$got" in
     *)  printf 'FAIL refuse: without load: %s\n' "$got"; status=1 ;;
 esac
 
-if ! premise_pty; then
-    printf 'SKIP keys, watch, restore, screen, valgrind (python3 here has no pty: nothing drove one)\n'
+if ! premise_pty && ! python3 -B tests/term/conpty.py --probe >/dev/null 2>&1; then
+    printf 'SKIP keys, watch, restore, screen, valgrind (python3 here has no pty and no pseudoconsole: nothing drove one)\n'
     exit $status
 fi
 py=python3
