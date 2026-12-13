@@ -1943,7 +1943,8 @@ a[0] {USD}= 5
 **prefix on an expression**, wherever an expression is allowed:
 
 ```basic
-print file_size({file}"/etc/hostname")
+write({file}"note.txt", "hello")
+print file_size({file}"note.txt")
 total = {USD}19.99
 due = { when: {date}"2026-01-31" }
 ```

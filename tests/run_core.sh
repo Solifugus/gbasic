@@ -370,8 +370,17 @@ chmod 700 "$fw/ro"; rm -rf "$fw"
 # oracle is the shell's own read of a file that does not change between the
 # two: /proc/self/status's first line names the reader, and /proc/version is
 # the same for both. Skipped where there is no procfs.
-if [ -r /proc/version ] && [ "$(stat -c %s /proc/version 2>/dev/null)" = "0" ]; then
-    pf="$(mktemp -d)"
+# THE PREMISE IS THE PROGRAM'S, NOT THE SHELL'S. MSYS2 gives ITS OWN processes
+# a /proc, so `[ -r /proc/version ]` is true in this shell while the native
+# gbasic.exe cannot open the file at all -- and the tier then failed saying
+# gBASIC could not read it, which is a fact about the shell's /proc and not
+# about reading a size-0 file (measured on the win11 VM, 2026-12-13). It is
+# premise_stack_limit's mistake again: a premise must be demonstrated by the
+# thing that will do the work.
+pf="$(mktemp -d)"
+printf 'print len(read("/proc/version")) > 0\n' > "$pf/probe.bas"
+if [ -r /proc/version ] && [ "$(stat -c %s /proc/version 2>/dev/null)" = "0" ] &&
+   [ "$(./gbasic "$pf/probe.bas" 2>/dev/null)" = "true" ]; then
     printf 'print trim(read("/proc/version"))\nprint read_lines("/proc/self/status")[0]\nprint len(read("/proc/self/stat")) > 0\n' > "$pf/p.bas"
     want="$(cat /proc/version; printf 'Name:\tgbasic\ntrue')"
     got="$(./gbasic "$pf/p.bas" 2>&1)"
@@ -380,10 +389,10 @@ if [ -r /proc/version ] && [ "$(stat -c %s /proc/version 2>/dev/null)" = "0" ]; 
     else
         printf 'FAIL reading /proc: got [%s], want [%s]\n' "$got" "$want"; core_fail=1
     fi
-    rm -rf "$pf"
 else
-    printf 'ok   SKIP reading a size-0 file with content (no procfs here -- NOT measured)\n'
+    printf 'ok   SKIP reading a size-0 file with content (no procfs gBASIC can read here -- NOT measured)\n'
 fi
+rm -rf "$pf"
 # input() (docs/compatibility_1_0.md §5.2 question 30, ruled 2026-12-05): ""
 # for a blank line and `nothing` at the end of input, which were both "" so a
 # loop reading to the end could not stop on it. A last line without a newline
