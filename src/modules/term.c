@@ -419,6 +419,9 @@ static Value term_open(AstExpr *expr) {
         return term_raise("term.open: standard input is watched as lines (watch(stdin.lines)); "
                           "a terminal reads keys from the same descriptor, so stop that watch first");
     }
+#ifdef _WIN32
+    stdin_win_end_read();   /* a watch just ended may still have a line being read */
+#endif
     const char *why = term_unusable();
     if (why) {
         char msg[300];

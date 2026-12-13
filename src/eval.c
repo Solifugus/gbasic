@@ -25750,6 +25750,12 @@ static int inbox_loop_service(void) {
  * Reads go straight to the descriptor, past stdio's buffer: a program that
  * has already called `input()` may have lines sitting in that buffer that this
  * will never see, so the two are not to be mixed. */
+#ifdef _WIN32
+#include "modules/stdin_win.c"
+#define STDIN_GETC() stdin_win_getc()
+#else
+#define STDIN_GETC() fgetc(stdin)
+#endif
 static int stdin_source_eof = 0;
 static char *stdin_source_partial = NULL;
 static size_t stdin_source_partial_len = 0;
@@ -25824,7 +25830,11 @@ static int stdin_deliver_line(const char *text, size_t len) {
  * block) and deliver each complete line. */
 static int stdin_loop_service(void) {
     char buffer[65536];
+#ifdef _WIN32
+    ssize_t got = stdin_win_read(buffer, sizeof buffer);
+#else
     ssize_t got = read(0, buffer, sizeof buffer);
+#endif
     if (got < 0) {
         if (errno == EINTR || errno == EAGAIN) {
             return 1;
@@ -28455,12 +28465,14 @@ static int webserver_loop_iterate(int *idle) {
         net_fd_count = net_collect_fds(&pollfds[net_slot], net_who, net_max);
         polled += net_fd_count;
     }
+#ifndef _WIN32      /* not a descriptor WSAPoll takes: asked below, stdin_win_ready */
     size_t stdin_slot = polled;
     if (stdin_wants_loop) {
         pollfds[stdin_slot].fd = 0;
         pollfds[stdin_slot].events = POLLIN;
         polled++;
     }
+#endif
     size_t term_slot = polled;
     if (term_wants_loop) {
         pollfds[term_slot].fd = term_input_fd();
@@ -28485,6 +28497,11 @@ static int webserver_loop_iterate(int *idle) {
     if (term_wants_loop) {
         tick_ms = term_poll_timeout_ms(tick_ms);
     }
+#ifdef _WIN32
+    if (stdin_wants_loop) {
+        tick_ms = stdin_win_ready() ? 0 : tick_ms > STDIN_WIN_TICK_MS ? STDIN_WIN_TICK_MS : tick_ms;
+    }
+#endif
     /* A frame already read off the wire will not wake the poll. */
     int inbox_pending = inbox_wants_loop && mailbox_pending(&root_mailbox);
     if (inbox_pending) {
@@ -28517,8 +28534,13 @@ static int webserver_loop_iterate(int *idle) {
             return 1;
         }
     }
-    if (stdin_wants_loop && ready > 0 &&
-        (pollfds[stdin_slot].revents & (POLLIN | POLLHUP | POLLERR))) {
+#ifdef _WIN32
+    int stdin_is_ready = stdin_wants_loop && stdin_win_ready();
+#else
+    int stdin_is_ready = stdin_wants_loop && ready > 0 &&
+                         (pollfds[stdin_slot].revents & (POLLIN | POLLHUP | POLLERR));
+#endif
+    if (stdin_is_ready) {
         if (!stdin_loop_service()) {
             free(pollfds);
             free(net_who);
@@ -44071,7 +44093,7 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
         }
         int ch = 0;
         int got_any = 0;
-        while ((ch = fgetc(stdin)) != EOF && (got_any = 1) && ch != '\n') {
+        while ((ch = STDIN_GETC()) != EOF && (got_any = 1) && ch != '\n') {
             if (length + 1 >= capacity) {
                 capacity *= 2;
                 char *next = realloc(line, capacity);

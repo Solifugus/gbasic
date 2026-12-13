@@ -15,6 +15,12 @@
 #         line per delivery; exit 0, stderr empty.
 #   SLOW  a line every 0.4 s: each echo returns before the next is written,
 #         under a second, while the input is still open (not all at the end).
+#   CHILD a child given the same standard input runs and ends while a line is
+#         awaited: on Windows a read left waiting on a pipe holds up every other
+#         call on it, the child's start among them.
+#   CONSOLE lines typed at a terminal, accents and an emoji among them, end of
+#         input typed, and once the watch is over input() reading the next line
+#         and term.open the next key.
 #   QT    a window under ui.run(): a line sets a label and the program prints
 #         what Qt then holds; a 0.1-second timer kept firing while a line was
 #         awaited (at least 8 in 1.5 s); "quit" stops Qt's loop.
@@ -22,6 +28,7 @@
 #
 # Skips without python3; the Qt tier skips without Qt in the build.
 . "$(dirname "$0")/portable.sh"
+. "$(dirname "$0")/premise.sh"
 set -u
 cd "$(dirname "$0")/.."
 source tests/build_has.sh
@@ -41,7 +48,7 @@ status=0
 
 tier() {   # name floor
     local name=$1 floor=$2 o n
-    o=$(timeout -k 5 120 python3 -I tests/stdin_lines/drive.py "$name" ./gbasic 2>&1)
+    o=$(timeout -k 5 120 python3 -I -B tests/stdin_lines/drive.py "$name" ./gbasic 2>&1)
     n=$(printf '%s\n' "$o" | sed -n 's/^checks: //p')
     if grep -q '^SKIP' <<<"$o"; then
         printf 'SKIP %s (%s)\n' "$name" "$(printf '%s\n' "$o" | sed -n 's/^SKIP //p')"
@@ -56,6 +63,12 @@ tier() {   # name floor
 
 tier pipe 4
 tier slow 8
+tier child 3
+if premise_pty || python3 -B tests/term/conpty.py --probe >/dev/null 2>&1; then
+    tier console 11
+else
+    printf 'SKIP console (python3 here has no pty and no pseudoconsole: nothing typed)\n'
+fi
 if build_has qt; then
     tier qt 6
 else

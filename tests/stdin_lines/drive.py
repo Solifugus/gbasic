@@ -4,6 +4,10 @@
     drive.py pipe GBASIC        lines of every kind, in one write and in pieces
     drive.py slow GBASIC        a line every 0.4 s: each echo must come back
                                 before the next is written, not at the end
+    drive.py child GBASIC       a child given the same standard input runs and
+                                ends while a line is awaited
+    drive.py console GBASIC     lines typed at a terminal (a pseudoconsole on
+                                Windows): end of input, and input() after
     drive.py qt GBASIC          the Qt fixture: set, ticks, set, quit
 Prints `checks: N` and `mismatches: M`; exits nonzero on any mismatch.
 """
@@ -11,6 +15,7 @@ import os
 import random
 import subprocess
 import sys
+import threading
 import time
 
 checks = bad = 0
@@ -77,6 +82,59 @@ def slow(gb):
           "%.2f s worst" % max(lags))
 
 
+def child(gb):
+    p = subprocess.Popen([gb, "--line-buffered", "tests/stdin_lines/child.bas", sys.executable],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    killer = threading.Timer(20 * SCALE, p.kill)    # a hang is the failure this looks for
+    killer.start()
+    said = p.stdout.readline().decode().strip()
+    check("a child with the same input ended while a line was awaited", said == "child 0 true", said)
+    p.stdin.write(b"after\n")
+    p.stdin.flush()
+    check("and a line still arrives", p.stdout.readline().decode().strip() == "line after")
+    p.stdin.close()
+    check("the program ends", p.wait(timeout=30 * SCALE) == 0)
+    killer.cancel()
+
+
+def console(gb):
+    sys.path.insert(0, "tests/term")
+    from drive import Run, WINDOWS
+    enter = b"\r"
+    eof = b"\x1a\r" if WINDOWS else b"\x04"
+    r = Run(gb, ["--line-buffered", "tests/stdin_lines/echo.bas"])
+    r.pump(1.0 * SCALE)
+    for text in ("first", "", "Łódź", "\U0001f600 x"):
+        data = text.encode()
+        r.send(data + enter)
+        check("typed %r" % text, r.wait_out(expect_echo([data])[0].encode()), repr(r.out[-200:]))
+    r.send(eof)
+    check("the end of input typed", r.wait_out(b"closed; at most 1 line per delivery"), repr(r.out[-200:]))
+    st = r.finish()
+    check("the program ends", st is not None and os.WEXITSTATUS(st) == 0, str(st))
+    r.close()
+    r = Run(gb, ["--line-buffered", "tests/stdin_lines/then_input.bas"])
+    r.pump(1.0 * SCALE)
+    r.send(b"one" + enter)
+    check("a line by the watch", r.wait_out(b"watched [one]"), repr(r.out[-200:]))
+    r.pump(0.5)
+    r.send(b"two" + enter)
+    check("the next by input(), the watch over", r.wait_out(b"input [two]"), repr(r.out[-200:]))
+    st = r.finish()
+    check("and that program ends", st is not None and os.WEXITSTATUS(st) == 0, str(st))
+    r.close()
+    r = Run(gb, ["--line-buffered", "tests/stdin_lines/then_term.bas"])
+    r.pump(1.0 * SCALE)
+    r.send(b"one" + enter)
+    check("a line by the watch, again", r.wait_out(b"watched [one]"), repr(r.out[-200:]))
+    r.wait_out(b"\x1b[?1049h")
+    r.pump(0.3)
+    r.send(b"k")
+    check("the first key after term.open is the program's", r.wait_out(b"key [k]"), repr(r.out[-200:]) + r.err())
+    r.finish()
+    r.close()
+
+
 def qt(gb):
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
     p = subprocess.Popen([gb, "--line-buffered", "tests/stdin_lines/qt_drive.bas"], env=env,
@@ -106,6 +164,6 @@ def qt(gb):
     check("stderr empty", err == b"", err[:200])
 
 
-{"pipe": pipe, "slow": slow, "qt": qt}[sys.argv[1]](sys.argv[2])
+{"pipe": pipe, "slow": slow, "child": child, "console": console, "qt": qt}[sys.argv[1]](sys.argv[2])
 print("checks: %d\nmismatches: %d" % (checks, bad))
 sys.exit(1 if bad else 0)
