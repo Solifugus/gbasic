@@ -28463,7 +28463,7 @@ static int webserver_loop_iterate(int *idle) {
     }
     size_t term_slot = polled;
     if (term_wants_loop) {
-        pollfds[term_slot].fd = 0;
+        pollfds[term_slot].fd = term_input_fd();
         pollfds[term_slot].events = POLLIN;
         polled++;
     }
