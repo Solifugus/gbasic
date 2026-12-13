@@ -392,9 +392,12 @@ fi
 printf 'TIER [T] highlight: increment 7, a source coloured from a KDE definition\n'
 if ui_tier_tui && GBASIC_UI=tui ui_tier_needs highlighting; then
     # the repo's own definitions only: an empty user data directory, and the
-    # suite's test definition beside the tree's gBASIC
-    mkdir -p "$work/empty-home"
-    XDG_DATA_HOME="$work/empty-home" GBASIC_SYNTAX_PATH=tests/ui_tui/syntax GBASIC_UI=tui \
+    # suite's test definition beside the TREE'S gBASIC. The tree's was never
+    # named here, so the tier read whichever one was installed on the machine
+    # and failed where none was (Windows, 2026-12-13).
+    mkdir -p "$work/empty-home" "$work/defs/syntax"
+    cp tests/ui_tui/syntax/syntax/*.xml editors/kate/gbasic.xml "$work/defs/syntax/"
+    XDG_DATA_HOME="$work/empty-home" GBASIC_SYNTAX_PATH="$work/defs" GBASIC_UI=tui \
         GBASIC_TUI_SCREEN=40x16 GBASIC_TUI_DUMP="$work/hl.dump" GBASIC_TUI_STYLES="$work/hl.styles" \
         "$GB" tests/ui_tui/highlight.bas </dev/null >"$work/hl.got" 2>&1
     if cmp -s "$work/hl.got" tests/ui_tui/highlight.txt; then
@@ -697,7 +700,7 @@ if ui_tier_tui; then
          && GBASIC_UI=tui GBASIC_TUI_SCREEN=60x16 GBASIC_TUI_DUMP="$work/vgd.txt" vg_run "$GB" tests/ui_tui/dialogs.bas "$work/pick" </dev/null >/dev/null 2>>"$work/vg.log" \
          && GBASIC_UI=tui GBASIC_TUI_SCREEN=40x20 GBASIC_TUI_DUMP="$work/vge.txt" vg_run "$GB" tests/ui_tui/editor.bas </dev/null >/dev/null 2>>"$work/vg.log" \
          && GBASIC_UI=tui GBASIC_TUI_SCREEN=40x20 vg_run "$GB" tests/ui_tui/editor_refusals.bas </dev/null >/dev/null 2>>"$work/vg.log" \
-         && QT_ENABLE_REGEXP_JIT=0 XDG_DATA_HOME="$work/empty-home" GBASIC_SYNTAX_PATH=tests/ui_tui/syntax GBASIC_UI=tui GBASIC_TUI_SCREEN=40x16 \
+         && QT_ENABLE_REGEXP_JIT=0 XDG_DATA_HOME="$work/empty-home" GBASIC_SYNTAX_PATH="$work/defs" GBASIC_UI=tui GBASIC_TUI_SCREEN=40x16 \
             GBASIC_TUI_DUMP="$work/vgh.dump" GBASIC_TUI_STYLES="$work/vgh.styles" \
             vg_run "$GB" tests/ui_tui/highlight.bas </dev/null >/dev/null 2>>"$work/vg.log"; then
         pass "the drive, parts, dialogs, editor and highlight fixtures: no invalid access, no definite leak, no descriptor left"

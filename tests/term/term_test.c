@@ -111,7 +111,7 @@ static void keys(void) {
 /* A sequence split at every byte boundary decodes as it does whole. */
 static void splits(void) {
     static const char *const seqs[] = {
-        "\x1b[1;5A", "\x1b[<0;10;5M", "\x1b[200~ab\x1b[201~", "\xe4\xb8\xad", "\x1bOP", "\x1b[15~", "\x1b" "x",
+        "\x1b[1;5A", "\x1b[<0;10;5M", "\x1b[200~ab\x1b[201~", "\xe4\xb8\xad", "\x1bOP", "\x1b[15~", ("\x1b" "x"),
     };
     for (size_t k = 0; k < sizeof seqs / sizeof seqs[0]; k++) {
         const char *s = seqs[k];

@@ -548,16 +548,10 @@ GSQL_OBJS := src/gsql/lsm.o src/gsql/lease.o src/gsql/xsort.o src/gsql/store_com
              src/gsql/sql_parse.o src/gsql/sql_plan.o src/gsql/sql_exec.o src/gsql/sql_path.o
 CFLAGS += -DGBASIC_GSQL=1
 
-# The terminal layer (docs/tui_design.md §2): termios on POSIX. Windows's
-# console modes are increment 2; until then the `term` module there answers
-# term.can() false and refuses term.open, naming that.
-ifeq ($(OS),Windows_NT)
-TERM_OBJS :=
-CFLAGS += -DGBASIC_TERM=0
-else
+# The terminal layer (docs/tui_design.md §2): termios on POSIX, the console's
+# modes and records on Windows (src/term_win.c, which term.c includes).
 TERM_OBJS := src/term.o
 CFLAGS += -DGBASIC_TERM=1
-endif
 
 # KDE's syntax definitions read in C, for the terminal's `source` editor
 # (docs/tui_design.md §3.9). Built everywhere; empty without libxml2, whose
@@ -865,7 +859,7 @@ src/window_check.o: src/window_check.c include/window_check.h .buildswitch-stamp
 src/csv_reader.o: src/csv_reader.c include/gb_csv.h .buildswitch-stamp
 	$(CC) $(CFLAGS) -c $< -o $@
 
-src/term.o: src/term.c include/term.h src/term_widths.h .buildswitch-stamp
+src/term.o: src/term.c src/term_win.c include/term.h src/term_widths.h .buildswitch-stamp
 src/ksyntax.o: src/ksyntax.c include/ksyntax.h src/ksyntax_themes.h .buildswitch-stamp
 	$(CC) $(CFLAGS) -c $< -o $@
 

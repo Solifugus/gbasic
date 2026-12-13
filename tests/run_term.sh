@@ -89,8 +89,11 @@ if command -v "$cc" >/dev/null 2>&1; then
         *address*) ;;
         *) printf 'NOTE AddressSanitizer cannot run a program here, so the unit tier'"'"'s memory errors are not measured\n' ;;
     esac
+    # the console half passes keys over a socket (src/term_win.c)
+    libs=""
+    [ "${OS:-}" = Windows_NT ] && libs="-lws2_32"
     if "$cc" -std=c11 -Wall -Wextra -Wpedantic -Werror -g $san \
-        -Iinclude -Isrc src/term.c tests/term/term_test.c -o "$work/term_test" 2>"$work/cc.log"; then
+        -Iinclude -Isrc src/term.c tests/term/term_test.c -o "$work/term_test" $libs 2>"$work/cc.log"; then
         if out=$("$work/term_test" 2>&1); then
             printf 'PASS unit%s: %s\n' "$(case "$san" in *address*) echo ' (ASan, UBSan)';; *undefined*) echo ' (UBSan)';; esac)" "$(printf '%s\n' "$out" | tail -1)"
         else

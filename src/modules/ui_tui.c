@@ -34,7 +34,68 @@ static int tui_say(char *err, size_t err_size, const char *fmt, ...) {
 }
 #define TUI_ERR(...) tui_say(err, err_size, __VA_ARGS__)
 
+#ifdef _WIN32
+#include <direct.h>    /* _getdrive */
+/* The UCRT has no fnmatch. What a name filter uses of it: `*`, `?`, a set in
+ * brackets, and case ignored as FNM_CASEFOLD does. 0 for a match. */
+#define FNM_CASEFOLD 1
+static int tui_set_has(const char **pat, int c) {
+    const char *p = *pat + 1;
+    int no = *p == '!' || *p == '^', hit = 0;
+    p += no;
+    for (const char *first = p; *p && (*p != ']' || p == first); p++) {
+        int lo = tolower((unsigned char)*p), hi = lo;
+        if (p[1] == '-' && p[2] && p[2] != ']') {
+            hi = tolower((unsigned char)p[2]);
+            p += 2;
+        }
+        hit |= c >= lo && c <= hi;
+    }
+    if (*p != ']') {
+        return -1;              /* never closed: the bracket is a character */
+    }
+    *pat = p + 1;
+    return hit != no;
+}
+
+static int fnmatch(const char *pat, const char *name, int flags) {
+    (void)flags;
+    for (; *pat; name++) {
+        if (*pat == '*') {
+            for (pat++;; name++) {
+                if (fnmatch(pat, name, flags) == 0) {
+                    return 0;
+                }
+                if (!*name) {
+                    return 1;
+                }
+            }
+        }
+        if (!*name) {
+            return 1;
+        }
+        int c = tolower((unsigned char)*name);
+        int in = *pat == '[' ? tui_set_has(&pat, c) : -1;
+        if (in >= 0) {
+            if (!in) {
+                return 1;
+            }
+            continue;
+        }
+        if (*pat == '?') {
+            while (((unsigned char)name[1] & 0xC0) == 0x80) {
+                name++;         /* one character, not one byte of it */
+            }
+        } else if (tolower((unsigned char)*pat) != c) {
+            return 1;
+        }
+        pat++;
+    }
+    return *name != 0;
+}
+#else
 #include <fnmatch.h>
+#endif
 
 #include "ksyntax.h"
 
@@ -1182,7 +1243,7 @@ static void tui_dump_styles(void) {
     if (!path || !*path) {
         return;
     }
-    FILE *f = fopen(path, "w");
+    FILE *f = fopen(path, "wb");
     if (!f) {
         return;
     }
@@ -1218,7 +1279,7 @@ static void tui_dump(void) {
     if (!path || !*path) {
         return;
     }
-    FILE *f = fopen(path, "w");
+    FILE *f = fopen(path, "wb");
     if (!f) {
         return;
     }
@@ -1898,11 +1959,11 @@ static void tui_loop(int *done, int tick_ms) {
                     wait = esc < 0 ? 0 : esc;
                 }
             }
-            struct pollfd pfd = { 0, POLLIN, 0 };
+            struct pollfd pfd = { term_input_fd(), POLLIN, 0 };
             int ready = poll(&pfd, 1, (int)wait);
             if (ready > 0) {
                 unsigned char buf[4096];
-                ssize_t got = read(0, buf, sizeof buf);
+                ssize_t got = term_read(buf, sizeof buf);
                 if (got > 0) {
                     term_decoder_feed(&tui_decoder, buf, (size_t)got);
                     tui_pending_since = tui_now_ms();
@@ -3521,16 +3582,39 @@ static void tui_dialogs_draw(void) {
 
 /* An absolute path with `.`, `..` and doubled slashes taken out, by its
  * letters: a folder is shown as the program named it, links unresolved, as
- * Qt's `absolutePath()` gives it. */
+ * Qt's `absolutePath()` gives it. On Windows the root is a drive (`C:/`) or a
+ * share (`//server/share/`), and the slashes are forward ones, as Qt's are. */
 static char *tui_path_clean(const char *path) {
     size_t len = strlen(path);
-    char *out = malloc(len + 2);
+    char *out = malloc(len + 4);
     if (!out) {
         abort();
     }
     size_t o = 0;
-    out[o++] = '/';
     const char *p = path;
+#ifdef _WIN32
+    char *copy = tui_dup(path);
+    for (char *c = copy; *c; c++) {
+        if (*c == '\\') {
+            *c = '/';
+        }
+    }
+    p = copy;
+    size_t share = p[0] == '/' && p[1] == '/' && p[2] && p[2] != '/' ? 2 + strcspn(p + 2, "/") : 0;
+    if (share && p[share] && p[share + 1] && p[share + 1] != '/') {
+        share += 1 + strcspn(p + share + 1, "/");
+        memcpy(out, p, share);
+        o = share;
+        p += share;
+    } else {
+        int drive = isalpha((unsigned char)p[0]) && p[1] == ':' ? toupper((unsigned char)p[0]) : 0;
+        out[o++] = (char)(drive ? drive : _getdrive() + 'A' - 1);
+        out[o++] = ':';
+        p += drive ? 2 : 0;
+    }
+#endif
+    out[o++] = '/';
+    size_t root = o;
     while (*p) {
         while (*p == '/') {
             p++;
@@ -3542,14 +3626,14 @@ static char *tui_path_clean(const char *path) {
         if (n == 1 && p[0] == '.') {
             /* nothing */
         } else if (n == 2 && p[0] == '.' && p[1] == '.') {
-            if (o > 1) {
+            if (o > root) {
                 o--;
-                while (o > 1 && out[o - 1] != '/') {
+                while (o > root && out[o - 1] != '/') {
                     o--;
                 }
             }
         } else {
-            if (o > 1) {
+            if (o > root) {
                 out[o++] = '/';
             }
             memcpy(out + o, p, n);
@@ -3557,16 +3641,39 @@ static char *tui_path_clean(const char *path) {
         }
         p += n;
     }
-    if (o > 1 && out[o - 1] == '/') {
+    if (o > root && out[o - 1] == '/') {
         o--;
     }
     out[o] = 0;
+#ifdef _WIN32
+    free(copy);
+#endif
     return out;
+}
+
+/* Whether a cleaned path is a root, with no folder above it. */
+static int tui_path_is_root(const char *path) {
+#ifdef _WIN32
+    if (path[0] == '/' && path[1] == '/') {
+        return path[strlen(path) - 1] == '/';   /* only a share's root keeps its slash */
+    }
+    return strlen(path) == 3;
+#else
+    return strcmp(path, "/") == 0;
+#endif
+}
+
+static int tui_path_is_absolute(const char *path) {
+#ifdef _WIN32
+    return path[0] == '/' || path[0] == '\\' || (isalpha((unsigned char)path[0]) && path[1] == ':');
+#else
+    return path[0] == '/';
+#endif
 }
 
 /* `name` in `folder`, or `name` itself when it is absolute; cleaned. */
 static char *tui_path_in(const char *folder, const char *name) {
-    if (name[0] == '/') {
+    if (tui_path_is_absolute(name)) {
         return tui_path_clean(name);
     }
     size_t len = strlen(folder) + strlen(name) + 2;
@@ -3667,7 +3774,7 @@ static void tui_chooser_list(TuiDialog *d) {
     }
     qsort(dirs, (size_t)nd, sizeof *dirs, tui_name_order);
     qsort(files, (size_t)nf, sizeof *files, tui_name_order);
-    int up = strcmp(d->folder, "/") != 0;
+    int up = !tui_path_is_root(d->folder);
     int total = up + nd + nf;
     d->names = malloc(sizeof *d->names * (size_t)(total ? total : 1));
     d->dirs = malloc((size_t)(total ? total : 1));
@@ -3754,11 +3861,7 @@ static int tui_chooser_take(TuiDialog *d, const char *typed, char *why, size_t w
         }
     } else {
         /* a file to save need not be there, but its folder must */
-        char *slash = strrchr(full, '/');
-        char *parent = slash == full ? tui_dup("/") : tui_dup(full);
-        if (slash != full) {
-            parent[slash - full] = 0;
-        }
+        char *parent = tui_path_in(full, "..");
         int ok = tui_is_dir(parent);
         free(parent);
         if (!ok) {
@@ -3923,7 +4026,7 @@ static int tui_chooser_key(TuiDialog *d, const TermEvent *ev) {
             tui_chooser_enter_entry(d);
             return 1;
         }
-        if (strcmp(k, "backspace") == 0 && strcmp(d->folder, "/") != 0) {
+        if (strcmp(k, "backspace") == 0 && !tui_path_is_root(d->folder)) {
             char *to = tui_path_in(d->folder, "..");
             tui_chooser_into(d, to);
             free(to);

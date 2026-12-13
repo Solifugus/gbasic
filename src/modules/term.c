@@ -170,11 +170,11 @@ static int term_check_resized(void) {
     return 1;
 }
 
-/* Reads what descriptor 0 has (without blocking: the caller polled it). 0
+/* Reads what the terminal has (without blocking: the caller polled it). 0
  * at end of input. */
 static int term_read_input(void) {
     unsigned char buf[4096];
-    ssize_t got = read(0, buf, sizeof buf);
+    ssize_t got = term_read(buf, sizeof buf);
     if (got < 0) {
         return errno == EINTR || errno == EAGAIN ? 1 : 0;
     }
@@ -203,12 +203,10 @@ static void term_hold_stderr(void) {
     if (!isatty(2)) {
         return;     /* a log file or a pipe: what goes there does not touch the screen */
     }
-    char path[] = "/tmp/gbasic-term-stderr-XXXXXX";
-    int fd = mkstemp(path);
+    int fd = term_scratch_file();
     if (fd < 0) {
         return;
     }
-    unlink(path);
     fflush(stderr);
     term_saved_stderr = dup(2);
     if (term_saved_stderr < 0) {
@@ -650,7 +648,7 @@ static Value term_wait(AstExpr *expr) {
                 wait = esc < 0 ? 0 : esc;
             }
         }
-        struct pollfd pfd = { 0, POLLIN, 0 };
+        struct pollfd pfd = { term_input_fd(), POLLIN, 0 };
         int ready = poll(&pfd, 1, (int)wait);
         if (ready > 0 && !term_read_input()) {
             return term_raise("term.wait: the terminal closed (end of input)");

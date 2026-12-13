@@ -14,8 +14,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#include <process.h>
+#else
 #include <sys/ioctl.h>
 #include <termios.h>
+#endif
 #include <unistd.h>
 
 #include "term_widths.h"
@@ -733,63 +741,24 @@ TermDepth term_depth_from_env(const char *colorterm, const char *term) {
     if (term && (strstr(term, "256color") || strstr(term, "direct"))) {
         return strstr(term, "direct") ? TERM_DEPTH_24BIT : TERM_DEPTH_256;
     }
+#ifdef _WIN32
+    /* No TERM is the ordinary Windows console, which has drawn 24-bit colour
+     * for as long as it has read the sequences at all. */
+    if (!term || !*term) {
+        return TERM_DEPTH_24BIT;
+    }
+#endif
     return TERM_DEPTH_16;
 }
 
 /* ---- the terminal itself ---------------------------------------------------- */
-
-static struct termios saved_termios;
-static volatile sig_atomic_t entered = 0;
-/* The process that entered. A forked child must never restore a terminal its
- * parent is still drawing on. DEFENCE IN DEPTH, NOT REACHED TODAY, measured
- * 2026-11-19: an actor resets its signal handlers to the defaults
- * (/proc/PID/status), and leaves without running atexit, so removing either
- * guard left tests/run_term.sh's actor ending green. A fork that kept them
- * would be the first to need this. */
-static pid_t entered_by = 0;
-static int stderr_saved = -1, stderr_held = -1;
-static volatile sig_atomic_t resized = 0;
-static int with_mouse = 0;
-static struct sigaction old_int, old_term, old_hup, old_quit, old_winch, old_tstp, old_cont, old_abrt;
-static int handlers_installed = 0;
-static int atexit_installed = 0;
 
 static const char enter_seq[] = "\x1b[?1049h\x1b[?25l\x1b[2J";
 static const char mouse_on_seq[] = "\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?2004h";
 static const char mouse_off_seq[] = "\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l";
 static const char leave_seq[] = "\x1b[0m\x1b[?25h\x1b[?1049l";
 
-const char *term_unusable(void) {
-    if (!isatty(STDIN_FILENO)) {
-        return "standard input is not a terminal";
-    }
-    if (!isatty(STDOUT_FILENO)) {
-        return "standard output is not a terminal";
-    }
-    const char *t = getenv("TERM");
-    if (!t || !*t) {
-        return "TERM is not set, so the terminal's kind is unknown";
-    }
-    if (strcmp(t, "dumb") == 0) {
-        return "TERM is dumb: the terminal cannot position the cursor";
-    }
-    return NULL;
-}
-
-int term_write(const char *p, size_t n) {
-    while (n > 0) {
-        ssize_t w = write(STDOUT_FILENO, p, n);
-        if (w < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            return -1;
-        }
-        p += w;
-        n -= (size_t)w;
-    }
-    return 0;
-}
+static int stderr_saved = -1, stderr_held = -1;
 
 void term_stderr_hold(int saved, int held) {
     stderr_saved = saved;
@@ -822,6 +791,74 @@ void term_stderr_replay(void) {
     if (ftruncate(stderr_held, 0) == 0) {
         lseek(stderr_held, 0, SEEK_SET);
     }
+}
+
+#ifdef _WIN32
+#include "term_win.c"
+#else
+
+static struct termios saved_termios;
+static volatile sig_atomic_t entered = 0;
+/* The process that entered. A forked child must never restore a terminal its
+ * parent is still drawing on. DEFENCE IN DEPTH, NOT REACHED TODAY, measured
+ * 2026-11-19: an actor resets its signal handlers to the defaults
+ * (/proc/PID/status), and leaves without running atexit, so removing either
+ * guard left tests/run_term.sh's actor ending green. A fork that kept them
+ * would be the first to need this. */
+static pid_t entered_by = 0;
+static volatile sig_atomic_t resized = 0;
+static int with_mouse = 0;
+static struct sigaction old_int, old_term, old_hup, old_quit, old_winch, old_tstp, old_cont, old_abrt;
+static int handlers_installed = 0;
+static int atexit_installed = 0;
+
+const char *term_unusable(void) {
+    if (!isatty(STDIN_FILENO)) {
+        return "standard input is not a terminal";
+    }
+    if (!isatty(STDOUT_FILENO)) {
+        return "standard output is not a terminal";
+    }
+    const char *t = getenv("TERM");
+    if (!t || !*t) {
+        return "TERM is not set, so the terminal's kind is unknown";
+    }
+    if (strcmp(t, "dumb") == 0) {
+        return "TERM is dumb: the terminal cannot position the cursor";
+    }
+    return NULL;
+}
+
+int term_input_fd(void) {
+    return STDIN_FILENO;
+}
+
+ssize_t term_read(void *buf, size_t n) {
+    return read(STDIN_FILENO, buf, n);
+}
+
+int term_scratch_file(void) {
+    char path[] = "/tmp/gbasic-term-stderr-XXXXXX";
+    int fd = mkstemp(path);
+    if (fd >= 0) {
+        unlink(path);
+    }
+    return fd;
+}
+
+int term_write(const char *p, size_t n) {
+    while (n > 0) {
+        ssize_t w = write(STDOUT_FILENO, p, n);
+        if (w < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return -1;
+        }
+        p += w;
+        n -= (size_t)w;
+    }
+    return 0;
 }
 
 /* The restoring half, async-signal-safe: write(2) and tcsetattr only. */
@@ -983,3 +1020,5 @@ int term_take_resized(void) {
     resized = 0;
     return r;
 }
+
+#endif /* !_WIN32 */

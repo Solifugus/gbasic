@@ -13,6 +13,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/types.h>
 
 /* ---- widths --------------------------------------------------------------
  * Cells a codepoint takes: 0, 1 or 2, or -1 for a control character, which
@@ -129,14 +130,24 @@ int term_enter(int mouse);
 /* Leaves all of that; idempotent, async-signal-safe. */
 void term_leave(void);
 int term_active(void);
+/* What to poll for input while the terminal is entered, and the reading of
+ * it: descriptor 0 and read(2), but on Windows a socket a thread feeds from
+ * the console (src/term_win.c), -1 when not entered. Both read as read(2)
+ * does: 0 at end of input, -1 with EAGAIN when the wait ended for something
+ * that is not input (a resize). */
+int term_input_fd(void);
+ssize_t term_read(void *buf, size_t n);
 int term_size(int *columns, int *rows);
-/* Set by SIGWINCH; read and cleared. */
+/* Set by SIGWINCH, or by a Windows console's size record; read and cleared. */
 int term_take_resized(void);
 /* While the screen is up, stderr (descriptor 2) is `held`, a temporary file,
  * and `saved` is the real one; term_stderr_replay copies what was held to it.
  * Registered here so the signal handlers replay it too. -1, -1 to forget. */
 void term_stderr_hold(int saved, int held);
 void term_stderr_replay(void);
+/* A new temporary file with no name, gone when its descriptor closes; -1
+ * with errno. */
+int term_scratch_file(void);
 /* Writes all of it to stdout, retrying on EINTR and short writes. */
 int term_write(const char *p, size_t n);
 

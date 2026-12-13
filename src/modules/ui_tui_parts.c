@@ -2152,7 +2152,7 @@ static void tuip_cal_open(TuiNode *f) {
     DateTime d;
     time_t now = time(NULL);
     struct tm t;
-    gmtime_r(&now, &t);
+    gb_gmtime(&now, &t);
     tuip_cal.year = t.tm_year + 1900;
     tuip_cal.month = t.tm_mon + 1;
     tuip_cal.day = t.tm_mday;
@@ -2301,7 +2301,7 @@ static void tuip_calendar_ymd(const TuiNode *n, int *y, int *m, int *d) {
     }
     time_t now = time(NULL);
     struct tm t;
-    gmtime_r(&now, &t);
+    gb_gmtime(&now, &t);
     *y = t.tm_year + 1900; *m = t.tm_mon + 1; *d = t.tm_mday;
 }
 
