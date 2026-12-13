@@ -3537,12 +3537,37 @@ What is already in place, and reads correctly:
   so the loop does not end under it.
 
 So the parts are all there and the dynamics are wrong, which reading cannot
-settle. **The next measurement is instrumentation on Windows**: count the calls
-to `net_tls_close_notify` for the drip connection and log what `SSL_shutdown`
-answers each time, and whether a `POLLOUT` ever arrives for that socket after
-`tls_notify_wait` is set. Three outcomes to tell apart -- the retry never runs,
-it runs and `SSL_shutdown` keeps answering `WANT_WRITE`, or the socket is torn
-down before room appears.
+settle. **Instrumented on Windows** (a trace under `GBASIC_NET_TRACE`, since
+removed), and it answered two of the three questions at once:
+
+```
+[trace] retry site reached (closing, out empty, open)
+[trace] close_notify: SSL_shutdown -> 0, error 5 (want_write=0)
+```
+
+and `asking POLLOUT for a close_notify that is waiting` appears **zero** times.
+So the retry site IS reached, `SSL_shutdown` is called exactly once for that
+connection, it answers **0**, and the deferral path has never once run -- which
+also means §33's "asking the loop for POLLOUT until then" has never executed on
+any platform.
+
+**A hypothesis tried and DISPROVED, recorded so nobody spends the hour again.**
+OpenSSL documents 0 as "the shutdown is not yet finished; call SSL_shutdown()
+again", so calling again on 0 looked like the fix. Built and run three times on
+Windows: **the drip tier fails identically**, every byte delivered and no
+close_notify. And on reflection the original code is right on its own terms --
+0 means our alert was sent and the peer's has not arrived, and a graceful close
+here deliberately does not wait for theirs -- so the change was reverted rather
+than left as churn in the networking code.
+
+What that leaves: `SSL_shutdown` reports the alert written, the payload before
+it all arrives, the process goes on living (the server serves later cases), and
+the alert never reaches the peer. **The next measurement is at the socket, not
+in libssl**: whether the bytes leave at all. Either a `SO_LINGER` or
+`shutdown(SD_SEND)` before `closesocket` makes the alert arrive -- in which
+case Windows is discarding a queued tail on close, and that is the fix -- or it
+does not, in which case the alert never reached the kernel and the question
+moves back inside OpenSSL's BIO.
 
 The racy client-certificate check is deliberately NOT being widened to accept
 `reset`: an assertion loosened to fit a flake is how a real regression gets
