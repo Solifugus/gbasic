@@ -956,6 +956,70 @@ tiers of about twenty GUI suites runnable on Windows for the first time
 (`tests/ui_backend.sh` runs every `run_ui_*` suite once per built backend).
 Expect that surface to find things; that is what it is for.
 
+### 7.3 The premise, measured in both consoles (2026-12-12)
+
+§7.1 said "with virtual-terminal input on, the console delivers the same byte
+sequences the decoder already reads... **that is the premise to check first**".
+A desktop session checked it before writing any of the module, with a probe
+(`vtprobe.c`) that reads `ReadConsoleInputW` records under
+`ENABLE_VIRTUAL_TERMINAL_INPUT` and feeds **the decoder cut out of
+`src/term.c`, lines 1-738**, with real keys and a real mouse pressed by a
+person. Windows 11 build 26300; Windows Terminal 1.25.3131.0 and conhost from
+System32. Logs are beside `C:\Users\matth\msix-test\vtprobe\vt-report.md` on
+the VM.
+
+**The premise holds.** 22 keys with an expected answer (plain, Ctrl, Alt,
+Shift, Ctrl+C, Ctrl+Z, Ctrl+Space) answered as expected in both consoles; SGR
+mouse reports -- click, Ctrl+click, right click, drag, wheel -- arrived at the
+right cell in both; a bracketed paste of three UTF-8 lines with an emoji came
+as ONE paste event with the same 26 bytes in both; a resize arrives as
+`WINDOW_BUFFER_SIZE_EVENT`; and the modes and code pages come back as saved.
+
+Two things that confirm §7.2's arithmetic rather than resting on it: the
+decoder **compiles on CLANG64 without a warning once exactly four headers are
+dropped** (`sys/ioctl.h`, `termios.h`, `unistd.h`, `signal.h`), and the cut at
+line 738 needed no other change. So the portable half is portable in fact.
+
+**Four traps the reader must handle**, each of which would be found the hard
+way:
+
+1. **NUL is a key.** Ctrl+Space arrives as key-down, vk=32, scan=0,
+   **character 0**, Ctrl+Shift set. A reader that skips records whose character
+   is 0 loses it -- and a modifier pressed alone also has character 0, but with
+   a real scan code, which is how to tell them apart.
+2. **Take characters from key-DOWN and from the key-UP of Alt (vk=12).** In
+   conhost a pasted emoji arrived as two down/up pairs, the downs carrying
+   character 0 and **each up carrying one surrogate half**; a reader taking
+   only key-downs loses the character entirely. The two surrogates must then be
+   joined. Every other key-up repeats a character already delivered and must be
+   ignored.
+3. **conhost sends MOUSE_EVENT records too** -- 66 during one click step --
+   beside the SGR bytes the decoder wants. Ignore them, or every click is
+   delivered twice.
+4. **Set the modes once, before writing the mouse sequences, and leave them.**
+   In Windows Terminal, clearing `ENABLE_MOUSE_INPUT` after the sequences were
+   sent made a click deliver nothing, and setting it again produced motion
+   reports with no button held, which `?1002` does not ask for.
+
+**Two limits a user will meet**, worth documenting rather than fixing:
+
+- **Ctrl+V does not paste in conhost** while a program reads keys this way:
+  Ctrl+V and Ctrl+Shift+V each arrive as the byte 16. The title bar's
+  *Edit > Paste* does paste, as one bracketed paste. Windows Terminal pastes
+  with Ctrl+V normally.
+- **Ctrl+Tab is unavailable in both** (conhost delivers plain Tab; Windows
+  Terminal keeps it), so Escape-then-Tab is the way out of an editor there --
+  which is the way `tests/ui_tui/escape.bas` already tests on every platform.
+
+Also seen: conhost reports each resize **twice**, and its first "wheel down"
+step showed wheel-up reports (most likely the wheel still turning up; not
+investigated).
+
+**Not measured, and each is a real question for stage 2**: typing through an
+IME (Chinese, Japanese), a dead key, AltGr, a screen reader, **restoration on
+any ending other than a normal exit** -- which is ten tested paths on POSIX and
+the half of `term_leave` most likely to be wrong -- and VT input over SSH.
+
 ## 8. Questions for Matthew
 
 - **Q1. Our own terminal layer instead of ncurses**, with an xterm-compatible

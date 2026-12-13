@@ -3446,10 +3446,24 @@ rather than facts:
 
 ### 47.4 What is still not measured
 
-- **Whether the build tools can be removed on their own** by the routes
-  Microsoft documents -- Settings > Apps, or `RemoveOptionalPackagesAsync`
-  (47.1). This is the input to the decision above and it is two minutes of
-  work at the desktop.
+- ~~Whether the build tools can be removed on their own~~ **MEASURED
+  2026-12-12, and the answer is no: uninstalling the build tools from
+  Settings > Apps uninstalls gBASIC too**, exactly as `Remove-AppxPackage`
+  did. So both routes a user has take the main package with them, and the
+  93 MB the front door installs can be given back only by uninstalling
+  everything and reinstalling the plain `.msix` alone. **This was the
+  unmeasured risk named in the "keep both" ruling of the same day, and it has
+  come back the unfavourable way**, so the ruling rests on a fact it did not
+  have. Matthew's to revisit.
+
+  One experiment could still change it, and it is cheap: install the main
+  package ALONE and add the tools afterwards with `Add-AppxPackage` (route C,
+  already measured as working), then remove the tools from Settings. The
+  install from the `.appinstaller` reports the tools among the MAIN package's
+  `Dependencies`, so the coupling may be something that route registers rather
+  than a property of an optional package -- in which case "optional" means
+  something after all, by the separate-install path, and the documentation can
+  say which path keeps the choice.
 - **Why `--build`'s helpful message was suppressed** in the one case that saw
   it (47.2): `echo "[$CC]"` and `echo "[$GBASIC_BUILD_TOOLS]"` in the shell
   where the main package stood alone. One of the two possible causes is fixed;
