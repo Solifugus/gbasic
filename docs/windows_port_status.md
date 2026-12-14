@@ -3560,14 +3560,38 @@ close_notify. And on reflection the original code is right on its own terms --
 here deliberately does not wait for theirs -- so the change was reverted rather
 than left as churn in the networking code.
 
-What that leaves: `SSL_shutdown` reports the alert written, the payload before
-it all arrives, the process goes on living (the server serves later cases), and
-the alert never reaches the peer. **The next measurement is at the socket, not
-in libssl**: whether the bytes leave at all. Either a `SO_LINGER` or
-`shutdown(SD_SEND)` before `closesocket` makes the alert arrive -- in which
-case Windows is discarding a queued tail on close, and that is the fix -- or it
-does not, in which case the alert never reached the kernel and the question
-moves back inside OpenSSL's BIO.
+**A second hypothesis tried and DISPROVED.** `shutdown(SHUT_WR)` before
+`closesocket`, after the alert is written -- the documented way to say "nothing
+more will be sent, flush what is queued and finish", where `closesocket` alone
+may drop the tail. Built and run three times on Windows: **identical failure**,
+every byte delivered and no close_notify. Reverted.
+
+**And a third eliminated by reading**: the alert does not sit in a memory BIO
+that nobody pumps. `net_tls_attach` uses `SSL_set_fd`, so libssl writes
+straight to the socket, and the payload proves that path works.
+
+So, as it stands: libssl reports the alert written (`SSL_shutdown` answers 0
+once, at the retry site), it writes to the same descriptor the 10 MiB went
+through, every one of those bytes arrives, `shutdown` before the close does not
+help, and the peer still sees a truncation. Three explanations are gone and the
+defect is unmoved.
+
+**The next instrument, named precisely so the next session does not repeat the
+above.** Right after that `SSL_shutdown` returns 0, log three things together:
+`ERR_error_string(ERR_get_error(), ...)`, `WSAGetLastError()`, and whether a
+plain one-byte `send()` on that descriptor succeeds at that moment. The trace
+already written showed `SSL_get_error(ssl, 0)` answering 5
+(`SSL_ERROR_SYSCALL`), which the documentation says is not meaningful for a
+return of 0 -- but `SSL_ERROR_SYSCALL` with 0 has historically meant "an EOF was
+observed", and if that is what libssl thinks, the alert was never written at all
+and the whole reading above is wrong at its first step. That is the thing to
+settle, and it is one build away.
+
+**Reproducing it on Linux would be worth more than another round trip**: the
+difference is a send buffer small enough that the alert queues behind the
+payload, and Windows' is smaller. A knob to shrink `SO_SNDBUF` on a gBASIC
+socket would put this whole investigation under valgrind and strace, where it
+belongs. gBASIC exposes none today.
 
 The racy client-certificate check is deliberately NOT being widened to accept
 `reset`: an assertion loosened to fit a flake is how a real regression gets

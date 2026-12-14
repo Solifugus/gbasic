@@ -85,11 +85,30 @@ trap 'for p in $pids; do kill "$p" 2>/dev/null; done; rm -rf "$work"' EXIT
 status=0
 fail() { printf 'FAIL %s\n' "$1"; status=1; }
 
+# A FIXTURE'S OWN SKIP LOWERS ITS FLOOR, and says so. A fixture probes a
+# premise with the interpreter that will do the work -- datagram_test.bas tries
+# to bind `::1` and prints "skip IPv6: ... so IPv6 was not measured" when it
+# cannot -- which is exactly the right place to ask. The FLOOR did not know,
+# so an honest skip was reported as a failure: on this machine with IPv6 off
+# on loopback, 42 checks against a floor of 45, `mismatches: 0`, and the suite
+# red for a reason that is about the machine (measured 2026-12-13, where the
+# same suite had passed hours earlier with IPv6 up).
+#
+# Each `skip ...` line the fixture prints is worth `GB_SKIP_WORTH` checks, named
+# per call beside the floor, and the skip is printed so a reader sees which
+# claim went unmeasured rather than a quietly smaller number.
 fixture() {
     local file=$1 floor=$2 label=$3; shift 3
     if timeout 120 "$@" ./gbasic "$file" $FIXTURE_ARGS >"$work/f.out" 2>"$work/f.err" </dev/null; then
-        local n
+        local n skipped=0 worth=${GB_SKIP_WORTH:-0}
         n=$(sed -n 's/^checks: //p' "$work/f.out")
+        if [ "$worth" -gt 0 ]; then
+            skipped=$(grep -c '^skip ' "$work/f.out" || true)
+            if [ "$skipped" -gt 0 ]; then
+                floor=$((floor - skipped * worth))
+                grep '^skip ' "$work/f.out" | sed 's/^/    NOT MEASURED: /'
+            fi
+        fi
         if grep -q '^mismatches: 0$' "$work/f.out" && [ "${n:-0}" -ge "$floor" ] && [ ! -s "$work/f.err" ]; then
             printf 'PASS %s (%s checks)\n' "$label" "$n"
         else
@@ -339,7 +358,9 @@ if [ "$tls" = 1 ]; then
 fi
 
 # --- Tier 8: datagrams -------------------------------------------------------
-FIXTURE_ARGS="" fixture tests/net/datagram_test.bas 45 "datagrams, waited: boundaries, truncation, IPv6, named failures"
+# `GB_SKIP_WORTH=3`: the IPv6 group is three checks (over ::1, the mapped
+# address, and the v4 peer reaching it), and the fixture skips them together.
+GB_SKIP_WORTH=3 FIXTURE_ARGS="" fixture tests/net/datagram_test.bas 45 "datagrams, waited: boundaries, truncation, IPv6, named failures"
 FIXTURE_ARGS="" fixture tests/net/datagram_watched.bas 13 "datagrams, watched: events in order across passes, closes"
 if ! command -v python3 >/dev/null 2>&1; then
     printf 'SKIP datagrams against Python: no python3, so UDP was not checked against another implementation\n'
@@ -349,7 +370,7 @@ else
     uepid=$!
     pids="$pids $uepid"
     for _ in $(seq $((100 * $(gb_time_scale)))); do [ -s "$work/uecho" ] && break; sleep 0.05; done
-    FIXTURE_ARGS="$(cat "$work/uecho")" fixture tests/net/datagram_test.bas 49 "datagrams, waited, against Python's echo server"
+    GB_SKIP_WORTH=3 FIXTURE_ARGS="$(cat "$work/uecho")" fixture tests/net/datagram_test.bas 49 "datagrams, waited, against Python's echo server"
     kill "$uepid" 2>/dev/null
     rm -f "$work/uready"
     timeout 60 ./gbasic --line-buffered tests/net/datagram_server.bas "$work/uready" >"$work/us.out" 2>&1 </dev/null &
