@@ -155,17 +155,37 @@ start_or_fail() { # start_or_fail <label> [address]
     return 1
 }
 
-have_ipv6=0
-if timeout 5 bash -c 'exec 3<>/dev/tcp/::1/1' 2>&1 | command grep -qi 'refused\|connect'; then
-    have_ipv6=1
-elif timeout 5 bash -c 'exec 3<>/dev/tcp/::1/1' 2>/dev/null; then
-    have_ipv6=1
-fi
-# The probe above answers "is ::1 routable", which is what the tiers need; a
-# refused connection proves the stack is there. Fall back to the interface
-# list when bash reports nothing useful.
-if [[ $have_ipv6 -eq 0 ]] && [[ -e /proc/net/if_inet6 ]]; then
-    have_ipv6=1
+# WHAT EACH IPv6 TIER NEEDS, AND WHO IS ASKED. The two tiers below have
+# DIFFERENT premises, so they are probed apart:
+#
+#   * the ipv6 tier binds `::1`, which needs that address to exist here;
+#   * the v4-mapped tier binds the wildcard `::`, which needs only an AF_INET6
+#     socket with bindv6only=0 -- and that still accepts IPv4 peers on a host
+#     where IPv6 is switched off, which is the case this split was written for.
+#
+# The KERNEL is asked, not bash's error text. `exec 3<>/dev/tcp/::1/1` on a
+# host with IPv6 disabled says "connect: Cannot assign requested address", and
+# the grep for `refused\|connect` this replaces matched the word "connect" in
+# that message -- so it read a FAILURE as proof of a stack, and the ipv6 tier
+# then FAILED on a host that should have skipped (measured 2026-12-13, when
+# /proc/sys/net/ipv6/conf/all/disable_ipv6 went to 1 on the dev machine and
+# this suite reddened a gate lane). A premise must be demonstrated by the
+# thing that would do the work, or by something independent of it -- never by
+# whether a command mentioned the right noun.
+have_ipv6_lo=0        # `::1` is bindable
+have_ipv6_sockets=0   # AF_INET6 sockets exist at all
+if [[ -e /proc/net/if_inet6 ]]; then
+    have_ipv6_sockets=1
+    # Each line is an address as 32 hex digits, then the interface index; `::1`
+    # is thirty-one zeros and a one. The file is EMPTY when IPv6 is disabled.
+    if command grep -qE '^0{31}1 ' /proc/net/if_inet6; then
+        have_ipv6_lo=1
+    fi
+elif timeout 5 bash -c 'exec 3<>/dev/tcp/::1/1' 2>&1 | command grep -qi 'refused'; then
+    # Not Linux: a REFUSED connection does prove the stack is there. Only
+    # "refused" counts; every other message is a different failure.
+    have_ipv6_lo=1
+    have_ipv6_sockets=1
 fi
 
 printf 'TIER default-loopback\n'
@@ -196,8 +216,8 @@ if start_or_fail 'specific listener starts' '127.0.0.2'; then
 fi
 
 printf 'TIER ipv6\n'
-if [[ $have_ipv6 -eq 0 ]]; then
-    printf '  SKIP (no IPv6 stack on this host)\n'
+if [[ $have_ipv6_lo -eq 0 ]]; then
+    printf '  SKIP (this host has no ::1, so binding IPv6 was not measured)\n'
 else
     if start_or_fail 'ipv6 listener starts' '::1'; then
         check_eq 'ipv6 bind address is reported' '::1' "$ADDR"
@@ -214,7 +234,7 @@ printf 'TIER v4-mapped-peer\n'
 # design draft is exactly such a comparison -- so a v4-mapped peer is
 # normalised back to its dotted quad.
 bindv6only="$(cat /proc/sys/net/ipv6/bindv6only 2>/dev/null || echo 1)"
-if [[ $have_ipv6 -eq 0 || "$bindv6only" != "0" ]]; then
+if [[ $have_ipv6_sockets -eq 0 || "$bindv6only" != "0" ]]; then
     printf '  SKIP (no dual-stack sockets on this host)\n'
 else
     if start_or_fail 'dual-stack listener starts' '::'; then
