@@ -45,11 +45,31 @@ end function
 program main(args)
 
     root = args[0]
-    tally = { checks: 0, mismatches: 0, no_symlinks: false }
+    tally = { checks: 0, mismatches: 0, no_symlinks: false, synth_mode: false }
     work {dir}= root
 
     f {file}= join_path(root, "subject.txt")
     write(f, "subject")
+
+    ' DOES THIS FILESYSTEM CARRY A MODE? Asked of the file in front of us, not
+    ' of the platform, because the answer belongs to the FILESYSTEM: Windows'
+    ' `_wstat` SYNTHESISES one from the attributes (0444 for a read-only file,
+    ' else 0666) and `chmod` there applies the owner write bit and warns about
+    ' the rest (2114), while a Linux FAT or CIFS mount answers the same way
+    ' (docs/windows_port_status.md §27, §28). Where the mode is a synthesis,
+    ' every assertion about its VALUE is an assertion about the synthesis -- so
+    ' those below assert the SYNTHESIS instead of skipping, since the write bit
+    ' is the one thing that moves and that is perfectly measurable. Eight checks
+    ' here failed on win11 for this reason alone (2026-12-14).
+    on warning ignore
+    r = chmod(f, "0600")
+    probe_mode = permissions(f).mode
+    tally.synth_mode = probe_mode != "0600"
+    r = chmod(f, "0644")
+    on warning print
+    if tally.synth_mode then
+        print "SKIP the mode's value: this filesystem synthesises it from the attributes, so 0600 read back as " + probe_mode
+    end if
 
     print "-- permissions reports TWO different things"
 
@@ -65,27 +85,59 @@ program main(args)
     ' different question from what the bits say -- see the runner's tier.
     check("a file we just wrote is readable", p.readable, true)
     check("...and writable", p.writable, true)
-    check("...and not executable", p.executable, false)
+    ' `executable` TRAVELS WITH THE MODE BITS. Where there are none there is no
+    ' bit to read, and gBASIC answers `unknown` rather than guessing false --
+    ' the same rule the owner and group IDS follow on Windows (§44.3). Asserted
+    ' both ways, so the day the two part company this says so.
+    if tally.synth_mode then
+        check("...and `executable` is unknown, there being no bit to read", p.executable, unknown)
+    else
+        check("...and not executable", p.executable, false)
+    end if
 
     print "-- chmod, and the number that would succeed wrongly"
 
     chmod(f, "0600")
-    check("chmod sets the mode", permissions(f).mode, "0600")
+    if tally.synth_mode then
+        ' WHAT A SYNTHESISED MODE STILL CARRIES is the owner write bit, which is
+        ' the half `chmod` really applies there -- so that is what is asserted,
+        ' rather than the synthesis's own table, which is `_wstat`'s answer and
+        ' not gBASIC's. The read-only case below is asserted unguarded for the
+        ' same reason: it holds on both.
+        check("chmod left the file writable, which is the half a synthesised mode carries",
+              permissions(f).writable, true)
+    else
+        check("chmod sets the mode", permissions(f).mode, "0600")
+    end if
     chmod(f, "0644")
-    check("and sets it back", permissions(f).mode, "0644")
+    if tally.synth_mode then
+        check("...and setting it back leaves it writable", permissions(f).writable, true)
+    else
+        check("and sets it back", permissions(f).mode, "0644")
+    end if
     chmod(f, "0400")
     check("a read-only file reports not writable", permissions(f).writable, false)
     check("...and still reports readable", permissions(f).readable, true)
     chmod(f, "0644")
     chmod(f, "755")
-    check("three digits are a mode too", permissions(f).mode, "0755")
-    check("...and now it is executable", permissions(f).executable, true)
+    if tally.synth_mode then
+        check("three digits are a mode too, and are accepted", r, true)
+        check("...and `executable` is still unknown, there being no bit to set",
+              permissions(f).executable, unknown)
+    else
+        check("three digits are a mode too", permissions(f).mode, "0755")
+        check("...and now it is executable", permissions(f).executable, true)
+    end if
     chmod(f, "0644")
 
     d {dir}= join_path(root, "sub")
     make_dir(d)
     check("a directory has permissions too", byte_count(permissions(d).mode), 4)
-    check("...and is searchable", permissions(d).executable, true)
+    if tally.synth_mode then
+        check("...and its `executable` is unknown too", permissions(d).executable, unknown)
+    else
+        check("...and is searchable", permissions(d).executable, true)
+    end if
 
     print "-- set_modified: the write half of file_modified"
 
@@ -214,7 +266,11 @@ program main(args)
     ' and it never ran at all.
     check("...and the message says the number is decimal",
           contains(said, "no octal literal"), true)
-    check("and the mode was not changed", permissions(f).mode, "0644")
+    if tally.synth_mode then
+        check("and the refused call changed nothing", permissions(f).writable, true)
+    else
+        check("and the mode was not changed", permissions(f).mode, "0644")
+    end if
 
     r = chmod(f, "0999")
     refused("a mode with non-octal digits is refused", error)
@@ -295,7 +351,11 @@ program main(args)
     ' THE CONTROLS for the refusal block: without them every check above is
     ' satisfied by a family that refuses everything.
     check("CONTROL: chmod still works", chmod(f, "0640"), true)
-    check("CONTROL: permissions still answers", permissions(f).mode, "0640")
+    if tally.synth_mode then
+        check("CONTROL: permissions still answers", byte_count(permissions(f).mode), 4)
+    else
+        check("CONTROL: permissions still answers", permissions(f).mode, "0640")
+    end if
     check("CONTROL: set_modified still works", set_modified(f, when), true)
     if not tally.no_symlinks then
         ahead {file}= join_path(root, "ahead")

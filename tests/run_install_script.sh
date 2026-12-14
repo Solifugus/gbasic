@@ -35,6 +35,22 @@ pass() { printf '  ok   %s\n' "$1"; }
 fail() { printf '  FAIL %s\n' "$1"; status=1; }
 has()  { case "$2" in *"$1"*) return 0 ;; esac; return 1; }
 
+# THE SUBJECT IS A POSIX INSTALL, and Windows does not have one: there the
+# install is the MSIX (docs/windows_port_status.md §23, §42, §47), with its own
+# packages, its own dependency story and run_packaging to hold it. Without this
+# gate the suite failed four ways on win11 (2026-12-14), each of them about
+# something that cannot exist there: `apt`/`dnf`/`pacman` names hidden from a
+# pkg-config that answers for MSYS2's packages instead, and an installed binary
+# invoked through a prefix `env` could not open. It is skipped WHOLE rather than
+# tier by tier because its install tier relinks ./gbasic for a scratch prefix --
+# an exclusive-lane side effect that would leave the tree worse off on a machine
+# where the answer cannot be read anyway.
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        printf 'SKIP tests/run_install_script.sh (Windows installs from the MSIX, not ./install.sh -- the dependency list, the per-distribution commands and a real install into a scratch prefix were NOT measured; run_packaging covers the package)\n'
+        exit 0 ;;
+esac
+
 # os-release files, by the fields deps_distro reads
 osr() { printf 'ID=%s\nID_LIKE="%s"\n' "$2" "$3" > "$work/$1.os"; }
 osr ubuntu ubuntu debian;   osr debian debian "";        osr pop pop "ubuntu debian"
