@@ -32,6 +32,20 @@ pass() { printf 'PASS %s\n' "$1"; }
 fail() { printf 'FAIL %s\n' "$1"; status=1; }
 F=tests/process_exec/exec.bas
 
+# THE BINARY IS ASKED WHETHER IT CAN DO THIS AT ALL. `process.exec` is compiled
+# in everywhere and refused at run time where the platform cannot provide it --
+# Windows has no `execve`, and the whole premise of this suite is a process that
+# BECOMES another one. Without this gate every tier failed there with the same
+# refusal quoted back (win11, 2026-12-14: eight FAILs, each saying `process.exec
+# is not available on Windows yet`), which is a red suite reporting a correct
+# build. Asked of the binary, not the platform name, for the reason
+# tests/build_has.sh gives in its own words.
+. "$(dirname "$0")/build_has.sh"
+if ! build_has exec; then
+    printf 'SKIP tests/run_process_exec.sh (this build refuses process.exec -- becoming the command, its descriptors, signals and status were NOT measured)\n'
+    exit 0
+fi
+
 if ! command -v python3 >/dev/null; then
     printf 'SKIP tests/run_process_exec.sh (no python3: the pid, descriptors and signals were NOT measured)\n'
     exit 0

@@ -69,6 +69,14 @@ build_has() {
         # raw mode is termios, and on Windows `raw_on` declines so the prompt
         # reads plain lines. A known gap, asked the same way as signals.
         lineedit) probe=$'if env("OS") = "Windows_NT" then\n    error "line editing is not available on Windows yet"\nend if' ;;
+        # BECOMING THE COMMAND. process.exec replaces this process, so the probe
+        # names a command that cannot exist: a platform WITH exec refuses it for
+        # the ordinary reason ("could not execute '...': No such file or
+        # directory") and NOTHING IS EVER REPLACED, while Windows answers its own
+        # "not available on Windows yet". The refusal there comes after the
+        # argument checks, so the probe must pass a VALID command -- an empty
+        # options record is refused for its missing `command` on both.
+        exec)     probe='x = process.exec({ command: "gb_build_has_no_such_command" })' ;;
         *) printf 'build_has: unknown module %s\n' "$1" >&2; return 2 ;;
     esac
     if [ ! -e ./gbasic ] && [ ! -e ./gbasic.exe ]; then

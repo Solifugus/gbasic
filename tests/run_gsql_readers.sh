@@ -54,6 +54,22 @@ if ! probe=$(./gbasic "$work/probe.bas" 2>&1) || [ "$probe" != loaded ]; then
     printf 'SKIP run_gsql_readers (this build has no G-SQL: %s -- forked readers were NOT measured)\n' "$probe"
     exit 0
 fi
+# FORKED READERS ARE POSIX'S, and this whole suite is about them: `fork` is the
+# mechanism, so on Windows `reader_start` answers 0 and the owner serves every
+# read itself, sliced, exactly as GBASIC_GSQL_READERS=0 does
+# (docs/gsql_windows_design.md §6; docs/windows_port_status.md §39). Without
+# this gate the suite reported five failures that all said the same thing in
+# different words -- "0 readers forked", "no reader was forked, so nothing was
+# held", "the read never reached a reader" (win11, 2026-12-14) -- which is a red
+# suite describing a design decision. run_gsql_owner's readers tier is gated the
+# same way and for the same reason; the platform NAME is asked here, rather than
+# the binary, because this is not a build option and there is nothing in the
+# binary to ask: the difference is which system call exists.
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        printf 'SKIP run_gsql_readers (Windows: no forked readers, the owner answers every read itself -- the differential, the snapshot, LOST, the write refusal and the speed floor were NOT measured)\n'
+        exit 0 ;;
+esac
 export GBASIC_PATH=stdlib
 bin="$PWD/gbasic"
 here="$PWD"

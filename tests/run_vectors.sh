@@ -235,7 +235,15 @@ if [ -n "$ratio" ] && [ "$ratio" -ge 50 ]; then
 else
     fail "nearest() is only ${ratio:-?}x the gBASIC loop (floor 50x)"
 fi
-if command -v python3 >/dev/null 2>&1; then
+# THE METER IS ASKED, NOT THE INTERPRETER. `resource` is POSIX-only and absent
+# on Windows, so `command -v python3` said yes and the tier then died inside
+# peak() -- `check=True` raises, `set -e` took the suite, and the only thing
+# printed was a traceback (win11, 2026-12-14). This is the same premise
+# premise_rss_meter is about (a child's high-water mark read from outside) asked
+# of the meter THIS tier uses: /usr/bin/time's absence says nothing about
+# python's resource module, and a machine with one and not the other must get
+# the right answer for its own.
+if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import resource' >/dev/null 2>&1; then
     for form in vector array; do
         cat >"$tmp/mem_$form.bas" <<BAS
 base = []
@@ -264,7 +272,7 @@ print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)' ./gbasic "$1"
         fail "2000 vectors of 1536 add ${vk} KB against ${ak} KB as arrays (wanted at most a fifth)"
     fi
 else
-    printf 'SKIP memory (no python3 to read a child'"'"'s peak)\n'
+    printf 'SKIP memory: no meter for a child'"'"'s peak here, so VECTORS TAKING AT MOST A FIFTH OF ARRAYS was NOT measured\n'
 fi
 
 echo "--- TIER valgrind ---"

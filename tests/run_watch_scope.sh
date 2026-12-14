@@ -135,11 +135,14 @@ end for
 print total
 EOF
 }
-# 20000 and 80000 since 2026-11-20: at 5000 an idle machine ran the small
-# program in 70-80 ms, under the 100 ms this tier needs to form a ratio, so it
-# passed only while the gate's other suites slowed it down
-shape_prog 20000 > "$tmp/s1.bas"
-shape_prog 320000 > "$tmp/s4.bas"
+# THE SIZE IS FOUND, NOT PINNED. 20000 was chosen on 2026-11-20 because 5000
+# ran the small program in 70-80 ms on an idle machine, under the 100 ms this
+# tier needs to form a ratio -- and on win11, 20000 ran in 75 ms for exactly the
+# same reason, so a suite failed for the machine being FAST (2026-12-14). A
+# constant rots on the next faster machine, as this one already had; what the
+# tier needs is the floor, so the small run grows until it clears it. The cap
+# keeps a hang from looking like a slow machine, and reaching it still FAILS:
+# a ratio that cannot be formed must not pass vacuously.
 # A TIMEOUT IS A FAILURE, not a time: the first version timed out the large
 # run of a registry that kept its tombstones at 120 s, and the CAPPED time
 # made the ratio look linear (measured: P1 is 14x for 4x the calls).
@@ -154,17 +157,28 @@ ms() { local rc t; local TIMEFORMAT='%3U %3S'
        t=$( { time timeout -k 5 120 ./gbasic "$1" >/dev/null 2>&1; } 2>&1 ); rc=$?
        [ "$rc" = 124 ] || [ "$rc" = 137 ] && { echo timeout; return; }
        echo "$t" | awk '{ printf "%d\n", ($1 + $2) * 1000 }'; }
-t1=$(ms "$tmp/s1.bas"); t4=$(ms "$tmp/s4.bas")
+n1=20000
+while : ; do
+    shape_prog "$n1" > "$tmp/s1.bas"
+    t1=$(ms "$tmp/s1.bas")
+    [ "$t1" = timeout ] && break
+    [ "$t1" -ge 100 ] && break
+    [ "$n1" -ge 320000 ] && break
+    n1=$(( n1 * 2 ))
+done
+n4=$(( n1 * 16 ))
+shape_prog "$n4" > "$tmp/s4.bas"
+t4=$(ms "$tmp/s4.bas")
 if [ "$t1" = timeout ] || [ "$t4" = timeout ]; then
     printf 'FAIL shape (a run did not finish in 120 s: %s, %s -- ended watches are being kept)\n' "$t1" "$t4"; status=1
 elif [ "$t1" -lt 100 ]; then
-    printf 'FAIL shape (the small run took only %sms -- too short to form a ratio, so nothing was measured)\n' "$t1"; status=1
+    printf 'FAIL shape (%s calls still took only %sms -- too short to form a ratio even at the cap, so nothing was measured)\n' "$n1" "$t1"; status=1
 else
     r10=$(( t4 * 10 / t1 ))
     if [ "$r10" -le 480 ]; then
-        printf 'PASS shape (20000 calls %sms, 320000 calls %sms: %s.%sx for 16x the calls)\n' "$t1" "$t4" $(( r10 / 10 )) $(( r10 % 10 ))
+        printf 'PASS shape (%s calls %sms, %s calls %sms: %s.%sx for 16x the calls)\n' "$n1" "$t1" "$n4" "$t4" $(( r10 / 10 )) $(( r10 % 10 ))
     else
-        printf 'FAIL shape (20000 calls %sms, 320000 calls %sms: %s.%sx for 16x the calls -- ended watches are being kept)\n' "$t1" "$t4" $(( r10 / 10 )) $(( r10 % 10 ))
+        printf 'FAIL shape (%s calls %sms, %s calls %sms: %s.%sx for 16x the calls -- ended watches are being kept)\n' "$n1" "$t1" "$n4" "$t4" $(( r10 / 10 )) $(( r10 % 10 ))
         status=1
     fi
 fi
