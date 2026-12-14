@@ -515,17 +515,23 @@ printf 'TIER cross-device archive: the path that must not lose the original\n'
 # /dev/shm is a tmpfs on every Linux, which is why it is the second filesystem
 # here; the tier SKIPS WITH A REASON if it is not one, rather than passing while
 # measuring a same-filesystem move twice.
-shm=""
-if [ -d /dev/shm ] && [ "$(stat -f -c %T /dev/shm 2>/dev/null)" = "tmpfs" ]; then
-    shm="/dev/shm/gbintake.$$"
-fi
-if [ -z "$shm" ]; then
-    fail "no second filesystem available (/dev/shm is not tmpfs) -- the cross-device path was NOT measured"
-else
-    mkdir -p "$shm"
-    d="$work/xdev"; mkdir -p "$d/data/2026/Q1"
-    printf 'across devices\n' > "$d/data/2026/Q1/vendor.csv"
-    cat > "$work/xdev.bas" <<'BAS'
+#
+# THE QUESTION IS WHETHER IT IS A DIFFERENT DEVICE, not whether it is tmpfs --
+# which is run_nap_fs's own gate for the same premise, and the stronger of the
+# two: `stat -f -c %T` answers the filesystem's NAME, so a /dev/shm bind-mounted
+# from the same filesystem would have passed this gate and measured a
+# same-filesystem move after all, and on a machine with no tmpfs at all (win11,
+# where there is no /dev/shm) the code below said FAIL while the comment above
+# it said SKIP -- it failed for a fact about the machine, which is the shape
+# tests/premise.sh exists to stop (measured 2026-12-14).
+#
+# THE FIXTURE IS WRITTEN BEFORE THE GATE because the fast-path tier below
+# runs the SAME program within one filesystem. It used to be written inside
+# the cross-device branch, so where there is no second filesystem the fast
+# path invoked a file that was never created: `set -e` ended the suite one
+# line after its TIER header with nothing printed (measured here 2026-12-14
+# by forcing the gate shut, which is why the skip path gets forced at all).
+cat > "$work/xdev.bas" <<'BAS'
 load intake
 program main(args)
     led = intake.open({file}(args[0] + "/l.json"),
@@ -538,6 +544,19 @@ program main(args)
     intake.close(led)
 end program
 BAS
+
+shm=""
+work_dev="$(gb_stat_device "$work" 2>/dev/null || printf A)"
+if [ -d /dev/shm ] && [ -w /dev/shm ]; then
+    shm_dev="$(gb_stat_device /dev/shm 2>/dev/null || printf A)"
+    [ "$shm_dev" != "$work_dev" ] && shm="/dev/shm/gbintake.$$"
+fi
+if [ -z "$shm" ]; then
+    pass "SKIP: no second filesystem here (/dev/shm is absent or the same device), so the cross-device path was NOT measured"
+else
+    mkdir -p "$shm"
+    d="$work/xdev"; mkdir -p "$d/data/2026/Q1"
+    printf 'across devices\n' > "$d/data/2026/Q1/vendor.csv"
     set +e
     xout=$(./gbasic "$work/xdev.bas" "$d" "$shm" 2>&1); xrc=$?
     set -e
@@ -576,7 +595,7 @@ printf 'TIER fast path: a same-filesystem archive RENAMES, by inode\n'
 d="$work/fast"; mkdir -p "$d/data"
 printf 'rename me\n' > "$d/data/one.csv"
 src_inode=$(stat -c %i "$d/data/one.csv")
-./gbasic "$work/xdev.bas" "$d" "$d/arch" >/dev/null 2>&1
+./gbasic "$work/xdev.bas" "$d" "$d/arch" >/dev/null 2>&1 || true
 if [ ! -f "$d/arch/one.csv" ]; then
     ls -R "$d" 2>&1 | head -5
     fail "the same-filesystem archive did not happen -- this tier measured nothing"
@@ -594,14 +613,19 @@ fi
 # `stat` rather than about the library: across filesystems the same program must
 # produce a DIFFERENT inode, because a rename is impossible there.
 if [ -z "$shm" ]; then
-    fail "no second filesystem available -- the control for the inode check was NOT measured"
+    # AND THE INODE CHECK ABOVE IS LEFT WITHOUT ITS CONTROL, which the skip says
+    # in as many words: the match it found is still a real measurement of a
+    # same-filesystem rename, but nothing here shows it would have DIFFERED
+    # across filesystems, so the reading "stat says what the library did" is
+    # unsupported on this machine rather than wrong.
+    pass "SKIP: no second filesystem here, so the control for the inode check was NOT measured -- the match above stands unsupported"
 else
     shm2="/dev/shm/gbintake-ctl.$$"
     mkdir -p "$shm2"
     d2="$work/fastx"; mkdir -p "$d2/data"
     printf 'copy me\n' > "$d2/data/one.csv"
     src2=$(stat -c %i "$d2/data/one.csv")
-    ./gbasic "$work/xdev.bas" "$d2" "$shm2" >/dev/null 2>&1
+    ./gbasic "$work/xdev.bas" "$d2" "$shm2" >/dev/null 2>&1 || true
     if [ ! -f "$shm2/one.csv" ]; then
         fail "the cross-filesystem control did not archive anything"
     else

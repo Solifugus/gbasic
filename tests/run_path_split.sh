@@ -175,14 +175,31 @@ printf 'p = program_file()\nprint p\nprint type(p)\nprint read({file}join_path(d
     > "$work/pf/prog.bas"
 printf 'beside the program\n' > "$work/pf/conf/spec.txt"
 real=$(cd "$work/pf" && pwd -P)/prog.bas
+# TWO SPELLINGS OF ONE PATH. gBASIC answers `C:/...` where MSYS's `pwd -P` says
+# `/c/...`, so the comparison read as a mismatch about program_file when it was
+# only about who was spelling the path (win11, 2026-12-14; the same seam
+# run_relocatable and the same_path tier below already use). On Linux there is
+# no cygpath and nothing changes.
+if command -v cygpath >/dev/null 2>&1; then
+    real="$(cygpath -m "$real")"
+fi
 want=$(printf '%s\nfile\nbeside the program' "$real")
 a=$(cd "$work/pf" && "$OLDPWD/gbasic" prog.bas 2>&1) || true
 b=$(cd "$work/elsewhere" && "$OLDPWD/gbasic" ../pf/prog.bas 2>&1) || true
 [ "$a" = "$want" ] && pass "from the program's own folder" || { printf '%s\n' "$a"; fail "own folder"; }
 [ "$b" = "$want" ] && pass "from another folder, by a relative path" || { printf '%s\n' "$b"; fail "another folder"; }
-ln -s "$work/pf/prog.bas" "$work/elsewhere/link.bas"
-c=$(cd "$work/elsewhere" && "$OLDPWD/gbasic" link.bas 2>&1) || true
-[ "$c" = "$want" ] && pass "through a symbolic link: the real file's folder" || { printf '%s\n' "$c"; fail "link"; }
+# A REAL LINK OR NOTHING. Where `ln -s` copies (MSYS by default), link.bas is
+# a second COPY of the program in `elsewhere`, whose folder holds no
+# `conf/spec.txt` -- so the read raises and the tier reports that program_file
+# does not follow a link, which is a false failure about gBASIC from a fact
+# about `ln -s` (win11, 2026-12-14). The same_path tier below skips for this
+# reason already.
+if premise_real_symlink && ln -s "$work/pf/prog.bas" "$work/elsewhere/link.bas" 2>/dev/null; then
+    c=$(cd "$work/elsewhere" && "$OLDPWD/gbasic" link.bas 2>&1) || true
+    [ "$c" = "$want" ] && pass "through a symbolic link: the real file's folder" || { printf '%s\n' "$c"; fail "link"; }
+else
+    pass "SKIP through a symbolic link (\`ln -s\` makes no link here -- the real file's folder was NOT measured)"
+fi
 d=$(printf 'print program_file()\n' | ./gbasic --repl 2>&1 | grep -c '^unknown$') || true
 [ "$d" = "1" ] && pass "unknown at the prompt" || fail "the prompt answered a file"
 printf 'print program_file(1)\n' > "$work/pf/arg.bas"
@@ -196,7 +213,7 @@ if command -v python3 >/dev/null; then
     ./gbasic tests/path_normal_test.bas "$work/paths.txt" "$PWD" >"$work/ans.txt" 2>"$work/ans.err" || true
     verdict=$(python3 -I tests/path_normal_oracle.py judge "$work/paths.txt" "$work/ans.txt" 2>&1) || true
     [ "$verdict" = "paths 3000, differences 0" ] && pass "$verdict (posixpath)" \
-        || { printf '%s\n' "$verdict" | head -6; head -3 "$work/ans.err"; fail "normal_path against posixpath"; }
+        || { printf '%s\n' "$verdict" | tail -12; head -3 "$work/ans.err"; fail "normal_path against posixpath"; }
 else
     pass "SKIP oracle (no python3: normal_path was NOT held to posixpath)"
 fi
@@ -244,12 +261,42 @@ fi
 
 printf 'TIER datadir: user_data_dir\n'
 printf 'print user_data_dir("studio")\n' >"$work/dd.bas"
-a=$(env -i HOME=/home/u XDG_DATA_HOME=/xdg/data ./gbasic "$work/dd.bas" 2>&1)
-b=$(env -i HOME=/home/u XDG_DATA_HOME=rel/data ./gbasic "$work/dd.bas" 2>&1)
-c=$(env -i HOME=/home/u ./gbasic "$work/dd.bas" 2>&1)
-d=$(env -i ./gbasic "$work/dd.bas" 2>&1)
+# WHAT A CLEARED ENVIRONMENT ALSO CLEARS. `env -i` takes PATH with it, and a
+# dynamically-linked gbasic.exe then cannot find its own DLLs: the run ended
+# 127, and under `set -e` an unguarded `$(...)` took the whole suite with it
+# with nothing printed after this line (win11, 2026-12-14 -- the exit code the
+# gate reported, FAIL(127), was the only clue). What the tier is about is which
+# NAMES user_data_dir reads, so the run keeps what the LOADER needs and clears
+# every name in question. On Linux `dd_keep` is empty and `env -i` is unchanged.
+dd_keep=
+case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) dd_keep=yes ;; esac
+dd_run() {
+    if [ -n "$dd_keep" ]; then
+        env -i PATH="$PATH" SYSTEMROOT="${SYSTEMROOT:-${SystemRoot:-C:\\Windows}}" \
+            "$@" ./gbasic "$work/dd.bas" 2>&1
+    else
+        env -i "$@" ./gbasic "$work/dd.bas" 2>&1
+    fi
+}
+a=$(dd_run HOME=/home/u XDG_DATA_HOME=/xdg/data) || true
+b=$(dd_run HOME=/home/u XDG_DATA_HOME=rel/data) || true
+c=$(dd_run HOME=/home/u) || true
+d=$(dd_run) || true
 if [ "$(uname)" = Darwin ]; then
     pass "SKIP (macOS answers Application Support; the XDG cases are not its)"
+elif [ -n "$dd_keep" ]; then
+    # WINDOWS DOES NOT READ XDG_DATA_HOME, so those cases are not its either --
+    # but its own ORDER is, and that is ASSERTED rather than skipped, since the
+    # premise (a program asking where to keep its data) is one Windows can build
+    # perfectly well: LOCALAPPDATA decides where it is set, HOME is the
+    # fallback, and with neither the answer is unknown
+    # (src/eval.c user_data_dir_utility).
+    e=$(dd_run HOME=/home/u LOCALAPPDATA='C:/Users/u/AppData/Local') || true
+    if [ "$a|$b|$c|$d|$e" = "/home/u/.local/share/studio|/home/u/.local/share/studio|/home/u/.local/share/studio|unknown|C:/Users/u/AppData/Local/studio" ]; then
+        pass "LOCALAPPDATA decides, HOME is the fallback, XDG_DATA_HOME is not read, neither unknown"
+    else
+        fail "user_data_dir: $a | $b | $c | $d | $e"
+    fi
 elif [ "$a|$b|$c|$d" = "/xdg/data/studio|/home/u/.local/share/studio|/home/u/.local/share/studio|unknown" ]; then
     pass "XDG_DATA_HOME, a relative one ignored, HOME alone, neither unknown"
 else

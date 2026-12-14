@@ -322,7 +322,7 @@ program main( args )
     print "bare=" + names(files(d))
 end program
 EOF
-./gbasic "$work/hid.bas" "$O" >"$work/hid.out" 2>&1
+./gbasic "$work/hid.bas" "$O" >"$work/hid.out" 2>&1 || true
 if grep -qx 'none=top.xlsx' "$work/hid.out" \
    && grep -qx 'dot=.hidden.xlsx' "$work/hid.out" \
    && grep -qx 'bare=.hidden.xlsx,top.xlsx' "$work/hid.out"; then
@@ -448,7 +448,12 @@ program main( args )
     print "filelink=" + string(count(files(d, "alias.xlsx")))
 end program
 EOF
-./gbasic "$work/link.bas" "$D" >"$work/link.out" 2>&1
+# `|| true` BECAUSE A SILENT STOP IS WORSE THAN A FAILURE. Without it `set -e`
+# ends the suite here with nothing printed, which is what happened on Windows
+# (docs/windows_port_status.md §44.6: diagnosed only by tracing the run, at a
+# cost of hours). The comparison below prints link.out and names the rule, so
+# a non-zero exit is reported rather than hidden.
+./gbasic "$work/link.bas" "$D" >"$work/link.out" 2>&1 || true
 if grep -qx 'through=0' "$work/link.out" \
    && grep -qx 'named=1' "$work/link.out" \
    && grep -qx 'filelink=1' "$work/link.out"; then
