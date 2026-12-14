@@ -178,11 +178,19 @@ for l in open(sys.argv[1]):
     # backslashes on Windows, and then the whole path became the "name" and
     # every line of this tier and the one below it stopped matching
     d=json.loads(l); print(d["path"].replace("\\", "/").split("/")[-1], d["start"]["line"], d["start"]["column"], d["message"])' \
-    "$work/calls.json" >"$work/calls.got"
+    "$work/calls.json" | tr -d '\r' >"$work/calls.got"
+# `tr -d '\r'` BECAUSE PYTHON WRITES CRLF ON WINDOWS. Every one of the thirteen
+# lines then differed from the golden by a trailing CR, `diff` reported one
+# hunk of 13 against 13, and `head -8` showed the `---`, the `+++`, the `@@` and
+# the first FIVE removed lines -- so the failure read as five diagnostics
+# MISSING from --check, which is a serious-looking product defect that was not
+# there (win11, 2026-12-14). The excerpt is wide enough to show both sides now:
+# a diagnosis that shows one side of a diff is worse than none.
 if diff -u tests/check/calls.expect "$work/calls.got" >"$work/calls.diff"; then
     pass "the twelve mistakes in calls.bas (six names renamed before 1.0: a builtin, native verbs, library stubs) and one in its library, and nothing else"
 else
-    fail "calls: $(head -8 "$work/calls.diff")"
+    sed 's/^/  /' "$work/calls.diff" | head -40
+    fail "calls"
 fi
 
 echo "--- TIER agree ---"

@@ -321,16 +321,35 @@ else
     fail "a library of declarations still loads"; printf '%s\n' "$out" | head -3
 fi
 # and every library in stdlib/ is declarations only, so each still loads
-bad=""
+#
+# A BUILD REFUSAL IS NOT A SCOPING FAILURE. What this tier is about is that a
+# library's top level holds declarations only, so loading it runs nothing that
+# can be refused -- but a library whose own `load` names a MODULE this binary
+# was built without is refused for that, at its first line, and the tier read
+# that as the library being broken: stdlib/retrieval.bas loads pg, and the
+# Windows build has no libpq, so one library "was refused" on a build that is
+# behaving exactly as designed (win11, 2026-12-14). The same thing happens on
+# Linux under `make LIBPQ_AVAILABLE=0`, which is why the fix is not about
+# Windows. Counted and named instead, the way run_library_tiers derives which
+# libraries the adjacent binary can load at all.
+bad=""; absent=""
 for f in stdlib/*.bas; do
     n=$(basename "$f" .bas)
     printf 'load %s\nprint "ok"\n' "$n" >"$scratch/top/s.bas"
-    [ "$(GBASIC_PATH=stdlib timeout 20 ./gbasic "$scratch/top/s.bas" 2>&1 | tail -1)" = ok ] || bad="$bad $n"
+    out=$(GBASIC_PATH=stdlib timeout 20 ./gbasic "$scratch/top/s.bas" 2>&1 | tail -1)
+    case "$out" in
+        ok) ;;
+        *"is not available in this build"*|*"requires OpenSSL"*|*"not available on Windows"*)
+            absent="$absent $n" ;;
+        *) bad="$bad $n" ;;
+    esac
 done
-if [ -z "$bad" ]; then
-    pass "every stdlib library still loads"
-else
+if [ -n "$bad" ]; then
     fail "stdlib libraries refused:$bad"
+elif [ -n "$absent" ]; then
+    pass "every stdlib library this build can load still loads (left out, each for a module this build lacks:$absent)"
+else
+    pass "every stdlib library still loads"
 fi
 
 printf 'TIER a library'"'"'s own load outside its block is named\n'

@@ -62,22 +62,39 @@ fi
 echo "--- TIER x509 ---"
 # a subject with an escape RFC 2253 must make (a comma) and an issuer that is
 # not the subject (signed by a CA), so the two fields cannot be swapped unseen
-openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/ca.key" -out "$tmp/ca.pem" -days 30 \
-    -subj "/O=Test CA/CN=ca.example" 2>/dev/null
-mkcert() { # name keyargs subject
-    openssl req -newkey "$2" -nodes -keyout "$tmp/$1.key" -out "$tmp/$1.csr" -subj "$3" 2>/dev/null
-    openssl x509 -req -in "$tmp/$1.csr" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" -set_serial "$4" \
-        -days 400 -out "$tmp/$1.pem" 2>/dev/null
-    openssl x509 -in "$tmp/$1.pem" -outform DER -out "$tmp/$1.der"
+# AND EVERY GENERATION STEP REPORTS ITS OWN FAILURE. These all sent stderr to
+# /dev/null, so when the RSA and P-256 certificates were not written on Windows
+# the tier failed four steps later, reading a file that did not exist, and said
+# so in openssl's words about URI schemes -- which is a true sentence about
+# nothing (win11, 2026-12-14). A premise that cannot be built must say which
+# step would not build it.
+ossl() {   # the step's name, then openssl's arguments
+    local what="$1"; shift
+    openssl "$@" 2>"$tmp/ossl.err" && return 0
+    printf 'OPENSSL FAILED (%s): %s\n' "$what" "$(head -2 "$tmp/ossl.err" | tr '\n' ' ')"
+    return 1
 }
-mkcert rsa rsa:2048 "/C=US/O=Idp, Inc./CN=idp.example" 0x0123456789abcdef
-mkcert rsa2 rsa:2048 "/CN=other.example" 9
-mkcert p256 ec:<(openssl ecparam -name prime256v1) "/CN=p256.example" 7
-openssl genpkey -algorithm ed25519 -out "$tmp/ed.key" 2>/dev/null
-openssl req -new -key "$tmp/ed.key" -out "$tmp/ed.csr" -subj "/CN=ed.example" 2>/dev/null
-openssl x509 -req -in "$tmp/ed.csr" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" -set_serial 255 -days 400 \
-    -out "$tmp/ed.pem" 2>/dev/null
-openssl x509 -in "$tmp/ed.pem" -outform DER -out "$tmp/ed.der"
+ossl "the CA" req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/ca.key" -out "$tmp/ca.pem" -days 30 \
+    -subj "/O=Test CA/CN=ca.example" || true
+mkcert() { # name keyargs subject serial
+    ossl "$1 key and request" req -newkey "$2" -nodes -keyout "$tmp/$1.key" -out "$tmp/$1.csr" -subj "$3" || return 1
+    ossl "$1 certificate" x509 -req -in "$tmp/$1.csr" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" -set_serial "$4" \
+        -days 400 -out "$tmp/$1.pem" || return 1
+    ossl "$1 DER" x509 -in "$tmp/$1.pem" -outform DER -out "$tmp/$1.der" || return 1
+}
+mkcert rsa rsa:2048 "/C=US/O=Idp, Inc./CN=idp.example" 0x0123456789abcdef || true
+mkcert rsa2 rsa:2048 "/CN=other.example" 9 || true
+# A REAL FILE, NOT A PROCESS SUBSTITUTION. `ec:<(openssl ecparam ...)` hands
+# openssl /dev/fd/63, which the MSYS2 build -- a native Windows program -- cannot
+# open at all, so the P-256 certificate was never made (win11, 2026-12-14). The
+# parameters go to a file, which every openssl reads.
+ossl "the P-256 parameters" ecparam -name prime256v1 -out "$tmp/p256.params" || true
+mkcert p256 "ec:$tmp/p256.params" "/CN=p256.example" 7 || true
+ossl "the Ed25519 key" genpkey -algorithm ed25519 -out "$tmp/ed.key" || true
+ossl "the Ed25519 request" req -new -key "$tmp/ed.key" -out "$tmp/ed.csr" -subj "/CN=ed.example" || true
+ossl "the Ed25519 certificate" x509 -req -in "$tmp/ed.csr" -CA "$tmp/ca.pem" -CAkey "$tmp/ca.key" -set_serial 255 -days 400 \
+    -out "$tmp/ed.pem" || true
+ossl "the Ed25519 DER" x509 -in "$tmp/ed.pem" -outform DER -out "$tmp/ed.der" || true
 cat > "$tmp/x509.bas" <<'EOF'
 for each f in [env("CERT")]
     for each form in ["pem", "der"]

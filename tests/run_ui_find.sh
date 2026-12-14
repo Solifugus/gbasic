@@ -54,7 +54,17 @@ else
     else
         pass "$checks checks, 0 mismatches"
     fi
-    grep -v -e 'This plugin does not support' -e 'built without KSyntaxHighlighting, so it will work as a plain editor' "$work/sem.err" > "$work/sem.err2"
+    # WARNING 2115 HAS TWO WORDINGS and this filter had one. A build WITHOUT
+    # KSyntaxHighlighting says "built without KSyntaxHighlighting, so it will work
+    # as a plain editor"; a build WITH it on a machine where the definition is not
+    # installed says "asked for the `X` syntax definition and none is installed, so
+    # it will work as a plain editor" (src/modules/qt_backend.cpp, ui_tui_editor.c).
+    # Both say the same thing to this tier -- the editor is plain text, which is a
+    # fact about the machine and not about what is being measured here -- and the
+    # second went through, so the terminal pass failed for writing it to stderr
+    # (win11, 2026-12-14; four sibling suites carried the same narrow filter).
+    # Matched on the tail the two share.
+    grep -v -e 'This plugin does not support' -e 'it will work as a plain editor' "$work/sem.err" > "$work/sem.err2"
     if [ -s "$work/sem.err2" ]; then
         head -3 "$work/sem.err2"; fail "the fixture wrote to stderr"
     else

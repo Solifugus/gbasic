@@ -53,8 +53,16 @@ run_case() {
     out=$(timeout 30 ./gbasic tests/time_given/case.bas "$1" "$2" 2>&1 | tr '\n' ' ' | sed 's/ $//')
     e=$(date +%s%N)
     echo $(( (e - s) / 1000000 )) >"$work/ms"
+    # LIBCURL'S OWN WORDING IS NORMALISED, not pinned: what this tier is about
+    # is that gBASIC read the timeout, and a connect failure's sentence belongs
+    # to whichever libcurl and backend are underneath. The millisecond count and
+    # "Couldn't"/"Could not" were already normalised for that reason; the
+    # address form joined them on 2026-12-14, when Windows' Schannel build said
+    # `127.0.0.1:1` where this one says `127.0.0.1 port 1` and two lines of the
+    # golden moved for a difference that is not gBASIC's.
     printf '%s %s: %s\n' "$1" "$2" "$out" | sed -e 's/after [0-9]* milliseconds/after N milliseconds/' -e 's/after [0-9]* ms:/after N ms:/' \
-        -e "s/Couldn't connect to server/Could not connect to server/"
+        -e "s/Couldn't connect to server/Could not connect to server/" \
+        -e 's/Failed to connect to \([0-9.]*\):\([0-9]*\) after/Failed to connect to \1 port \2 after/'
 }
 
 echo "--- TIER answers + timed ---"

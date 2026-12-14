@@ -85,7 +85,14 @@ fi
 
 echo "--- TIER oracle ---"
 if command -v python3 >/dev/null 2>&1; then
-    python3 - docs/reference.md $built >"$work/oracle.tsv" <<'PY'
+    # `tr -d '\r'` BECAUSE PYTHON WRITES CRLF ON WINDOWS, through a pipe and
+    # into a file alike (measured on win11, 2026-12-14: `print("abs\tLINE")`
+    # gives `L I N E \r \n`). `read -r` keeps that CR, so every `$line` below
+    # ended in one while `--doc`'s own output has none -- and `grep -qxF` asks
+    # for an EXACT line, so all 266 builtins failed at once while `--doc abs`
+    # answered perfectly by hand. A whole tier reporting a product defect that
+    # was not there.
+    python3 - docs/reference.md $built <<'PY' | tr -d '\r' >"$work/oracle.tsv"
 import re, sys
 lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
 fence = False
@@ -167,7 +174,11 @@ echo "--- TIER modules ---"
 # `connection.backup(dir)`, read by python3 separately from the generator, and
 # each must be answered by --doc. A floor, since a regex that stops matching
 # reports a clean run.
-mods=$(python3 - <<'PY'
+# CRLF AGAIN, and here it reached the binary: command substitution keeps the CR
+# on every line but the last, so `--doc "gsql.backup<CR>"` found nothing and the
+# tier listed 120 module verbs as missing from a build whose `--doc gsql.query`
+# answers in full (win11, 2026-12-14).
+mods=$(python3 - <<'PY' | tr -d '\r'
 import re
 names = set()
 def head(t):
@@ -204,7 +215,13 @@ else
 fi
 
 echo "--- TIER library ---"
+# TWO SPELLINGS OF ONE PATH: `pwd -P` says /c/Users/... where gBASIC says
+# C:/Users/..., so the library's own path read as a mismatch (the seam
+# run_relocatable and run_path_split use; on Linux there is no cygpath).
 tree="$(pwd -P)"
+if command -v cygpath >/dev/null 2>&1; then
+    tree="$(cygpath -m "$tree")"
+fi
 out=$(unset GBASIC_PATH; ./gbasic --doc dates.days_between)
 case "$out" in
     *"dates.days_between(a, b)"*"(library dates, $tree/stdlib/dates.bas:"*"b - a in days, signed"*)

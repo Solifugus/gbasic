@@ -250,9 +250,20 @@ else
     # fsync CANNOT BE SEEN TO WORK FROM INSIDE (only a power cut shows it), so
     # the system calls are watched from outside: each sync must reach the
     # kernel as fsync on a descriptor opened on that file and that directory.
-    if command -v strace >/dev/null 2>&1 && strace -o /dev/null true 2>/dev/null; then
+    # AND THE PROBE ASKS FOR WHAT THIS TIER NEEDS, not merely for a program of
+    # that name. MSYS2 ships its own /usr/bin/strace -- a different tool, which
+    # traces Cygwin DLL calls rather than system calls -- and it answers 0 to
+    # `strace -o /dev/null true`, so the gate opened and the real invocation,
+    # with `-f -e trace=openat,fsync`, was refused: `set -e` ended the suite
+    # there with nothing printed after the chunks tier's own pass (win11,
+    # 2026-12-14; FAIL(1) on a log whose every line said ok). The probe takes
+    # the FLAGS now, and `|| true` keeps a surprise reportable rather than
+    # fatal.
+    if command -v strace >/dev/null 2>&1 \
+       && strace -f -e trace=openat,fsync -o /dev/null true >/dev/null 2>&1; then
         mkdir -p "$work/st"
-        strace -f -e trace=openat,fsync -o "$work/st.trace" ./gbasic tests/read_at_chunks_test.bas "$work/st" >/dev/null 2>&1
+        strace -f -e trace=openat,fsync -o "$work/st.trace" ./gbasic tests/read_at_chunks_test.bas "$work/st" >/dev/null 2>&1 || true
+        : >>"$work/st.trace"
         synced=$(awk '/openat\(.*O_RDONLY\|O_CLOEXEC\) = [0-9]+$/ { fd = $NF; name = $0; sub(/^[^"]*"/, "", name); sub(/".*/, "", name); last[fd] = name }
                       /fsync\([0-9]+\) += 0/ { match($0, /fsync\([0-9]+/); fd = substr($0, RSTART + 6, RLENGTH - 6); print last[fd] }' "$work/st.trace")
         if grep -qx "$work/st/vault.bin" <<<"$synced" && grep -qx "$work/st" <<<"$synced"; then

@@ -225,10 +225,19 @@ else
     GBASIC_PROFILE_HZ=0 ./gbasic --profile="$tmp/c.json" tests/profile/counts.bas >/dev/null 2>&1 </dev/null || true
     GBASIC_PROFILE_HZ=0 ./gbasic --profile="$tmp/c.txt" tests/profile/counts.bas >/dev/null 2>&1 </dev/null || true
     python3 tests/profile/check_json.py counts "$tmp/c.json" "$tmp/c.txt" >"$tmp/j2.txt" 2>&1 && pass "counts only, as the text report ($(grep -c '^ok' "$tmp/j2.txt") checks)" || { sed 's/^/  /' "$tmp/j2.txt"; fail "json counts"; }
+    # A NAME THIS FILESYSTEM CAN HOLD. NTFS forbids `"` and every control
+    # character in a file name, so the `cp` below simply did not happen on
+    # Windows, nothing was profiled, and the checker failed with
+    # FileNotFoundError on the .json that was never written (win11,
+    # 2026-12-14) -- a tier reporting a JSON-escaping defect because of a
+    # naming rule. The premise is asked of the filesystem by building it.
     odd="$tmp/a \"q\" $(printf '\001')ü.bas"
-    cp tests/profile/shape.bas "$odd"
+    if cp tests/profile/shape.bas "$odd" 2>/dev/null && [ -f "$odd" ]; then
     ./gbasic --profile="$tmp/n.json" "$odd" >/dev/null 2>&1 </dev/null || true
     python3 tests/profile/check_json.py names "$tmp/n.json" "$odd" >"$tmp/j3.txt" 2>&1 && pass "a quote, a control character and ü in the name" || { sed 's/^/  /' "$tmp/j3.txt"; fail "json names"; }
+    else
+        printf 'SKIP a quote and a control character in the name: this filesystem forbids them, so the JSON escaping of THOSE two was NOT measured (the non-UTF-8 name below still is)\n'
+    fi
     bad="$tmp/$(printf 'b\377')ü.bas"
     cp tests/profile/shape.bas "$bad"
     ./gbasic --profile="$tmp/x.json" "$bad" >/dev/null 2>&1 </dev/null || true
@@ -236,7 +245,15 @@ else
 fi
 
 echo "--- TIER signal ---"
-if ! command -v python3 >/dev/null 2>&1; then
+# A PROGRAM DYING BY A SIGNAL is what this tier is about, and Windows has none:
+# tests/profile/signals.py uses preexec_fn to put the child in its own process
+# group, which Python refuses there outright ("preexec_fn is not supported on
+# Windows platforms", win11 2026-12-14). Asked of the binary through the probe
+# build_has already carries for exactly this.
+. "$(dirname "$0")/build_has.sh"
+if ! build_has signals; then
+    printf 'SKIP signal (no POSIX signals here: the report before death, the 200 ms grace, a second signal at once and the signals left alone were NOT measured)\n'
+elif ! command -v python3 >/dev/null 2>&1; then
     printf 'SKIP signal (needs python3 to read the wait status; NOT measured)\n'
 elif python3 tests/profile/signals.py ./gbasic >"$tmp/signals.txt" 2>&1; then
     sed 's/^/  /' "$tmp/signals.txt"; pass "signal ($(grep -c '^ok' "$tmp/signals.txt") checks)"
