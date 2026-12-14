@@ -3597,3 +3597,145 @@ The racy client-certificate check is deliberately NOT being widened to accept
 `reset`: an assertion loosened to fit a flake is how a real regression gets
 through later. What it is about -- whether a fatal alert or an RST reaches the
 client first when a handshake is refused -- wants its own measurement.
+
+## 49. The first pull-based sweep, and what its 29 failures were (2026-12-14)
+
+The VM now has GitHub access of its own (one key, named rather than copied: an
+account key already registered, reached through `core.sshCommand`), so the
+sweep `git fetch` + `git reset --hard origin/master` instead of applying a diff
+generated and copied by hand. There is no longer a step where the VM could be
+testing something other than what is pushed, and the first line of its log says
+which commit it is on and whether the tree is clean.
+
+**The measurement, at `7dd1e371`, `GATE_TIME_SCALE=2`, clean pull and a build
+with no warnings: 255 passed, 29 failed, of 284 suites.** That is the real
+post-`term` number, and it replaces a list the terminal session had already
+invalidated.
+
+Of the 29, **seventeen were the harness**: the suite failed, or stopped with
+nothing printed, for a reason that was about the machine and not about gBASIC.
+All seventeen are fixed. Twelve remain, and they are listed at the end because
+they are questions rather than defects-of-ours-to-fix-today.
+
+### 49.1 A class: python3 on Windows writes CRLF
+
+Measured, not assumed: `python3 -I -c 'print("abs\tLINE")'` gives
+`L I N E \r \n` through a pipe and into a file alike. `read -r` keeps that CR,
+and command substitution keeps it on every line but the last.
+
+Two suites failed for it, and **both read as serious product defects that were
+not there**:
+
+- `run_self_doc` reported that `--doc` prints no entry line for any of 266
+  builtins, and has no entry at all for 120 module verbs. Asked by hand on the
+  VM, before anything was changed: `--doc abs` and `--doc gsql.query` answer in
+  full, and `src/doc_index.h` is 315 KB there. The oracle compared
+  `"$line\r"` with `grep -qxF`, which asks for an exact line; the module tier
+  passed `--doc "gsql.backup<CR>"`.
+- `run_check` reported five `--check` diagnostics MISSING. Every one of the
+  thirteen lines differed by its CR, `diff` made one hunk of 13 against 13, and
+  `head -8` of that showed the `---`, the `+++`, the `@@` and the first five
+  removed lines. **A diagnosis that shows one side of a diff is worse than
+  none**; the excerpt is wider now.
+
+There are about forty other sites in `tests/` that capture python3's stdout
+without stripping CR. They did not fail this sweep, which means only that their
+comparisons tolerate it -- not that they are right. A tree-wide pass is worth
+scoping; the tripwire that would catch it is not obvious, since whether a CR
+matters depends on what the comparison is.
+
+### 49.2 Nine premises the machine cannot build
+
+Each failed where it should have skipped and said so, which is the shape
+`tests/premise.sh` exists to stop.
+
+| Suite | What was asked | What was wrong |
+| --- | --- | --- |
+| `run_metadata` | mode bits | eight checks asserted a mode's VALUE; `_wstat` synthesises one (0444 read-only, else 0666) and `chmod` applies only the owner write bit. The fixture asks the file now, and where the mode is a synthesis it asserts the write bit -- the half `chmod` really applies -- and `executable` is asserted to be `unknown`, which is the documented answer (§27, §28, §44.3) |
+| `run_path_split`, `run_glob` | a real symlink | where `ln -s` copies, `link.bas` is a second COPY whose folder holds no `conf/spec.txt`, so the tier reported that `program_file` does not follow a link |
+| `run_intake` | a second filesystem | said FAIL where its own comment three lines above said SKIP. It asks `run_nap_fs`'s question now -- a DIFFERENT DEVICE, not "is it tmpfs", which a bind mount would have passed while measuring a same-filesystem move |
+| `run_vectors` | a peak-RSS meter | `command -v python3` said yes and the tier used python's `resource`, which is POSIX-only; it asks the meter it uses now, which is not the question `premise_rss_meter` answers |
+| `run_watch_scope` | 100 ms of work | **it failed for the machine being FAST**: 20,000 calls took 75 ms, under the floor a ratio needs. The size is found rather than pinned now (it was pinned once already, on 2026-11-20, for the same reason) |
+| `run_process_exec` | `execve` | all eight tiers failed quoting the same refusal back. `build_has` has an `exec` probe now, naming a command that cannot exist so nothing is ever replaced |
+| `run_gsql_readers` | `fork` | five failures all saying "no reader was forked" about a design decision (`reader_start` answers 0; the owner serves every read, sliced) |
+| `run_install_script` | a POSIX install | its subject does not exist here: the Windows install is the MSIX. Skipped whole, because its install tier relinks `./gbasic` for a scratch prefix |
+| `run_profile` (json) | a file named `a "q" <0x01>ü.bas` | NTFS forbids `"` and every control character, so the `cp` did not happen, nothing was profiled, and the checker failed on a .json that was never written |
+
+### 49.3 Six more, each its own fact about the machine
+
+- **`run_read_at` passed every line it printed and exited 1.** MSYS2 ships its
+  own `/usr/bin/strace` -- a different tool, tracing Cygwin DLL calls rather
+  than system calls -- and it answers 0 to `strace -o /dev/null true`, so the
+  gate opened and the real `-f -e trace=openat,fsync` invocation was refused,
+  ending the suite under `set -e`. **The probe takes the flags the tier needs
+  now**, which is §48.1's rule again: a premise must be demonstrated by the
+  thing that will do the work.
+- **`run_source_comments`: a fix for one Windows limit failed on another.**
+  §44.5 set `xargs -s 30000` for the 32,767-character command line; MSYS2's
+  xargs refuses that number ("should be <= 25377"). With no `-s`, xargs batches
+  to the limit IT knows about, which is the question `-s` was guessing at.
+- **`run_library_scope`:** a library whose own `load` names a module this binary
+  lacks is refused at its first line, and the tier read that as the library
+  being broken (`stdlib/retrieval.bas` loads `pg`). Not about Windows: `make
+  LIBPQ_AVAILABLE=0` does it here.
+- **`run_time_given`** pinned libcurl's connect wording, which differs by
+  backend: Schannel says `127.0.0.1:1` where this one says `127.0.0.1 port 1`.
+  Normalised, as the millisecond count and "Couldn't"/"Could not" already were.
+- **`run_ui_find`, and four siblings latently:** warning 2115 has TWO wordings
+  -- "built without KSyntaxHighlighting" and "asked for the `X` syntax
+  definition and none is installed" -- and the filter had one.
+- **`run_xml_sign` hid why it failed.** Three generation steps sent openssl's
+  stderr to `/dev/null`, so a certificate that was never written became a
+  failure four steps later, reported in openssl's words about URI schemes
+  (a true sentence about nothing: with the file absent, openssl falls back to a
+  store loader and reads `C:` as a URI scheme). Every step names itself now.
+  And the P-256 parameters came from `ec:<(openssl ecparam ...)` -- a
+  `/dev/fd/63` path a native Windows openssl cannot open at all.
+- **`run_glob` and `run_path_split` both stopped with nothing printed**, which
+  §44.6 could diagnose only by tracing the run. Two of run_glob's ten `gbasic`
+  invocations lacked the `|| true` the other eight carry; `env -i` in
+  run_path_split's datadir tier takes PATH with it, leaving `gbasic.exe` unable
+  to find its DLLs (exit 127, and `FAIL(127)` was the only clue). **Detection
+  was never the gap. Diagnosis was**, and §44.6 said so a session early.
+
+### 49.4 The twelve that remain, and what each is
+
+Three are platform semantics that want a ruling, not a patch:
+
+1. **`run_dates`, `run_utc_clock`: `TZ` does not move the system zone.** UTC,
+   Asia/Kolkata and America/New_York all report the same offset there. §14 is
+   not wrong -- NAMED zones work through ICU -- but the SYSTEM zone comes from
+   Windows' own setting and the environment variable is ignored. The suites run
+   one program under five `TZ` settings, which is a premise Windows cannot
+   build; the probe that would tell the two causes apart (named zones work,
+   `TZ` has no effect) is writable and not yet written.
+2. **`run_gbasic_site`: SIGTERM gives exit 143 where the suite wants 0.** No
+   Windows process can die by a signal, so a graceful shutdown on a termination
+   request is a product question: does a gBASIC server on Windows get one?
+3. **`run_book_gaps`' command line** is answered above -- fixed by asserting
+   both ways -- but the underlying gap stands: `process.info().command` is read
+   from `/proc/<pid>/cmdline` under `#ifdef __linux__`, so Windows, macOS and
+   the BSDs all answer `unknown`. Whether Windows should learn to answer it
+   (`NtQueryInformationProcess`) is Matthew's call.
+
+Four are candidate defects, each with a specific symptom:
+
+4. **`run_tools`, `run_mcp`: `webserver response id does not match a pending
+   request`**, and "two workers served the one session" got 1 where 2 was
+   wanted. Both are the worker pool, and both look real.
+5. **`run_web_tls`: a client certificate the CA signed is REFUSED** over
+   Schannel (`mtls_require`). The neighbouring negative tiers pass, so it is
+   not the whole mTLS path.
+6. **`run_ui_source`** exits 1 where it should warn, and the warning does not
+   name the part.
+7. **`run_ui_notebook`**: one column off by one in the hover tier (`column 3:
+   got 4, want 3`), which on Qt may be font metrics rather than a defect -- the
+   fixture positions a pointer by pixel.
+
+And five are known or unexamined: `run_net`'s drip (§48.3, instrument named),
+`run_ui_tui` (368 s and the largest, unread), and the remainder of
+`run_ui_find`/`run_ui_notebook`/`run_profile`'s Windows halves, which this
+session's fixes should settle or re-report at the next sweep.
+
+**Nothing in §49 was pushed on 2026-12-14**: the day's allowance went to the
+five commits of that morning. The fixes are committed and gated, waiting.
