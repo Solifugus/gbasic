@@ -4,6 +4,16 @@
 import os, posixpath, random, sys
 
 def gen(n, seed):
+    # UTF-8 AND LF, SAID OUT LOUD, because `judge` opens this file as UTF-8 and
+    # Python's own default is neither on every machine. On Windows `print`
+    # encodes stdout in the ANSI code page, so the `é` below went out as the
+    # single byte 0xE9 and judge died reading it -- "'utf-8' codec can't decode
+    # byte 0xe9 in position 61" -- which the gate reported as a normal_path
+    # failure (win11, 2026-12-15). It is the same boundary as the CRLF class in
+    # docs/windows_port_status.md §49.1: python3's TEXT I/O differs there in
+    # both its encoding and its line endings, so a file one side writes and the
+    # other reads must name both.
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     r = random.Random(seed)
     parts = ["a", "b", "c.d", "..", ".", "", "x y", "é"]
     for _ in range(n):

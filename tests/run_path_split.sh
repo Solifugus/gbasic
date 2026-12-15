@@ -270,12 +270,13 @@ printf 'print user_data_dir("studio")\n' >"$work/dd.bas"
 # every name in question. On Linux `dd_keep` is empty and `env -i` is unchanged.
 dd_keep=
 case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) dd_keep=yes ;; esac
+dd_prog="$work/dd.bas"
 dd_run() {
     if [ -n "$dd_keep" ]; then
         env -i PATH="$PATH" SYSTEMROOT="${SYSTEMROOT:-${SystemRoot:-C:\\Windows}}" \
-            "$@" ./gbasic "$work/dd.bas" 2>&1
+            "$@" ./gbasic "$dd_prog" 2>&1
     else
-        env -i "$@" ./gbasic "$work/dd.bas" 2>&1
+        env -i "$@" ./gbasic "$dd_prog" 2>&1
     fi
 }
 a=$(dd_run HOME=/home/u XDG_DATA_HOME=/xdg/data) || true
@@ -292,10 +293,27 @@ elif [ -n "$dd_keep" ]; then
     # fallback, and with neither the answer is unknown
     # (src/eval.c user_data_dir_utility).
     e=$(dd_run HOME=/home/u LOCALAPPDATA='C:/Users/u/AppData/Local') || true
-    if [ "$a|$b|$c|$d|$e" = "/home/u/.local/share/studio|/home/u/.local/share/studio|/home/u/.local/share/studio|unknown|C:/Users/u/AppData/Local/studio" ]; then
-        pass "LOCALAPPDATA decides, HOME is the fallback, XDG_DATA_HOME is not read, neither unknown"
+    # THE SPELLING THE BINARY RECEIVES, NOT THE ONE THE SHELL WROTE. MSYS2
+    # translates a POSIX path in a known variable when it launches a NATIVE
+    # program, so `HOME=/home/u` reaches gbasic.exe as `C:\msys64\home\u` and
+    # the tier failed holding gBASIC to a prefix nothing had sent it
+    # (win11, 2026-12-15: got `C:\msys64\home\u/.local/share/studio`). That is
+    # the shell rewriting the premise in transit, and the question here is only
+    # WHICH NAME WINS, so the fallback's prefix is asked of the binary under
+    # exactly the environment the case uses.
+    dd_prog="$work/dd_home.bas"
+    printf 'print env("HOME")\n' >"$dd_prog"
+    home_seen=$(dd_run HOME=/home/u) || true
+    dd_prog="$work/dd.bas"
+    case "$home_seen" in
+        ""|unknown|*" "*)
+            fail "the fallback premise: HOME reached the binary as [$home_seen], so the comparison below would be vacuous" ;;
+    esac
+    want_home="$home_seen/.local/share/studio"
+    if [ "$a|$b|$c|$d|$e" = "$want_home|$want_home|$want_home|unknown|C:/Users/u/AppData/Local/studio" ]; then
+        pass "LOCALAPPDATA decides, HOME is the fallback ($want_home), XDG_DATA_HOME is not read, neither unknown"
     else
-        fail "user_data_dir: $a | $b | $c | $d | $e"
+        fail "user_data_dir: $a | $b | $c | $d | $e (HOME reached the binary as '$home_seen')"
     fi
 elif [ "$a|$b|$c|$d" = "/xdg/data/studio|/home/u/.local/share/studio|/home/u/.local/share/studio|unknown" ]; then
     pass "XDG_DATA_HOME, a relative one ignored, HOME alone, neither unknown"

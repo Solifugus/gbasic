@@ -12,9 +12,13 @@
 #
 # WHY THIS EXISTS. Six suites failed on Windows for reasons that were facts
 # about the HARNESS and not about gBASIC (docs/windows_port_status.md §30):
-# `chmod 000` does not bite where permissions are ACLs, `mkfifo` does not
-# exist, `/usr/bin/time -f %M` is not installed, and the stack size is the
-# linker's rather than `ulimit`'s. A suite that fails for the wrong reason is
+# `chmod 000` does not bite where permissions are ACLs, `/usr/bin/time -f %M`
+# is not installed, and the stack size is the linker's rather than `ulimit`'s.
+# (The entry that read "`mkfifo` does not exist" was wrong, and measured so on
+# 2026-12-15: MSYS2's `mkfifo` makes a real FIFO -- `prw-rw-rw-`, `test -p`
+# yes, `stat` says `fifo`. What it cannot do is show it to a NATIVE program,
+# which is a different premise and belongs to the tier that needs it; see
+# run_metadata's `other` tier.) A suite that fails for the wrong reason is
 # one people learn to ignore, which is the failure every tripwire in this tree
 # exists to prevent -- and a tier that cannot create its own premise must SAY SO
 # rather than fail or pass, which is the rule run_dir_builtins and
@@ -132,7 +136,8 @@ premise_fifo() {
     if [ -z "${_premise_fifo:-}" ]; then
         _premise_fifo=no
         _premise_probe="$(mktemp -d)"
-        if mkfifo "$_premise_probe/p" 2>/dev/null; then
+        if mkfifo "$_premise_probe/p" 2>/dev/null \
+           && [ -p "$_premise_probe/p" ]; then
             _premise_fifo=yes
         fi
         rm -rf "$_premise_probe"

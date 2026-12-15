@@ -142,9 +142,27 @@ fi   # premise_mode_bits
 
 printf 'TIER other: a FIFO, the file kind gBASIC cannot create\n'
 rm -rf "$work/ot"; mkdir -p "$work/ot"
-if mkfifo "$work/ot/pipe" 2>/dev/null; then
-    : > "$work/ot/plain"
-    cat > "$work/other.bas" <<'BAS'
+# THE PREMISE IS A FIFO THE BINARY UNDER TEST CAN SEE, which is not the same as
+# one the shell can see, and the difference is a whole platform wide. MSYS2's
+# `mkfifo` makes a real FIFO by every measure the shell has -- `prw-rw-rw-`,
+# `test -p` yes, `stat` says `fifo` (measured on win11, 2026-12-15) -- because
+# Cygwin implements FIFOs itself. `gbasic.exe` is a NATIVE Windows program and
+# does not share that emulation, so what it lists is the on-disk artifact
+# Cygwin keeps the FIFO in: a plain file under another name (`pipe.lnk`). The
+# suite read that as "the FIFO was not reported as other" and named a gBASIC
+# defect that is not there (docs/windows_port_status.md §49).
+#
+# So the gate asks the LISTING, not mkfifo's exit status and not `[ -p ]`: if
+# the name this tier created is not in gBASIC's answer at all, then the object
+# gBASIC saw is not the object we made and the premise was never built. That
+# keeps a real defect failing -- a machine where the name IS listed and the
+# kind is still `file` is gBASIC getting it wrong, and still fails below.
+: > "$work/ot/plain"
+fifo_made=
+if mkfifo "$work/ot/pipe" 2>/dev/null && [ -p "$work/ot/pipe" ]; then
+    fifo_made=yes
+fi
+cat > "$work/other.bas" <<'BAS'
 program main(args)
     d {dir}= args[0]
     for each e in list(d)
@@ -152,7 +170,20 @@ program main(args)
     end for
 end program
 BAS
-    got=$(./gbasic "$work/other.bas" "$work/ot" | sort)
+got=$(./gbasic "$work/other.bas" "$work/ot" | sort)
+# The control first, and OUTSIDE the gate: it is what makes the skip below
+# trustworthy. If the listing itself were broken, `plain` would fail here
+# rather than the tier quietly skipping and reporting nothing wrong.
+if grep -qx 'plain file file' <<<"$got"; then
+    pass "CONTROL: an ordinary file is still 'file' both ways"
+else
+    printf '%s\n' "$got"; fail "an ordinary file stopped being reported as a file"
+fi
+if [ -z "$fifo_made" ]; then
+    skipped "mkfifo cannot make a FIFO here, so the 'other' kind could not be produced and NOTHING was measured about it"
+elif ! grep -q '^pipe ' <<<"$got"; then
+    skipped "the FIFO: mkfifo made one the shell calls a FIFO, but gBASIC lists [$(printf '%s\n' "$got" | grep -v '^plain ' | tr '\n' ' ')] instead of a 'pipe' entry -- this machine's FIFOs are its emulation layer's and a native program cannot see them, so the 'other' kind was NOT measured"
+else
     # BOTH ROUTES, because the defect was that they disagreed -- and the FIFO is
     # the case that makes it dangerous rather than merely wrong: a reader that
     # believes the old "file" label BLOCKS FOREVER on it.
@@ -161,13 +192,6 @@ BAS
     else
         printf '%s\n' "$got"; fail "the FIFO was not reported as other by both routes"
     fi
-    if grep -qx 'plain file file' <<<"$got"; then
-        pass "CONTROL: an ordinary file is still 'file' both ways"
-    else
-        printf '%s\n' "$got"; fail "an ordinary file stopped being reported as a file"
-    fi
-else
-    skipped "mkfifo is unavailable here, so the 'other' kind could not be produced and NOTHING was measured about it"
 fi
 
 printf 'TIER tripwire: the warning POSIX cannot reach\n'
