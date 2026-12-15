@@ -2786,8 +2786,36 @@ int gb_symlink(const char *target, const char *path, char *why, size_t why_size)
         errno = ENOMEM;
         return -1;
     }
+    /* A WINDOWS SYMLINK IS TYPED, so this has to know whether the target is a
+     * directory -- and a RELATIVE target is relative to the LINK, not to this
+     * process. GetFileAttributesW resolves against the current directory, so
+     * `symlink("../good", d + "/prune/linked")` asked about `../good` beside
+     * the running program, found nothing, and made a FILE symlink pointing at
+     * a directory: `is_symlink` said true and opening it gave ENOTDIR, "Not a
+     * directory" (win11, 2026-12-15; run_glob's symlink tier). POSIX's
+     * symlink() never looks at the target at all, which is why only Windows
+     * shows it. So an unqualified target is resolved against the link's own
+     * directory first, and the old question is kept as the fallback. */
     DWORD flags = 0;
     DWORD attrs = GetFileAttributesW(wtarget);
+    int target_rooted = (wtarget[0] == L'\\' || wtarget[0] == L'/' ||
+                         (wtarget[0] && wtarget[1] == L':'));
+    if (attrs == INVALID_FILE_ATTRIBUTES && !target_rooted) {
+        const WCHAR *bslash = wcsrchr(wpath, L'\\');
+        const WCHAR *fslash = wcsrchr(wpath, L'/');
+        const WCHAR *cut = (bslash > fslash) ? bslash : fslash;
+        if (cut) {
+            size_t dlen = (size_t)(cut - wpath) + 1;      /* keep the separator */
+            size_t tlen = wcslen(wtarget);
+            WCHAR *joined = malloc((dlen + tlen + 1) * sizeof *joined);
+            if (joined) {
+                memcpy(joined, wpath, dlen * sizeof *joined);
+                memcpy(joined + dlen, wtarget, (tlen + 1) * sizeof *joined);
+                attrs = GetFileAttributesW(joined);
+                free(joined);
+            }
+        }
+    }
     if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
         flags |= 0x1;   /* SYMBOLIC_LINK_FLAG_DIRECTORY */
     }

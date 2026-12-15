@@ -231,12 +231,26 @@ else
     # FileNotFoundError on the .json that was never written (win11,
     # 2026-12-14) -- a tier reporting a JSON-escaping defect because of a
     # naming rule. The premise is asked of the filesystem by building it.
+    # AND ASKED OF gBASIC, NOT OF `cp`. The guard above was added on 2026-12-14
+    # and was still the wrong witness: Cygwin maps the characters NTFS forbids
+    # into a private-use range, so `cp` SUCCEEDS and `[ -f ]` honestly agrees
+    # -- from Cygwin's side. `gbasic.exe` is a native program, gets the literal
+    # name, and cannot open it, so nothing was profiled and the checker failed
+    # on a .json that was never written, again (win11, 2026-12-15). Whether
+    # this tier can run is a question about the program that must READ the
+    # file, so it is asked of that program, by a different question than the
+    # tier's own: can it see the file at all.
     odd="$tmp/a \"q\" $(printf '\001')ü.bas"
+    printf 'program main( args )\n    print exists(args[0])\nend program\n' >"$tmp/seen.bas"
+    odd_seen=no
     if cp tests/profile/shape.bas "$odd" 2>/dev/null && [ -f "$odd" ]; then
+        odd_seen=$(./gbasic "$tmp/seen.bas" "$odd" 2>/dev/null | tr -d '\r')
+    fi
+    if [ "$odd_seen" = true ]; then
     ./gbasic --profile="$tmp/n.json" "$odd" >/dev/null 2>&1 </dev/null || true
     python3 tests/profile/check_json.py names "$tmp/n.json" "$odd" >"$tmp/j3.txt" 2>&1 && pass "a quote, a control character and ü in the name" || { sed 's/^/  /' "$tmp/j3.txt"; fail "json names"; }
     else
-        printf 'SKIP a quote and a control character in the name: this filesystem forbids them, so the JSON escaping of THOSE two was NOT measured (the non-UTF-8 name below still is)\n'
+        printf 'SKIP a quote and a control character in the name: gBASIC cannot open such a file here (cp made one and the shell sees it, but a native program gets the literal name and the filesystem refuses it), so the JSON escaping of THOSE two was NOT measured (the non-UTF-8 name below still is)\n'
     fi
     bad="$tmp/$(printf 'b\377')ü.bas"
     cp tests/profile/shape.bas "$bad"

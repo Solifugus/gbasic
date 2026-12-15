@@ -69,9 +69,31 @@ echo "--- TIER x509 ---"
 # nothing (win11, 2026-12-14). A premise that cannot be built must say which
 # step would not build it.
 ossl() {   # the step's name, then openssl's arguments
+    # AND THE SUBJECT REACHES openssl AS WRITTEN. MSYS2 rewrites an argument
+    # that looks like a POSIX path when it launches a NATIVE program, so
+    # `-subj "/CN=ca.example"` arrived as `C:/msys64/CN=ca.example` and openssl
+    # refused it -- "This name is not in that format" -- so the CA and every
+    # certificate under it went unmade (win11, 2026-12-15). The shell rewrote
+    # the argument in transit, which is the same mechanism that reached
+    # user_data_dir through HOME. MSYS2_ARG_CONV_EXCL names the prefixes to
+    # leave alone; it is an ordinary unused variable on every other platform,
+    # so this needs no branch. Doubling the slash (`//CN=`) also gets through
+    # MSYS2 and was REJECTED as the remedy: on Linux openssl then warns
+    # "Skipping unknown subject name attribute" and issues a certificate with
+    # an EMPTY subject -- green, and measuring nothing.
     local what="$1"; shift
-    openssl "$@" 2>"$tmp/ossl.err" && return 0
-    printf 'OPENSSL FAILED (%s): %s\n' "$what" "$(head -2 "$tmp/ossl.err" | tr '\n' ' ')"
+    MSYS2_ARG_CONV_EXCL='/C=;/CN=;/O=;/OU=;/L=;/ST=;/emailAddress=' \
+        openssl "$@" 2>"$tmp/ossl.err" && return 0
+    # THE REASON, NOT THE PROGRESS. openssl writes its key-generation dots to
+    # stderr too, and `head -2` returned a screenful of `.+..+...` instead of
+    # the error -- the instrument worked and its message was unreadable
+    # (win11, 2026-12-15).
+    local why
+    why=$(grep -iE 'error|unable|cannot|no such|invalid|not in that format|expecting' \
+              "$tmp/ossl.err" | head -2 | tr '\n' ' ')
+    [ -n "$why" ] || why=$(tr -s ' .+*' ' ' <"$tmp/ossl.err" | head -2 | tr '\n' ' ')
+    case "$why" in ""|" ") why="(nothing on stderr but progress)" ;; esac
+    printf 'OPENSSL FAILED (%s): %s\n' "$what" "$why"
     return 1
 }
 ossl "the CA" req -x509 -newkey rsa:2048 -nodes -keyout "$tmp/ca.key" -out "$tmp/ca.pem" -days 30 \
