@@ -155,7 +155,21 @@ QT_CXXFLAGS := -std=c++17 -fPIC -Wall -Wextra -Iinclude -Isrc/modules -g $(OPT)
 # M5 libcurl), with its static link worked out and measured. A command-line
 # override (make LIBXML2_AVAILABLE=1) still wins over these, as it does on Linux.
 ifeq ($(OS),Windows_NT)
-LIBPQ_AVAILABLE := 0
+# PostgreSQL and LDAP were hard 0 here, which is why installing their packages
+# changed nothing: the Makefile switched them off before pkg-config was
+# consulted. They are ruled INTO the build for 1.0 (docs/windows_port_status.md
+# §50.3) -- PostgreSQL a release requirement, LDAP strongly desired and not to
+# be dropped for modest package size -- and MSYS2 now ships both, measured on
+# win11 2026-12-16: `pkg-config --exists libpq` and `ldap` both true, giving
+# -lpq and -lldap -llber, with headers, import libraries and DLLs in place. So
+# the generic probe above decides, exactly as it does on Linux, and a Windows
+# machine without them still builds a gbasic.exe with the modules left out.
+#
+# THESE TWO LINK DYNAMICALLY, unlike sqlite, libxml2 and libcurl below, which
+# were given worked-out static links so the executable stays independently
+# deployable. That difference is deliberate and its cost is the DLLs it adds,
+# which §50.3 asks to be MEASURED rather than assumed before any exclusion is
+# argued; tools' wmodules pass reports the before/after import list.
 # M4: sqlite, STATICALLY. One library and zlib (its pkg-config Libs.private),
 # and its header declares no dllimport, so no _STATIC define is needed the way
 # libxml2's is. Unlocks dbframe, edgar and screener.
@@ -169,7 +183,6 @@ SQLITE3_LIBS := -lsqlite3 -lz
 ODBC_AVAILABLE := 1
 ODBC_CFLAGS :=
 ODBC_LIBS := -lodbc32
-LDAP_AVAILABLE := 0
 # M5: libcurl, STATICALLY, over SCHANNEL -- Windows' own TLS, which trusts the
 # Windows certificate store and needs no OpenSSL. Built by
 # tools/build-curl-windows.sh (pinned version and SHA-256) into
@@ -385,7 +398,16 @@ endif
 # build without Qt has nothing to attach one to; and unlike Qt itself it is MIT,
 # so it could be linked statically -- not done here, because it is a 2 MB .so
 # whose only consumer is a build that already depends on a dynamically linked Qt.
-KSYNTAX_INC := $(firstword $(wildcard /usr/include/KF6/KSyntaxHighlighting) $(wildcard /usr/local/include/KF6/KSyntaxHighlighting))
+# The prefix list, not just /usr: on MSYS2 the headers are under the
+# environment's own prefix (/clang64/include/KF6/KSyntaxHighlighting, measured
+# on win11 2026-12-16 together with lib/libKF6SyntaxHighlighting.dll.a), so a
+# search of /usr alone compiled the highlighter out on every Windows build --
+# which is what left run_ui_source and run_ui_notebook red there after the
+# package was installed. $(MSYSTEM_PREFIX) is what the MSYS2 profile exports;
+# the bare names follow it so a shell that has not exported it still finds them,
+# and a wildcard that matches nothing costs nothing.
+KSYNTAX_PREFIXES := /usr /usr/local $(MSYSTEM_PREFIX) /clang64 /mingw64 /ucrt64
+KSYNTAX_INC := $(firstword $(wildcard $(addsuffix /include/KF6/KSyntaxHighlighting,$(KSYNTAX_PREFIXES))))
 KSYNTAX_AVAILABLE := $(shell [ -d "$(KSYNTAX_INC)" ] && printf 1 || printf 0)
 ifeq ($(QT_AVAILABLE),0)
 KSYNTAX_AVAILABLE := 0
