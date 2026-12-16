@@ -300,3 +300,30 @@ premise_tz_env() {
     fi
     [ "$_premise_tz_env" = yes ]
 }
+
+# CAN A RUNNING PROCESS'S RESIDENT MEMORY BE READ FROM OUTSIDE, RIGHT NOW?
+# Not the same question as premise_rss_meter, which asks about `/usr/bin/time`
+# and therefore about a process that has ALREADY FINISHED. A sustained-workload
+# tier has to watch memory while the server is still serving, which `time`
+# cannot do and gBASIC cannot either: `process.info(pid)` answers
+# `{ pid, alive, started, command }` and nothing about memory, and
+# `peak_memory` exists only for a reaped child that was given a limit. So the
+# meter is the platform's own, and this asks it about THIS shell, which is a
+# process known to be alive.
+premise_live_rss() {
+    if [ -z "${_premise_live_rss:-}" ]; then
+        _premise_live_rss=no
+        if [ -r "/proc/$$/status" ] \
+           && grep -q '^VmRSS:' "/proc/$$/status" 2>/dev/null; then
+            _premise_live_rss=yes
+        fi
+    fi
+    [ "$_premise_live_rss" = yes ]
+}
+
+# The resident kilobytes of a live pid, or nothing when it cannot be read --
+# including when the process has gone, which a caller sampling over time must
+# tell from a reading of zero.
+premise_rss_kb() {
+    sed -n 's/^VmRSS:[[:space:]]*\([0-9]*\).*/\1/p' "/proc/$1/status" 2>/dev/null
+}
