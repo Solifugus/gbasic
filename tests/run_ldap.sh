@@ -95,8 +95,21 @@ done
 # certificate, both of which kill the mock before it writes `ready`. That is
 # also where the comment above becomes TRUE: "fail loudly if busy" was a claim
 # nothing implemented, and a busy 13912 was silent.
-for pair in "plain:$scratch/p.err" "ldaps:$scratch/s.err"; do
-    which="${pair%%:*}"; log="${pair##*:}"
+# NOT PACKED INTO ONE COLON-SEPARATED STRING, which is how this read before and
+# why the suite failed on Windows for twenty minutes of diagnosis. `$scratch` is
+# `C:/msys64/tmp/tmp.XXXX` there (tests/portable.sh spells TMPDIR as the
+# PLATFORM does, for the native tools), so "plain:$scratch/p.err" holds TWO
+# colons and `${pair##*:}` strips the LONGEST prefix ending in one -- `plain:C:`
+# -- handing grep `/msys64/tmp/.../p.err` with THE DRIVE LETTER EATEN. The file
+# did not exist, so a mock that had started and written `ready` was reported as
+# one that never came up, and the stderr printed as the cause was empty because
+# the suite was reading the wrong path. A path may not be packed into a
+# delimiter it is allowed to contain.
+for which in plain ldaps; do
+    case "$which" in
+        plain) log="$scratch/p.err" ;;
+        ldaps) log="$scratch/s.err" ;;
+    esac
     if ! grep -q '^ready ' "$log" 2>/dev/null; then
         fail "the $which mock directory started"
         printf '    its stderr:\n'; sed 's/^/      /' "$log" 2>/dev/null | head -20
