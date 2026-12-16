@@ -55,6 +55,21 @@ mingw-w64-ucrt-x86_64-graphite2	Graphite2	LGPL-2.1-or-later	/ucrt64/share/licens
 mingw-w64-ucrt-x86_64-libpng	libpng	libpng-2.0	/ucrt64/share/licenses/libpng/LICENSE
 mingw-w64-ucrt-x86_64-md4c	MD4C	MIT	/ucrt64/share/licenses/md4c/LICENSE.md
 mingw-w64-ucrt-x86_64-libjpeg-turbo	libjpeg-turbo	IJG AND BSD-3-Clause AND Zlib	/ucrt64/share/licenses/libjpeg-turbo/LICENSE.md
+# KDE's KSyntaxHighlighting, which the Qt `source` widget highlights with (the
+# terminal backend uses src/ksyntax.c, our own, with this library as its test
+# oracle). It arrived beside gbasic.exe when the highlighter was turned on for
+# Windows and had no line here, so make-notices has been FAILING the package
+# since -- working exactly as intended, and caught only when the database
+# notices sent someone to read its output.
+#
+# Like postgresql it installs no licence text, so the text travels here. The
+# licence named is the one MSYS2 declares for the binary package. UPSTREAM'S
+# SOURCE IS NOT SINGLE-LICENCED: its syntax definitions and themes come from
+# many projects, and its LICENSES/ directory holds GPL and MIT texts as well as
+# this one. What that means for a shipped DLL that embeds those definitions is
+# a question for a lawyer, not for this file; it is open, and it is not a
+# question the database libraries raise.
+mingw-w64-ucrt-x86_64-syntax-highlighting	KDE KSyntaxHighlighting	LGPL-2.0-or-later (package); see https://invent.kde.org/frameworks/syntax-highlighting for per-file terms	packaging/windows/licences/LGPL-2.0.txt
 # The database client libraries, shipped as DLLs beside gbasic.exe for the same
 # reason Qt's are: MSYS2 builds libpq and OpenLDAP as DLLs ONLY, there is no
 # static form to fold in, and PostgreSQL is a 1.0 release requirement (§50.3).

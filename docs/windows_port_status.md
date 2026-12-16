@@ -3815,6 +3815,33 @@ belong to Studio. Fine-grained dependency packaging may improve after 1.0, but
 nothing now may make that unnecessarily hard later -- so the Qt-only-when-used
 shape ruled on 2026-12-09 is the pattern to follow, not to undermine.
 
+#### How they are reached, which that constraint decides (2026-12-16)
+
+Shipping them was ruled; HOW the binary reaches them was not, and the obvious
+route turns out to be the one §50.3 forbids. MSYS2 builds libpq and OpenLDAP as
+DLLs only, so a link-time `-lpq` must sit after `-Wl,-Bdynamic`, with Qt. That
+much is merely a link line. The consequence is not: `AOT_LDLIBS_NOQT` -- the
+link `--build` uses for a program that opens no window -- strips Qt and adds
+`-static`, and with `-lpq` on it there is no `libpq.a` to resolve, while
+striking `-lpq` off leaves every built program with undefined `PQ*` symbols,
+since `libgbasic.a`'s `eval.o` carries the pg module whether a program calls it
+or not. **Every program `gbasic --build` makes would need six DLLs beside it,
+batch jobs and servers included** -- precisely the "standalone application
+carries only what it really needs" that this ruling protects, undone for every
+application rather than improved after 1.0.
+
+So they are **opened, not linked**: `LoadLibrary`/`dlopen` on first use, which
+is what `docs/dependency_linking_design.md` already specified for these two
+libraries ("libpq | dlopen", "OpenLDAP | dlopen") and what `src/jit.c` already
+does for LLVM at ninety functions, taking each signature from the real header
+with `__typeof__(&f)` so no prototype is written twice. libpq needs 39
+functions, OpenLDAP 19. gbasic.exe stays standalone, a built program stays
+standalone, the DLLs ship in the package so PostgreSQL works out of the box,
+and a program that never calls `pg` carries nothing -- Qt-only-when-used,
+applied to a database. The third state this creates, a build WITH pg support
+whose DLL is absent at run time, refuses with its own sentence rather than the
+compiled-out one.
+
 ### 50.4 Memory checking -- ASan on Windows, leaks stay Linux's (approved)
 
 Windows ASan for the applicable C tiers, UBSan wherever supported and
