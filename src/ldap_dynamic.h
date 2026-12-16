@@ -10,6 +10,11 @@
  * the 18 functions src/modules/ldap.c calls, each verified against OpenLDAP's
  * own ldap.h and lber.h rather than assumed.
  *
+ * NINETEEN, not the eighteen a first pass found: `\b(ldap_|ber_)[A-Za-z_]+`
+ * excludes DIGITS, so ldap_err2string was invisible to it. The link caught
+ * it -- with LDAP_LIBS empty a missed function is an undefined symbol, which
+ * is why that failure mode was the one to want.
+ *
  * TWO LIBRARIES, which libpq did not need: `ber_*` live in liblber, not
  * libldap. MSYS2's libldap.dll depends on liblber.dll, so loading the first
  * brings the second into the process -- but GetProcAddress against the libldap
@@ -22,6 +27,7 @@
 #define GB_LDAP_FUNCTIONS(X) \
     X(ber_bvfree) \
     X(ber_free) \
+    X(ldap_err2string) \
     X(ldap_first_attribute) \
     X(ldap_first_entry) \
     X(ldap_get_dn) \
@@ -38,7 +44,6 @@
     X(ldap_start_tls_s) \
     X(ldap_unbind_ext_s) \
     X(ldap_value_free_len)
-
 #define GB_LDAP_MEMBER(f) __typeof__(&f) f;
 static struct {
     GB_LDAP_FUNCTIONS(GB_LDAP_MEMBER)
@@ -87,6 +92,7 @@ static const char *gb_ldap_load(void) {
  * #define; the list above is the one that must stay in step. */
 #define ber_bvfree gb_ldap.ber_bvfree
 #define ber_free gb_ldap.ber_free
+#define ldap_err2string gb_ldap.ldap_err2string
 #define ldap_first_attribute gb_ldap.ldap_first_attribute
 #define ldap_first_entry gb_ldap.ldap_first_entry
 #define ldap_get_dn gb_ldap.ldap_get_dn
@@ -103,7 +109,6 @@ static const char *gb_ldap_load(void) {
 #define ldap_start_tls_s gb_ldap.ldap_start_tls_s
 #define ldap_unbind_ext_s gb_ldap.ldap_unbind_ext_s
 #define ldap_value_free_len gb_ldap.ldap_value_free_len
-
 #endif   /* HAVE_LDAP && _WIN32 */
 
 #endif   /* GBASIC_LDAP_DYNAMIC_H */

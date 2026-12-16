@@ -335,8 +335,8 @@ Measured symbol counts from the dev build's undefined symbols:
 | libcrypto | ~35 | either | Already in `-full`. Static is proven on Windows (+4.8 MB measured there). The 1.1-vs-3.x split argues for pinning to 3.x whichever route. |
 | libssl | 20 | with libcurl | Serves the webserver's TLS; follows whatever libcurl does. |
 | unixODBC | 24 | **dlopen** | **LGPL** — static linking obliges offering relinking. |
-| libpq | 23 | dlopen | Possible, low value: one library (`retrieval`). |
-| OpenLDAP | 19 | dlopen | Possible, low value, and `ldap` has never met a real directory (`ldap_design.md` §8). |
+| libpq | 23 -> **39** | **dlopen** | **Done on Windows, 2026-12-16** (`src/pq_dynamic.h`), and NOT for the reason this row gave. "Low value" was the Linux judgement, where the distribution's package makes linking free; on Windows MSYS2 builds no static libpq, so the link lands in the dynamic region -- which is the link EVERY program `gbasic --build` makes uses, so each would have needed six DLLs beside it. §50.3 forbids that. The count was 23 when this row was written and is 39 now, which is the argument for `__typeof__(&f)` over hand-written prototypes. Linux still links it. |
+| OpenLDAP | 19 -> **18** | **dlopen** | **Done on Windows, 2026-12-16** (`src/ldap_dynamic.h`), same reasoning. 18, not 19, counted against OpenLDAP's own headers rather than against our calls -- 14 of the `ldap_*` names in `src/modules/ldap.c` are gBASIC's own functions. Two DLLs: `ber_*` are liblber's. Linux still links it. |
 | GObject-Introspection | 47 | **neither** | See below. |
 
 ## GObject-Introspection: neither, and that is the answer
