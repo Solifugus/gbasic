@@ -155,21 +155,33 @@ QT_CXXFLAGS := -std=c++17 -fPIC -Wall -Wextra -Iinclude -Isrc/modules -g $(OPT)
 # M5 libcurl), with its static link worked out and measured. A command-line
 # override (make LIBXML2_AVAILABLE=1) still wins over these, as it does on Linux.
 ifeq ($(OS),Windows_NT)
-# PostgreSQL and LDAP were hard 0 here, which is why installing their packages
-# changed nothing: the Makefile switched them off before pkg-config was
-# consulted. They are ruled INTO the build for 1.0 (docs/windows_port_status.md
-# §50.3) -- PostgreSQL a release requirement, LDAP strongly desired and not to
-# be dropped for modest package size -- and MSYS2 now ships both, measured on
-# win11 2026-12-16: `pkg-config --exists libpq` and `ldap` both true, giving
-# -lpq and -lldap -llber, with headers, import libraries and DLLs in place. So
-# the generic probe above decides, exactly as it does on Linux, and a Windows
-# machine without them still builds a gbasic.exe with the modules left out.
+# PostgreSQL and LDAP: OFF HERE, AND NOT BECAUSE THE PACKAGES ARE MISSING.
+# §50.3 rules both into the 1.0 build -- PostgreSQL a release requirement, LDAP
+# strongly desired -- and MSYS2 ships both: measured on win11 2026-12-16,
+# `pkg-config --exists libpq` and `ldap` are true, giving -lpq and
+# -lldap -llber, with headers, import libraries and DLLs all in place. Turning
+# them on compiles (once src/modules/ldap.c was ported, which it had never
+# been) and then FAILS TO LINK:
 #
-# THESE TWO LINK DYNAMICALLY, unlike sqlite, libxml2 and libcurl below, which
-# were given worked-out static links so the executable stays independently
-# deployable. That difference is deliberate and its cost is the DLLs it adds,
-# which §50.3 asks to be MEASURED rather than assumed before any exclusion is
-# argued; tools' wmodules pass reports the before/after import list.
+#   ld.lld: error: duplicate symbol: pthread_getspecific   (and five more)
+#
+# because of where they land. The Windows link puts everything before
+# `-Wl,-Bdynamic` in a STATIC region on purpose, so gbasic.exe needs nothing
+# beside it but Qt -- itself a release criterion ("clean installation and
+# independent runtime deployment"). MSYS2 ships libpq and OpenLDAP as DLLs
+# ONLY, so linking them there pulls the dynamic winpthread in beside the static
+# one this file already asks for (WIN_PTHREAD, below, for clang's undefined
+# pthread_create). Of every library on the link line only libwinpthread defines
+# those symbols -- not libldap, liblber, libsasl2, libpq or libcurl, each
+# checked with llvm-nm -- so the collision is the static/dynamic boundary and
+# not OpenLDAP's own dependencies.
+#
+# THAT IS A CONFLICT BETWEEN TWO OF THE RULED CRITERIA, not a build detail, so
+# it goes back with the cost rather than being settled here (§50.3's own
+# instruction). A command-line override still wins, as everywhere else in this
+# file, so the arrangement can be measured: make LIBPQ_AVAILABLE=1.
+LIBPQ_AVAILABLE := 0
+LDAP_AVAILABLE := 0
 # M4: sqlite, STATICALLY. One library and zlib (its pkg-config Libs.private),
 # and its header declares no dllimport, so no _STATIC define is needed the way
 # libxml2's is. Unlocks dbframe, edgar and screener.
