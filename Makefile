@@ -176,11 +176,25 @@ ifeq ($(OS),Windows_NT)
 # checked with llvm-nm -- so the collision is the static/dynamic boundary and
 # not OpenLDAP's own dependencies.
 #
-# THAT IS A CONFLICT BETWEEN TWO OF THE RULED CRITERIA, not a build detail, so
-# it goes back with the cost rather than being settled here (§50.3's own
-# instruction). A command-line override still wins, as everywhere else in this
-# file, so the arrangement can be measured: make LIBPQ_AVAILABLE=1.
-LIBPQ_AVAILABLE := 0
+# That looked like a conflict between two of the ruled criteria, and the cost of
+# each side was measured and put to Matthew (14.05 MB, corrected to 7.63 once
+# the question was asked of the PACKAGE rather than of gbasic.exe's import
+# table). It is not a conflict: §50.3's own constraint -- a standalone
+# application carries only the dependencies it really needs -- rules the
+# dynamic link out, because the link that would carry libpq is the one every
+# built program uses. The answer is to link NEITHER of them.
+# RESOLVED 2026-12-16 (§50.3's own constraint decides it): pg is ON and libpq
+# is OPENED, NOT LINKED -- LIBPQ_LIBS is deliberately EMPTY, so the link line
+# is untouched, `gbasic.exe` needs no DLL beside it that it did not already
+# need, and every program `--build` makes stays the standalone .exe it is
+# today. src/pq_dynamic.h holds the table and says why at length. The headers
+# are still wanted, hence the cflags.
+LIBPQ_AVAILABLE := 1
+LIBPQ_CFLAGS := $(shell pkg-config --cflags libpq 2>/dev/null)
+LIBPQ_LIBS :=
+# LDAP next, by the same route: its 19 functions are a second table of the same
+# shape. Until that exists, linking it would hit the duplicate-pthread wall
+# described above, so it stays off rather than half-done.
 LDAP_AVAILABLE := 0
 # M4: sqlite, STATICALLY. One library and zlib (its pkg-config Libs.private),
 # and its header declares no dllimport, so no _STATIC define is needed the way
@@ -853,7 +867,7 @@ src/ast.o: src/ast.c include/ast.h .buildswitch-stamp
 src/gsql/%.o: src/gsql/%.c $(wildcard src/gsql/*.h) $(wildcard include/gsql_*.h) include/gb_decimal.h include/gb_vector.h include/serialize_tags.h include/platform.h .buildswitch-stamp
 	$(CC) $(CFLAGS) -c $< -o $@
 
-src/eval.o: src/eval.c include/gb_fmod.h src/modules/vector.c src/modules/column.c src/modules/frame_native.c src/modules/web_native.c src/modules/cli_native.c src/modules/crypto_ssh.c src/vendor/bcrypt_pbkdf.c src/modules/xml.c src/modules/smtp.c src/modules/ldap.c src/modules/xlsx.c src/modules/ui.c src/modules/ui_qt.c src/modules/ui_tui.c src/modules/ui_tui_parts.c src/modules/ui_tui_editor.c src/modules/gsql.c src/modules/csv.c src/modules/net.c src/modules/zip.c src/modules/stdin_win.c src/modules/term.c include/term.h include/ksyntax.h include/gb_csv.h include/gb_decimal.h include/gb_vector.h include/gb_number_text.h include/gsql_sql.h $(wildcard src/gsql/*.h) $(wildcard include/gsql_*.h) include/gsql_owner.h include/gsql_table.h include/eval.h include/gb_jit.h include/gb_aot.h include/gb_aot_image.h include/ast.h include/builtins.h include/actor.h include/diagnostics.h include/deprecated.h include/lexer.h include/platform.h include/posix_compat.h include/qt_backend.h include/serialize_tags.h include/ui_backend.h include/window_check.h src/currency_table.h src/unicode_case.h src/call_names.h third_party/yescrypt/yescrypt.h .stdlibdir-stamp include/source_ext.h .buildswitch-stamp
+src/eval.o: src/eval.c include/gb_fmod.h src/pq_dynamic.h src/modules/vector.c src/modules/column.c src/modules/frame_native.c src/modules/web_native.c src/modules/cli_native.c src/modules/crypto_ssh.c src/vendor/bcrypt_pbkdf.c src/modules/xml.c src/modules/smtp.c src/modules/ldap.c src/modules/xlsx.c src/modules/ui.c src/modules/ui_qt.c src/modules/ui_tui.c src/modules/ui_tui_parts.c src/modules/ui_tui_editor.c src/modules/gsql.c src/modules/csv.c src/modules/net.c src/modules/zip.c src/modules/stdin_win.c src/modules/term.c include/term.h include/ksyntax.h include/gb_csv.h include/gb_decimal.h include/gb_vector.h include/gb_number_text.h include/gsql_sql.h $(wildcard src/gsql/*.h) $(wildcard include/gsql_*.h) include/gsql_owner.h include/gsql_table.h include/eval.h include/gb_jit.h include/gb_aot.h include/gb_aot_image.h include/ast.h include/builtins.h include/actor.h include/diagnostics.h include/deprecated.h include/lexer.h include/platform.h include/posix_compat.h include/qt_backend.h include/serialize_tags.h include/ui_backend.h include/window_check.h src/currency_table.h src/unicode_case.h src/call_names.h third_party/yescrypt/yescrypt.h .stdlibdir-stamp include/source_ext.h .buildswitch-stamp
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # THE QT BACKEND: moc, then C++. The generated unit is `#include`d by the .cpp

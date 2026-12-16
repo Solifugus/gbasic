@@ -36,6 +36,27 @@
 
 const char *gb_platform_name(void) { return "windows"; }
 
+/* LoadLibraryA, not LoadLibraryExW with LOAD_LIBRARY_SEARCH_SYSTEM32 as the
+ * icu.dll loader below uses: icu.dll IS a system library and must come from
+ * System32, while libpq.dll and libldap.dll ship BESIDE gbasic.exe and are
+ * found by the ordinary search, which looks in the executable's own directory
+ * first. Restricting the search to System32 would be exactly wrong for them. */
+void *gb_dl_open(const char *name) {
+    return (void *)LoadLibraryA(name);
+}
+
+GbDlFn gb_dl_sym(void *handle, const char *name) {
+    /* Through the generic function pointer: ISO C allows converting one
+     * function pointer type to another, and not via an object pointer. */
+    return (GbDlFn)GetProcAddress((HMODULE)handle, name);
+}
+
+void gb_dl_close(void *handle) {
+    if (handle) {
+        FreeLibrary((HMODULE)handle);
+    }
+}
+
 /* 64-bit offsets: Windows' fseek/ftell take a 32-bit `long`. */
 int gb_fseek(FILE *file, gb_off_t offset, int whence) {
     return _fseeki64(file, offset, whence);

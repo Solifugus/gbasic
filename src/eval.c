@@ -68,6 +68,7 @@
 
 #if HAVE_LIBPQ
 #include <libpq-fe.h>
+#include "pq_dynamic.h"   /* on Windows libpq is OPENED, not linked; it says why */
 #endif
 
 #if HAVE_ODBC
@@ -33245,6 +33246,19 @@ static Value pg_eval_connect(AstExpr *expr) {
         pg_raise_message("pg.connect expects one argument");
         return value_null();
     }
+
+#ifdef _WIN32
+    /* Where the DLL's absence is reported, since this is the only way into the
+     * module (every other PQ call needs a connection this made). After the
+     * arity check, because a miscounted argument is the programmer's mistake
+     * and a missing library is the machine's, and the programmer's is the one
+     * they can act on first. */
+    const char *pq_missing = gb_pq_load();
+    if (pq_missing) {
+        pg_raise_message(pq_missing);
+        return value_null();
+    }
+#endif
 
     Value config = eval_expr(expr->as.call.args.items[0]);
     if (error_action_pending()) {

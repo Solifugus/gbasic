@@ -16,6 +16,7 @@
 
 #include "platform.h"
 
+#include <dlfcn.h>
 #include <limits.h>
 #include <stdint.h>
 #include <signal.h>
@@ -42,6 +43,29 @@
 #elif defined(__APPLE__)
 #  include <mach-o/dyld.h>   /* _NSGetExecutablePath */
 #endif
+
+/* RTLD_LOCAL so an optional library's symbols cannot be found by accident
+ * elsewhere in the process, and RTLD_NOW so a library missing one of its own
+ * dependencies fails HERE, where the caller can say so, rather than at the
+ * first call to it. src/jit.c opens LLVM with the same pair. */
+void *gb_dl_open(const char *name) {
+    return dlopen(name, RTLD_NOW | RTLD_LOCAL);
+}
+
+GbDlFn gb_dl_sym(void *handle, const char *name) {
+    /* POSIX requires this conversion to work; ISO C does not, so it goes
+     * through the object pointer dlsym is specified to return and no further. */
+    void *sym = dlsym(handle, name);
+    GbDlFn fn;
+    memcpy(&fn, &sym, sizeof fn);
+    return fn;
+}
+
+void gb_dl_close(void *handle) {
+    if (handle) {
+        dlclose(handle);
+    }
+}
 
 const char *gb_platform_name(void) {
 #if defined(__linux__)

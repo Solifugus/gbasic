@@ -845,6 +845,26 @@ typedef long long gb_off_t;
 int gb_fseek(FILE *file, gb_off_t offset, int whence);
 gb_off_t gb_ftell(FILE *file);
 
+/* OPENING A SHARED LIBRARY AT RUN TIME, for a dependency a BUILT PROGRAM must
+ * not be made to carry. src/platform_win32.c already did this by hand for
+ * icu.dll and src/jit.c for LLVM, each with its own copy of the shim; libpq
+ * and OpenLDAP need it next (docs/windows_port_status.md §50.3), so it is one
+ * pair here instead of a fourth copy.
+ *
+ * The symbol comes back as a FUNCTION pointer, not `void *`: ISO C allows
+ * converting one function pointer type to another and does NOT allow doing so
+ * through an object pointer, which is why platform_win32.c's icu loader casts
+ * via its own `AnyFn`. POSIX guarantees dlsym's `void *` survives the round
+ * trip; this signature spares every caller from knowing that.
+ *
+ * gb_dl_open answers NULL when the library is not there, which is not an
+ * error -- it is the state an optional dependency is usually in. The caller
+ * says what that means in its own words. */
+typedef void (*GbDlFn)(void);
+void *gb_dl_open(const char *name);
+GbDlFn gb_dl_sym(void *handle, const char *name);
+void gb_dl_close(void *handle);
+
 /* Which platform the bodies above came from, for diagnostics and for the tests
  * that need to say why a tier does not apply. */
 const char *gb_platform_name(void);
