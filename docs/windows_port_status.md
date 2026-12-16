@@ -4068,3 +4068,46 @@ request at a NAMED worker needs coordination the client cannot do alone. The
 shape that fits is a restart: the same signed session, presented to a server
 process that has never seen it, must still be accepted. That is the no-table
 claim itself and needs no distribution at all.
+
+### 51.3 A path packed into a colon lost its drive letter (2026-12-16)
+
+`run_ldap` had never run on Windows before this day -- `ldap` was never built
+there -- and its first run reported *"the plain mock directory started"* with an
+EMPTY stderr printed beneath it as the cause. That is the shape of a mock killed
+before it could speak, so that is what I went looking for, and it is not what
+happened. Run by hand the mock answered `ready 53691` in under a second,
+foreground and backgrounded; `openssl req` made its certificate, because
+`tests/portable.sh` already excludes `/CN=` from MSYS2's argument conversion.
+
+The suite packed two values into one string and took them apart with a
+delimiter the second one contains:
+
+```sh
+for pair in "plain:$scratch/p.err" "ldaps:$scratch/s.err"; do
+    which="${pair%%:*}"; log="${pair##*:}"
+```
+
+On Windows `$scratch` is `C:/msys64/tmp/tmp.XXXX` -- portable.sh spells TMPDIR
+the way the PLATFORM does, so the native python3 and openssl can open it -- so
+the string holds TWO colons. `${pair##*:}` strips the longest prefix ending in
+one, which is `plain:C:`, and `grep` was handed `/msys64/tmp/.../p.err` **with
+the drive letter eaten**. It read a file that does not exist, concluded the mock
+had not started, and then printed that same missing file as the evidence. The
+silence in the report was the suite reading the wrong path, not the mock being
+quiet.
+
+Swept for the shape: twelve suites unpack with `${x##*:}`, and eleven pack
+literal file names, function names or line numbers, which hold no colon.
+`run_xml_sign`'s `"ec:$tmp/p256.params"` has one but hands it to openssl, whose
+own syntax that is, and never unpacks it in the shell. This was the only
+instance. **A path may not be packed into a delimiter it is allowed to
+contain**, and on Windows that includes the colon.
+
+Worth recording for how it was found, too: two probes of mine agreed the thing
+was broken and were both wrong about why. One rebuilt the suite's openssl call
+by hand, without sourcing portable.sh, and "found" a `/CN=` mangling the suite
+is immune to -- a failure invented by the reconstruction. The other asked the
+mock directly and found it healthy, which was true and explained nothing. The
+answer came from `bash -x` on the suite itself, which printed the mangled path
+in one line. When a reconstruction and the original disagree, the original is
+the thing to instrument.
