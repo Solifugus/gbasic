@@ -79,6 +79,7 @@
 #if HAVE_LDAP
 #include <ldap.h>
 #include <lber.h>
+#include "ldap_dynamic.h"   /* on Windows OpenLDAP is OPENED, not linked */
 #endif
 
 #if HAVE_SQLITE3

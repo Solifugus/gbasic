@@ -193,6 +193,15 @@ static Value ldap_eval_connect(AstExpr *expr) {
         ldap_raise("ldap.connect expects one configuration record");
         return value_null();
     }
+#ifdef _WIN32
+    /* Where the DLLs' absence is reported: ldap.connect is the only way to get
+     * a connection, and every other call needs one. See src/ldap_dynamic.h. */
+    const char *ldap_missing = gb_ldap_load();
+    if (ldap_missing) {
+        ldap_raise(ldap_missing);
+        return value_null();
+    }
+#endif
     Value config = eval_expr(expr->as.call.args.items[0]);
     if (error_action_pending()) {
         value_free(config);
