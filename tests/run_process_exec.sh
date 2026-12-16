@@ -37,7 +37,7 @@ F=tests/process_exec/exec.bas
 # Windows has no `execve`, and the whole premise of this suite is a process that
 # BECOMES another one. Without this gate every tier failed there with the same
 # refusal quoted back (win11, 2026-12-14: eight FAILs, each saying `process.exec
-# is not available on Windows yet`), which is a red suite reporting a correct
+# is not available on Windows`), which is a red suite reporting a correct
 # build. Asked of the binary, not the platform name, for the reason
 # tests/build_has.sh gives in its own words.
 . "$(dirname "$0")/build_has.sh"

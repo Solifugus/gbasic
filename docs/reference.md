@@ -8245,9 +8245,22 @@ a signal ignored under `nohup`, a blocked one — is passed on, as a shell's
 `exec` does. The
 command's exit status is the program's. A child `process.start` began stays a
 child of the same process. **A command that cannot run raises**, catchably,
-with the environment and directory put back; nothing else has changed. On
-Windows it is refused for now (`process.exec is not available on Windows
-yet`). Held by `tests/run_process_exec.sh`.
+with the environment and directory put back; nothing else has changed. **On Windows it is refused, and that is permanent** rather than a gap waiting
+to be filled: `exec` replaces the running process and keeps its process id, and
+no Windows call does that. Simulating it with a child process would keep the
+name while breaking the promise, so anything watching the id -- a supervisor, a
+job object -- would be watching the wrong process. Where a Windows program
+needs the same effect, run the command and exit with its status:
+
+```basic
+r = process.run({ command: "studio-bin", args: args })
+exit(r.code)
+```
+
+The one difference to plan for is exactly the one above: the command is a
+**child**, so its process id is not this program's, and a supervisor that
+tracks the id will see two processes rather than one. Held by
+`tests/run_process_exec.sh`.
 
 `process.which(name)` (*since 0.1.0-rc3*) answers "what would `execvp` run for
 this name?" — the resolved path, or `unknown` when nothing runnable is found.

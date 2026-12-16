@@ -73,7 +73,7 @@ build_has() {
         # names a command that cannot exist: a platform WITH exec refuses it for
         # the ordinary reason ("could not execute '...': No such file or
         # directory") and NOTHING IS EVER REPLACED, while Windows answers its own
-        # "not available on Windows yet". The refusal there comes after the
+        # "not available on Windows". The refusal there comes after the
         # argument checks, so the probe must pass a VALID command -- an empty
         # options record is refused for its missing `command` on both.
         exec)     probe='x = process.exec({ command: "gb_build_has_no_such_command" })' ;;

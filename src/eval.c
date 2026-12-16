@@ -37575,7 +37575,18 @@ static Value process_do_exec(AstExpr *expr) {
 #ifdef _WIN32
     (void)nargs; (void)arg_items; (void)exec_env; (void)cwd;
     value_free(opts);
-    return process_raise("process.exec is not available on Windows yet");
+    /* NOT "yet" (Matthew, 2026-12-15; windows_port_status §50.1). The word
+     * promised a Windows form that is deliberately NOT coming: exec REPLACES
+     * the running process and keeps its pid, and no Windows call does that.
+     * CreateProcess-plus-wait would keep the name and break the promise, so
+     * anything watching the pid -- a supervisor, a job object -- would see a
+     * different process. The refusal names the alternative and its one
+     * difference instead. */
+    return process_raise(
+        "process.exec is not available on Windows: no call there replaces a "
+        "running process. Use process.run and exit with its status -- the "
+        "command then runs as a CHILD, so its process id differs from this "
+        "program's, which a supervisor watching the pid will see");
 #else
     char **argv = calloc(nargs + 2, sizeof(char *));
     if (!argv) {
