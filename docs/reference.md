@@ -8254,6 +8254,7 @@ name while breaking the promise, so anything watching the id -- a supervisor, a
 job object -- would be watching the wrong process. Where a Windows program
 needs the same effect, run the command and exit with its status:
 
+<!--needs-context-->
 ```basic
 r = process.run({ command: "studio-bin", args: args })
 exit(r.code)
