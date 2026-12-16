@@ -16162,6 +16162,49 @@ static int glob_split_pattern(const char *name, const char *pattern,
         runtime_error_raise(message, 1003, "invalid function call");
         return 0;
     }
+    /* BOTH SEPARATORS ON WINDOWS (Matthew, 2026-12-15; docs/windows_port_status
+     * .md §50.2, docs/compatibility_1_0.md §8). Windows forbids `\\` in a file
+     * name and this matcher has no backslash escape, so a `\\` in a pattern
+     * there cannot mean anything but a separator -- and gBASIC is forgiving
+     * wherever the programmer's intent is unambiguous. Before this, a Windows
+     * path pasted into a pattern matched nothing IN SILENCE, which is the
+     * failure this function's own header calls the worst one: "matched nothing"
+     * and "a quiet day" read alike.
+     *
+     * NORMALISED HERE, BEFORE ANYTHING ELSE LOOKS AT IT, so every rule below
+     * applies to both spellings alike -- the empty segment, `.` and `..`, the
+     * depth cap and the matcher itself. `a\\\\b` is therefore the same empty
+     * segment as `a//b` and refused in the same words.
+     *
+     * POSIX IS UNTOUCHED: a backslash there can genuinely be part of a name, so
+     * it stays literal. `/` is the canonical portable spelling and what the
+     * documentation and examples use.
+     *
+     * THE TEST HOOK exists because an `#ifdef` cannot be exercised on the
+     * machine this is written on, and a rule nobody can run is a rule nobody
+     * has checked (the tree's other hooks: GBASIC_TEST_CA_FILE,
+     * GBASIC_TEST_PG_REMOTE). With it, run_glob measures both spellings and the
+     * mixed one HERE, and the Windows build measures the real thing. */
+    char *pattern_normalised = NULL;
+    const char *shown = pattern;      /* what the author typed, for messages */
+#ifdef _WIN32
+    int accept_backslash = 1;
+#else
+    int accept_backslash = getenv("GBASIC_TEST_GLOB_BACKSLASH") != NULL;
+#endif
+    if (accept_backslash && strchr(pattern, '\\')) {
+        pattern_normalised = strdup(pattern);
+        if (!pattern_normalised) {
+            abort();
+        }
+        for (char *q = pattern_normalised; *q; q++) {
+            if (*q == '\\') {
+                *q = '/';
+            }
+        }
+        pattern = pattern_normalised;
+    }
+
     /* ABSOLUTE IN EITHER SPELLING. A pattern beginning `/` was refused and one
      * beginning `C:` was not: it split into the segments `C:`, `data` and the
      * last one, and looked for a directory literally named `C:` under the one
@@ -16172,8 +16215,9 @@ static int glob_split_pattern(const char *name, const char *pattern,
         char message[256];
         snprintf(message, sizeof(message),
                  "%s: the pattern is relative to the directory, so it may not "
-                 "begin with '/' or a drive: %s", name, pattern);
+                 "begin with '/' or a drive: %s", name, shown);
         runtime_error_raise(message, 1003, "invalid function call");
+        free(pattern_normalised);
         return 0;
     }
 
@@ -16186,7 +16230,7 @@ static int glob_split_pattern(const char *name, const char *pattern,
         if (len == 0) {
             char message[256];
             snprintf(message, sizeof(message),
-                     "%s: the pattern has an empty segment: %s", name, pattern);
+                     "%s: the pattern has an empty segment: %s", name, shown);
             runtime_error_raise(message, 1003, "invalid function call");
             goto fail;
         }
@@ -16195,7 +16239,7 @@ static int glob_split_pattern(const char *name, const char *pattern,
             char message[256];
             snprintf(message, sizeof(message),
                      "%s: the pattern may not contain '.' or '..': %s",
-                     name, pattern);
+                     name, shown);
             runtime_error_raise(message, 1003, "invalid function call");
             goto fail;
         }
@@ -16226,6 +16270,7 @@ static int glob_split_pattern(const char *name, const char *pattern,
     }
     *out = segs;
     *out_count = count;
+    free(pattern_normalised);
     return 1;
 
 fail:
@@ -16233,6 +16278,7 @@ fail:
         free(segs[i]);
     }
     free(segs);
+    free(pattern_normalised);
     return 0;
 }
 

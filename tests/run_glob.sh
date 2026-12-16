@@ -495,6 +495,64 @@ else
 fi
 fi   # premise_mode_bits
 
+printf 'TIER separators: `\\` is a separator on Windows, literal on POSIX\n'
+# RULED 2026-12-15 (docs/compatibility_1_0.md §8): a Windows pattern may use
+# either separator, normalised before the matcher; POSIX keeps a backslash
+# literal, because there it can genuinely be part of a name. Before this a
+# Windows path pasted into a pattern matched nothing IN SILENCE.
+#
+# MEASURED ON BOTH SPELLINGS HERE, not only on Windows, because an `#ifdef`
+# cannot be exercised on this machine and a rule nobody can run is a rule
+# nobody has checked. GBASIC_TEST_GLOB_BACKSLASH turns the Windows reading on
+# wherever the suite runs; on Windows it is on regardless, so the two branches
+# below are the same assertion from either side.
+sep="$work/sep"
+mkdir -p "$sep/a/b"
+: > "$sep/a/b/vendor_one.xlsx"
+: > "$sep/a/b/other.txt"
+cat > "$work/sep.bas" <<'EOF'
+program main( args )
+    d {dir}= args[0]
+    print "forward=" + string(count(files(d, "a/b/*.xlsx")))
+    print "back=" + string(count(files(d, "a\\b\\*.xlsx")))
+    print "mixed=" + string(count(files(d, "a/b\\*.xlsx")))
+    print "mixed2=" + string(count(files(d, "a\\b/*.xlsx")))
+end program
+EOF
+sep_got=$(GBASIC_TEST_GLOB_BACKSLASH=1 ./gbasic "$work/sep.bas" "$sep" 2>/dev/null | tr '\n' ' ')
+if [ "$sep_got" = "forward=1 back=1 mixed=1 mixed2=1 " ]; then
+    pass "both separators and both mixed spellings find the one file"
+else
+    printf '  %s\n' "$sep_got"; fail "the Windows reading of a pattern's separators"
+fi
+# AND THE POSIX READING IS UNCHANGED, which is the half that must not move: a
+# backslash is an ordinary character in a name here, so a pattern spelled with
+# one must still find nothing rather than quietly becoming a path.
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*)
+        pass "SKIP the POSIX reading (a backslash is a separator here, so there is no literal case to measure)" ;;
+    *)
+        sep_posix=$(./gbasic "$work/sep.bas" "$sep" 2>/dev/null | tr '\n' ' ')
+        if [ "$sep_posix" = "forward=1 back=0 mixed=0 mixed2=0 " ]; then
+            pass "CONTROL: on POSIX a backslash stays literal, so only the forward spelling matches"
+        else
+            printf '  %s\n' "$sep_posix"; fail "POSIX stopped treating a backslash as an ordinary character"
+        fi ;;
+esac
+# A REFUSAL NAMES WHAT THE AUTHOR TYPED, not the normalised form: `a\\b` is the
+# same empty segment as `a//b` and must say so in the author's own spelling.
+printf 'program main( args )\n    d {dir}= args[0]\n    print count(files(d, "a\\\\\\\\b"))\nend program\n' > "$work/sepbad.bas"
+# `|| true` under `pipefail`: the refused run exits 1 and `set -e` would end the
+# suite here with nothing printed -- which is the defect this very file was
+# fixed for this morning (§49, two of its ten gbasic calls), reintroduced by me
+# on the same day. The comparison below prints what came back and names the
+# rule, so a wrong answer is reported rather than hidden.
+sep_bad=$(GBASIC_TEST_GLOB_BACKSLASH=1 ./gbasic "$work/sepbad.bas" "$sep" 2>&1 | head -1) || true
+case "$sep_bad" in
+    *"empty segment: a\\\\b"*) pass "an empty segment is refused in the author's own spelling" ;;
+    *) printf '  %s\n' "$sep_bad"; fail "the refusal did not name what the author typed" ;;
+esac
+
 printf 'TIER order: sorted by path, which readdir is not\n'
 # PERTURBATION 5 FOUND THIS TIER MEASURING NOTHING. The first draft asked "is
 # the result sorted" over the oracle tree, and REMOVING THE SORT ALTOGETHER

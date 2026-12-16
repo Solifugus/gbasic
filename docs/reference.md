@@ -11428,6 +11428,17 @@ renamed into `files(path)` before 1.0, docs/compatibility_1_0.md §5.2 question
     around the ordinary case.
   - The walk is **pruned by the pattern**: `files(d, "2026/*/*.xlsx")` opens
     that year's folders, not the estate.
+  - **The separator is `/`, and on Windows `\` is accepted as well.** Write
+    `/` -- it is the portable spelling and the one every example here uses --
+    but a Windows path pasted into a pattern (`"2026\Q1\*.xlsx"`, or a mixture)
+    finds the same files there, because Windows forbids `\` in a file name so
+    nothing else could be meant. **On POSIX a `\` stays an ordinary character**,
+    since there it can genuinely be part of a name. Note that gBASIC's string
+    literals warn about an unrecognised escape, so `"a\b"` draws a warning and
+    is kept as the two characters; `"a/b"` or `"a\\b"` says it without one.
+  - **To match a `*`, `?` or `[` in a name, put it in a character class**:
+    `[*]`, `[?]`, `[[]`. That is the escape, on every platform; a backslash is
+    never an escape in a pattern.
 
   A pattern that cannot be *meant* is refused rather than left to match
   nothing, because a pattern usually arrives from configuration and "found
