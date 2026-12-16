@@ -3897,6 +3897,42 @@ MSVCRT parses `UTC` but silently falls back to the system zone for an IANA
 name, making `America/New_York` pass BY COINCIDENCE on a machine already at
 -5 while `Asia/Kolkata` was quietly wrong (§49.4's measurement).
 
+**Measured on 2026-12-16, and the Windows half of the contract already holds.**
+Launched by `cmd.exe`, with no Cygwin shell in between, the same `gbasic.exe`
+answers:
+
+| `TZ` | `zone_offset(dt)` |
+| --- | --- |
+| `Asia/Kolkata` | `5 hours 30 minutes` |
+| `Pacific/Chatham` | `13 hours 45 minutes` |
+| `America/St_Johns` | `-2 hours -30 minutes` |
+| `Not/AZone` | refused, in the wording above |
+
+So level 3 beats level 4 on Windows, the half-hour and quarter-hour cases work
+in both signs, and the invalid-identifier rule holds. `gb_localtime` resolves a
+named `TZ` through ICU (`local_zone_name`, src/platform_win32.c) and has done
+since the port; nothing in the product needed changing.
+
+**What was wrong was the harness, and it was wrong in the green direction.** An
+MSYS2 shell DELETES a slash-bearing `TZ` on the way to a native program --
+measured by asking `gbasic.exe` itself, which received nothing for
+`TZ=Asia/Kolkata` while `TZ=EST5EDT`, `TZ=HELLO` and `GBTEST=Asia/Kolkata` all
+arrived intact. Cygwin owns `TZ`, honours a named zone for its own processes
+(`TZ=Asia/Kolkata date` is 5:30 ahead of `TZ=UTC date`, and
+`/usr/share/zoneinfo` is present, owned by `tzcode`), and strips it for a child
+whose C runtime would misread an IANA name. `MSYS2_ENV_CONV_EXCL` does not
+change it, that being the path-conversion switch and this not being one. With
+`TZ` gone the zone tiers read the MACHINE's own zone, so `America/New_York`
+passed on a machine already at -4 while `Asia/Kolkata` failed. `premise_tz_env`
+(tests/premise.sh) now asks the doer, and run_utc_clock and run_dates say
+precisely what was not measured.
+
+**Still owed:** the Windows rows of the cross-platform matrix are gathered by
+hand, through `cmd.exe`, rather than by the suites. Closing that needs a native
+launcher in the harness -- a generated `.cmd` that sets `TZ` and invokes
+`gbasic.exe` -- which brings its own argument, path and line-ending surface and
+is therefore kept as separate work rather than folded into these tiers.
+
 ### 50.8 The release criteria, as he set them
 
 **Required before 1.0:** deterministic time zone behaviour; the silent Windows
