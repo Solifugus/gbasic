@@ -55,6 +55,23 @@ mingw-w64-ucrt-x86_64-graphite2	Graphite2	LGPL-2.1-or-later	/ucrt64/share/licens
 mingw-w64-ucrt-x86_64-libpng	libpng	libpng-2.0	/ucrt64/share/licenses/libpng/LICENSE
 mingw-w64-ucrt-x86_64-md4c	MD4C	MIT	/ucrt64/share/licenses/md4c/LICENSE.md
 mingw-w64-ucrt-x86_64-libjpeg-turbo	libjpeg-turbo	IJG AND BSD-3-Clause AND Zlib	/ucrt64/share/licenses/libjpeg-turbo/LICENSE.md
+# The database client libraries, shipped as DLLs beside gbasic.exe for the same
+# reason Qt's are: MSYS2 builds libpq and OpenLDAP as DLLs ONLY, there is no
+# static form to fold in, and PostgreSQL is a 1.0 release requirement (§50.3).
+# Their own licences are permissive -- the obligation is this notice, which is
+# lighter than the LGPL one the package already meets for Qt. OpenSSL rides
+# along as THEIRS (gbasic.exe's own libcrypto is static), so its line above
+# covers both forms.
+#
+# postgresql is the one package in this file that installs NO licence text of
+# its own -- `pacman -Ql` has not a single licence, copying or copyright file,
+# only the SPDX tag `PostgreSQL` in its metadata -- so the text travels in this
+# repository instead, taken from the upstream COPYRIGHT. Check its copyright
+# YEAR RANGE against the shipped libpq's own COPYRIGHT when cutting a release:
+# the grant is stable, the years are not.
+mingw-w64-ucrt-x86_64-postgresql	libpq (PostgreSQL client library)	PostgreSQL	packaging/windows/licences/postgresql-COPYRIGHT.txt
+mingw-w64-ucrt-x86_64-openldap	OpenLDAP (libldap, liblber)	OLDAP-2.8	/ucrt64/share/licenses/openldap/LICENSE
+mingw-w64-ucrt-x86_64-cyrus-sasl	Cyrus SASL	BSD-4-Clause-UC (see text)	/ucrt64/share/licenses/cyrus-sasl/COPYING
 # The build tools (an MSIX optional package, built under CLANG64: these are
 # that environment's packages, named and placed as UCRT64 names them).
 mingw-w64-ucrt-x86_64-clang	clang	Apache-2.0 WITH LLVM-exception	/ucrt64/share/licenses/clang/LICENSE

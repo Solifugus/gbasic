@@ -1,0 +1,36 @@
+LGPL COMPONENTS, AND HOW TO GET OR REPLACE THEM
+-----------------------------------------------------------------------------
+
+Some components listed in this file are covered by the GNU Lesser General
+Public Licence -- every one whose "Licence:" line says LGPL. gBASIC uses them
+under the terms the LGPL sets out for a work that merely links against such a
+library, and two of those terms are promises to you:
+
+YOU MAY REPLACE THEM. gBASIC does not modify these libraries and does not link
+them statically. Each arrives as the separate DLL file it is, beside
+gbasic.exe. You may substitute your own build of any of them -- a different
+version, or one you have changed -- by putting your DLL in place of the one
+shipped here, with no cooperation from us and no need to rebuild gBASIC. That
+is the freedom the LGPL exists to secure, and shipping these libraries as
+replaceable DLLs rather than folding them into the executable is how gBASIC
+secures it.
+
+YOU MAY HAVE THE SOURCE. These binaries were not built by this project: they
+are MSYS2's packages, installed unmodified. For each component above, the
+build recipe and the exact upstream release it was built from are published at
+
+    https://github.com/msys2/MINGW-packages
+
+in the directory named after the component's package, and the version this
+build used is printed in that component's heading above -- so the source
+corresponding to the binary you have can be identified exactly. The same
+source is also distributed alongside this package wherever gBASIC for Windows
+is offered for download.
+
+Should neither route reach you, write to the address in README.md and ask for
+the Corresponding Source for the LGPL components of this release; we will
+supply it, by a medium customarily used for software interchange, for as long
+as we distribute this package.
+
+Nothing in this section limits the Apache-2.0 licence of gBASIC itself, nor
+the permissive licences of the other components listed here.
