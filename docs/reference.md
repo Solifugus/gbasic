@@ -872,7 +872,8 @@ end function
 ```
 
 In a function, a watch may also watch an event source (`timer.ticks`,
-`inbox.messages`, `http.events`, `net.events`, `stdin.lines`, or a server held
+`inbox.messages`, `http.events`, `net.events`, `stdin.lines`,
+`process.stopping`, or a server held
 in one of its locals). Anything else is refused (`1003`, naming it): another global (a
 function cannot assign one, and it changes only while no function runs), or a
 variable not yet assigned. A named watcher's handle that outlives its function
@@ -5101,6 +5102,53 @@ Tested by `tests/run_term.sh`, through a real pseudo-terminal. The tests cover:
 - every way of leaving, each held to the pty's settings before and after;
 - what is drawn, read back by an independent emulator;
 - an unchanged screen drawing nothing.
+
+## An orderly stop: `watch(process.stopping)`
+
+A program is asked to shut down in a way that depends on the operating system
+-- SIGTERM on POSIX, Ctrl-Break or a console close on Windows, a service
+manager's stop request later. *After 0.12.0*, a watch on `process.stopping`
+turns all of them into one event, and the program never learns which arrived:
+
+<!--needs-context-->
+```basic
+program main(args)
+    watch(process.stopping)
+        print to error "asked to stop; finishing the current work"
+        flush_pending()
+    end watch
+    wait until process.stopping
+end program
+```
+
+(That program waits for a request only an operator can send, so it is shown
+rather than run here.)
+
+`process.stopping` is `false` until an orderly stop is asked for and `true`
+from then on, and the body is delivered **once**, when it changes. Unlike every
+other source there is no delivery at registration: there is nothing to report
+until the request arrives.
+
+**Writing the watch is what makes the program responsible for its own stop.**
+Without it, a program dies when asked, by the operating system's own default.
+With it, the request becomes this event instead and *the program must end
+itself* -- the event loop stops being kept alive by this source once the body
+has run, so a program that does nothing in the body still finishes in order,
+but one that must flush or close should do it there. `unwatch` reverses both
+halves at once: the source stops being delivered and the program dies when
+asked again, exactly as one that never watched.
+
+A watched `process.stopping` keeps the event loop alive, as a watched inbox or
+a live timer does, which is what lets `wait until process.stopping` mean "run
+until I am asked to stop". A program that means to finish its work and leave
+should `unwatch` when the work is done, or not watch at all.
+
+Exit status follows the request: a program that completes its shutdown exits
+`0`, and one that is forced -- `SIGKILL`, `taskkill /F`, a console deadline --
+never does, so an operator can tell the two apart.
+
+`webserver.stopping()` is unchanged and still answers the same question for a
+server, which installs the handler by serving rather than by asking.
 
 ## Standard input in the event loop: `watch(stdin.lines)`
 

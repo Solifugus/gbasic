@@ -163,10 +163,36 @@ reference's own `process.info` paragraph named the verb all along.
 
 1. The harness fix of §2 -- stop the server by the supported road on Windows.
    Harness only; no product change.
-2. `watch(process.stopping)` and its suite: POSIX SIGTERM, Windows CTRL_BREAK,
-   the Windows stop event with no console, `unwatch` restoring the default, and
-   a program that never watches still dying on SIGTERM (the control that keeps
-   this from being a regression).
+2. **DONE 2026-12-16** (approved by Matthew the same day; `tests/run_shutdown.sh`,
+   6 checks). `watch(process.stopping)`, `unwatch` restoring the default, and
+   the control -- a program that never watches still dies BY SIGTERM, read from
+   the real wait status through `tests/lock_signal_probe.py`, because bash
+   reports 143 in `$?` for that and for `exit(143)` alike and the suite's first
+   draft checked `$?` and called the property proven.
+
+   Three things the building taught that the proposal above did not know:
+
+   - **No delivery at registration.** Every other source hands over a current
+     value when watched -- an empty `inbox.messages` the body's
+     `while count(...) > 0` steps over. This one has an event and no value, so
+     the opening delivery ran the body immediately: a program whose body printed
+     and exited did both before `main`'s next statement. Suppressed for this
+     source alone.
+   - **A watched stop request keeps the loop alive**, by the same rule as a
+     watched inbox or a live timer, which is what makes `wait until
+     process.stopping` work instead of raising "no event source is left". The
+     consequence is deliberate and documented: such a program no longer exits
+     merely because `main` returned, and `unwatch` is the way out.
+   - **`aux_loop_sources_active` had to gain an exception.** It goes dark the
+     moment a stop is requested, so that a worker told to drain exits -- which
+     would have silenced the one source whose entire purpose is that moment.
+     It now stays alive while this source has its single delivery still owed.
+
+   Not built, and not reachable without one: the Windows stop event with no
+   console is the service road of §3.2, and a stop arriving BEFORE the watch is
+   registered needs a server to have installed the handler first, since without
+   a handler the signal simply kills the process. A fixture for the second was
+   written and deleted rather than shipped as a test of a fiction.
 3. The exit-status table of §5 asserted on both platforms.
 4. Deferred, with the architecture already accommodating it: a Windows service
    host that signals the stop event.

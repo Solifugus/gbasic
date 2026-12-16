@@ -1335,6 +1335,14 @@ static void net_socket_retain(NetSocket *s);
 static Value net_eval_call(AstExpr *expr);
 static void timer_bind_global(void);
 static void stdin_bind_global(void);
+/* docs/shutdown_design.md §4: `watch(process.stopping)`. Declaring the watch is
+ * what installs the stop handler, and that is the whole point -- see
+ * process_stopping_bind_global for why a bare predicate could not be safe. */
+static void process_stopping_bind_global(void);
+static void stop_request_install_handler(void);
+static void stop_request_restore_default(void);
+static int process_stopping_watched(void);
+static int process_stopping_pending(void);
 static int timer_loop_active(void);
 static int timer_loop_service(void);
 static long timer_poll_timeout_ms(long tick_ms);
@@ -10195,7 +10203,8 @@ static int watcher_trigger_delivery(const char *path, Env *frame) {
  * function may watch these, since `wait until` keeps it alive while the loop
  * runs (§4). Every other global is still refused. */
 static int watcher_is_loop_source(const char *root) {
-    static const char *const sources[] = { "timer", "inbox", "http", "net", "stdin" };
+    static const char *const sources[] = { "timer", "inbox", "http", "net", "stdin",
+                                          "process" };
     for (size_t i = 0; i < sizeof sources / sizeof sources[0]; i++) {
         if (strcmp(root, sources[i]) == 0) {
             return 1;
@@ -10280,7 +10289,31 @@ static int watcher_register(AstStmt *stmt) {
     if (watcher_matches_change(stmt, "timer.ticks")) {
         timer_bind_global();
     }
-    watcher_enqueue(watcher_count - 1);
+    /* AND THE STOP REQUEST (docs/shutdown_design.md §4). Registering is the
+     * declaration of responsibility: it installs the handler, so from here the
+     * process no longer dies of its own accord on SIGTERM and this body is
+     * answerable for ending it. A program that never writes this statement is
+     * untouched -- which is exactly what a bare `process.stopping()` predicate
+     * could not promise, since merely CALLING one would have had to install the
+     * handler and would silently have turned "dies when asked" into "ignores
+     * being asked". */
+    if (watcher_matches_change(stmt, "process.stopping")) {
+        process_stopping_bind_global();
+        stop_request_install_handler();
+    }
+    /* NO OPENING DELIVERY FOR THE STOP REQUEST. Every other source has a
+     * current value worth handing over at registration -- an empty
+     * `inbox.messages` that the body's `while count(...) > 0` steps over, an
+     * empty `stdin.lines`. This one has an EVENT and no value: delivering it
+     * once at registration ran the body immediately, so a program whose body
+     * printed and exited did both before `main`'s next statement (measured).
+     * Requiring every body to open with `if process.stopping then` would be a
+     * trap, and a body that does nothing until asked is the whole point. A
+     * stop that arrived BEFORE the watch is not lost -- process_stopping_pending
+     * is already true and the loop delivers it on its first pass. */
+    if (!watcher_matches_change(stmt, "process.stopping")) {
+        watcher_enqueue(watcher_count - 1);
+    }
     return watcher_drain();
 }
 
@@ -26472,11 +26505,31 @@ static volatile sig_atomic_t webserver_term_requested = 0;
  * this program. */
 static int aux_loop_sources_active(void) {
     if (webserver_term_requested) {
-        return 0;
+        /* WITH ONE EXCEPTION, and it is the source whose whole purpose is this
+         * moment: `watch(process.stopping)` has one delivery still owed, and
+         * going dark here would mean the program asked to be told and never
+         * was. Once told, this is false again and the loop ends as it did
+         * before -- so a body that does not exit still terminates in order
+         * rather than running on. */
+        return process_stopping_pending();
     }
     return http_loop_active() || inbox_loop_active() || timer_loop_active() || net_loop_active() ||
-           stdin_loop_active() || term_loop_active();
+           stdin_loop_active() || term_loop_active() || process_stopping_watched();
 }
+
+/* A WATCHED STOP REQUEST IS A LIVE SOURCE, by the same rule as every other one:
+ * a watched inbox, a live timer and an open stdin each keep the loop running
+ * because something can still arrive. A signal can still arrive too, so a
+ * program that wrote `watch(process.stopping)` has declared it means to run
+ * until it is asked not to -- which is what makes `wait until
+ * process.stopping` work rather than raise "no event source is left".
+ *
+ * THE CONSEQUENCE, and it is deliberate: such a program no longer exits merely
+ * because `main` returned. `unwatch` is the way out, and it hands the signal
+ * disposition back at the same time, so "stop waiting to be told" and "die on
+ * SIGTERM as before" are one statement rather than two. A batch job that wants
+ * to finish and leave should unwatch when its work is done -- or not watch at
+ * all, which is still every program's default. */
 static int webserver_term_installed = 0;
 
 static void webserver_term_handler(int sig) {
@@ -26484,17 +26537,111 @@ static void webserver_term_handler(int sig) {
     webserver_term_requested = 1;
 }
 
+/* THE ORDERLY-STOP REQUEST, one road for both askers (docs/shutdown_design.md
+ * §4). A server installs it by serving; a plain program installs it by writing
+ * `watch(process.stopping)`. Either way the handler only sets the flag and the
+ * event loop acts on it, which is what keeps every data structure signal-safe.
+ *
+ * ONE FLAG, EVERY PLATFORM'S WAY OF ASKING: POSIX SIGTERM, and on Windows the
+ * CTRL_BREAK that process.stop's polite form sends, which the C runtime raises
+ * as SIGBREAK. A future service host sets the same named stop event and needs
+ * no change here -- which is §3's point about accommodating the Service
+ * Control Manager without building it (§50.5). The program never learns which
+ * of them asked, and that is the facility Matthew wanted. */
+static void stop_request_install_handler(void) {
+    gb_on_signal(SIGTERM, webserver_term_handler, 0);
+#ifdef SIGBREAK
+    gb_on_signal(SIGBREAK, webserver_term_handler, 0);
+#endif
+}
+
+/* `unwatch` hands the process back to the operating system: after this the
+ * program dies on SIGTERM again, as one that never watched always did. Not
+ * called while a server is bound -- the webserver's drain needs the handler,
+ * and its own installation is independent of any watch. */
+static void stop_request_restore_default(void) {
+    if (webserver_term_installed) {
+        return;
+    }
+    gb_on_signal(SIGTERM, SIG_DFL, 0);
+#ifdef SIGBREAK
+    gb_on_signal(SIGBREAK, SIG_DFL, 0);
+#endif
+}
+
+/* THE SOURCE ITSELF. One field, `process.stopping`, false until an orderly stop
+ * is asked for and true from then on -- a one-shot state change, as
+ * `stdin.closed` already is. The delivery idiom is the one `watch(inbox.messages)`,
+ * `watch(stdin.lines)` and `watch(term.events)` use, so nothing here is a new
+ * mechanism; it is a new NAME in an old one. */
+static int process_stopping_delivered = 0;
+
+static int process_stopping_watched(void) {
+    for (size_t i = 0; i < watcher_count; i++) {
+        if (watchers[i].active &&
+            watcher_matches_change(watchers[i].stmt, "process.stopping")) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Whether the loop still owes this program its one delivery. This is why
+ * aux_loop_sources_active cannot simply go dark the moment a stop is
+ * requested: the source whose entire purpose is that moment would never be
+ * heard. */
+static int process_stopping_pending(void) {
+    return webserver_term_requested && !process_stopping_delivered &&
+           process_stopping_watched();
+}
+
+static void process_stopping_bind_global(void) {
+    if (env_find_in_frame(&global_env, "process")) {
+        return;
+    }
+    RecordField *fields = calloc(1, sizeof(RecordField));
+    if (!fields) {
+        abort();
+    }
+    fields[0].name = field_name_new("stopping");
+    fields[0].value = cell_alloc();
+    if (!fields[0].value) {
+        abort();
+    }
+    *fields[0].value = value_bool(0);
+    Value record = value_record(fields, 1);
+    Symbol *items = realloc(global_env.items, sizeof(Symbol) * (global_env.count + 1));
+    if (!items) {
+        abort();
+    }
+    global_env.items = items;
+    global_env.items[global_env.count].name = name_intern("process");
+    memset(&global_env.items[global_env.count].lock, 0, sizeof(TypeLock));
+    global_env.items[global_env.count].value = record;
+    global_env.count++;
+}
+
+/* Delivered ONCE, before the poll, so a stop asked for during the previous
+ * wait is acted on now rather than at the next request. 0 when the body
+ * raised, which the loop reports as it does for any other source. */
+static int process_stopping_deliver(void) {
+    process_stopping_delivered = 1;
+    Symbol *symbol = env_find_in_frame(&global_env, "process");
+    if (symbol) {
+        RecordField *field = record_find(&symbol->value, "stopping");
+        if (field && field->value) {
+            value_free(*field->value);
+            *field->value = value_bool(1);
+        }
+    }
+    return watcher_trigger_delivery("process.stopping", NULL);
+}
+
 static void webserver_install_term_handler(void) {
     if (webserver_term_installed) {
         return;
     }
-    gb_on_signal(SIGTERM, webserver_term_handler, 0);
-#ifdef SIGBREAK
-    /* Windows has no SIGTERM to send: process.stop's polite form is
-     * CTRL_BREAK to the child's process group, which the C runtime raises as
-     * SIGBREAK. It is this server's drain, as SIGTERM is on POSIX. */
-    gb_on_signal(SIGBREAK, webserver_term_handler, 0);
-#endif
+    stop_request_install_handler();
     /* PLAT-WEB-4: writing to a client that already left must be an ERROR,
      * never a process death. Plain sends pass MSG_NOSIGNAL, but SSL_write
      * cannot, and with streaming, dead-peer writes stop being rare -- an
@@ -28526,6 +28673,11 @@ static int webserver_loop_iterate(int *idle) {
     if (webserver_term_requested) {
         for (size_t i = 0; i < webserver_count; i++) {
             webservers[i].draining = 1;
+        }
+        /* And the program's own one delivery, before the poll: a stop asked for
+         * during the previous wait is acted on now, not at the next request. */
+        if (process_stopping_pending() && !process_stopping_deliver()) {
+            return 1;
         }
     }
     for (size_t i = 0; i < webserver_count; i++) {
@@ -56535,7 +56687,17 @@ static GB_NOINLINE EvalResult eval_stmt_case_unwatch(AstStmt *stmt, int previous
          * takes a VALUE, not a name. */
         long at = watcher_index_of(value.as.watcher_id);
         if (at >= 0) {
+            int was_stop = watcher_matches_change(watchers[at].stmt, "process.stopping");
             watchers[at].active = 0;
+            /* AND THE HANDLER GOES BACK, which is the other half of the bargain
+             * registration struck (docs/shutdown_design.md §4): a program that
+             * stops watching dies on SIGTERM again, exactly as one that never
+             * watched. Checked after deactivating, because the test asks
+             * whether any ACTIVE watcher still wants it -- two watches on the
+             * same source must not have the first unwatch disarm the second. */
+            if (was_stop && !process_stopping_watched()) {
+                stop_request_restore_default();
+            }
         }
         value_free(value);
         goto case_done;
