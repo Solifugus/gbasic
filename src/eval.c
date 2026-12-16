@@ -37326,6 +37326,16 @@ static Value process_do_alive(AstExpr *expr) {
  * seconds (compare it with what process.self() said when the pid was
  * recorded); `command` is the argument list. Either is unknown where the
  * platform does not say, and both are once the process is gone. */
+/* See eval.h: every word the OS handed THIS process. Not copied; argv outlives
+ * every reader of it. */
+static char *const *process_own_argv = NULL;
+static int process_own_argc = 0;
+
+void eval_set_process_command(int argc, char *const *argv) {
+    process_own_argc = argc;
+    process_own_argv = argv;
+}
+
 static Value process_do_info(AstExpr *expr) {
     long pid = 0;
     if (!process_pid_arg(expr, "info", &pid)) {
@@ -37338,8 +37348,32 @@ static Value process_do_info(AstExpr *expr) {
     long long started = alive == 1 ? gb_process_started(pid) : -1;
     record_set(&r, "started", started >= 0 ? value_number_exact(started) : value_unknown());
     Value command = value_unknown();
+    /* SELF IS ANSWERED EVERYWHERE, and from the argv this process was actually
+     * handed rather than by reading it back out of the system -- no quoting
+     * round-trip, and nothing that can fail. Matthew's ruling of 2026-12-15
+     * (§50.6): self is guaranteed on every supported platform, another process
+     * keeps the old contract (the command where the platform says so, and
+     * `unknown` where it does not), and Linux's existing answer for another pid
+     * is NOT reduced to make the platforms match -- so the /proc path below is
+     * untouched and simply no longer the only way to be answered.
+     *
+     * Windows and macOS can report another process's command line too -- WMI's
+     * Win32_Process.CommandLine, and sysctl KERN_PROCARGS2 -- and neither is
+     * added here: he ruled that neither WMI nor undocumented PEB reading goes
+     * in before 1.0, and both are exactly the kind of mechanism that breaks on
+     * an OS update. Self was the immediate objective. */
+    if (process_own_argv && process_own_argc > 0 && pid == (long)getpid()) {
+        Value *words = malloc(sizeof(Value) * (size_t)process_own_argc);
+        if (!words) {
+            abort();
+        }
+        for (int i = 0; i < process_own_argc; i++) {
+            words[i] = value_string(process_own_argv[i]);
+        }
+        command = value_array(words, (size_t)process_own_argc);
+    }
 #ifdef __linux__
-    if (alive == 1) {
+    if (command.kind == VALUE_UNKNOWN && alive == 1) {
         char path[64];
         snprintf(path, sizeof path, "/proc/%ld/cmdline", pid);
         FILE *f = fopen(path, "rb");

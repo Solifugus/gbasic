@@ -6018,8 +6018,10 @@ id, when it started as epoch seconds, and the user it acts as; a spawned actor
 is a process of its own and answers its own); `process.alive(pid)` (whether a
 process with that id exists now) and `process.info(pid)` → `{ pid, alive,
 started, command }`, so a pid recorded by an earlier run can be told from a
-reused one by its start time and command line (`unknown` where the platform
-does not say; on Linux they come from `/proc`); `webserver.on_request(server, fn, context)` /
+reused one by its start time and command line. **Its own command line every
+platform answers**, from the argv the process was handed; for ANOTHER process
+it is the command where the platform says so and `unknown` where it does not
+(on Linux it comes from `/proc`, and Windows and macOS answer `unknown`); `webserver.on_request(server, fn, context)` /
 `webserver.on_drain(server, fn, context)` (native per-request dispatch —
 `fn(context, request)`, return value delivered as the response); and
 `webserver.stopping()` (true once SIGTERM asked this process to stop

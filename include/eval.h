@@ -39,6 +39,15 @@ void gb_set_reexec_path(const char *path);
  * does). Call before eval_program; unset (count 0) if never called. */
 void eval_set_program_args(char *const *items, size_t count);
 
+/* THIS PROCESS'S OWN COMMAND LINE, for `process.info(pid).command` when the pid
+ * is our own. Separate from eval_set_program_args, which is the PROGRAM's
+ * arguments (what `args` holds): this is every word the operating system was
+ * handed, argv[0] and any flags included. Called once from each entry point --
+ * main() and gb_aot_main() -- and the array is not copied, since argv lives as
+ * long as the process. Matthew ruled on 2026-12-15 that self is guaranteed on
+ * every supported platform (docs/windows_port_status.md §50.6). */
+void eval_set_process_command(int argc, char *const *argv);
+
 /* True for a native module qualifier that a `load` must name before its
  * dispatch works (`sqlite`, `pg`, `xml`, ...), false for one that answers
  * without one (`money`, `process`, `timer`, ...). Used by --add-loads. */

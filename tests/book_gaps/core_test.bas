@@ -80,19 +80,19 @@ me = process.self()
 check("G64 this process is alive", process.alive(me.pid), true)
 info = process.info(me.pid)
 check("G64 its start time is the one self() gave", info.started, me.started)
-' A COMMAND LINE IS READ FROM /proc, so only Linux answers it: src/eval.c fills
-' this field under `#ifdef __linux__` from /proc/<pid>/cmdline and leaves it
-' `unknown` everywhere else -- Windows, macOS and the BSDs alike. Asserted both
-' ways rather than one, so the platform that cannot answer is NAMED instead of
-' failing (win11, 2026-12-14) and the day one of them learns to answer, the
-' `unknown` branch says so by failing.
-if is_unknown(info.command) then
-    print "SKIP G64 the command line: this platform does not report one (only Linux reads /proc/<pid>/cmdline), so it was NOT measured"
-    check("G64 and a command line it cannot read is unknown, not empty", is_unknown(info.command), true)
-else
-    check("G64 and its command line is known", type(info.command), "array")
-    check("G64 and the command line names this program", count(info.command) > 0, true)
-end if
+' OUR OWN COMMAND LINE IS GUARANTEED ON EVERY PLATFORM (Matthew, 2026-12-15;
+' docs/windows_port_status.md §50.6). It was read from /proc and so answered only
+' on Linux, and this check was written both ways so the platform that could not
+' answer was NAMED rather than failing -- with the note that "the day one of them
+' learns to answer, the `unknown` branch says so by failing". That day is today:
+' the runtime now keeps the argv it was handed (eval_set_process_command), so
+' self needs no /proc, no WMI and no quoting round-trip, and the branch is gone.
+' ANOTHER process is a different question and keeps the old contract: Linux still
+' reads /proc, and Windows and macOS still answer `unknown` rather than taking on
+' WMI or undocumented PEB reading before 1.0.
+check("G64 and its own command line is known", type(info.command), "array")
+check("G64 and the command line has at least the program", count(info.command) > 0, true)
+check("G64 and its first word is the running interpreter", info.command[0] != "", true)
 gone = process.info(999999)
 check("G64 a pid nobody has is not alive", gone.alive, false)
 check("G64 and has no start time", is_unknown(gone.started), true)

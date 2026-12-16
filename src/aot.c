@@ -355,6 +355,9 @@ int gb_aot_main(const GbAotImage *image, int argc, char **argv) {
     }
     eval_set_source_path(image->main_path);
     eval_set_program_args(argv + 1, (size_t)(argc - 1));
+    /* and the whole command line, for process.info's own-pid answer: a built
+     * program has its own entry point, so it must say this itself */
+    eval_set_process_command(argc, argv);
     eval_set_json_diagnostics(json);
     gb_set_active_sink(&diags);
     int status = eval_program(program);

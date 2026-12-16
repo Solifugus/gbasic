@@ -60,12 +60,21 @@ other Windows harness fixes rather than with this design.
 
 ## 3. What is genuinely missing
 
-1. **A program cannot learn that a stop was requested.** The comment at
-   `src/eval.c:26337` states the current position plainly: "gBASIC has no
-   signal handling at the language level, and a worker does not need any." The
-   flag is private to the webserver module. A batch job, an actor, or a
-   `program` block with its own loop has no way to finish the record it is on
-   and exit in order. This is the only part of §50.5 that needs new public API.
+1. **A SERVER can already ask; nothing else can.** This note first said the
+   flag was private to the module. **That was wrong, and the correction
+   narrows the whole question**: `webserver.stopping()` has existed for some
+   time -- "true once SIGTERM asked this process to stop serving", the
+   supervisor loop's exit condition (`src/eval.c:29735`,
+   `webserver_eval_stopping`; docs/reference.md's `process.info` paragraph).
+   So the facility Matthew asked for exists, under a module-specific name, and
+   it works because **serving is itself the opt-in**: a program that binds a
+   server has the handler installed as a consequence of serving.
+
+   What is missing is the same answer for a program that is NOT a server -- a
+   batch job, an actor, a `program` block with its own loop -- which has no way
+   to finish the record it is on and exit in order. That is a smaller and
+   cheaper gap than "no language-level shutdown at all", and it is the only
+   part of §50.5 that needs anything new.
 2. **A Windows Service Control Manager stop** arrives at a service control
    handler, not as a console event, so a gBASIC program hosted as a service
    would not see it. Matthew ruled native service hosting may be deferred if it
@@ -80,15 +89,24 @@ other Windows harness fixes rather than with this design.
 
 ## 4. The proposal: one name, and it is a watch source
 
-**`watch(process.stopping)`**, not a bare predicate.
+**`watch(process.stopping)`**, not a bare predicate -- and with
+`webserver.stopping()` kept exactly as it is, since programs depend on it and
+§2 of the compatibility document governs it.
 
-The reasoning is the opt-in hazard, which is the whole difficulty. Today a
+The reasoning is the opt-in hazard, which is the whole difficulty, and which
+`webserver.stopping()` sidesteps rather than solves: serving installs the
+handler, so a server never faces the question. A general program does. Today a
 plain program dies on SIGTERM by the default disposition. A predicate that
 merely reads a flag needs *something* to have installed a handler, and
 installing one makes the program **ignore** SIGTERM unless it checks the flag --
 so a predicate alone silently converts "dies when asked" into "ignores being
 asked" for every program that calls it once outside a loop. That is a
 behavioural regression wearing a convenience.
+
+This is also why `process.stopping()` as a bare predicate is NOT simply
+`webserver.stopping()` with a wider name: the webserver's version is safe
+because of something the webserver does, and a general one would carry no such
+guarantee.
 
 A watch source does not have that problem, because registering it IS the
 declaration of responsibility:
@@ -130,7 +148,18 @@ already solved by choosing one number that reads as the same cause under both
 be chosen once and documented rather than inherited from whatever the platform
 happens to produce.
 
-## 6. Work, in order
+## 6. A note on how this review went wrong once
+
+The first draft of §3 said no program could learn of a stop, having read the
+comment at `src/eval.c:26337` -- "gBASIC has no signal handling at the language
+level" -- and stopped there. That comment is true about the LANGUAGE and says
+nothing about the module's own verbs, and `webserver.stopping()` was two
+screens away in the same file. The review was commissioned precisely to find
+what already exists, so finding it late is worth recording: reading one
+authoritative comment is not the same as surveying the surface, and the
+reference's own `process.info` paragraph named the verb all along.
+
+## 7. Work, in order
 
 1. The harness fix of §2 -- stop the server by the supported road on Windows.
    Harness only; no product change.

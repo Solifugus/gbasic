@@ -2307,6 +2307,8 @@ int main(int argc, char **argv) {
     gb_pipe_guard_install();
     /* a polite stop from a supervisor with no console (include/platform.h) */
     gb_stop_event_watch();
+    /* what `process.info(pid).command` answers for our own pid (include/eval.h) */
+    eval_set_process_command(argc, argv);
 
     if (argc >= 4 && strcmp(argv[1], "--actor") == 0) {
         return run_actor_mode(argc, argv);
