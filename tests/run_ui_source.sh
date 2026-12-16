@@ -111,10 +111,22 @@ if ! premise_highlighter_built; then
 else
 # the second definition, in the user's data directory, which both engines
 # read (tests/qt_source_other.xml says why it is not KDE's FreeBASIC)
+#
+# AND APPDATA BESIDE XDG_DATA_HOME, because the engine reads the directory
+# through Qt's GenericDataLocation and Qt does not spell that the same way
+# everywhere: on Windows it is %APPDATA%, and XDG_DATA_HOME is simply ignored.
+# So the definition was never installed anywhere the doer would look, the
+# fixture's `ui.highlighting(ed, "other")` answered no record, `.language` on it
+# raised "field access expects a record" -- and the suite reported "the fixture
+# exited 1" while the HIGHLIGHTER ITSELF was working perfectly (win11,
+# 2026-12-16: the gBASIC definition applied, named its file, and was found by a
+# relocated binary). Setting both is the same premise in each platform's own
+# words; neither variable means anything to the other platform.
 mkdir -p "$work/other-home/org.kde.syntax-highlighting/syntax"
 cp tests/qt_source_other.xml "$work/other-home/org.kde.syntax-highlighting/syntax/"
 set +e
-XDG_DATA_HOME="$work/other-home" QT_QPA_PLATFORM=offscreen timeout -k 5 120 ./gbasic --line-buffered \
+XDG_DATA_HOME="$work/other-home" APPDATA="$work/other-home" \
+    QT_QPA_PLATFORM=offscreen timeout -k 5 120 ./gbasic --line-buffered \
     tests/qt_source_test.bas > "$work/sem.out" 2> "$work/sem.err"
 sem_rc=$?
 set -e
