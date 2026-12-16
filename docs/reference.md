@@ -8773,8 +8773,24 @@ identifier to reserve, and the date is derivable from `now()` and the `{day}=`
 truncation lens as shown above.
 
 **`now(zone)`** returns the current civil time in a named IANA zone —
-`now("Asia/Tokyo")` — and **`now("local")`** in the system's own zone (`TZ`,
-or `/etc/localtime`). An unknown name is refused.
+`now("Asia/Tokyo")` — and **`now("local")`** in the system's own zone. An
+unknown name is refused.
+
+**Which zone `"local"` means**, highest first:
+
+1. a zone named explicitly at the call — this is not it, but it outranks it;
+2. *(reserved: an application-level override; there is none today)*;
+3. the **`TZ`** environment variable;
+4. the zone the operating system is set to.
+
+The same order on every platform. **A `TZ` that names no zone is refused, not
+quietly treated as UTC**: `TZ=America/Chigaco` raises rather than answering
+`+0`, which a misspelling otherwise does on POSIX (and on Windows it fell back
+to the machine's own zone, so a wrong name could even give a *plausible*
+offset). A POSIX-style specification — `EST5EDT`, `UTC0`, `<+0530>-5:30` — is
+passed to the platform unchanged, as is the explicit-path form
+`TZ=:/etc/localtime`; only a name containing `/`, which is how an IANA name is
+written and a POSIX specification never is, is held to naming a real zone.
 
 **Every instant is UTC** *(since 0.11.0)*. A gBASIC datetime carries no
 zone, so the language fixes one: a datetime that stands for a moment is in

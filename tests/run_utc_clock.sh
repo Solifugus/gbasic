@@ -101,6 +101,69 @@ else
     printf 'SKIP zones and stable (no python3 zoneinfo with Pacific/Chatham: no outside offset to hold to)\n'
 fi
 
+printf -- '-- tz_env: a TZ that names no zone is refused, never quietly UTC\n'
+# RULED 2026-12-15 (docs/windows_port_status.md §50.7): an invalid zone must
+# never silently produce a valid-looking but incorrect time. glibc's tzset
+# falls back to UTC in SILENCE on a TZ it cannot read, and the refusal written
+# for a MISSPELLED ARGUMENT was never asked of TZ itself -- so `TZ=America/
+# Chigaco` made every "local" answer +0 and looked like a real offset
+# (measured on Linux, 2026-12-15; Windows fell back to the machine's own zone
+# instead, which is how `America/New_York` passed there BY COINCIDENCE).
+tz_prog="$work/tz_env.bas"
+cat > "$tz_prog" <<'EOF'
+program main( args )
+    t = from_epoch(1765000000)
+    on error goto next
+    print "offset=" + string(zone_offset(t))
+    if error then
+        print "refused=" + error.message
+        error.clear()
+    end if
+    print "named=" + string(zone_offset(t, "Asia/Kolkata"))
+end program
+EOF
+tz_bad=$(TZ=Mars/Olympus ./gbasic "$tz_prog" 2>&1) || true
+case "$tz_bad" in
+    *"names no time zone: 'Mars/Olympus'"*) printf 'PASS tz_env: a TZ naming no zone is refused, and says which\n' ;;
+    *) printf '  %s\n' "$tz_bad"; fail "an unreadable TZ was not refused" ;;
+esac
+# AND ONLY THE SYSTEM ZONE IS AFFECTED: a zone named outright still answers,
+# because TZ has nothing to do with it.
+case "$tz_bad" in
+    *"named=5 hours 30 minutes"*) printf 'PASS tz_env: a zone named outright still answers under a bad TZ\n' ;;
+    *) printf '  %s\n' "$tz_bad"; fail "a bad TZ broke an explicitly named zone too" ;;
+esac
+# THE THREE CONTROLS THAT MUST NOT MOVE. A POSIX-STYLE SPEC IS THE ONE THAT
+# MATTERS: the check admits anything without a `/`, precisely so a spec like
+# EST5EDT or `<+0530>-5:30` keeps reaching the platform untouched (Matthew
+# asked for this regression to be ruled out by name).
+tz_good=$(TZ=Asia/Kolkata ./gbasic "$tz_prog" 2>&1) || true
+case "$tz_good" in
+    "offset=5 hours 30 minutes"*) printf 'PASS tz_env: CONTROL: a valid IANA TZ is the system zone\n' ;;
+    *) printf '  %s\n' "$tz_good"; fail "a valid IANA TZ stopped working" ;;
+esac
+tz_posix=$(TZ=EST5EDT ./gbasic "$tz_prog" 2>&1) || true
+case "$tz_posix" in
+    "offset=-5 hours"*) printf 'PASS tz_env: CONTROL: a POSIX-style TZ spec still reaches the platform\n' ;;
+    *) printf '  %s\n' "$tz_posix"; fail "a POSIX-style TZ spec was broken by the new check" ;;
+esac
+tz_unset=$(env -u TZ ./gbasic "$tz_prog" 2>&1) || true
+case "$tz_unset" in
+    offset=*) printf 'PASS tz_env: CONTROL: with TZ unset the zone the operating system is set to is used\n' ;;
+    *) printf '  %s\n' "$tz_unset"; fail "TZ unset stopped answering" ;;
+esac
+# A PATH IS NOT A NAME. POSIX allows `TZ=:/etc/localtime`, which contains a
+# slash and must NOT be read as a misspelled IANA name.
+if [ -e /etc/localtime ]; then
+    tz_path=$(TZ=:/etc/localtime ./gbasic "$tz_prog" 2>&1) || true
+    case "$tz_path" in
+        offset=*) printf 'PASS tz_env: CONTROL: TZ as an explicit path is passed through, not judged as a name\n' ;;
+        *) printf '  %s\n' "$tz_path"; fail "the explicit-path form of TZ was refused" ;;
+    esac
+else
+    printf '  SKIP the explicit-path form (no /etc/localtime here)\n'
+fi
+
 printf -- '-- tripwire: local time only in the zone helpers\n'
 calls=$(awk '
     /^(static |int |long |double |char |Value |void )[^;]*\(/ { fn = $0; sub(/\(.*/, "", fn); n = split(fn, w, /[ *]+/); fn = w[n] }

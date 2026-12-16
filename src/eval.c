@@ -4082,10 +4082,66 @@ static int zone_name_valid(const char *zone) {
 #endif
 }
 
+/* IS THE PROCESS'S OWN `TZ` A ZONE AT ALL? Memoised, because it cannot change
+ * under us: gBASIC's concurrency is processes.
+ *
+ * WHY THIS EXISTS, and it is the same hazard the section header above already
+ * names one layer up. glibc's tzset falls back to UTC in SILENCE on a TZ it
+ * cannot read, so `zone_name_valid` was written to refuse a misspelled zone
+ * given as an ARGUMENT -- and nothing ever asked the same question of TZ
+ * itself. Measured 2026-12-15 on Linux: `TZ=Not/AZone` and `TZ=Mars/Olympus`
+ * each made "local" answer +0, so `America/Chigaco` in a cron file turned into
+ * quietly-UTC arithmetic. Windows was worse: MSVCRT reads only POSIX-style
+ * specs, so ANY IANA name there fell back to the machine's own zone, and
+ * `America/New_York` therefore "worked" by coincidence on a machine already at
+ * -5 while `Asia/Kolkata` was wrong (docs/windows_port_status.md §49.4, §50.7).
+ * Matthew's rule of 2026-12-15: an invalid zone must never silently produce a
+ * valid-looking but incorrect time.
+ *
+ * THE TEST IS DELIBERATELY NARROW, so it cannot break a POSIX-style TZ. A
+ * POSIX specification -- `EST5EDT`, `UTC0`, `<+0530>-5:30` -- never contains a
+ * `/`, and an IANA name always does. So a TZ holding a `/` is one the author
+ * meant as a zone NAME and is held to being one; anything else is passed to
+ * the platform exactly as before. The two forms POSIX gives that do contain a
+ * slash are handled first: a leading `:` is stripped, and `:/etc/localtime` --
+ * the explicit-path form -- is a path, not a name, so it is passed through. */
+static int zone_tz_env_ok(char *message, size_t size) {
+    static int checked = 0;
+    static int ok = 1;
+    static char bad[128];
+    if (!checked) {
+        checked = 1;
+        const char *tz = getenv("TZ");
+        if (tz && tz[0]) {
+            const char *name = tz[0] == ':' ? tz + 1 : tz;
+            /* a path, not a name: the platform reads it itself */
+            if (name[0] != '/' && strchr(name, '/') != NULL) {
+                if (zone_name_valid(name) == 0) {
+                    ok = 0;
+                    snprintf(bad, sizeof bad, "%.100s", tz);
+                }
+            }
+        }
+    }
+    if (!ok) {
+        snprintf(message, size,
+                 "the TZ environment variable names no time zone: '%s' "
+                 "(expected an IANA name like America/New_York). The system "
+                 "zone was NOT used, because a zone that cannot be read would "
+                 "otherwise be silently treated as UTC",
+                 bad);
+    }
+    return ok;
+}
+
 /* 1 when `zone` may be used; otherwise 0 with `message` saying why -- a name
  * that is not a zone, or (Windows) no zone database to look it up in, which
  * must not read as a misspelling of a name that is fine. */
 static int zone_check(const char *zone, char *message, size_t size) {
+    /* "local" IS the system zone, so asking for it is asking TZ to be readable */
+    if (zone_is_local(zone) && !zone_tz_env_ok(message, size)) {
+        return 0;
+    }
     int known = zone_name_valid(zone);
     if (known == 1) {
         return 1;
@@ -9745,6 +9801,11 @@ static Value zone_eval_call(AstExpr *expr) {
          * local. An offset at an instant is never ambiguous, so no DST policy
          * is needed in this direction. */
         int offset = 0;
+        /* with no zone named this IS the system zone, so TZ must be readable */
+        if (!zone_tz_env_ok(message, sizeof(message))) {
+            runtime_error_raise(message, 1003, "datetime");
+            return value_null();
+        }
         if (zone_local_offset_at((time_t)zone_timegm(local_dt), &offset) != 0) {
             runtime_error_raise("zone_offset could not place that datetime on the timeline",
                                 1003, "datetime");
