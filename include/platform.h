@@ -197,6 +197,13 @@ void gb_arm_parent_death(void);
  */
 int gb_net_init(void);                        /* WSAStartup; nothing on POSIX */
 int gb_sock_close(int fd);                    /* close vs closesocket */
+/* SO_SNDTIMEO and SO_RCVTIMEO, in MILLISECONDS -- which is the portable unit
+ * rather than a convenience: Winsock's option value is a DWORD of milliseconds
+ * and POSIX's is a `struct timeval`, so the same setsockopt call cannot serve
+ * both. Passing a timeval through Winsock's `const char *` parameter is a
+ * compile error there, which is how src/modules/ldap.c was found to have never
+ * been built on Windows (2026-12-16). */
+int gb_sock_set_timeouts(int fd, int milliseconds);
 int gb_sock_set_blocking(int fd, int blocking); /* fcntl vs ioctlsocket FIONBIO */
 /* Whether a child inherits the socket: FD_CLOEXEC vs HANDLE_FLAG_INHERIT. Not
  * gb_set_cloexec, which takes a C-runtime fd and on Windows would look the

@@ -224,11 +224,26 @@ if [ "$has_listen" = 1 ] && command -v curl >/dev/null 2>&1 && command -v python
         cat "$work/st.err"
         fail "the streamable server never answered, so this tier tested nothing"
     else
+        # The floor is 8, not 9, and the two-worker claim is asked for by name
+        # instead. It is the one check the fixture may decline to make -- where
+        # the operating system gives every serial call to the same acceptor it
+        # says so rather than failing (see streamable_client.bas) -- and a floor
+        # of 9 turned that honest skip back into a red suite on Windows. The
+        # floor still does its own job, which is to catch a fixture that stops
+        # part way, and requiring the line to be EITHER the check or the skip
+        # stops the claim disappearing in silence.
         if MCP_URL="$surl" MCP_TOKEN="$token" timeout -k 5 120 ./gbasic tests/mcp/streamable_client.bas \
                 >"$work/sc.out" 2>"$work/sc.err" &&
            grep -q '^mismatches: 0$' "$work/sc.out" &&
-           [ "$(sed -n 's/^checks: //p' "$work/sc.out")" -ge 9 ]; then
-            pass "$(sed -n 's/^checks: //p' "$work/sc.out") client checks: two workers, one session, the header sent"
+           sc_checks="$(sed -n 's/^checks: //p' "$work/sc.out")" &&
+           [ "${sc_checks:-0}" -ge 8 ] &&
+           { grep -q 'two workers served the one session' "$work/sc.out" ||
+             grep -q '^SKIP two workers' "$work/sc.out"; }; then
+            if grep -q '^SKIP two workers' "$work/sc.out"; then
+                pass "$sc_checks client checks: one session, the header sent (two workers UNMEASURED here, said so)"
+            else
+                pass "$sc_checks client checks: two workers, one session, the header sent"
+            fi
         else
             grep MISMATCH "$work/sc.out" || true
             cat "$work/sc.err"

@@ -480,6 +480,15 @@ int gb_net_init(void) {
     return 1;   /* nothing to start: sockets are file descriptors here */
 }
 
+int gb_sock_set_timeouts(int fd, int milliseconds) {
+    struct timeval tv;
+    tv.tv_sec = milliseconds / 1000;
+    tv.tv_usec = (long)(milliseconds % 1000) * 1000;
+    int a = setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    int b = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    return (a == 0 && b == 0) ? 1 : 0;
+}
+
 int gb_sock_close(int fd) {
     return close(fd) == 0;
 }

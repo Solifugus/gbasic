@@ -80,12 +80,16 @@ static int ldap_port_accepts(const char *host, int port) {
         if (fd < 0) continue;
         /* BOUNDED, because this runs inside a bind a caller is waiting on. A
          * blocking connect to a dropped packet waits for the kernel's own SYN
-         * retry budget, which is over two minutes on Linux. */
-        struct timeval tv = { .tv_sec = 2, .tv_usec = 0 };
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+         * retry budget, which is over two minutes on Linux.
+         *
+         * Through the platform seam, in milliseconds: Winsock's option value is
+         * a DWORD of those and its setsockopt takes `const char *`, so the
+         * timeval form here was a compile error on Windows -- which is how this
+         * file was found never to have been built there (2026-12-16). Likewise
+         * `close` on a socket, which is `closesocket` there. */
+        gb_sock_set_timeouts(fd, 2000);
         if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) accepted = 1;
-        close(fd);
+        gb_sock_close(fd);
     }
     freeaddrinfo(res);
     return accepted;
@@ -297,7 +301,9 @@ static Value ldap_eval_connect(AstExpr *expr) {
 
     struct timeval tv;
     tv.tv_sec = (time_t)timeout;
-    tv.tv_usec = (suseconds_t)((timeout - (double)tv.tv_sec) * 1000000.0);
+    /* `long`, not suseconds_t: mingw declares no such type, and tv_usec is a
+     * long on both platforms anyway. */
+    tv.tv_usec = (long)((timeout - (double)tv.tv_sec) * 1000000.0);
     ldap_set_option(ld, LDAP_OPT_NETWORK_TIMEOUT, &tv);
     ldap_set_option(ld, LDAP_OPT_TIMEOUT, &tv);
 

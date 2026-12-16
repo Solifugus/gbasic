@@ -2148,6 +2148,15 @@ int gb_net_init(void) {
  * until the process ends. A server that leaked one per request would run for a
  * while and then stop accepting, which is the ordinary-looking failure this
  * wrapper exists to prevent. */
+int gb_sock_set_timeouts(int fd, int milliseconds) {
+    DWORD ms = (DWORD)(milliseconds < 0 ? 0 : milliseconds);
+    int a = setsockopt((SOCKET)fd, SOL_SOCKET, SO_SNDTIMEO,
+                       (const char *)&ms, (int)sizeof ms);
+    int b = setsockopt((SOCKET)fd, SOL_SOCKET, SO_RCVTIMEO,
+                       (const char *)&ms, (int)sizeof ms);
+    return (a == 0 && b == 0) ? 1 : 0;
+}
+
 int gb_sock_close(int fd) {
     return closesocket((SOCKET)fd) == 0;
 }
