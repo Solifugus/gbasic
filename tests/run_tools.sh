@@ -154,9 +154,18 @@ PORT
     PORT="$hport" timeout -k 5 60 ./gbasic --line-buffered tests/tools/pool_server.bas \
         >"$work/h.out" 2>"$work/h.err" &
     hsrv=$!
+    # READINESS IS A CONNECTION, NOT A REQUEST. This probed with
+    # `curl -m 1 "/?q=probe"`, and every route here runs a tool that sleeps
+    # 0.8s ON PURPOSE -- so on a machine twice as slow the probe's own request
+    # took longer than its own deadline, curl closed, and the tool result then
+    # arrived for a client that had gone: `webserver response id does not match
+    # a pending request`, which RAISED and killed the server. Both of this
+    # tier's checks then failed, describing a correct build (win11, measured
+    # 2026-12-16; Linux passed only because 0.8 < 1). A bare TCP connect asks
+    # exactly what "up" means and cannot be outrun by the handler.
     up=0
     for _ in $(seq 1 300); do
-        if curl -s -m 1 -o /dev/null "http://127.0.0.1:$hport/?q=probe" 2>/dev/null; then
+        if timeout 2 bash -c 'exec 3<>/dev/tcp/127.0.0.1/'"$hport" 2>/dev/null; then
             up=1
             break
         fi
@@ -176,8 +185,10 @@ PORT
     sleep 0.3
     kill "$hsrv" 2>/dev/null || true
     wait "$hsrv" 2>/dev/null || true
-    # The probe request above is answered too, so filter to the two we care
-    # about and assert the ORDERING of the pair.
+    # `tail -4` from the days when the readiness probe was itself a request and
+    # appeared in this log; it is kept because the assertion is about the last
+    # four lines either way, and a stray early request must not hide a defect
+    # in the pair.
     seq_line="$(grep -E '^(started|answered) ' "$work/h.out" | tail -4 | awk '{print $1}' | tr '\n' ' ' || true)"
     got_one=$(grep -c 'answer for one' "$work/bodies" || true)
     got_two=$(grep -c 'answer for two' "$work/bodies" || true)

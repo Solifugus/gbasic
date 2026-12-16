@@ -26752,6 +26752,48 @@ static int webserver_pending_request(WebServer *server, unsigned long id) {
     return 0;
 }
 
+/* THREE ANSWERS, NOT TWO, and the third is the one a web server lives or dies
+ * by: a request whose client has GONE is not the same thing as an id that was
+ * never issued. Ids come from `next_request_id` in order and are never reused,
+ * so an id below it named a real request and anything at or above it did not --
+ * which separates the two with no bookkeeping at all.
+ *
+ * WHY IT MATTERS. A handler may answer long after the request arrives (the
+ * whole point of handing work to a worker), and in between the peer may simply
+ * leave -- a person pressing Stop is ordinary web traffic. On Linux the
+ * departed slot stays in the table, because a client awaiting a response is
+ * polled with `events = 0` and the close is never seen; the late response is
+ * written to a socket nobody reads and the server goes on. On Windows WSAPoll
+ * reports POLLHUP for `events = 0`, the slot is removed, and the same response
+ * RAISED "webserver response id does not match a pending request" -- with no
+ * source position, from the queue pump, after the program had already printed
+ * that it answered. The server died. Measured on win11, 2026-12-16, by the
+ * same program on both platforms; it is what made run_tools and run_mcp red.
+ *
+ * So a response for a client that has left is DROPPED, on every platform.
+ * Nothing is raised and nothing is warned: a disconnect is normal and a note
+ * per departed client would be noise in exactly the traffic that produces it.
+ *
+ * THE COST, stated plainly: answering one id twice now looks the same as
+ * answering a client that left, because the first answer clears the slot. That
+ * was a raise and is now silent. It is a program mistake worth knowing about,
+ * but it cannot be told from a disconnect without keeping every answered id for
+ * the life of the server, and a server that dies when a user presses Stop is
+ * the worse of the two faults by a long way. An id that was never issued --
+ * the typo, the stale handle, the arithmetic slip -- still raises, in the same
+ * words, which is the case a program can actually act on. */
+#define WEBSERVER_REQ_WAITING  1
+#define WEBSERVER_REQ_GONE    (-1)
+#define WEBSERVER_REQ_UNKNOWN  0
+
+static int webserver_request_state(WebServer *server, unsigned long id) {
+    if (webserver_pending_request(server, id)) {
+        return WEBSERVER_REQ_WAITING;
+    }
+    return id < server->next_request_id ? WEBSERVER_REQ_GONE
+                                        : WEBSERVER_REQ_UNKNOWN;
+}
+
 /* One refusal, two meanings. Reached from `append(server.responses, {...})`
  * the program made the mistake in its own frame, so raising is right and the
  * error names that line. Reached from a request handler there is no such
@@ -26783,7 +26825,8 @@ static int webserver_validate_response_value(WebServer *server,
         return webserver_response_invalid(
             err_out, "webserver response id must be a positive integer");
     }
-    if (require_pending && !webserver_pending_request(server, (unsigned long)id)) {
+    if (require_pending &&
+        webserver_request_state(server, (unsigned long)id) == WEBSERVER_REQ_UNKNOWN) {
         return webserver_response_invalid(
             err_out, "webserver response id does not match a pending request");
     }
@@ -27686,6 +27729,12 @@ static int webserver_deliver_response(WebServer *server, Value response,
                                                     (unsigned long)id,
                                                     &client_index);
     if (!client) {
+        if (webserver_request_state(server, (unsigned long)id) == WEBSERVER_REQ_GONE) {
+            /* The request was real and its client has left. There is nowhere to
+             * send this and nothing went wrong: report it delivered so the pump
+             * drops it and the listener carries on. */
+            return 1;
+        }
         return webserver_response_invalid(
             err_out, "webserver response id does not match a pending request");
     }

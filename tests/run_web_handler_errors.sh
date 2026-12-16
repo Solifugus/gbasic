@@ -208,4 +208,48 @@ printf 'PASS crash_pool (let-it-crash %d times, each answered first, and the poo
 kill "$srv" 2>/dev/null || true
 wait "$srv" 2>/dev/null || true
 
+# A RESPONSE FOR A CLIENT THAT HAS GONE. Every case above is a response the
+# program got WRONG; this is one it got right, for a request whose peer is no
+# longer there -- and until 2026-12-16 it raised from the queue pump, with no
+# source position, and took the listener down. On Linux that needed the request
+# deadline to expire first, because a client awaiting a response is polled with
+# `events = 0` and the close is never seen; on Windows WSAPoll reports POLLHUP
+# for that same slot, so an ORDINARY disconnect did it, which is how a person
+# pressing Stop ended a gBASIC web server there (it is what made run_tools and
+# run_mcp red). The id that was never issued still raises -- that is the
+# `id-unknown` case above, and the two together are what this tier asserts.
+dep_log="$scratch/departed.log"
+dep_err="$scratch/departed.err"
+GBASIC_WEBSERVER_TIMEOUT=1 timeout 120 ./gbasic --line-buffered \
+    tests/web_handler_errors/departed.bas >"$dep_log" 2>"$dep_err" &
+dep_srv=$!
+dep_port="$(wait_port "$dep_log" departed)"
+# The tool sleeps 1.5s against a 1s deadline, so this client is reaped with a
+# 504 and its slot is gone before the answer arrives.
+dep_code="$(curl -s -m 20 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$dep_port/?q=one" || true)"
+# ... and the listener must still be there afterwards, which is the whole claim.
+dep_second="$(curl -s -m 20 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$dep_port/?q=two" || true)"
+kill "$dep_srv" 2>/dev/null || true
+wait "$dep_srv" 2>/dev/null || true
+if [ "$dep_code" != "504" ]; then
+    fail "departed (the first client should be reaped with 504, got $dep_code)"
+elif [ -s "$dep_err" ]; then
+    # STDERR FIRST, because the refusal can arrive by either road and the two
+    # read differently: from the pump it has no source position, and from the
+    # program's own `append` it names that line -- which is what happens while
+    # another client is still connected, since the append path only checks at
+    # all when the server has clients. Either way the raise is the finding, and
+    # checking for the missing answer first reported it as "never appended".
+    cat "$dep_err"
+    fail "departed (answering a client that left must not raise)"
+elif ! grep -q '^answered ' "$dep_log"; then
+    cat "$dep_log"
+    fail "departed (the handler never appended its answer, so nothing was measured)"
+elif [ "$dep_second" = "000" ]; then
+    cat "$dep_log" "$dep_err"
+    fail "departed (the listener died after answering a client that had left)"
+else
+    printf 'PASS departed (a response for a client that left is dropped, and the listener keeps serving)\n'
+fi
+
 printf 'run_web_handler_errors: %d response cases + 3 crossings passed\n' "${#cases[@]}"

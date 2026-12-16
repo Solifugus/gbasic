@@ -4,11 +4,21 @@
 There is no /shutdown request any more, and its absence is the point: the site
 is a `server` block now, and a block server's soft stop is SIGTERM through the
 `on drain` hook. An unauthenticated HTTP kill switch is not something to ship
-in an example, and the runner asserts the signal path instead.
+in an example, and the runner asserts the stop instead -- through
+`process.stop` on both platforms, and through SIGTERM as well where there is
+one.
 """
 
 import http.client
 import sys
+
+# NAME BOTH HALVES OF TEXT I/O. Python's stdout is text mode, so on Windows
+# every `print` below wrote CRLF and the runner's diff against the golden
+# showed eleven lines that looked IDENTICAL and compared unequal (win11,
+# 2026-12-16). The same defect as tests/path_normal_oracle.py the day before;
+# the encoding is named with it because the other half of the pair is the ANSI
+# code page.
+sys.stdout.reconfigure(encoding="utf-8", newline="\n")
 
 
 def request(port, path):
