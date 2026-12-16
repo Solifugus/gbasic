@@ -2796,9 +2796,23 @@ int gb_symlink(const char *target, const char *path, char *why, size_t why_size)
      * symlink() never looks at the target at all, which is why only Windows
      * shows it. So an unqualified target is resolved against the link's own
      * directory first, and the old question is kept as the fallback. */
+    /* AND THE SEPARATOR INSIDE THE TARGET IS STORED VERBATIM in the reparse
+     * point, where only a backslash resolves. The same link made twice in one
+     * directory, differing in nothing else, measured `..\good` resolvable and
+     * `../good` not: `is_symlink` true, `exists` false, and opening it gave
+     * "Input/output error" (win11, 2026-12-15). The author's spelling is kept
+     * for every message; only the bytes Windows will have to resolve are
+     * rewritten, which is the glob rule (docs/compatibility_1_0.md §8) applied
+     * where the OS, not gBASIC, reads the path. */
+    for (WCHAR *q = wtarget; *q; q++) {
+        if (*q == L'/') {
+            *q = L'\\';
+        }
+    }
     DWORD flags = 0;
     DWORD attrs = GetFileAttributesW(wtarget);
-    int target_rooted = (wtarget[0] == L'\\' || wtarget[0] == L'/' ||
+    /* no `/` arm: the loop above left none. */
+    int target_rooted = (wtarget[0] == L'\\' ||
                          (wtarget[0] && wtarget[1] == L':'));
     if (attrs == INVALID_FILE_ATTRIBUTES && !target_rooted) {
         const WCHAR *bslash = wcsrchr(wpath, L'\\');

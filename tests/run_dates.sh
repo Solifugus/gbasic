@@ -33,13 +33,24 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+. "$(dirname "$0")/premise.sh"
+
 make >/dev/null
 status=0
 
 ZONES="UTC America/New_York Europe/London Asia/Kolkata Pacific/Kiritimati Australia/Lord_Howe"
 
 echo "--- TIER 1: the same answers in every zone ---"
+# TIER 3 below asks the same question the hard way and is kept: it compares
+# real offsets, which is a stronger claim than "TZ arrived". This gate is here
+# so TIER 1 cannot print six green lines FIRST on a machine where every zone is
+# the same zone -- which is what it did on win11 until 2026-12-16, an MSYS2
+# shell having deleted each slash-bearing TZ on its way to the binary.
 first=""
+if ! premise_tz_env; then
+    printf 'SKIP TIER 1 and TIER 2: this shell does not deliver a named zone in TZ to the binary, so every zone below would be ONE zone and agreement would mean nothing\n'
+    ZONES=""
+fi
 for z in $ZONES; do
     out="$({ TZ="$z" GBASIC_PATH=stdlib timeout -k 5 60 ./gbasic tests/dates/civil_difference_test.bas 2>&1 </dev/null || true; })"
     bad="$(printf '%s\n' "$out" | sed -n 's/^mismatches: //p')"
@@ -75,7 +86,7 @@ echo "--- TIER 2: the credit recipe, which is where it bit ---"
 # is the check that would have caught the original defect with no knowledge of
 # timezones at all.
 cred_first=""
-for z in UTC America/New_York Asia/Kolkata; do
+for z in ${ZONES:+UTC America/New_York Asia/Kolkata}; do
     out="$({ TZ="$z" GBASIC_PATH=stdlib timeout -k 5 120 ./gbasic examples/credit_cookbook/02_delinquency.bas 2>&1 </dev/null || true; })"
     if [ -z "$cred_first" ]; then
         cred_first="$out"
@@ -116,9 +127,17 @@ k="$(probe Asia/Kolkata)"
 n="$(probe America/New_York)"
 if [ "$u" != "$k" ] && [ "$u" != "$n" ] && [ "$k" != "$n" ]; then
     printf 'ok   tzdata present: UTC=%s Kolkata=%s New_York=%s all differ\n' "$u" "$k" "$n"
+elif ! premise_tz_env; then
+    # NOT A DEFECT, and not this suite's to report as one: the shell deletes a
+    # slash-bearing TZ before a native program sees it, so no zone could reach
+    # the binary and all three answers are the machine's own. Launched by
+    # cmd.exe instead, the same binary answers 5h30, 13h45 and -2h30 for
+    # Kolkata, Pacific/Chatham and America/St_Johns (win11, 2026-12-16).
+    printf 'SKIP tzdata check: TZ does not reach the binary from this shell (all three read the machine own zone: %s), so nothing about named zones was measured\n' "$u"
 else
     printf 'FAIL the zones do not differ (UTC=%s Kolkata=%s New_York=%s)\n' "$u" "$k" "$n"
-    printf '     tzdata is probably missing, and TIER 1 would agree about nothing\n'
+    printf '     TZ reaches the binary, so the zone database is what is missing,\n'
+    printf '     and TIER 1 would agree about nothing\n'
     status=1
 fi
 
@@ -142,7 +161,9 @@ for _ in range(3000):
 for a, b in [("2024-02-28", "2024-03-01"), ("2023-02-28", "2023-03-01"), ("1999-12-31", "2000-01-01"),
              ("2000-03-01", "2000-02-28"), ("1900-02-28", "1900-03-01"), ("2026-11-25", "2026-11-25")]:
     out.append((datetime.date.fromisoformat(a), datetime.date.fromisoformat(b)))
-with open(sys.argv[1], "w") as f:
+# newline="\n": Python's text mode writes CRLF on Windows, so the third
+# field reached gBASIC as "5\r" and number() refused it (win11, 2026-12-16).
+with open(sys.argv[1], "w", encoding="ascii", newline="\n") as f:
     for a, b in out:
         f.write(f"{a} {b} {(b - a).days}\n")
 PY

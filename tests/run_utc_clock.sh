@@ -28,6 +28,7 @@
 set -u
 cd "$(dirname "$0")/.."
 . "$(dirname "$0")/valgrind_tier.sh"
+. "$(dirname "$0")/premise.sh"
 export GBASIC_PATH=stdlib
 
 if ! make >/dev/null 2>&1; then
@@ -40,7 +41,14 @@ status=0
 fail() { printf 'FAIL %s\n' "$1"; status=1; }
 
 zones="UTC America/New_York Asia/Kolkata Pacific/Chatham America/St_Johns"
-if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import zoneinfo; zoneinfo.ZoneInfo("Pacific/Chatham")' 2>/dev/null; then
+# premise_tz_env: every tier below hands the binary a zone NAME in TZ, and an
+# MSYS2 shell deletes a slash-bearing TZ on the way to a native program. With
+# it gone the binary read the MACHINE's zone, so `America/New_York` PASSED on a
+# machine already at -4 while `Asia/Kolkata` failed -- a green check measuring
+# nothing (win11, 2026-12-16; the probe's header has the measurements).
+if ! premise_tz_env; then
+    printf 'SKIP zones, stable and the IANA half of tz_env: this shell does not deliver a named zone in TZ to the binary (TZ=Asia/Kolkata reached it as nothing), so NOTHING about named zones was measured -- not even the ones that would have agreed\n'
+elif command -v python3 >/dev/null 2>&1 && python3 -I -c 'import zoneinfo; zoneinfo.ZoneInfo("Pacific/Chatham")' 2>/dev/null; then
     printf -- '-- zones\n'
     for tz in $zones; do
         off=$(python3 -I -c 'import sys, datetime, zoneinfo
@@ -122,7 +130,11 @@ program main( args )
     print "named=" + string(zone_offset(t, "Asia/Kolkata"))
 end program
 EOF
+if ! premise_tz_env; then
+    printf '  SKIP the three checks whose TZ holds a `/` (Mars/Olympus, Asia/Kolkata, :/etc/localtime): this shell deletes such a TZ before the binary sees it, so each would report on the machine own zone instead -- the refusal, the valid-name control and the explicit-path control were NOT measured\n'
+fi
 tz_bad=$(TZ=Mars/Olympus ./gbasic "$tz_prog" 2>&1) || true
+if premise_tz_env; then
 case "$tz_bad" in
     *"names no time zone: 'Mars/Olympus'"*) printf 'PASS tz_env: a TZ naming no zone is refused, and says which\n' ;;
     *) printf '  %s\n' "$tz_bad"; fail "an unreadable TZ was not refused" ;;
@@ -133,15 +145,18 @@ case "$tz_bad" in
     *"named=5 hours 30 minutes"*) printf 'PASS tz_env: a zone named outright still answers under a bad TZ\n' ;;
     *) printf '  %s\n' "$tz_bad"; fail "a bad TZ broke an explicitly named zone too" ;;
 esac
+fi
 # THE THREE CONTROLS THAT MUST NOT MOVE. A POSIX-STYLE SPEC IS THE ONE THAT
 # MATTERS: the check admits anything without a `/`, precisely so a spec like
 # EST5EDT or `<+0530>-5:30` keeps reaching the platform untouched (Matthew
 # asked for this regression to be ruled out by name).
-tz_good=$(TZ=Asia/Kolkata ./gbasic "$tz_prog" 2>&1) || true
-case "$tz_good" in
-    "offset=5 hours 30 minutes"*) printf 'PASS tz_env: CONTROL: a valid IANA TZ is the system zone\n' ;;
-    *) printf '  %s\n' "$tz_good"; fail "a valid IANA TZ stopped working" ;;
-esac
+if premise_tz_env; then
+    tz_good=$(TZ=Asia/Kolkata ./gbasic "$tz_prog" 2>&1) || true
+    case "$tz_good" in
+        "offset=5 hours 30 minutes"*) printf 'PASS tz_env: CONTROL: a valid IANA TZ is the system zone\n' ;;
+        *) printf '  %s\n' "$tz_good"; fail "a valid IANA TZ stopped working" ;;
+    esac
+fi
 tz_posix=$(TZ=EST5EDT ./gbasic "$tz_prog" 2>&1) || true
 case "$tz_posix" in
     "offset=-5 hours"*) printf 'PASS tz_env: CONTROL: a POSIX-style TZ spec still reaches the platform\n' ;;
@@ -154,7 +169,9 @@ case "$tz_unset" in
 esac
 # A PATH IS NOT A NAME. POSIX allows `TZ=:/etc/localtime`, which contains a
 # slash and must NOT be read as a misspelled IANA name.
-if [ -e /etc/localtime ]; then
+if ! premise_tz_env; then
+    :   # said once in the combined SKIP above, with the reason
+elif [ -e /etc/localtime ]; then
     tz_path=$(TZ=:/etc/localtime ./gbasic "$tz_prog" 2>&1) || true
     case "$tz_path" in
         offset=*) printf 'PASS tz_env: CONTROL: TZ as an explicit path is passed through, not judged as a name\n' ;;

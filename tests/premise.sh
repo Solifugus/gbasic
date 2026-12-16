@@ -258,3 +258,45 @@ premise_statvfs() {
     fi
     [ "$_premise_statvfs" = yes ]
 }
+
+# CAN THIS SHELL HAND THE BINARY A NAMED ZONE IN `TZ`? The ninth instance of
+# the premise hazard this file exists for, and the sharpest: an MSYS2 shell
+# DELETES a slash-bearing TZ on the way to a native program. Measured on win11,
+# 2026-12-16, by asking gbasic.exe itself:
+#
+#     TZ=Asia/Kolkata  -> env("TZ") is nothing
+#     TZ=EST5EDT       -> "EST5EDT"
+#     TZ=HELLO         -> "HELLO"
+#     GBTEST=Asia/Kolkata -> "Asia/Kolkata"
+#
+# so it is TZ specifically, and only when the value holds a `/`: Cygwin owns TZ,
+# resolves a named zone against a zoneinfo directory MSYS2 does not ship, and
+# drops what it cannot read. `MSYS2_ENV_CONV_EXCL=TZ` does not change it, that
+# being the path-conversion switch and this not being a path conversion.
+#
+# WHY THIS IS WORSE THAN A MISSED SKIP. The zone tiers of run_utc_clock and
+# run_dates set TZ and compare; with TZ deleted they were reading the MACHINE's
+# own zone every time, so `America/New_York` PASSED on a machine already at -4
+# while `Asia/Kolkata` failed -- a green check measuring nothing, which is the
+# one outcome this file is here to prevent. The product was right the whole
+# time: launched by cmd.exe with no Cygwin shell in between, the same binary
+# answers 5h30 for Kolkata, 13h45 for Pacific/Chatham and -2h30 for
+# America/St_Johns, and refuses `Not/AZone` in the words §50.7 settled on.
+#
+# SO THE PROBE ASKS THE DOER, in the spelling the doer must receive, and a tier
+# that cannot get its zone through says nothing was measured rather than
+# reporting on the machine's own clock.
+premise_tz_env() {
+    if [ -z "${_premise_tz_env:-}" ]; then
+        _premise_tz_env=no
+        _premise_probe="$(mktemp -d)"
+        printf 'print env("TZ")\n' > "$_premise_probe/tz.bas"
+        if [ -x ./gbasic ] \
+           && [ "$(TZ=Asia/Kolkata ./gbasic "$_premise_probe/tz.bas" \
+                       2>/dev/null | tr -d '\r')" = "Asia/Kolkata" ]; then
+            _premise_tz_env=yes
+        fi
+        rm -rf "$_premise_probe"
+    fi
+    [ "$_premise_tz_env" = yes ]
+}
