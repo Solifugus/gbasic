@@ -1,0 +1,143 @@
+# Orderly shutdown, and what a program may know about it
+
+Status: **review and proposal**, 2026-12-15. Written because Matthew ruled on
+2026-12-15 (docs/windows_port_status.md §50.5) that the web server must have a
+supported orderly shutdown before 1.0, that the design should accommodate a
+common platform-independent shutdown request -- "something conceptually
+equivalent to `process.stopping()`" -- and, first, that the **existing language
+facilities are to be reviewed before any additional public API is proposed.**
+
+This note is that review. Its first finding is that most of the mechanism
+already exists, including on Windows, and that §46's list of what a Windows
+user cannot do was wrong about this one.
+
+## 1. What is already built
+
+**The sender.** `process.stop(handle[, {force_after: seconds}])` is the polite
+stop, escalating to a kill after the grace period (`src/eval.c:37046`). On
+POSIX the polite form is SIGTERM.
+
+**The Windows polite form, two roads.** `process.stop`'s polite form there is
+CTRL_BREAK, which the C runtime raises as SIGBREAK -- but Ctrl-Break reaches
+only a process sharing the sender's console, so under a supervisor with none (a
+service, a scheduled task) every drain waited out `force_after` and was killed.
+That was measured during the port (§36) and fixed: `gb_child_start` hands each
+child a named event in `GBASIC_STOP_EVENT`, `gb_child_stop` signals it, and
+`gb_stop_event_watch` -- called at start-up from `src/main.c:2309` -- watches it
+on a thread. When it fires it does what Ctrl-Break does: runs the program's
+SIGBREAK handler if it has one, otherwise ends the process as the console
+would. Either road arriving first comes to the same thing, and the variable is
+consumed so a grandchild does not watch its parent's event
+(`include/platform.h`, `gb_stop_event_watch`).
+
+**The receiver, for a server.** The webserver module installs one handler for
+SIGTERM and, where it exists, SIGBREAK (`webserver_install_term_handler`,
+`src/eval.c:26382`). The handler only sets `webserver_term_requested`; the
+event loop acts on it, so every structure stays signal-safe. It is installed
+without `SA_RESTART` on purpose, so the pending `poll()` returns and the flag
+is seen now rather than at the next request. `aux_loop_sources_active()`
+already consults that flag, so a watched inbox, an outstanding http transfer or
+a live timer stops keeping the loop alive once a stop has been asked for.
+
+**So: a gBASIC web server on Windows already drains on a supported stop**, with
+or without a console. §46 item 2 and the §49.4 entry that reads "SIGTERM gives
+exit 143 where a graceful 0 is wanted" are both about something else.
+
+## 2. What the 143 actually is
+
+`tests/run_gbasic_site.sh` stops the server with the shell's `kill -TERM`
+(line 89). Cygwin cannot deliver a signal to a process that is not a Cygwin
+process, and `gbasic.exe` is native, so MSYS2's `kill` terminates it outright;
+the shell reports 128+15 = 143. **Nothing in that path touches either supported
+mechanism.** The suite is asserting that an unsupported stop is graceful, which
+it is not and should not be.
+
+The harness fix is to stop the server the way a gBASIC program would -- a small
+launcher using `process.start` and `process.stop`, which exercises exactly the
+road a supervisor uses -- and to keep `kill -TERM` as the POSIX case it already
+measures. That is harness work, not a product change, and it belongs with the
+other Windows harness fixes rather than with this design.
+
+## 3. What is genuinely missing
+
+1. **A program cannot learn that a stop was requested.** The comment at
+   `src/eval.c:26337` states the current position plainly: "gBASIC has no
+   signal handling at the language level, and a worker does not need any." The
+   flag is private to the webserver module. A batch job, an actor, or a
+   `program` block with its own loop has no way to finish the record it is on
+   and exit in order. This is the only part of §50.5 that needs new public API.
+2. **A Windows Service Control Manager stop** arrives at a service control
+   handler, not as a console event, so a gBASIC program hosted as a service
+   would not see it. Matthew ruled native service hosting may be deferred if it
+   is substantial scope, provided the architecture accommodates it. It does:
+   the stop-event road is already a named kernel event that any wrapper can
+   signal, so a future service host sets that event and every existing drain
+   path runs unchanged. **No design change is needed now; that is the point.**
+3. **Forced termination** cannot be made orderly and is not meant to be.
+   `taskkill /F`, SIGKILL and the console's final deadline all end the process
+   with work possibly unfinished, which is why exit status has to distinguish
+   them (§5).
+
+## 4. The proposal: one name, and it is a watch source
+
+**`watch(process.stopping)`**, not a bare predicate.
+
+The reasoning is the opt-in hazard, which is the whole difficulty. Today a
+plain program dies on SIGTERM by the default disposition. A predicate that
+merely reads a flag needs *something* to have installed a handler, and
+installing one makes the program **ignore** SIGTERM unless it checks the flag --
+so a predicate alone silently converts "dies when asked" into "ignores being
+asked" for every program that calls it once outside a loop. That is a
+behavioural regression wearing a convenience.
+
+A watch source does not have that problem, because registering it IS the
+declaration of responsibility:
+
+- `watch(process.stopping)` installs the handler and says, in the program's own
+  text, that this program now handles its own stop.
+- `unwatch` restores the default disposition.
+- A program that never watches behaves exactly as it does today -- no
+  regression, and nothing to document as a change.
+
+It also costs almost nothing to build. The flag exists, the event loop already
+consults it, the delivery idiom is the one `watch(inbox.messages)`,
+`watch(stdin.lines)` and `watch(term.events)` already use, and a one-shot state
+change is precedented by `stdin.closed`. `wait until` composes with it for a
+program that wants to block.
+
+**Deliberately NOT proposed for 1.0: a polling `process.stopping()` predicate.**
+A batch loop that wants to check between records is a real use, but adding a
+verb later is cheap under docs/compatibility_1_0.md §2 and removing one is not,
+and the watch form covers the cases in front of us. If the predicate is added,
+it should read the same flag and require the watch to be registered, so there
+is one opt-in rather than two.
+
+## 5. Exit status
+
+Matthew's rule: 0 means a shutdown completed in order, and a failed or
+incomplete one stays distinguishable from it. The cases to keep apart:
+
+| How it ended | Status |
+| --- | --- |
+| Drained, in-flight work finished | 0 |
+| Drain began and the grace period expired | non-zero, and not 0 by accident |
+| Forced (SIGKILL, `taskkill /F`, the console's deadline) | whatever the system gives; never 0 |
+
+POSIX and Windows cannot agree on the middle row's number, because no Windows
+process can die by a signal -- the same problem `GB_STDOUT_BROKEN_STATUS`
+already solved by choosing one number that reads as the same cause under both
+(`include/platform.h`). The same treatment applies here, and the number should
+be chosen once and documented rather than inherited from whatever the platform
+happens to produce.
+
+## 6. Work, in order
+
+1. The harness fix of §2 -- stop the server by the supported road on Windows.
+   Harness only; no product change.
+2. `watch(process.stopping)` and its suite: POSIX SIGTERM, Windows CTRL_BREAK,
+   the Windows stop event with no console, `unwatch` restoring the default, and
+   a program that never watches still dying on SIGTERM (the control that keeps
+   this from being a regression).
+3. The exit-status table of §5 asserted on both platforms.
+4. Deferred, with the architecture already accommodating it: a Windows service
+   host that signals the stop event.
