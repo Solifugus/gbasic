@@ -38,8 +38,24 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export GBASIC_PATH=stdlib
 
+# THE STATUS TIER IS POSIX'S, and saying so is the point. Python's
+# `send_signal(SIGTERM)` on Windows is `TerminateProcess` -- a FORCED kill, not
+# the orderly request this feature is about -- so running it there would measure
+# the opposite of the property and report a pass or a fail about nothing. The
+# orderly road on Windows is CTRL_BREAK, which needs a new process group, and
+# `process.stop` already sends it: the operator tier below carries both the
+# property AND its control on every platform.
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) posix_signals=0 ;;
+    *)                    posix_signals=1 ;;
+esac
+
 echo "TIER status: what the real wait status says, which the shell cannot"
-if ! command -v python3 >/dev/null 2>&1; then
+if [ "$posix_signals" = 0 ]; then
+    echo "  SKIP (no Windows process dies by a signal and python's send_signal"
+    echo "        is TerminateProcess here, which is a FORCED kill -- the"
+    echo "        orderly road is CTRL_BREAK, measured by TIER operator below)"
+elif ! command -v python3 >/dev/null 2>&1; then
     echo "  SKIP (no python3 for the waitpid probe -- a shell cannot tell death"
     echo "        by SIGTERM from exit(143), so NOTHING here was measured)"
 else
@@ -65,6 +81,10 @@ else
 fi
 
 echo "TIER order: the body runs once, and the program finishes after it"
+if [ "$posix_signals" = 0 ]; then
+    echo "  SKIP (sends SIGTERM with kill; the operator tier reads the same"
+    echo "        body's output on this platform)"
+else
 # DRIVEN HERE, NOT BY THE PROBE: the probe reads the fixture's readiness line
 # and then never reads the pipe again, so everything the fixture prints after
 # it is lost. Asking the probe for the output got `exit 0` -- its own verdict --
@@ -82,6 +102,7 @@ if [ "$(grep -c 'asked to stop' "$out")" = 1 ] \
     ok "the handler ran once, and the program finished after it"
 else
     bad "the sequence: [$(tr '\n' '|' < "$out")]"
+fi
 fi
 
 echo "TIER operator: process.stop's polite form, whichever platform's it is"
@@ -101,6 +122,25 @@ if ./gbasic tests/shutdown/supervisor.bas ./gbasic tests/shutdown/watched.bas "$
     fi
 else
     bad "the supervisor itself failed: $(tr '\n' '|' < "$work/sup.out")"
+fi
+
+# THE CONTROL, ON EVERY PLATFORM: the same stop, asked of a program that never
+# watched, must not end in a chosen success. On POSIX that is death by the
+# signal; on Windows the system's own status for a console event. Either way it
+# is not 0, and 0 is what would mean the watch had changed a program that never
+# asked for it.
+if ./gbasic tests/shutdown/supervisor.bas ./gbasic tests/shutdown/plain.bas \
+       "$work/plain.log" > "$work/sup2.out" 2>&1; then
+    code="$(sed -n 's/^exit_code=//p' "$work/sup2.out")"
+    sig="$(sed -n 's/^signal=//p' "$work/sup2.out")"
+    if [ "$code" != "0" ] || [ "$sig" != "0" ]; then
+        ok "a program that never watches is still ended by it [exit_code=$code signal=$sig]"
+    else
+        bad "the control exited 0 cleanly -- the stop handler is installed for a"
+        bad "  program that never asked, which is the regression this guards"
+    fi
+else
+    bad "the control's supervisor failed: $(tr '\n' '|' < "$work/sup2.out")"
 fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
