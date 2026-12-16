@@ -3955,3 +3955,52 @@ sweeps. Where one of these conflicts with a documented language contract, with
 an earlier architectural decision, or turns out to carry a significant
 unanticipated complication, that specific issue goes back to him with a
 recommendation rather than being resolved here.
+
+## 51 The sweep at the pushed commit, and what it found (2026-12-16)
+
+The full sweep at `207731c3` ran all 290 suites: **273 PASS, 11 FAIL, 0
+timeouts, 6 excluded** -- down from 29 failures in sweep6. Eighteen of the
+original twenty-nine are green, and the seventeen harness fixes of §49 held on
+the real platform.
+
+The eleven, and what each turned out to be:
+
+| Suite | What it was |
+| --- | --- |
+| `run_glob` | A relative symlink target's forward slash. **Fixed and verified.** |
+| `run_utc_clock` | An MSYS2 shell deletes a slash-bearing `TZ`. **Fixed and verified** (§50.7). |
+| `run_dates` | The same, plus a CRLF oracle. **Fixed and verified.** |
+| `run_gbasic_site` | The stop was a signal Cygwin cannot deliver, and a CRLF client behind it. **Fixed.** |
+| `run_tools` | A response for a departed client ended the listener. **Fixed.** |
+| `run_mcp` | The same defect. **Fixed.** |
+| `run_web_tls` | `mtls_require`: a CA-signed client is refused. Open. |
+| `run_net` | The drip tier's `close_notify` (§48.3). Open. |
+| `run_ui_source` | KSyntaxHighlighting is not installed. Open, pending §50.3's module install. |
+| `run_ui_notebook` | The same. Open, pending §50.3. |
+| `run_ui_tui` | 375 s, unread. Open. |
+
+### 51.1 Two findings that were not about Windows
+
+**A response for a client that has gone ended the listener**, on every
+platform. Ids come from `next_request_id` in order, so a response naming an id
+below it named a real request whose client has since left -- which is ordinary
+web traffic, a person pressing Stop -- while an id at or above it was never
+issued. Only the second is a program mistake. The first raised, with no source
+position, from the queue pump, and the server died.
+
+On Linux a client awaiting a response is polled with `events = 0` and the close
+is never seen, so only the 504 deadline reaches it; on Windows WSAPoll reports
+POLLHUP for that same slot, so every disconnect reaches it. Windows exposes
+routinely what Linux hides. `run_web_handler_errors` gained a `departed` tier,
+confirmed red on a build without the fix.
+
+**And a recurring harness class worth naming:** a python3 helper whose stdout a
+suite compares writes CRLF on Windows, because Python's stdout is text mode.
+Three measured instances in two days -- `tests/path_normal_oracle.py`,
+`run_dates`' `days_between` oracle, and `tests/gbasic_site_client.py`, whose
+diff showed eleven lines that looked IDENTICAL and compared unequal. Each is
+fixed by naming both halves of the text I/O (`encoding=` and `newline=`), the
+other half being the ANSI code page. Sixty-seven test helpers print without
+naming theirs; they are NOT being edited on suspicion, because most are either
+parsed loosely or not run here, and the sweep is the instrument that finds the
+ones that bite.
