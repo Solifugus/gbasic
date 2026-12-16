@@ -3739,3 +3739,183 @@ session's fixes should settle or re-report at the next sweep.
 
 **Nothing in §49 was pushed on 2026-12-14**: the day's allowance went to the
 five commits of that morning. The fixes are committed and gated, waiting.
+
+
+## 50. Matthew's rulings on the seven open platform questions (2026-12-15)
+
+The seven questions §46 and §49.4 left to him were brought as one batch with a
+recommendation and a consequence each. He ruled on all seven. **The overarching
+principle he stated, and the one to measure every later choice against: a
+gBASIC business application should behave identically across supported
+platforms wherever the LANGUAGE has control over that behaviour. A genuine
+operating-system limitation is an acceptable platform difference provided it is
+clearly documented.** And the priority: getting the permanent language
+contracts right now, because adding capability later is cheap and changing
+settled semantics after people have built on them is not.
+
+Two of the seven were cheaper than §46 implied, and that was measured before he
+was asked: MSYS2 packages all three "missing" modules for CLANG64
+(postgresql 18.6-4, openldap 2.6.12-1, syntax-highlighting 6.30.0-1) and the
+CLANG64 toolchain ships ASan runtimes (`libclang_rt.asan_dynamic-x86_64.dll.a`).
+
+### 50.1 `process.exec` -- the refusal stays (approved as recommended)
+
+Process-replacement semantics are preserved and NOT simulated with
+CreateProcess plus a wait. The suite's load-bearing assertion is that the pid a
+launcher started is the command's; CreateProcess changes it, so a supervisor, a
+job object or anything watching that pid would see a different process. A
+Windows "form" would keep the name and break the promise, and no test would
+catch it. Remove "yet" from the diagnostic and document the `process.run`
+-then-exit alternative INCLUDING its different process identity.
+
+### 50.2 Glob separators -- accept both on Windows (my recommendation REVERSED)
+
+I recommended refusing `\`; he ruled accept it, and the reasoning is the
+general philosophy: **gBASIC should be forgiving wherever programmer intent is
+unambiguous.** Windows forbids `\` in a filename and the matcher has no
+backslash escape, so a `\` in a pattern there cannot mean anything else.
+
+- `/` and `\` are both pattern separators on Windows.
+- Windows separators are normalised BEFORE the existing matcher sees them, so
+  the matcher itself is unchanged.
+- POSIX behaviour is untouched: a literal backslash in a filename stays
+  literal, because there it genuinely can be one.
+- `/` is the canonical portable separator in documentation, books and examples.
+- Regression tests for `/`, for `\` and for mixed separators.
+
+This replaces the silent-empty-array failure, which was the real defect: a
+pattern matching nothing is normal ("a normal Tuesday", the matcher's own
+design note), so a Windows path pasted into a pattern was indistinguishable
+from an ordinary empty result.
+
+**The escaping question he asked to have raised, answered: there is a potential
+conflict and it is already closed, at no cost.** A future backslash escape
+(`\*` meaning a literal asterisk) WOULD collide permanently -- the same
+pattern would mean different things on the two platforms for good. It is moot
+because gBASIC's glob ALREADY has an escape and it is the bracket class, which
+works identically everywhere. Measured 2026-12-15 on files named `star*file`,
+`qm?file` and `[brack`: `*[*]*`, `*[?]*` and `*[[]*` each match exactly their
+one file. So the contract to record now, while it is free, is that **the
+bracket class is gBASIC's escape and `\` is never an escape in a glob
+pattern.** With that written down the separator ruling forecloses nothing.
+
+### 50.3 pg, ldap and the highlighter -- all three (approved, LDAP firmed up)
+
+All three ship. PostgreSQL and syntax highlighting are release requirements;
+LDAP is strongly desired for Active Directory in Windows business environments
+and **is not to be dropped for modest package size** -- report the actual
+dependency and distribution cost before ever recommending its exclusion. The
+native build-and-run test stays a requirement for each.
+
+**And an architectural constraint he added, which is the part to be careful
+about:** keep the distinction between Studio, the development toolchain and a
+DEPLOYED APPLICATION. A standalone application should ideally carry only the
+dependencies it really needs, and syntax highlighting and editor dependencies
+belong to Studio. Fine-grained dependency packaging may improve after 1.0, but
+nothing now may make that unnecessarily hard later -- so the Qt-only-when-used
+shape ruled on 2026-12-09 is the pattern to follow, not to undermine.
+
+### 50.4 Memory checking -- ASan on Windows, leaks stay Linux's (approved)
+
+Windows ASan for the applicable C tiers, UBSan wherever supported and
+practical. The aim is comparable CONFIDENCE across platforms, not identical
+tools. Document precisely what is and is not checked on each platform; Linux
+leak detection stays a release requirement. LeakSanitizer is not supported on
+Windows, so the honest line replacing §46's "no memory claim is checked on
+Windows" is: invalid accesses are checked where the tier is C, and leaks are
+not checked on Windows at all.
+
+**He also asked for something neither valgrind nor ASan gives: a SUSTAINED
+WORKLOAD test, the web server above all** -- repeated allocation and
+destruction of strings, arrays, records, database results and request contexts,
+asserting that memory consumption STABILISES after warm-up. That catches
+resource retention a leak checker cannot see, because nothing is leaked in the
+allocator's sense; it is held.
+
+### 50.5 Graceful termination -- approved, with a broader objective
+
+The web server must have a supported orderly shutdown before 1.0. Beyond that
+he wants the design to accommodate a **common, platform-independent shutdown
+request**: a gBASIC application should eventually be able to learn that an
+orderly shutdown was asked for without knowing the operating system's
+signalling. Something conceptually equivalent to `process.stopping()` --
+**review the existing language facilities before proposing any new public
+API.** The design must account for POSIX SIGTERM, Windows console Ctrl-Break,
+Windows console close events AND THEIR DEADLINES, the Windows Service Control
+Manager's stop request, and forced termination where cleanup cannot be
+guaranteed. Native Windows service hosting may be deferred if it is substantial
+scope, but the architecture must accommodate it. Kernel interrupt semantics are
+preserved; shutdown is bounded where required; **exit status 0 means successful
+orderly termination, and a failed or incomplete shutdown must stay
+distinguishable from it.**
+
+### 50.6 `process.info(pid).command` -- guarantee self, best effort otherwise
+
+Guaranteed for the CURRENT process on every supported platform. For another
+process the existing contract stands: the command when available, `unknown`
+when inaccessible or unsupported. **Linux functionality is NOT to be reduced to
+achieve parity** -- which corrects the shape of my recommendation, since I had
+framed narrowing as the goal rather than as the fallback. Windows has a
+documented route through WMI's `Win32_Process.CommandLine` for other processes;
+it is worth considering later, and neither WMI nor undocumented PEB access is
+to be introduced before 1.0. Self is the immediate objective.
+
+### 50.7 `TZ` and local time -- ICU, with an explicit precedence
+
+Consistent zone handling through ICU on every supported platform, because
+silently incorrect times in a business language carry into financial
+processing, scheduling, reporting and integration. The precedence, highest
+first:
+
+1. an explicit zone given to the operation;
+2. an application-level override, if supported;
+3. the `TZ` environment variable;
+4. the operating system's configured zone.
+
+**Level 2 is vacant today and the recommendation is to leave it vacant for
+1.0** (measured 2026-12-15: there is no `set_zone`, no application default and
+no `GBASIC_TZ`). Adding one is new public API, which his own instruction under
+§50.5 says to avoid until the existing facilities have been reviewed; the
+precedence is therefore documented as 1 -> 3 -> 4 with level 2 RESERVED, so the
+contract's shape is kept without inventing a verb.
+
+IANA identifiers must work consistently across platforms, and an invalid
+identifier -- **including ICU's unknown-zone fallback** -- must be detected
+explicitly and must never silently produce a valid-looking but wrong time. For
+an EXPLICIT zone that already holds, measured the same day: `zone_offset(now(),
+"Not/AZone")` raises "unknown timezone 'Not/AZone' (expected an IANA name like
+America/New_York, or UTC)" and exits 1. The new path is `TZ` itself, where the
+rule has yet to be applied.
+
+Regression tests required: positive and negative offsets; half-hour and
+quarter-hour offsets; daylight-saving transitions BOTH ways; ambiguous and
+nonexistent local times; invalid identifiers; `TZ` unset; and equal results
+across platforms on equivalent zone data. Existing POSIX-style `TZ`
+specifications are to be reviewed and documented so this introduces no
+regression -- which is exactly where today's Windows behaviour hides, since
+MSVCRT parses `UTC` but silently falls back to the system zone for an IANA
+name, making `America/New_York` pass BY COINCIDENCE on a machine already at
+-5 while `Asia/Kolkata` was quietly wrong (§49.4's measurement).
+
+### 50.8 The release criteria, as he set them
+
+**Required before 1.0:** deterministic time zone behaviour; the silent Windows
+glob failure resolved; PostgreSQL on Windows; fully functional syntax
+highlighting in Studio; graceful shutdown of supported web server
+configurations; Windows memory safety testing where supported; clean
+installation and independent runtime deployment.
+
+**Strongly desired before 1.0:** LDAP; guaranteed self-command information;
+sustained server workload testing; complete documentation of platform
+differences.
+
+**Acceptable to defer:** native Windows service hosting (unless already
+promised); other-process command retrieval on Windows; Windows leak-detection
+parity; fine-grained automated dependency packaging; general platform
+capability discovery.
+
+Implementation proceeds in whatever sequence minimises redundant builds and VM
+sweeps. Where one of these conflicts with a documented language contract, with
+an earlier architectural decision, or turns out to carry a significant
+unanticipated complication, that specific issue goes back to him with a
+recommendation rather than being resolved here.

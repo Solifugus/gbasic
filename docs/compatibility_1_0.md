@@ -727,3 +727,44 @@ nothing a reader can see and would move every `.err` golden that pins a
 `stdlib/<lib>.bas` line, the install glob, the tarball's sweep, the roster check
 and the books' text. Whether gBASIC's own libraries should be renamed is a
 separate decision, with that cost attached.
+
+
+## 8. Platform behaviour promised at 1.0 (ruled 2026-12-15)
+
+Matthew's seven platform rulings are recorded with their rationale in
+docs/windows_port_status.md §50. Four of them settle PERMANENT semantics rather
+than implementation, so they belong in the inventory of §3: these are the lines
+a 1.0 program may depend on, and §2's rule governs any later change to them.
+
+**The governing principle:** a gBASIC business application behaves identically
+across supported platforms wherever the LANGUAGE has control over that
+behaviour. A genuine operating-system limitation is an acceptable platform
+difference provided it is documented. Where programmer intent is unambiguous,
+gBASIC is forgiving rather than strict.
+
+| Promised | What it means | Held by |
+| --- | --- | --- |
+| A glob pattern's separator | `/` everywhere, and `\` ALSO on Windows, normalised before matching. `/` is the canonical portable spelling. | tests/run_glob.sh (both separators and mixed) |
+| A glob pattern's escape | **The bracket class, and only it**: `[*]`, `[?]`, `[[]` match those characters literally, identically on every platform. `\` is NEVER an escape in a glob pattern. | tests/run_glob.sh |
+| The zone precedence | explicit zone given to the operation, then (reserved: an application override), then `TZ`, then the operating system's zone -- the same order on every platform, resolved through ICU. | tests/run_utc_clock.sh, tests/run_dates.sh |
+| An invalid zone | always detected and refused, never a valid-looking wrong time -- including ICU's unknown-zone fallback, and including a `TZ` that names no zone. | tests/run_utc_clock.sh |
+| `process.exec` | process REPLACEMENT: the pid does not change. Unavailable on Windows, refused by name, because CreateProcess-plus-wait would change the pid and so change what a supervisor sees. | tests/run_process_exec.sh |
+| `process.info(pid).command` | guaranteed for the CURRENT process on every supported platform; for another process, the command where the platform says and `unknown` where it does not. | tests/run_book_gaps.sh (G64) |
+| An orderly shutdown | exit status 0 means a shutdown completed in order. A failed or incomplete one stays distinguishable from it. | tests/run_web_pool.sh |
+
+**WHY THE GLOB ESCAPE IS WRITTEN DOWN HERE AND NOT LEFT IMPLICIT.** Accepting
+`\` as a Windows separator and later adopting `\` as an escape would collide
+permanently: `\*` would mean "separator, then anything" on Windows and "a
+literal asterisk" on POSIX, for good, and §2 would forbid fixing it. The
+collision is avoidable at zero cost because the escape already exists and is
+the bracket class -- measured 2026-12-15 against files named `star*file`,
+`qm?file` and `[brack`, where `*[*]*`, `*[?]*` and `*[[]*` each match exactly
+their own file. Recording the mechanism now is what makes the separator ruling
+safe forever, which is the whole purpose of this document.
+
+**The one reserved slot.** The zone precedence names an application-level
+override as level 2. There is none today (measured: no `set_zone`, no
+application default, no `GBASIC_TZ`), and none is added for 1.0, because adding
+a verb to fill a slot is exactly the kind of public API this document exists to
+slow down. The slot is reserved so a later release may fill it under §2's rule
+without the precedence itself changing.
