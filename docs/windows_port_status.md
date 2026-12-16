@@ -3972,7 +3972,7 @@ The eleven, and what each turned out to be:
 | `run_dates` | The same, plus a CRLF oracle. **Fixed and verified.** |
 | `run_gbasic_site` | The stop was a signal Cygwin cannot deliver, and a CRLF client behind it. **Fixed.** |
 | `run_tools` | A response for a departed client ended the listener. **Fixed.** |
-| `run_mcp` | The same defect. **Fixed.** |
+| `run_mcp` | The departed-client defect, and a second, separate matter below. |
 | `run_web_tls` | `mtls_require`: a CA-signed client is refused. Open. |
 | `run_net` | The drip tier's `close_notify` (§48.3). Open. |
 | `run_ui_source` | KSyntaxHighlighting is not installed. Open, pending §50.3's module install. |
@@ -4004,3 +4004,40 @@ other half being the ANSI code page. Sixty-seven test helpers print without
 naming theirs; they are NOT being edited on suspicion, because most are either
 parsed loosely or not run here, and the sweep is the instrument that finds the
 ones that bite.
+
+### 51.2 The worker pool is concurrent on Windows; the mcp tier's proxy is not
+
+`run_mcp`'s streamable tier called up to 500 times waiting for two different
+workers to answer within one session, and on Windows all 500 went to the same
+one. That reads like "the second worker never accepts", which would mean
+`workers: N` buys no concurrency there -- a 1.0 matter, not a test matter. It is
+not what is happening. `run_web_pool` cannot settle it either way, because
+`pool_basic` only checks that two workers STARTED, never that more than one
+serves.
+
+**Measured with the pool worker's own gate-blocked `/slow` route**: park a
+request in one worker, then ask for a fast one.
+
+| | a second request, while the first is parked |
+| --- | --- |
+| Linux | answered in 14 ms |
+| win11 | answered in 140 ms |
+
+Both workers accept on both platforms. What differs is the distribution of
+SERIAL calls: Windows hands each connection to whichever acceptor is ready, and
+across 500 fast calls in a row that is always the same one. The operating
+system never promised otherwise, so the tier was asserting something it could
+not require, and failing on a correct build.
+
+The fixture now reports one worker as UNMEASURED rather than wrong, saying so in
+those words; every other check in it is unchanged, and a worker-local session
+table is still caught wherever two workers do answer.
+
+**Owed: a deterministic form of the claim.** The claim is that a session is a
+signed id with no server-side table, checked by whichever worker gets the
+request. Killing the serving worker is out -- its identity in that fixture is
+`sh`'s `$PPID`, not a pid Windows can be told to end -- and aiming a parked
+request at a NAMED worker needs coordination the client cannot do alone. The
+shape that fits is a restart: the same signed session, presented to a server
+process that has never seen it, must still be accepted. That is the no-table
+claim itself and needs no distribution at all.
