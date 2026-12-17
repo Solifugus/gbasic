@@ -109,23 +109,49 @@ if ui_tier_needs highlighting; then   # needs highlighting
 if ! premise_highlighter_built; then
     printf '  SKIP (this build has no KSyntaxHighlighting -- the vocabulary, the oracle and binding was NOT measured)\n'
 else
-# the second definition, in the user's data directory, which both engines
-# read (tests/qt_source_other.xml says why it is not KDE's FreeBASIC)
+# THE SECOND DEFINITION, and WHERE a user can put one is not the same question
+# on both platforms. It proves lookup is by NAME rather than by extension, so it
+# has to arrive by a road a user would actually use -- not through
+# GBASIC_SYNTAX_PATH, which the gBASIC definition already covers.
 #
-# AND APPDATA BESIDE XDG_DATA_HOME, because the engine reads the directory
-# through Qt's GenericDataLocation and Qt does not spell that the same way
-# everywhere: on Windows it is %APPDATA%, and XDG_DATA_HOME is simply ignored.
-# So the definition was never installed anywhere the doer would look, the
-# fixture's `ui.highlighting(ed, "other")` answered no record, `.language` on it
-# raised "field access expects a record" -- and the suite reported "the fixture
-# exited 1" while the HIGHLIGHTER ITSELF was working perfectly (win11,
-# 2026-12-16: the gBASIC definition applied, named its file, and was found by a
-# relocated binary). Setting both is the same premise in each platform's own
-# words; neither variable means anything to the other platform.
-mkdir -p "$work/other-home/org.kde.syntax-highlighting/syntax"
-cp tests/qt_source_other.xml "$work/other-home/org.kde.syntax-highlighting/syntax/"
+# On Linux that road is $XDG_DATA_HOME/org.kde.syntax-highlighting/syntax, and
+# pointing the variable at a scratch directory keeps the developer's own home
+# out of it.
+#
+# ON WINDOWS NO VARIABLE CAN DO THAT. Measured with a C++ probe against Qt and
+# KSyntaxHighlighting themselves (win11, 2026-12-16), QStandardPaths reports
+# GenericDataLocation as C:/Users/<user>/AppData/Local, C:/ProgramData, THE
+# EXECUTABLE'S OWN DIRECTORY and <exedir>/data -- obtained from the operating
+# system, identical with LOCALAPPDATA and APPDATA set to a scratch directory and
+# with them unset. A definition placed in the real AppData/Local IS found, so
+# the mechanism works; only redirecting it does not. Two earlier guesses at this
+# (%APPDATA%, then %LOCALAPPDATA%) were both wrong and both looked plausible,
+# which is why this one was asked of Qt rather than of the documentation.
+#
+# So Windows uses the third entry: the definition goes BESIDE THE BINARY UNDER
+# TEST, which is a road a user has too (a definition shipped with an
+# application) and touches no profile directory. Refused rather than clobbered
+# if something is already there.
+other_dir="$work/other-home"
+other_cleanup=""
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        other_dir="$PWD"
+        if [ -e "$PWD/org.kde.syntax-highlighting" ]; then
+            printf '  SKIP (org.kde.syntax-highlighting already exists beside the binary;\n'
+            printf '        refusing to touch it, so lookup BY NAME was NOT measured)\n'
+            other_dir=""
+        else
+            other_cleanup="$PWD/org.kde.syntax-highlighting"
+        fi
+        ;;
+esac
+if [ -n "$other_dir" ]; then
+mkdir -p "$other_dir/org.kde.syntax-highlighting/syntax"
+cp tests/qt_source_other.xml "$other_dir/org.kde.syntax-highlighting/syntax/"
+[ -n "$other_cleanup" ] && trap 'rm -rf "$other_cleanup"; rm -rf "$work"' EXIT
 set +e
-XDG_DATA_HOME="$work/other-home" APPDATA="$work/other-home" \
+XDG_DATA_HOME="$work/other-home" \
     QT_QPA_PLATFORM=offscreen timeout -k 5 120 ./gbasic --line-buffered \
     tests/qt_source_test.bas > "$work/sem.out" 2> "$work/sem.err"
 sem_rc=$?
@@ -155,6 +181,7 @@ else
         pass "and clean stderr"
     fi
 fi
+fi   # the second definition could be installed
 fi   # premise_highlighter_built
 fi   # tier semantics
 
