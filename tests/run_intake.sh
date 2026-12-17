@@ -868,6 +868,15 @@ printf 'TIER shape: the journal against the snapshot rewrite it replaced\n'
 # replaced, implemented in the tier as a second implementation: the same files,
 # the same ledger, with `persist.write_atomic` of the whole snapshot after each
 # one. The gate is 5x, and the measurement is far wider than that.
+#
+# AND THE RATIO IS OF THE DURABILITY WORK, NOT OF THE RUNS -- a THIRD strategy,
+# `none`, walks the same files and takes neither, so what both designs pay
+# whatever they do is measured and taken off both sides. Drafts 1-3 divided
+# whole runs, which hides a fixed cost in the denominator and so reads as a
+# property of the MACHINE: on Windows (2026-12-17) the same two designs gave
+# 723ms and 3282ms, 4.5x, and the tier called the journal's reason gone on a
+# platform where starting a process and parsing a 20,000-entry snapshot cost
+# several times what they cost here.
 cat > "$work/grow.bas" <<'BAS'
 load intake
 program main(args)
@@ -901,7 +910,13 @@ program main(args)
                       { identity: "path", ready: "renamed" })
     n = 0
     for each f in intake.arrived(led, {dir}(root + "/files"), "*.csv")
-        led = intake.taken(led, f, {})
+        ' THE SHARED FIXED COST, measured as a third strategy rather than
+        ' assumed: starting the interpreter, parsing a 20,000-entry snapshot
+        ' and walking the directory are paid in full by BOTH designs, so a
+        ' ratio of whole runs is a ratio with that cost on both sides of it.
+        if how != "none" then
+            led = intake.taken(led, f, {})
+        end if
         if how = "rewrite" then
             ' THE DESIGN THE JOURNAL REPLACED: per-file durability by rewriting
             ' the whole snapshot. Same guarantee, and this is what it costs.
@@ -925,9 +940,9 @@ cp "$d/jnl.json" "$d/rwr.json"
 # uses: both halves in the same windows, the band unchanged. Every sample
 # starts from the same directory, since a run marks its 120 files taken.
 cp -a "$d" "$d.base"
-t_j=0; t_r=0; took_j=""; took_r=""
+t_j=0; t_r=0; t_n=0; took_j=""; took_r=""; took_n=""
 for round in 1 2 3; do
-    for how in journal rewrite; do
+    for how in journal rewrite none; do
         name=jnl; [ "$how" = "rewrite" ] && name=rwr
         rm -rf "$d"; cp -a "$d.base" "$d"
         start=$(date +%s%N)
@@ -941,27 +956,35 @@ for round in 1 2 3; do
         took=$(env -u GBASIC_COMPILE ./gbasic "$work/strategy.bas" "$d" "$name" "$how")
         end=$(date +%s%N)
         ms=$(( (end - start) / 1000000 ))
-        if [ "$how" = "journal" ]; then
-            if [ "$t_j" -eq 0 ] || [ "$ms" -lt "$t_j" ]; then t_j=$ms; fi
-            [ "$took" = "took 120" ] && [ "$round" = 1 ] && took_j=$took
-            [ "$took" != "took 120" ] && took_j=$took
-        else
-            if [ "$t_r" -eq 0 ] || [ "$ms" -lt "$t_r" ]; then t_r=$ms; fi
-            [ "$took" = "took 120" ] && [ "$round" = 1 ] && took_r=$took
-            [ "$took" != "took 120" ] && took_r=$took
-        fi
+        case "$how" in
+            journal)
+                if [ "$t_j" -eq 0 ] || [ "$ms" -lt "$t_j" ]; then t_j=$ms; fi
+                [ "$took" = "took 120" ] && [ "$round" = 1 ] && took_j=$took
+                [ "$took" != "took 120" ] && took_j=$took ;;
+            rewrite)
+                if [ "$t_r" -eq 0 ] || [ "$ms" -lt "$t_r" ]; then t_r=$ms; fi
+                [ "$took" = "took 120" ] && [ "$round" = 1 ] && took_r=$took
+                [ "$took" != "took 120" ] && took_r=$took ;;
+            none)
+                if [ "$t_n" -eq 0 ] || [ "$ms" -lt "$t_n" ]; then t_n=$ms; fi
+                [ "$took" = "took 120" ] && [ "$round" = 1 ] && took_n=$took
+                [ "$took" != "took 120" ] && took_n=$took ;;
+        esac
     done
 done
-if [ "$took_j" != "took 120" ] || [ "$took_r" != "took 120" ]; then
-    fail "the shape tier did not take its 120 files ($took_j / $took_r) -- it measured nothing"
-elif [ "$t_j" -lt 10 ]; then
-    fail "the journal run measured only ${t_j}ms -- too short to form a ratio, so this tier measured NOTHING"
+mj=$(( t_j - t_n )); mr=$(( t_r - t_n ))
+if [ "$took_j" != "took 120" ] || [ "$took_r" != "took 120" ] || [ "$took_n" != "took 120" ]; then
+    fail "the shape tier did not walk its 120 files ($took_j / $took_r / $took_n) -- it measured nothing"
+elif [ "$mj" -lt 10 ]; then
+    fail "the journal's own work measured only ${mj}ms above the ${t_n}ms both designs pay anyway -- too short to form a ratio, so this tier measured NOTHING"
 else
-    ratio10=$(( t_r * 10 / t_j ))
+    ratio10=$(( mr * 10 / mj ))
+    printf '  .... 120 files into a 20,000-entry ledger: %sms by journal, %sms by snapshot rewrite, %sms taking neither\n' \
+        "$t_j" "$t_r" "$t_n"
     if [ "$ratio10" -ge 50 ]; then
-        pass "120 files into a 20,000-entry ledger: ${t_j}ms by journal, ${t_r}ms by snapshot rewrite -- $(( ratio10 / 10 )).$(( ratio10 % 10 ))x"
+        pass "the durability work itself: ${mj}ms by journal against ${mr}ms by snapshot rewrite -- $(( ratio10 / 10 )).$(( ratio10 % 10 ))x"
     else
-        fail "the journal is only $(( ratio10 / 10 )).$(( ratio10 % 10 ))x cheaper than rewriting the snapshot (${t_j}ms vs ${t_r}ms) -- the reason for the journal has gone"
+        fail "the journal is only $(( ratio10 / 10 )).$(( ratio10 % 10 ))x cheaper than rewriting the snapshot (${mj}ms vs ${mr}ms above a shared ${t_n}ms) -- the reason for the journal has gone"
     fi
 fi
 
