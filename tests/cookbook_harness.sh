@@ -120,9 +120,6 @@ for r in $recipes; do
     # count, a size in cells) holds that backend's lines in <recipe>.<be>.out
     # beside the one the page quotes; GBASIC_UI names the pass's backend.
     page_out="$out"
-    if [ -n "${GBASIC_UI:-}" ] && [ -f "$DIR/$r.$GBASIC_UI.out" ]; then
-        out="$DIR/$r.$GBASIC_UI.out"
-    fi
     # AND A RECIPE WHOSE OUTPUT IS A FACT ABOUT THE TEST ENVIRONMENT holds that
     # platform's lines in <recipe>.<platform>.out. There is exactly one so far
     # and it is worth naming, because the distinction matters: recipe 09 prints
@@ -139,9 +136,23 @@ for r in $recipes; do
         Darwin)               cb_plat=macos ;;
         *)                    cb_plat=linux ;;
     esac
-    if [ -f "$DIR/$r.$cb_plat.out" ]; then
-        out="$DIR/$r.$cb_plat.out"
+    # MOST SPECIFIC FIRST, and a BACKEND beats a PLATFORM. The platform lookup
+    # used to be applied last and so won outright, which put recipe 09's
+    # Windows golden -- a fact about Qt's offscreen font database -- in front of
+    # its `tui` golden, a fact about a terminal, where every cell has one width
+    # on every platform there has ever been. The recipe then failed on Windows
+    # in the terminal pass against a file describing Qt (win11, 2026-12-17).
+    cb_tries=()
+    if [ -n "${GBASIC_UI:-}" ]; then
+        cb_tries+=("$r.$GBASIC_UI.$cb_plat" "$r.$GBASIC_UI")
     fi
+    cb_tries+=("$r.$cb_plat")
+    for cb_try in "${cb_tries[@]}"; do
+        if [ -f "$DIR/$cb_try.out" ]; then
+            out="$DIR/$cb_try.out"
+            break
+        fi
+    done
 
     if declare -F cookbook_recipe_skip >/dev/null 2>&1 && cookbook_recipe_skip "$r"; then
         skip=$((skip + 1))
