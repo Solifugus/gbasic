@@ -286,20 +286,17 @@ premise_statvfs() {
 # SO THE PROBE ASKS THE DOER, in the spelling the doer must receive, and a tier
 # that cannot get its zone through says nothing was measured rather than
 # reporting on the machine's own clock.
-premise_tz_env() {
-    if [ -z "${_premise_tz_env:-}" ]; then
-        _premise_tz_env=no
-        _premise_probe="$(mktemp -d)"
-        printf 'print env("TZ")\n' > "$_premise_probe/tz.bas"
-        if [ -x ./gbasic ] \
-           && [ "$(TZ=Asia/Kolkata ./gbasic "$_premise_probe/tz.bas" \
-                       2>/dev/null | tr -d '\r')" = "Asia/Kolkata" ]; then
-            _premise_tz_env=yes
-        fi
-        rm -rf "$_premise_probe"
-    fi
-    [ "$_premise_tz_env" = yes ]
-}
+#
+# SUPERSEDED, 2026-12-17, BY A ROUTE RATHER THAN A VERDICT. A probe that can
+# only answer yes or no leaves a platform's whole zone surface unmeasured when
+# it answers no, and §50.7 left exactly that owed: the Windows rows of the
+# matrix were gathered BY HAND, through cmd.exe. `gb_tz` (tests/portable.sh)
+# sets the zone on the far side of the boundary instead and `gb_tz_route` says
+# which way it got there -- `direct`, `launcher`, or `none`, which is the only
+# answer that still means nothing can be measured. This wrapper remains for a
+# caller that really does need "the shell itself carries TZ", which the
+# POSIX-explicit-path control does.
+premise_tz_env() { [ "$(gb_tz_route)" = direct ]; }
 
 # CAN A RUNNING PROCESS'S RESIDENT MEMORY BE READ FROM OUTSIDE, RIGHT NOW?
 # Not the same question as premise_rss_meter, which asks about `/usr/bin/time`
@@ -308,8 +305,12 @@ premise_tz_env() {
 # cannot do and gBASIC cannot either: `process.info(pid)` answers
 # `{ pid, alive, started, command }` and nothing about memory, and
 # `peak_memory` exists only for a reaped child that was given a limit. So the
-# meter is the platform's own, and this asks it about THIS shell, which is a
-# process known to be alive.
+# meter is the platform's own, and this asks WHETHER THERE IS ONE -- of this
+# shell, which is a process known to be alive. That is not the same as asking
+# whether the tier's own subject can be read: under MSYS2 this shell is a
+# Cygwin process with a /proc and the server it starts is a native .exe without
+# one, and for a day run_web_sustained reported a server that had died. A
+# caller must take one reading of its OWN subject before it trusts the rest.
 premise_live_rss() {
     if [ -z "${_premise_live_rss:-}" ]; then
         _premise_live_rss=no

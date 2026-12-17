@@ -328,3 +328,89 @@ elif [ "$(gb_time_scale)" != 1 ]; then
 fi
 
 export GB_PORTABLE_SHIMS
+
+# ---------------------------------------------------------------------------
+# RUNNING THE BINARY WITH A NAMED ZONE IN `TZ`, ON A PLATFORM THAT DELETES IT
+#
+# `TZ=Asia/Kolkata ./gbasic prog.bas` does not do that from an MSYS2 shell.
+# Cygwin owns `TZ`, honours a named zone for its OWN processes, and DELETES a
+# slash-bearing value on the way to a native program whose C runtime would
+# misread an IANA name -- measured 2026-12-16 by asking gbasic.exe itself, which
+# received nothing for `TZ=Asia/Kolkata` while `TZ=EST5EDT`, `TZ=HELLO` and
+# `GBTEST=Asia/Kolkata` all arrived intact. `MSYS2_ENV_CONV_EXCL` does not
+# change it: that is the path-conversion switch and this is not one.
+#
+# With `TZ` gone the zone tiers read the MACHINE's own zone, so on a machine
+# already at -4 `America/New_York` PASSED while `Asia/Kolkata` was quietly
+# wrong. §50.7 of docs/windows_port_status.md records the product side as
+# already correct -- launched by cmd.exe the same gbasic.exe answers
+# `5 hours 30 minutes` for Kolkata, `13 hours 45 minutes` for Chatham -- and
+# leaves this owed: the Windows rows of the matrix were gathered BY HAND,
+# through cmd.exe, rather than by the suites.
+#
+# This is that launcher. The value is set on the far side of the boundary, by a
+# .cmd the shell writes, so the zone reaches the binary by the same route a
+# person at a command prompt would use. Where the shell can hand `TZ` over
+# directly -- every POSIX platform -- nothing is launched and the direct form
+# is used, so Linux runs exactly the command it ran before.
+#
+#   gb_tz Asia/Kolkata prog.bas arg...      # ./gbasic with TZ set
+#   GB_TZ_TIMEOUT=60 gb_tz ... ; GB_TZ_BIN=./other
+#
+# A `timeout` cannot wrap a shell function, so the bound is an argument.
+gb_tz_route() {
+    if [ -z "${_gb_tz_route:-}" ]; then
+        _gb_tz_route=none
+        local d; d="$(mktemp -d)"
+        printf 'print env("TZ")\n' > "$d/tz.bas"
+        local bin="${GB_TZ_BIN:-./gbasic}"
+        if [ -x "$bin" ] || [ -x "$bin.exe" ]; then
+            if [ "$(TZ=Asia/Kolkata "$bin" "$d/tz.bas" 2>/dev/null | tr -d '\r')" \
+                 = "Asia/Kolkata" ]; then
+                _gb_tz_route=direct
+            elif command -v cmd.exe >/dev/null 2>&1 \
+                 && command -v cygpath >/dev/null 2>&1 \
+                 && [ "$(_gb_tz_launch Asia/Kolkata "$d/tz.bas" 2>/dev/null | tr -d '\r')" \
+                      = "Asia/Kolkata" ]; then
+                _gb_tz_route=launcher
+            fi
+        fi
+        rm -rf "$d"
+    fi
+    printf '%s\n' "$_gb_tz_route"
+}
+
+_gb_tz_launch() { # zone args... -- through a .cmd, for a shell that strips TZ
+    local zone="$1"; shift
+    local d; d="$(mktemp -d)"
+    local bin="${GB_TZ_BIN:-./gbasic}"
+    [ -x "$bin" ] || bin="$bin.exe"
+    # CRLF, because cmd.exe reads a .cmd line by line and a bare LF leaves the
+    # trailing character in the value it just set.
+    {   printf '@echo off\r\n'
+        printf 'set TZ=%s\r\n' "$zone"
+        printf '"%s" %%*\r\n' "$(cygpath -w -- "$bin")"
+    } > "$d/gbtz.cmd"
+    local wargs=() a
+    for a in "$@"; do
+        # Only a path that EXISTS is translated: an argument like `-240` is a
+        # number, and cygpath would make a path of it.
+        if [ -e "$a" ]; then wargs+=("$(cygpath -w -- "$a")"); else wargs+=("$a"); fi
+    done
+    local rc=0 t=()
+    [ -n "${GB_TZ_TIMEOUT:-}" ] && t=(timeout "$GB_TZ_TIMEOUT")
+    MSYS2_ARG_CONV_EXCL='*' "${t[@]}" cmd.exe /c "$(cygpath -w -- "$d/gbtz.cmd")" \
+        "${wargs[@]}" || rc=$?
+    rm -rf "$d"
+    return $rc
+}
+
+gb_tz() { # zone args...
+    local zone="$1"; shift
+    if [ "$(gb_tz_route)" = launcher ]; then
+        _gb_tz_launch "$zone" "$@"
+        return
+    fi
+    local t=(); [ -n "${GB_TZ_TIMEOUT:-}" ] && t=(timeout "$GB_TZ_TIMEOUT")
+    "${t[@]}" env TZ="$zone" "${GB_TZ_BIN:-./gbasic}" "$@"
+}

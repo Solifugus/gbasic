@@ -47,12 +47,16 @@ echo "--- TIER 1: the same answers in every zone ---"
 # the same zone -- which is what it did on win11 until 2026-12-16, an MSYS2
 # shell having deleted each slash-bearing TZ on its way to the binary.
 first=""
-if ! premise_tz_env; then
-    printf 'SKIP TIER 1 and TIER 2: this shell does not deliver a named zone in TZ to the binary, so every zone below would be ONE zone and agreement would mean nothing\n'
+# gb_tz (tests/portable.sh) sets the zone by whichever route this platform has:
+# directly where the shell will carry it, and through a .cmd on Windows, where
+# an MSYS2 shell deletes it instead.
+tz_route="$(gb_tz_route)"
+if [ "$tz_route" = none ]; then
+    printf 'SKIP TIER 1 and TIER 2: no route on this machine delivers a named zone to the binary, so every zone below would be ONE zone and agreement would mean nothing\n'
     ZONES=""
 fi
 for z in $ZONES; do
-    out="$({ TZ="$z" GBASIC_PATH=stdlib timeout -k 5 60 ./gbasic tests/dates/civil_difference_test.bas 2>&1 </dev/null || true; })"
+    out="$({ GBASIC_PATH=stdlib GB_TZ_TIMEOUT=60 gb_tz "$z" tests/dates/civil_difference_test.bas 2>&1 </dev/null | tr -d '\r' || true; })"
     bad="$(printf '%s\n' "$out" | sed -n 's/^mismatches: //p')"
     checks="$(printf '%s\n' "$out" | sed -n 's/^checks: //p')"
     if [ "${bad:-1}" != "0" ] || [ -z "$checks" ]; then
@@ -121,19 +125,17 @@ cat >"$probe_src" <<'BAS'
 d {datetime}= "2026-07-01 12:00:00"
 print string(zone_offset(d))
 BAS
-probe() { TZ="$1" GBASIC_PATH=stdlib ./gbasic "$probe_src" 2>&1; }
+probe() { GBASIC_PATH=stdlib gb_tz "$1" "$probe_src" 2>&1 | tr -d '\r'; }
 u="$(probe UTC)"
 k="$(probe Asia/Kolkata)"
 n="$(probe America/New_York)"
 if [ "$u" != "$k" ] && [ "$u" != "$n" ] && [ "$k" != "$n" ]; then
     printf 'ok   tzdata present: UTC=%s Kolkata=%s New_York=%s all differ\n' "$u" "$k" "$n"
-elif ! premise_tz_env; then
-    # NOT A DEFECT, and not this suite's to report as one: the shell deletes a
-    # slash-bearing TZ before a native program sees it, so no zone could reach
-    # the binary and all three answers are the machine's own. Launched by
-    # cmd.exe instead, the same binary answers 5h30, 13h45 and -2h30 for
-    # Kolkata, Pacific/Chatham and America/St_Johns (win11, 2026-12-16).
-    printf 'SKIP tzdata check: TZ does not reach the binary from this shell (all three read the machine own zone: %s), so nothing about named zones was measured\n' "$u"
+elif [ "$tz_route" = none ]; then
+    # NOT A DEFECT, and not this suite's to report as one: no route here
+    # delivers a named zone to the binary, so all three answers are the
+    # machine's own.
+    printf 'SKIP tzdata check: no route here delivers a named zone to the binary (all three read the machine own zone: %s), so nothing about named zones was measured\n' "$u"
 else
     printf 'FAIL the zones do not differ (UTC=%s Kolkata=%s New_York=%s)\n' "$u" "$k" "$n"
     printf '     TZ reaches the binary, so the zone database is what is missing,\n'

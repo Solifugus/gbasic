@@ -41,13 +41,18 @@ status=0
 fail() { printf 'FAIL %s\n' "$1"; status=1; }
 
 zones="UTC America/New_York Asia/Kolkata Pacific/Chatham America/St_Johns"
-# premise_tz_env: every tier below hands the binary a zone NAME in TZ, and an
-# MSYS2 shell deletes a slash-bearing TZ on the way to a native program. With
-# it gone the binary read the MACHINE's zone, so `America/New_York` PASSED on a
-# machine already at -4 while `Asia/Kolkata` failed -- a green check measuring
-# nothing (win11, 2026-12-16; the probe's header has the measurements).
-if ! premise_tz_env; then
-    printf 'SKIP zones, stable and the IANA half of tz_env: this shell does not deliver a named zone in TZ to the binary (TZ=Asia/Kolkata reached it as nothing), so NOTHING about named zones was measured -- not even the ones that would have agreed\n'
+# gb_tz (tests/portable.sh) delivers the zone by whichever route this platform
+# has, because `TZ=Asia/Kolkata ./gbasic` is not one of them everywhere: an
+# MSYS2 shell DELETES a slash-bearing TZ on the way to a native program, and
+# with it gone the binary read the MACHINE's zone -- so `America/New_York`
+# PASSED on a machine already at -4 while `Asia/Kolkata` failed, a green check
+# measuring nothing (win11, 2026-12-16). There the zone is set on the far side
+# of the boundary instead, by a .cmd, which is the route a person at a command
+# prompt uses; `gb_tz_route` says which one is in use and `none` means neither.
+tz_route="$(gb_tz_route)"
+printf -- '-- the zone reaches the binary: %s\n' "$tz_route"
+if [ "$tz_route" = none ]; then
+    printf 'SKIP zones, stable and the IANA half of tz_env: no route on this machine delivers a named zone to the binary, so NOTHING about named zones was measured -- not even the ones that would have agreed\n'
 elif command -v python3 >/dev/null 2>&1 && python3 -I -c 'import zoneinfo; zoneinfo.ZoneInfo("Pacific/Chatham")' 2>/dev/null; then
     printf -- '-- zones\n'
     for tz in $zones; do
@@ -56,7 +61,8 @@ t = datetime.datetime(2027, 4, 6, 12, 52, tzinfo=datetime.timezone.utc)
 print(int(t.astimezone(zoneinfo.ZoneInfo(sys.argv[1])).utcoffset().total_seconds() // 60))' "$tz")
         d="$work/$(printf '%s' "$tz" | tr '/' '_')"
         mkdir -p "$d"
-        out=$(TZ=$tz timeout 60 ./gbasic tests/utc_clock_test.bas "$d" "$off" 2>"$work/err")
+        out=$(GB_TZ_TIMEOUT=60 gb_tz "$tz" tests/utc_clock_test.bas "$d" "$off" \
+                  2>"$work/err" | tr -d '\r')
         printf '%s\n' "$out" >"$d.out"
         n=$(printf '%s\n' "$out" | sed -n 's/^checks: \([0-9]*\)$/\1/p')
         if [ "$(printf '%s\n' "$out" | tail -1)" = "mismatches: 0" ] && [ "${n:-0}" -ge 11 ] && [ ! -s "$work/err" ]; then
@@ -130,11 +136,11 @@ program main( args )
     print "named=" + string(zone_offset(t, "Asia/Kolkata"))
 end program
 EOF
-if ! premise_tz_env; then
-    printf '  SKIP the three checks whose TZ holds a `/` (Mars/Olympus, Asia/Kolkata, :/etc/localtime): this shell deletes such a TZ before the binary sees it, so each would report on the machine own zone instead -- the refusal, the valid-name control and the explicit-path control were NOT measured\n'
+if [ "$tz_route" = none ]; then
+    printf '  SKIP the three checks whose TZ holds a `/` (Mars/Olympus, Asia/Kolkata, :/etc/localtime): no route here delivers such a TZ to the binary, so each would report on the machine own zone instead -- the refusal, the valid-name control and the explicit-path control were NOT measured\n'
 fi
-tz_bad=$(TZ=Mars/Olympus ./gbasic "$tz_prog" 2>&1) || true
-if premise_tz_env; then
+tz_bad=$(gb_tz Mars/Olympus "$tz_prog" 2>&1 | tr -d '\r') || true
+if [ "$tz_route" != none ]; then
 case "$tz_bad" in
     *"names no time zone: 'Mars/Olympus'"*) printf 'PASS tz_env: a TZ naming no zone is refused, and says which\n' ;;
     *) printf '  %s\n' "$tz_bad"; fail "an unreadable TZ was not refused" ;;
@@ -150,29 +156,33 @@ fi
 # MATTERS: the check admits anything without a `/`, precisely so a spec like
 # EST5EDT or `<+0530>-5:30` keeps reaching the platform untouched (Matthew
 # asked for this regression to be ruled out by name).
-if premise_tz_env; then
-    tz_good=$(TZ=Asia/Kolkata ./gbasic "$tz_prog" 2>&1) || true
+if [ "$tz_route" != none ]; then
+    tz_good=$(gb_tz Asia/Kolkata "$tz_prog" 2>&1 | tr -d '\r') || true
     case "$tz_good" in
         "offset=5 hours 30 minutes"*) printf 'PASS tz_env: CONTROL: a valid IANA TZ is the system zone\n' ;;
         *) printf '  %s\n' "$tz_good"; fail "a valid IANA TZ stopped working" ;;
     esac
 fi
-tz_posix=$(TZ=EST5EDT ./gbasic "$tz_prog" 2>&1) || true
+tz_posix=$(gb_tz EST5EDT "$tz_prog" 2>&1 | tr -d '\r') || true
 case "$tz_posix" in
     "offset=-5 hours"*) printf 'PASS tz_env: CONTROL: a POSIX-style TZ spec still reaches the platform\n' ;;
     *) printf '  %s\n' "$tz_posix"; fail "a POSIX-style TZ spec was broken by the new check" ;;
 esac
-tz_unset=$(env -u TZ ./gbasic "$tz_prog" 2>&1) || true
+tz_unset=$(env -u TZ ./gbasic "$tz_prog" 2>&1 | tr -d '\r') || true
 case "$tz_unset" in
     offset=*) printf 'PASS tz_env: CONTROL: with TZ unset the zone the operating system is set to is used\n' ;;
     *) printf '  %s\n' "$tz_unset"; fail "TZ unset stopped answering" ;;
 esac
 # A PATH IS NOT A NAME. POSIX allows `TZ=:/etc/localtime`, which contains a
 # slash and must NOT be read as a misspelled IANA name.
-if ! premise_tz_env; then
-    :   # said once in the combined SKIP above, with the reason
+if [ "$tz_route" != direct ]; then
+    # Said once in the combined SKIP above where there is no route at all. The
+    # launcher cannot carry this one either: `:/etc/localtime` names a POSIX
+    # file, and the program it reaches through cmd.exe is native, where no such
+    # path exists -- so the control would measure the absence, not the rule.
+    :
 elif [ -e /etc/localtime ]; then
-    tz_path=$(TZ=:/etc/localtime ./gbasic "$tz_prog" 2>&1) || true
+    tz_path=$(gb_tz :/etc/localtime "$tz_prog" 2>&1 | tr -d '\r') || true
     case "$tz_path" in
         offset=*) printf 'PASS tz_env: CONTROL: TZ as an explicit path is passed through, not judged as a name\n' ;;
         *) printf '  %s\n' "$tz_path"; fail "the explicit-path form of TZ was refused" ;;
