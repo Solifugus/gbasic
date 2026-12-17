@@ -4132,3 +4132,192 @@ mock directly and found it healthy, which was true and explained nothing. The
 answer came from `bash -x` on the suite itself, which printed the mangled path
 in one line. When a reconstruction and the original disagree, the original is
 the thing to instrument.
+
+## 52. The sweep's five failures, four of them closed (2026-12-17)
+
+Sweep at `fa004303`: **264 PASS, 5 FAIL, 19 skipped entirely, 2 manual
+excluded**. Four distinct causes, none of them the same as another, and three
+of the four were the harness measuring something other than what it claimed.
+
+| Suite | Cause | State |
+| --- | --- | --- |
+| `run_ui_cookbook` | a golden describing Qt applied to a terminal | fixed, Windows PASS 66/5, identical to Linux |
+| `run_portable` | its own control assumed a filename has no colon | fixed, Windows PASS |
+| `run_web_sustained` | a native process cannot be read by its Windows pid through /proc | fixed, Windows PASS |
+| `run_intake` | a ratio of whole runs carries a fixed cost on both sides | fixed, 9.0x on Windows |
+| `run_net` | §52.5 below | **open, and moved** |
+
+### 52.1 A pid does not mean one thing on both platforms
+
+`premise_live_rss` asked whether `/proc/$$/status` carries a `VmRSS:` line:
+**can this shell be metered.** Under MSYS2 it can, bash being a Cygwin process
+with a /proc of its own, so `run_web_sustained` ran -- and then could not read a
+single sample, because the thing it meters is not the shell. The server is a
+native `.exe` and the pid it reports of ITSELF (`process.self().pid`, which the
+runner must go by since `$!` is `timeout`'s) is the **Windows** pid, which
+Cygwin's /proc has no entry for. An empty reading has only one other meaning,
+so the suite reported *"the server died during the load"* -- a defect in
+gBASIC's web server, and not one.
+
+Measured, all three of the same process at the same moment:
+
+| asked of | answer |
+| --- | --- |
+| `/proc/424921/status` (its Cygwin pid) | `VmRSS: 16640 kB` |
+| `tasklist /FI "PID eq 4624"` (its Windows pid) | `16,620 K` |
+| `ps -W` | `424921 ... 4624`, the mapping between them |
+
+So `premise_rss_kb` gained the second meter and reads whichever pid it is
+given; tasklist's Mem Usage column is the working set, the quantity `VmRSS`
+names, and the two agree to 20 kB. `/FI` needs `MSYS2_ARG_CONV_EXCL` or it
+arrives as `C:/msys64/FI` and tasklist refuses the call by name.
+
+**And the suite now asks its own premise of the thing it will measure**: one
+reading of THIS server before any load, so a meter that cannot see it says so
+and skips. Twelfth instance of a probe asking something adjacent to what the
+tier needs.
+
+Windows, with it: **0% growth** over the window (17877 -> 18004 kB) against the
+deliberate leak's **64%** (49684 -> 81791 kB). The control is the point, and it
+reports.
+
+### 52.2 A ratio of whole runs is a ratio with a fixed cost on both sides
+
+`run_intake`'s shape tier divides the time to take 120 files by journal into the
+time to take them by rewriting the whole snapshot each time. Both runs start an
+interpreter, parse a 20,000-entry snapshot and walk a directory first -- and
+that cost sat in the denominator unexamined, so the ratio was partly a property
+of the machine. Windows measured 723ms and 3282ms, **4.5x against a gate of 5**,
+and the tier said *"the reason for the journal has gone"* about a platform where
+starting a process and parsing 20,000 entries cost several times what they cost
+on Linux.
+
+A third strategy in the same program, `none`, walks the same files and takes
+neither, so the shared cost is a number the tier knows and takes off both
+sides.
+
+| | journal | rewrite | taking neither | the durability work |
+| --- | --- | --- | --- | --- |
+| Linux | 221ms | 2169ms | 74ms | 147 vs 2095 -- **14.2x** |
+| win11 | 693ms | 3352ms | 363ms | 330 vs 2989 -- **9.0x** |
+
+Both are now about the journal rather than about the machine, and all three
+figures are printed so a machine whose fixed cost has moved is visible rather
+than inferred.
+
+### 52.3 A backend's own fact beats the platform's
+
+Yesterday's platform golden for cookbook recipe 09 was applied LAST in the
+lookup, so it won outright -- and on Windows the recipe then ran its TERMINAL
+pass against a file describing Qt:
+
+```
+one-width font: source=false  memo=false   <- .windows.out  (Qt, offscreen)
+one-width font: source=true   memo=true    <- .tui.out      (a terminal, anywhere)
+```
+
+The `windows` golden records that Qt's offscreen plugin has no font database
+and resolves the generic `monospace` family to Arial. The `tui` golden beside it
+records that every cell in a terminal has one width, which is true in every
+terminal there has ever been and has nothing to do with Windows. **The two axes
+are independent**, which is the whole reason this went wrong, so the lookup is
+now most-specific-first -- `<recipe>.<backend>.<platform>.out`, then
+`<recipe>.<backend>.out`, then `<recipe>.<platform>.out`, then the one the page
+quotes -- and a backend beats a platform. Windows: **66 pass, 5 skip**, the same
+as Linux.
+
+### 52.4 The zone matrix is gathered by the suites now, not by hand
+
+§50.7 left this owed: `TZ` reaches a native gbasic.exe correctly, but only when
+launched from cmd.exe, and those rows were typed into this document by hand
+because an MSYS2 shell DELETES a slash-bearing `TZ` and `premise_tz_env`
+therefore answered no.
+
+A probe that can only answer yes or no leaves the whole surface unmeasured when
+it answers no. `gb_tz` (tests/portable.sh) sets the zone on the far side of the
+boundary instead -- a `.cmd` that sets `TZ` and then invokes the binary, which
+is the route a person at a command prompt uses -- and `gb_tz_route` says which
+way it got there: `direct`, `launcher`, or `none`, which is now the only answer
+that means nothing can be measured. run_utc_clock and run_dates ask the route
+and print it.
+
+The POSIX explicit-path control (`TZ=:/etc/localtime`) stays on the direct route
+alone and says why: the launcher reaches a NATIVE program, where no such path
+exists, so the control would measure the absence rather than the rule.
+
+### 52.5 §48.3 closed: the close_notify was a coin toss, and the trace was the tell
+
+Five hypotheses had been disproved over four days and §48.3 stated the
+contradiction they left: every byte of payload arrives, `SSL_shutdown` answers
+0 -- which OpenSSL documents as the alert sent -- and the peer reads a FIN with
+no alert. Its own next step was *"watch the WIRE rather than the API, because
+every hypothesis tried so far has been about the API's account of itself"*.
+
+**A sixth hypothesis went first, and it was §48.3's own.** It proposed that the
+difference was a send buffer small enough that the alert queues behind the
+payload, and that shrinking `SO_SNDBUF` would reproduce the whole thing on the
+machine with strace and valgrind. A test-only knob was added and the drip tier
+run at 8192, 4096 and 2048 bytes: **it passes on Linux at every one of them.**
+The sender's buffer is not the lever.
+
+**The wire.** A plaintext relay between the peer and the server, teeing every
+byte, in strict lock-step both ways so the peer's slowness still reaches the
+server as backpressure. A TLS 1.3 close_notify is an encrypted alert: content
+type `0x17` carrying 19 bytes, so the question is whether the last record is 19
+bytes long.
+
+| | last records (type, length) | drip |
+| --- | --- | --- |
+| Linux, relay | `(23,16401) (23,16401) (23,16401) (23,16401) (23,19)` | PASS |
+| win11, relay, default window | the same, ending `(23,19)` | PASS |
+| win11, relay, `SO_RCVBUF` 4096 **read back from the socket** | `… (23,16401) (23,16401)` | **FAIL** |
+
+So the alert never reaches the wire, which settles the contradiction: it is not
+a buffer that went unflushed, it was never written. (The window was read back
+rather than assumed, because an earlier run of the same control passed -- a
+`setsockopt` the system was free to clamp would have made a control that proves
+nothing look like one that proves something.)
+
+**And then the instrument changed the answer, which is itself the answer.** One
+server per run and one tier per server, so no trace line can belong to another
+connection -- the one thing the trace of 2026-12-13 could not rule out, both
+tiers having run in the same process:
+
+| the same binary | drip |
+| --- | --- |
+| `GBASIC_NET_TRACE=1` (an fprintf in `net_tls_close_notify`) | PASS 3 of 3 |
+| the variable unset | FAIL 2 of 3 |
+
+An `fprintf` is not a fix and a graceful close that turns on one is a RACE. The
+alert is 19 bytes with nowhere to go: the payload has drained out of gBASIC's
+own queue into the kernel's and the kernel's is still full behind a reader
+taking 4 KiB at a time, so whether this one write is refused is a matter of
+microseconds. It also explains every earlier observation at once -- the `flood`
+tier writes once and drains sooner, Linux's buffers are larger, holding the
+process past `c.close()` changes nothing because the alert was never given to
+the socket, and `SSL_shutdown` answering 0 was the PASSING shape all along: the
+2026-12-13 trace recorded a line that belonged to the flood connection.
+
+**Two things were wrong.** A refused alert was only ever deferred to the next
+POLLOUT, which on this path need not arrive before the descriptor goes; it now
+gets a bounded wait of its own (100 ms, small because this runs inside the event
+loop and other sockets wait on it), with the deferral kept behind it. And there
+were TWO DOORS: `net_close_fd` called `SSL_shutdown` itself and ignored the
+answer, so a refused alert was simply lost there -- and on Linux that is the
+door this tier actually goes through, measured the same day. Both doors are now
+one.
+
+| | close_notify delivered |
+| --- | --- |
+| win11, stock build | **0 of 6** |
+| win11, with the fix | **6 of 6** |
+| win11, `run_net tls` | **PASS, 33 checks -- the first time that half has passed there** |
+
+Linux is unmoved: `run_net` whole, 49 TLS checks, plus run_websocket,
+run_web_tls, run_web_pool and run_http.
+
+**The lesson worth keeping is the method, not the defect.** Four hypotheses
+were wrong because each was a story about what the API reported; the wire
+settled in one run what reading had not settled in four days. And when an
+instrument changes the outcome, stop looking for a logic error -- it has
+already told you the answer is timing.

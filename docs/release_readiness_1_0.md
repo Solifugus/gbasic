@@ -12,11 +12,12 @@ that ought to hold.
 
 ## 1. The short answer
 
-**The engineering is nearly done and the distribution is not.** Every one of
+**The engineering is done and the distribution is not.** Every one of
 Matthew's seven *required before 1.0* criteria (§50.8 of
 `windows_port_status.md`) is implemented and exercised by a suite on both
 platforms; all four *strongly desired* items are too. What remains on the
-engineering side is one open defect, one broken local credential, and a gate.
+engineering side is a gate, a sweep, and one local credential whose fix is
+written and not yet run.
 What remains on the distribution side is work only Matthew can do or authorise:
 a host for the download, a signing session, and three questions that want a
 lawyer or an outside machine rather than a compiler.
@@ -30,24 +31,22 @@ downloaded by anybody.**
 
 | # | Item | Size | Blocks 1.0? |
 | --- | --- | --- | --- |
-| E1 | `run_net`'s drip tier: a `close_notify` that does not arrive on Windows | unknown -- four hypotheses disproved | **Yes**, or an accepted limitation |
+| E1 | ~~`run_net`'s drip tier: a `close_notify` that does not arrive on Windows~~ | **CLOSED 2026-12-17** (§52.5): a race at the close, 0/6 before and 6/6 after | no |
 | E2 | The MSIX **test** certificate cannot be exported, so local package signing is broken | small | No -- release signing is Azure's and works |
 | E3 | A clean two-lane gate on the accumulated commits, then the push | 2 x ~80 min | **Yes** |
 | E4 | Re-sweep Windows after tonight's fixes | ~2.5 h unattended | **Yes** |
 | E5 | `run_web_pool`: a deterministic form of the no-table session claim (§51.2) | small | No -- the claim is covered, the distribution is not |
 | E6 | Windows service hosting | substantial | No -- deferred by ruling, architecture accommodates it |
 
-**E1 is the only open product-shaped question.** §48.3 records four
-hypotheses disproved and states the contradiction they leave; the next step is
-to watch the wire rather than the API, because every explanation that lives in
-the API has now been excluded. If watching the wire shows the peer's
-`close_notify` never leaves Python, the suite is asserting something the
-platform does not promise and the tier says so instead. If it shows gBASIC
-dropping it, that is a defect to fix. **Either outcome is reachable in one
-session**, and until it is reached the honest position is that one TLS tier is
-red on Windows for a reason not yet established.
+**E1 is closed.** The wire was watched, as §48.3 said it should be, and the
+alert was never on it: a 19-byte encrypted alert refused for want of room
+behind a reader taking 4 KiB at a time, deferred to a POLLOUT that need not
+arrive before the descriptor goes, and lost outright at a second close door
+that ignored the refusal. win11: 0 of 6 runs delivered it before, 6 of 6 after,
+and `run_net tls` passes there for the first time. §52.5 has the measurements.
 
-Everything else above is process, not discovery.
+**Nothing on the engineering list is discovery any more.** E3 and E4 are
+process; E2 is written and awaits a run on the VM; E5 and E6 do not block.
 
 ---
 
@@ -134,10 +133,10 @@ The five Windows failures and what became of them:
 | `run_portable` | its own control assumed a filename has no colon in it | fixed |
 | `run_web_sustained` | the meter cannot read a native process by its Windows pid | fixed |
 | `run_intake` | a ratio of whole runs carries a fixed cost on both sides | fixed |
-| `run_net` | E1 above | **open** |
+| `run_net` | a close_notify refused for want of room and never retried | fixed, Windows `run_net tls` PASS |
 
-Eleven commits are unpushed and the gate is stamped at the pushed commit, so
-E3 is owed before anything moves.
+All five are now closed. The commits are unpushed and the gate is stamped at
+the previously pushed commit, so E3 is owed before anything moves.
 
 ---
 
@@ -145,8 +144,7 @@ E3 is owed before anything moves.
 
 In order, and nothing in it is discovery:
 
-1. E1 settled -- fixed, or recorded as an accepted limitation with the wire
-   watched and the contradiction resolved.
+1. ~~E1 settled~~ -- done 2026-12-17, the wire watched and the race closed.
 2. E4: a Windows sweep with no unexplained failure.
 3. E3: a clean two-lane gate, and the push.
 4. A1: something serving `https://gbasic.tedderland.com/releases/`.
