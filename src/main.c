@@ -219,8 +219,22 @@ static void string_list_free(StringList *list) {
     list->count = 0;
 }
 
-static char *dirname_copy_main(const char *path) {
+/* Either separator read, '/' written -- see src/eval.c's dirname_copy for the
+ * measurement. This is --add-loads' copy of it and had the same blind spot. */
+/* The last separator of a path as the PLATFORM spells one. */
+static const char *last_sep_main(const char *path) {
     const char *slash = strrchr(path, '/');
+#ifdef _WIN32
+    const char *back = strrchr(path, '\\');
+    if (!slash || (back && back > slash)) {
+        slash = back;
+    }
+#endif
+    return slash;
+}
+
+static char *dirname_copy_main(const char *path) {
+    const char *slash = last_sep_main(path);
     if (!slash) {
         return copy_string_main(".");
     }
@@ -255,7 +269,7 @@ static char *join_path_main(const char *dir, const char *name) {
 
 
 static const char *basename_main(const char *path) {
-    const char *slash = strrchr(path, '/');
+    const char *slash = last_sep_main(path);
     return slash ? slash + 1 : path;
 }
 
@@ -1161,7 +1175,7 @@ static const char *build_ldlib_here(const char *word) {
         return word;
     }
     char tools[4096];
-    const char *base = strrchr(word, '/');
+    const char *base = last_sep_main(word);
     if (!gb_build_tools_dir(tools, sizeof tools) || !base ||
         snprintf(here[used], sizeof here[used], "%s/lib%s", tools, base) >= (int)sizeof here[used] ||
         access(here[used], R_OK) != 0) {
@@ -2069,7 +2083,7 @@ static int build_mode(int argc, char **argv) {
     if (!out_path) {
         snprintf(default_out, sizeof default_out, "%s", path);
         char *dot = strrchr(default_out, '.');
-        char *slash = strrchr(default_out, '/');
+        const char *slash = last_sep_main(default_out);
         if (dot && (!slash || dot > slash)) {
             *dot = '\0';
         }

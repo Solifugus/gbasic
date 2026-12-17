@@ -11359,8 +11359,25 @@ static AstStmt *library_find_in(AstStmtList program, const char *name) {
     return NULL;
 }
 
+/* READ EITHER SEPARATOR, WRITE '/' -- the rule this tree states at
+ * `path_is_sep`, `path_is_absolute`, `last_path_separator` and `gb_realpath`,
+ * and which this function did not follow. On Windows `gbasic tests\prog.bas`
+ * is the natural spelling at a command prompt, and reading only `/` made this
+ * answer "." for it: the loading file's directory became THE WHOLE PROJECT, so
+ * `load` searched the lot and warned 2103 about every stray copy of a library
+ * anywhere beneath it. Measured on win11 2026-12-17 against a staged
+ * `build/msix/stage/share/gbasic/stdlib/mail.bas` a packaging run had left --
+ * forward slash: stderr empty; backslash, relative or absolute: the warning.
+ * A backslash stays an ordinary filename character on POSIX, where treating it
+ * as a separator would cut a name in half. */
 static char *dirname_copy(const char *path) {
     const char *slash = strrchr(path, '/');
+#ifdef _WIN32
+    const char *back = strrchr(path, '\\');
+    if (!slash || (back && back > slash)) {
+        slash = back;
+    }
+#endif
     if (!slash) {
         return copy_string(".");
     }

@@ -1075,6 +1075,12 @@ static void tuip_grid_widths(TuiNode *t, char **shown, long first, int nshown, i
 static char *tuip_picture_said(const TuiNode *n) {
     const char *f = n->text && *n->text ? n->text : NULL;
     const char *base = f ? strrchr(f, '/') : NULL;
+#ifdef _WIN32
+    const char *tuip_back = f ? strrchr(f, '\\') : NULL;
+    if (f && (!base || (tuip_back && tuip_back > base))) {
+        base = tuip_back;     /* either separator read; see eval.c dirname_copy */
+    }
+#endif
     base = base ? base + 1 : f;
     size_t len = (base ? strlen(base) : 0) + 48;
     char *s = malloc(len);
