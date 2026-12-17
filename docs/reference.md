@@ -5143,9 +5143,28 @@ a live timer does, which is what lets `wait until process.stopping` mean "run
 until I am asked to stop". A program that means to finish its work and leave
 should `unwatch` when the work is done, or not watch at all.
 
-Exit status follows the request: a program that completes its shutdown exits
-`0`, and one that is forced -- `SIGKILL`, `taskkill /F`, a console deadline --
-never does, so an operator can tell the two apart.
+**Exit status says which of three things happened**, identically on every
+platform, so an operator can tell them apart without knowing how the stop was
+sent:
+
+| How the program ended | Status |
+| --- | --- |
+| It shut down and finished its work | `0` |
+| Its shutdown began and the grace period expired with work unfinished | `124` |
+| It was forced -- `SIGKILL`, `taskkill /F`, a console's final deadline | the system's own report, never `0` and never `124` |
+
+The grace period is 30 seconds and applies once a stop has been asked for; a
+program that has not been asked has no deadline. `GBASIC_SHUTDOWN_GRACE` sets
+it, in seconds, for a program that needs longer or a test that needs less.
+
+The third row is deliberately *not* translated into a status of gBASIC's own: a
+forced end is the system's, and reporting it as `124` would claim the program
+chose an end it had no say in. On POSIX it is death by the signal; on Windows
+the status the system gives, such as `0xC000013A` for a console control event.
+
+**An explicit `exit(n)` wins over all three.** A program that decides, while
+stopping, that the run failed can say so and will not be overruled by the
+orderly `0` or the grace period's `124`.
 
 `webserver.stopping()` is unchanged and still answers the same question for a
 server, which installs the handler by serving rather than by asking.

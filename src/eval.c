@@ -26574,6 +26574,45 @@ static void stop_request_restore_default(void) {
  * `stdin.closed` already is. The delivery idiom is the one `watch(inbox.messages)`,
  * `watch(stdin.lines)` and `watch(term.events)` use, so nothing here is a new
  * mechanism; it is a new NAME in an old one. */
+/* THE DRAIN IS BOUNDED (docs/shutdown_design.md §5, Matthew 2026-12-16).
+ * Before this, gBASIC's own drain had no deadline at all: a server waited for
+ * its in-flight work for as long as that took, and the only grace period
+ * anywhere was `process.stop`'s force_after, which belongs to the SUPERVISOR
+ * and ends the child with the system's own forced status. So there was no
+ * outcome in which the program itself reported "I began shutting down and did
+ * not finish" -- the middle row of §5 existed on paper and nothing could
+ * produce it.
+ *
+ * Armed when the stop is first seen, not when the program starts: a program
+ * nobody has asked to stop has no deadline. */
+static double webserver_now(void);
+static double shutdown_deadline = -1.0;
+
+static double shutdown_grace_seconds(void) {
+    const char *set = getenv("GBASIC_SHUTDOWN_GRACE");
+    if (set && *set) {
+        char *end = NULL;
+        double given = strtod(set, &end);
+        if (end != set && given >= 0.0) {
+            return given;
+        }
+    }
+    return GB_SHUTDOWN_GRACE_DEFAULT;
+}
+
+/* 1 when the grace period has run out, which the loop reports as
+ * GB_SHUTDOWN_INCOMPLETE_STATUS. */
+static int shutdown_grace_expired(void) {
+    if (!webserver_term_requested) {
+        return 0;
+    }
+    if (shutdown_deadline < 0.0) {
+        shutdown_deadline = webserver_now() + shutdown_grace_seconds();
+        return 0;
+    }
+    return webserver_now() >= shutdown_deadline;
+}
+
 static int process_stopping_delivered = 0;
 
 static int process_stopping_watched(void) {
@@ -28935,6 +28974,15 @@ static int webserver_run_event_loop(void) {
     webserver_event_loop_running = 1;
     while ((webserver_any_active() || aux_loop_sources_active()) &&
            !runtime_stopped) {
+        /* THE GRACE PERIOD, checked before each pass. An orderly shutdown that
+         * ran out of time ends here with its own status, so an operator can
+         * tell "drained" from "gave up" -- §5's first two rows. The third,
+         * forced termination, never reaches this line: the system has already
+         * ended the process, and its native status is left exactly as it was
+         * rather than translated into this one. */
+        if (shutdown_grace_expired()) {
+            return GB_SHUTDOWN_INCOMPLETE_STATUS;
+        }
         int idle = 0;
         if (webserver_loop_iterate(&idle)) {
             return 1;

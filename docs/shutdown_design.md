@@ -193,6 +193,40 @@ reference's own `process.info` paragraph named the verb all along.
    registered needs a server to have installed the handler first, since without
    a handler the signal simply kills the process. A fixture for the second was
    written and deleted rather than shipped as a test of a fiction.
-3. The exit-status table of §5 asserted on both platforms.
+3. **DONE 2026-12-16** (Matthew the same day: 124, defined centrally, native
+   termination preserved, and an application's own nonzero exit preserved).
+
+   THE ROW THAT DID NOT EXIST. §5's middle row -- "drain began and the grace
+   period expired" -- had no code path that could produce it: gBASIC's own drain
+   was UNBOUNDED, waiting for in-flight work for as long as that took, and the
+   only grace period anywhere was `process.stop`'s `force_after`, which belongs
+   to the supervisor and ends the child with the system's forced status. So the
+   table described three outcomes and the runtime could produce two. The drain
+   is now bounded (`GB_SHUTDOWN_GRACE_DEFAULT`, 30 s, `GBASIC_SHUTDOWN_GRACE`
+   to override) and the expiry reports `GB_SHUTDOWN_INCOMPLETE_STATUS`.
+
+   124, AND THE ONE CONFLICT, which is ours and not a user's: inside this
+   repository 124 is also what `timeout` reports, which `tests/run_all.sh`
+   reads as `FAIL TIMEOUT` and `tests/portable.sh`'s shim returns. That is a
+   fact about the harness, so it is handled there -- the tier reads the child's
+   status through `process.stop` rather than wrapping the fixture in `timeout`.
+   The user-facing reason for 124 (the familiar timeout convention) was not
+   worth overriding for an internal one our own scripts can be precise about.
+
+   Measured, all four, on Linux (`tests/run_shutdown.sh`, 10 checks):
+
+   | End | Reported |
+   | --- | --- |
+   | drained and finished | `exit 0` |
+   | grace expired, work unfinished | `exit_code=124 signal=0` -- chosen, not killed |
+   | forced | `exit_code=-1 signal=9` -- the system's own, untranslated |
+   | `exit(3)` while stopping | `3`, overruling both |
+
+   The grace tier needs a drain that CANNOT finish, which needs a request in
+   flight the handler never answers, which needs a client -- so the supervisor
+   is a gBASIC program (`tests/shutdown/grace_supervisor.bas`) that starts the
+   child, reads its port, puts a `curl` in flight and then stops it. A shell
+   cannot do this on Windows, where MSYS2 delivers no signal to a native
+   process; `process.stop` can, on both.
 4. Deferred, with the architecture already accommodating it: a Windows service
    host that signals the stop event.

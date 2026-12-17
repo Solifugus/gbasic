@@ -143,5 +143,67 @@ else
     bad "the control's supervisor failed: $(tr '\n' '|' < "$work/sup2.out")"
 fi
 
+echo "TIER outcomes: the three ends of §5, each distinguishable from the others"
+# EVERY ONE OF THESE RUNS THROUGH process.stop, so the tier measures the road an
+# operator uses and works on both platforms -- a shell cannot send the orderly
+# stop on Windows at all.
+if ! command -v curl >/dev/null 2>&1; then
+    echo "  SKIP (no curl to put a request in flight -- the grace period, which"
+    echo "        needs a drain that cannot finish, was NOT measured)"
+else
+    # ROW 1 is the operator tier above: drained, finished, exit 0.
+    # ROW 2: a drain with work it can never finish, cut off by the grace period.
+    log="$work/stuck.log"; rm -f "$log"
+    if GBASIC_SHUTDOWN_GRACE=1 timeout 120 ./gbasic tests/shutdown/grace_supervisor.bas \
+           ./gbasic tests/shutdown/stuck.bas "$log" request > "$work/g.out" 2>&1; then
+        code="$(sed -n 's/^exit_code=//p' "$work/g.out")"
+        sig="$(sed -n 's/^signal=//p' "$work/g.out")"
+        if ! grep -q '^GOT ' "$log" 2>/dev/null; then
+            bad "the grace tier's premise: no request ever reached the server, so"
+            bad "  the drain had nothing to wait for -- nothing was measured"
+        elif [ "$code" = "124" ] && [ "$sig" = "0" ]; then
+            ok "a drain that ran out of time EXITS 124, it is not killed"
+        else
+            bad "grace expiry: exit_code=[$code] signal=[$sig], want 124 and 0"
+        fi
+    else
+        bad "the grace supervisor failed: $(tr '\n' '|' < "$work/g.out")"
+    fi
+
+    # ROW 3: forced. The system's own termination must come through UNTRANSLATED
+    # -- never 124, which would claim the program chose its end when it did not.
+    log="$work/forced.log"; rm -f "$log"
+    if GBASIC_SHUTDOWN_GRACE=60 timeout 120 ./gbasic tests/shutdown/grace_supervisor.bas \
+           ./gbasic tests/shutdown/stuck.bas "$log" request > "$work/f.out" 2>&1; then
+        :
+    fi
+    # force_after 20 in the supervisor is longer than this grace, so the polite
+    # stop cannot finish and the FORCE is what ends it.
+    code="$(sed -n 's/^exit_code=//p' "$work/f.out")"
+    sig="$(sed -n 's/^signal=//p' "$work/f.out")"
+    if [ "$code" = "124" ]; then
+        bad "a FORCED end reported 124 -- the chosen status has been applied to a"
+        bad "  death the program did not choose"
+    elif [ "$sig" != "0" ] || [ "$code" != "0" ]; then
+        ok "a forced end keeps the system's own report [exit_code=$code signal=$sig]"
+    else
+        bad "a forced end looked like success: exit_code=$code signal=$sig"
+    fi
+fi
+
+echo "TIER chosen: an application's own status survives its shutdown"
+log="$work/chose.log"; rm -f "$log"
+if timeout 60 ./gbasic tests/shutdown/supervisor.bas ./gbasic tests/shutdown/chose.bas \
+       "$log" > "$work/c.out" 2>&1; then
+    code="$(sed -n 's/^exit_code=//p' "$work/c.out")"
+    if [ "$code" = "3" ]; then
+        ok "exit(3) during an orderly stop is still 3, not 0 and not 124"
+    else
+        bad "the program's own status: exit_code=[$code], want 3"
+    fi
+else
+    bad "the chosen-status supervisor failed: $(tr '\n' '|' < "$work/c.out")"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

@@ -781,6 +781,34 @@ void gb_stdout_broken_check(void);
  * the same cause under both. */
 #define GB_STDOUT_BROKEN_STATUS 13
 
+/* The status a program ends with when an orderly shutdown BEGAN and its grace
+ * period expired with work unfinished -- §5 of docs/shutdown_design.md, the
+ * middle row of three. Matthew chose 124 (2026-12-16) for the familiar timeout
+ * convention, and it is defined here, once, so both platforms report the same
+ * cause: a forced kill cannot be matched exactly on Windows, where no process
+ * dies by a signal, and a drain that ran out of time is the program's OWN
+ * decision rather than the system's either way.
+ *
+ * ONE AMBIGUITY, AND IT IS OURS, NOT A USER'S: inside this repository 124 is
+ * also what `timeout` reports when it fires, which tests/run_all.sh reads as
+ * `FAIL TIMEOUT` and tests/portable.sh's shim returns. That is a fact about the
+ * harness, not about gBASIC, and it is handled where it lives -- the tier that
+ * exercises this status reads the real wait status through
+ * tests/lock_signal_probe.py rather than wrapping the fixture in `timeout`, so
+ * "the program chose 124" and "the harness killed it" cannot be confused. A
+ * suite that bounds a gBASIC run with `timeout` AND expects a drain to expire
+ * must do the same.
+ *
+ * An explicit `exit(n)` still wins over this, as it wins over every other
+ * status gBASIC chooses: a program that said what it meant during its shutdown
+ * is not overruled. */
+#define GB_SHUTDOWN_INCOMPLETE_STATUS 124
+
+/* How long an orderly shutdown may take before that status applies, in
+ * seconds. GBASIC_SHUTDOWN_GRACE overrides it, which is how the suite exercises
+ * expiry without waiting half a minute. */
+#define GB_SHUTDOWN_GRACE_DEFAULT 30.0
+
 /* THE POLITE STOP WITHOUT A CONSOLE (Windows; 2026-11-13). process.stop's
  * polite form is CTRL_BREAK, and Ctrl-Break reaches only a process sharing the
  * sender's console: under a supervisor with none -- a service, a scheduled
