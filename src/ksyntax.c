@@ -15,6 +15,7 @@
  * expressions are PCRE2's, which is also what QRegularExpression runs.
  */
 #include "ksyntax.h"
+#include "platform.h"   /* gb_exe_path, for the Windows search path below */
 
 #if HAVE_LIBXML2
 
