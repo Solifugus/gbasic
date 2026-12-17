@@ -316,6 +316,8 @@ premise_live_rss() {
         if [ -r "/proc/$$/status" ] \
            && grep -q '^VmRSS:' "/proc/$$/status" 2>/dev/null; then
             _premise_live_rss=yes
+        elif command -v tasklist >/dev/null 2>&1; then
+            _premise_live_rss=yes
         fi
     fi
     [ "$_premise_live_rss" = yes ]
@@ -324,6 +326,27 @@ premise_live_rss() {
 # The resident kilobytes of a live pid, or nothing when it cannot be read --
 # including when the process has gone, which a caller sampling over time must
 # tell from a reading of zero.
+#
+# TWO METERS, BECAUSE A PID DOES NOT MEAN ONE THING ON BOTH PLATFORMS. Under
+# MSYS2 the shell is a Cygwin process with a /proc of its own, so the probe
+# above passes -- but a server it starts is a NATIVE .exe, and the pid that
+# server reports of ITSELF (`process.self().pid`, which is what a runner that
+# cannot use `$!` must go by) is the Windows one, which /proc has no entry for.
+# Windows' own tasklist reads that pid directly, and its Mem Usage column is the
+# working set: the quantity VmRSS names. Measured on 2026-12-17 against one
+# gbasic serving: 16640 kB through /proc by its Cygwin pid, 16,620 K through
+# tasklist by its Windows pid.
 premise_rss_kb() {
-    sed -n 's/^VmRSS:[[:space:]]*\([0-9]*\).*/\1/p' "/proc/$1/status" 2>/dev/null
+    if [ -r "/proc/$1/status" ]; then
+        sed -n 's/^VmRSS:[[:space:]]*\([0-9]*\).*/\1/p' "/proc/$1/status" 2>/dev/null
+        return
+    fi
+    command -v tasklist >/dev/null 2>&1 || return
+    # MSYS2 rewrites an argument that looks like a POSIX path, so `/FI` reaches
+    # tasklist as C:/msys64/FI and it refuses the whole call by name.
+    # A filter matching nothing prints one INFO sentence, which has no `","` in
+    # it and so leaves no field 5 to read.
+    MSYS2_ARG_CONV_EXCL='*' tasklist /FI "PID eq $1" /FO CSV /NH 2>/dev/null |
+        tr -d '\r' |
+        awk -F'","' 'NF >= 5 { gsub(/[^0-9]/, "", $5); if ($5 != "") { print $5; exit } }'
 }

@@ -83,6 +83,18 @@ run_load() { # fixture label -> samples
         printf 'NOPORT\n'
         return
     fi
+    # THE TIER'S OWN PREMISE, asked of the thing it will measure: one reading
+    # of THIS server before any load. premise_live_rss asks whether the SHELL
+    # can be metered, and on Windows the shell is a Cygwin process that can
+    # while the native server it started is a different question entirely --
+    # so without this, a meter that cannot see the server reported a server
+    # that had died, which is a defect in gBASIC and was not one.
+    if [ -z "$(premise_rss_kb "$pid")" ]; then
+        kill "$srv" 2>/dev/null
+        wait "$srv" 2>/dev/null
+        printf 'NOMETER\n'
+        return
+    fi
     batch_urls "$port" 50 text list record mixed >"$work/$label.urls"
     # warm-up: the first allocations grow arenas that are then reused, so a
     # reading taken before them would call ordinary start-up a leak.
@@ -123,8 +135,11 @@ growth_pct() {
 printf -- '-- the workload: strings, arrays, records and request contexts, 2200 requests\n'
 samples="$(run_load tests/web_sustained/app.bas app)"
 case "$samples" in
-    *NOPORT*) cat "$work/app.err"; fail "the server never announced its port"; samples="" ;;
-    *DIED*)   cat "$work/app.err"; fail "the server died during the load"; samples="" ;;
+    *NOPORT*)  cat "$work/app.err"; fail "the server never announced its port"; samples="" ;;
+    *NOMETER*) printf 'SKIP run_web_sustained (the meter here cannot read pid %s, the server\x27s own -- nothing about sustained memory was measured)\n' \
+                   "$(sed -n 's/^PID //p' "$work/app.log" | tr -d '\r' | head -1)"
+               exit 0 ;;
+    *DIED*)    cat "$work/app.err"; fail "the server died during the load"; samples="" ;;
 esac
 app_pct=""
 if [ -n "$samples" ]; then
@@ -144,7 +159,7 @@ fi
 printf -- '-- CONTROL: the same sampling against a server that keeps every request\n'
 leak="$(run_load tests/web_sustained/leak.bas leak)"
 case "$leak" in
-    *NOPORT*|*DIED*) cat "$work/leak.err"; fail "the control server did not run, so the bound above is unproven"; leak="" ;;
+    *NOPORT*|*DIED*|*NOMETER*) cat "$work/leak.err"; fail "the control server did not run, so the bound above is unproven"; leak="" ;;
 esac
 if [ -n "$leak" ]; then
     read -r leak_a leak_b leak_pct <<<"$(printf '%s\n' "$leak" | growth_pct)"
