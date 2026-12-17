@@ -160,7 +160,28 @@ mtls_up() { # mode -> sets $mport, $msrv
 }
 who() { # [cert key] -> the body, or "REFUSED"
     if [ $# -eq 2 ]; then
-        curl -sk -m 5 --cert "$1" --key "$2" "https://127.0.0.1:$mport/who" 2>/dev/null || printf 'REFUSED'
+        # BY BARE FILENAME FROM THEIR OWN DIRECTORY, because curl separates a
+        # certificate from its passphrase WITH A COLON and $scratch is
+        # `C:/msys64/tmp/...` on Windows (tests/portable.sh spells TMPDIR as the
+        # platform does, for the native openssl and gbasic.exe). Measured on
+        # win11 2026-12-16, with curl's own words:
+        #
+        #   --cert [C:/msys64/tmp/tmp.CO1Je1Fo5X/client.crt]
+        #   could not load PEM client certificate from C, OpenSSL error
+        #   error:80000002:system library::No such file or directory
+        #
+        # It took `C` as the file and the rest as the passphrase, so a client
+        # the CA had signed was reported REFUSED and read as the SERVER
+        # rejecting it -- `mtls_resume` passing with the same certificate
+        # through `openssl s_client` was the clue that it was not.
+        #
+        # curl has a drive-letter exception for exactly this, and MSYS2's curl
+        # is the CYGWIN build (`x86_64-pc-cygwin`), compiled without _WIN32, so
+        # it does not. A relative name has no colon and needs no platform test,
+        # which is why it is done this way rather than with cygpath.
+        ( cd "$(dirname "$1")" && curl -sk -m 5 --cert "$(basename "$1")" \
+            --key "$(basename "$2")" "https://127.0.0.1:$mport/who" 2>/dev/null ) \
+            || printf 'REFUSED'
     else
         curl -sk -m 5 "https://127.0.0.1:$mport/who" 2>/dev/null || printf 'REFUSED'
     fi
