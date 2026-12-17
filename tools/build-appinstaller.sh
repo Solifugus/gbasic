@@ -4,7 +4,9 @@
 # are good but installing together is a convenience worth having, as well").
 # Each piece stays its own package; this file offers them together.
 #
-#   APPINSTALLER_BASE=https://example.org/download tools/build-appinstaller.sh
+#   GBASIC_RELEASE=1 tools/build-appinstaller.sh   # the official address, from
+#                                                  # packaging/distribution.conf
+#   APPINSTALLER_BASE=https://host/dir tools/build-appinstaller.sh   # or by hand
 #   tools/build-appinstaller.sh                    # a LOCAL file for testing
 #
 # Run from an MSYS2 shell at the repository root AFTER both packages are built:
@@ -109,6 +111,20 @@ name="gbasic-$short.appinstaller"
 file="$out/$name"
 
 # --- where the three files will be served from --------------------------------
+# GBASIC_RELEASE=1 takes the official address from packaging/distribution.conf,
+# which is the one place it is written (Matthew 2026-12-16). An explicit
+# APPINSTALLER_BASE still wins, for a migration or a staging host, and neither
+# is consulted for a local test -- so a development build never depends on a
+# domain being reachable, or existing.
+if [ -z "${APPINSTALLER_BASE:-}" ] && [ "${GBASIC_RELEASE:-0}" = 1 ]; then
+    conf="$(dirname "$0")/../packaging/distribution.conf"
+    [ -f "$conf" ] || { echo "build-appinstaller: GBASIC_RELEASE=1 but $conf is missing" >&2; exit 1; }
+    conf_base="$(sed -n 's/^base=//p' "$conf" | tail -1)"
+    conf_rel="$(sed -n 's/^releases=//p' "$conf" | tail -1)"
+    [ -n "$conf_base" ] || { echo "build-appinstaller: no base= in $conf" >&2; exit 1; }
+    APPINSTALLER_BASE="${conf_base%/}${conf_rel}"
+    printf 'build-appinstaller: official base from %s (%s)\n' "${conf#*/}" "$APPINSTALLER_BASE"
+fi
 if [ -n "${APPINSTALLER_BASE:-}" ]; then
     base="${APPINSTALLER_BASE%/}"
     sep=/

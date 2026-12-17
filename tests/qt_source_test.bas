@@ -102,8 +102,29 @@ program main()
        ui.read(ed, "log", "tab_width"))
     ' (3) A MONOSPACED FONT, asked of the system rather than named -- a
     ' hardcoded family is how a port acquires a fallback nobody chose.
-    check("the editor's font has one width", ui.read(ed, "code", "fixed_width"),
-          true)
+    '
+    ' AND NOT ASKABLE AT ALL UNDER WINDOWS' OFFSCREEN PLUGIN, which is a fact
+    ' about the test environment and not about the editor. Measured with a Qt
+    ' probe on win11 (2026-12-16): under the real platform
+    ' QFontDatabase::systemFont(FixedFont) resolves to Courier New and
+    ' QFontInfo::fixedPitch() is TRUE -- the editor is monospaced. Under
+    ' QT_QPA_PLATFORM=offscreen the same call asks for the generic family
+    ' "monospace" and Qt resolves it to ARIAL, reporting fixedPitch false,
+    ' because that plugin has no font database to match against there. Linux's
+    ' offscreen plugin resolves the same generic family properly through
+    ' fontconfig, which is why this check has only ever failed on Windows.
+    ' Naming a family (Consolas resolves correctly even offscreen) would make
+    ' the check pass by changing the product to suit the harness, which is the
+    ' fallback nobody chose that the comment above warns about.
+    if default(env("OS"), "") = "Windows_NT" and
+       default(env("QT_QPA_PLATFORM"), "") = "offscreen" then
+        print("SKIP the editor's font has one width (Windows' offscreen plugin " +
+              "resolves the generic monospace family to Arial, so the FONT was " +
+              "not measured; the real platform gives Courier New, fixedPitch true)")
+    else
+        check("the editor's font has one width", ui.read(ed, "code", "fixed_width"),
+              true)
+    end if
     ' IN A TERMINAL EVERY FONT IS ONE WIDTH, the memo's too, so there the
     ' difference is not the backend's to have and its own answer is held.
     if ui.backend() = "tui" then
