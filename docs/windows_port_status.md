@@ -4316,6 +4316,16 @@ one.
 Linux is unmoved: `run_net` whole, 49 TLS checks, plus run_websocket,
 run_web_tls, run_web_pool and run_http.
 
+**One cost, stated rather than discovered later.** The bounded wait runs inside
+the event loop, so a program closing several congested TLS connections at once
+pays it once per connection in series -- at most 100 ms each, and only where
+the kernel's send buffer is full at that instant, which is the condition the
+wait exists for. A socket whose peer has gone does not pay it at all:
+`SSL_shutdown` answers `SSL_ERROR_SYSCALL` there, not `WANT_WRITE`, and the
+loop breaks on the first turn. A listener or datagram socket has no `ssl` and
+skips the block entirely. If a server is ever measured stalling on a mass
+close, the deferral behind the wait is the thing to lean on instead.
+
 **The lesson worth keeping is the method, not the defect.** Four hypotheses
 were wrong because each was a story about what the API reported; the wire
 settled in one run what reading had not settled in four days. And when an

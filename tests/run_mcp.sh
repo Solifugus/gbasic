@@ -266,9 +266,54 @@ if [ "$has_listen" = 1 ] && command -v curl >/dev/null 2>&1 && command -v python
         line="$(curl -s -i -m 5 -H "Authorization: Bearer $token" "$surl" | head -1 | tr -d '\r')"
         [ "$line" = "HTTP/1.1 405 Method Not Allowed" ] && pass "GET: $line" \
             || fail "GET answered '$line', not 405"
+
+        # §51.2's OWED CHECK, in the shape that needs no distribution at all.
+        # The claim is that a session is a SIGNED ID WITH NO SERVER-SIDE TABLE,
+        # checked by whoever gets the request. The two-worker form of it cannot
+        # be REQUIRED: where the operating system hands every serial call to
+        # whichever acceptor is ready, that is the same one 500 times running,
+        # and the fixture above rightly reports it unmeasured (win11,
+        # 2026-12-16). A RESTART asks the identical question and answers it
+        # every time -- a server process that has NEVER SEEN this session must
+        # still accept it -- so the claim is now checked on every platform.
+        kill "$ssrv" 2>/dev/null || true
+        wait "$ssrv" 2>/dev/null || true
+        ssrv=""
+        note='{"jsonrpc":"2.0","method":"notifications/initialized"}'
+        restart_says() {    # secret -> the status line a kept session gets
+            local port pid code
+            port="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')"
+            MCP_HTTP_PORT="$port" MCP_TOKEN="$token" MCP_SECRET="$1" \
+                timeout -k 5 120 ./gbasic --line-buffered tests/mcp/streamable_server.bas \
+                    >"$work/re.out" 2>"$work/re.err" &
+            pid=$!
+            for _ in $(seq 1 300); do
+                code="$(curl -s -m 2 -o /dev/null -w '%{http_code}' -X POST -d '{}' \
+                        "http://127.0.0.1:$port/mcp" 2>/dev/null || true)"
+                [ "$code" = "401" ] && break
+                sleep 0.05
+            done
+            if [ "$code" != "401" ]; then printf 'NOTUP\n'
+            else
+                curl -s -i -m 5 -X POST -H "Authorization: Bearer $token" \
+                     -H "Mcp-Session-Id: $sidv" -d "$note" \
+                     "http://127.0.0.1:$port/mcp" | head -1 | tr -d '\r'
+            fi
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+        }
+        line="$(restart_says 'test-secret-of-at-least-32-bytes!!')"
+        [ "$line" = "HTTP/1.1 202 Accepted" ] \
+            && pass "a session issued by a process that is GONE is accepted by one that never saw it: $line" \
+            || fail "a restarted server answered '$line', not 202 Accepted -- a signed session is being kept in a table somewhere"
+        # THE CONTROL, without which "accepted" could mean "never checked":
+        # the same id presented to a server signing with a different key.
+        line="$(restart_says 'ANOTHER-secret-of-at-least-32-bytes!')"
+        [ "$line" = "HTTP/1.1 404 Not Found" ] \
+            && pass "CONTROL: the same id under another signing key is refused: $line" \
+            || fail "CONTROL: another signing key answered '$line', not 404 -- the signature is not being checked"
     fi
-    kill "$ssrv" 2>/dev/null || true
-    wait "$ssrv" 2>/dev/null || true
+    [ -n "${ssrv:-}" ] && { kill "$ssrv" 2>/dev/null || true; wait "$ssrv" 2>/dev/null || true; }
 else
     printf '  SKIP streamable HTTP (needs a listener, curl and python3 -- NOT measured)\n'
 fi
