@@ -20,18 +20,44 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $pfx = Join-Path $OutDir 'gbasic-test.pfx'
 $cer = Join-Path $OutDir 'gbasic-test.cer'
 
+function New-GbTestCert {
+    # -KeyExportPolicy Exportable BY NAME. The default is documented as
+    # exportable, and a certificate in this store was not: signing the package
+    # locally failed with `Export-PfxCertificate: Cannot export non-exportable
+    # private key` and stayed failed, because the reuse clause below kept
+    # finding the same unusable certificate every run (win11, 2026-12-17).
+    New-SelfSignedCertificate -Type CodeSigningCert -Subject $Subject `
+        -KeyUsage DigitalSignature -FriendlyName 'gBASIC MSIX test signing' `
+        -KeyExportPolicy Exportable `
+        -CertStoreLocation Cert:\CurrentUser\My `
+        -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+}
+
 # Reuse one per subject rather than minting a new certificate every build:
 # a reinstall signed by a DIFFERENT certificate would need trusting again.
 $cert = Get-ChildItem Cert:\CurrentUser\My |
     Where-Object { $_.Subject -eq $Subject -and $_.NotAfter -gt (Get-Date).AddDays(7) -and $_.HasPrivateKey } |
     Sort-Object NotAfter -Descending | Select-Object -First 1
 if (-not $cert) {
-    $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $Subject `
-        -KeyUsage DigitalSignature -FriendlyName 'gBASIC MSIX test signing' `
-        -CertStoreLocation Cert:\CurrentUser\My `
-        -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+    $cert = New-GbTestCert
 }
 $secure = ConvertTo-SecureString -String $Password -Force -AsPlainText
-Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $secure | Out-Null
+try {
+    Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $secure -ErrorAction Stop | Out-Null
+} catch {
+    # THE REUSE CLAUSE CANNOT TELL AN EXPORTABLE KEY FROM ONE THAT IS NOT:
+    # `HasPrivateKey` is true either way and there is no property that answers
+    # it, so the only way to know is to try. A certificate whose key cannot
+    # leave the store is of no use to a local test signature at all, so it is
+    # removed WITH ITS KEY and replaced -- and if the replacement cannot export
+    # either, the error is this script's to report rather than to hide.
+    # To STDERR, because stdout is the thumbprint and the caller reads it.
+    [Console]::Error.WriteLine("make-test-cert: " + $cert.Thumbprint +
+                               " cannot export its private key; replacing it")
+    Remove-Item -Path ("Cert:\CurrentUser\My\" + $cert.Thumbprint) -DeleteKey -Force `
+        -ErrorAction SilentlyContinue
+    $cert = New-GbTestCert
+    Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $secure -ErrorAction Stop | Out-Null
+}
 Export-Certificate -Cert $cert -FilePath $cer | Out-Null
 Write-Output $cert.Thumbprint
