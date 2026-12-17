@@ -156,6 +156,18 @@ XDG_DATA_HOME="$work/other-home" \
     tests/qt_source_test.bas > "$work/sem.out" 2> "$work/sem.err"
 sem_rc=$?
 set -e
+# REMOVED THE MOMENT THIS RUN IS OVER, not at exit. On Windows the definition
+# sits BESIDE THE BINARY, which this binary now searches (src/ksyntax.c, and Qt
+# lists the executable's own directory in GenericDataLocation) -- so leaving it
+# there for the rest of the suite falsifies the warning tier's premise, which is
+# "no definition ANYWHERE", and that tier went red reporting a missing warning
+# about a definition that was in fact found. A tier may not leave state a later
+# tier's premise denies. The trap stays as a backstop for an interrupted run.
+if [ -n "$other_cleanup" ]; then
+    rm -rf "$other_cleanup"
+    other_cleanup=""
+    trap 'rm -rf "$work"' EXIT
+fi
 if grep -q "No display is available\|SKIP no display" "$work/sem.out"; then
     printf '  SKIP (no display -- the editor was NOT rendered)\n'
 elif [ "$sem_rc" != "0" ]; then
