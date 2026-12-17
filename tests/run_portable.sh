@@ -407,7 +407,20 @@ echo "TIER no printf piped into grep -q"
 pipe_scan() {   # pipe_scan DIR... -> offending lines
     grep -rnE "(^|[[:space:];&|(!])printf[[:space:]][^|#]*\|[[:space:]]*grep[[:space:]]+-[A-Za-z]*q" "$@" --include='*.sh' \
         --exclude=run_portable.sh 2>/dev/null \
-        | grep -vE '^[^:]+:[0-9]+:[^#]*#.*printf' || true
+        | grep -vE ':[0-9]+:[^#]*#.*printf' || true
+    # NOT `^[^:]+:[0-9]+:`, WHICH SAYS "A FILENAME HAS NO COLON IN IT". On
+    # Windows grep -rn prints `C:/msys64/tmp/.../run_planted.sh:1:...`, so
+    # `[^:]+` matched just `C`, the `[0-9]+` after it met `/msys64` and the
+    # exclusion never fired -- the planted COMMENT was flagged along with the
+    # planted code and this suite's own control failed (win11 sweep,
+    # 2026-12-16). Anchoring on `:LINE:` alone needs no filename at all.
+    #
+    # THE FIFTH TIME THIS EXACT FACT BIT in one day: `000*.patch` took 9 of 11
+    # commits, `${pair##*:}` ate a drive letter in run_ldap, curl's `--cert`
+    # read `C` as the certificate, a regex without digits hid
+    # ldap_err2string -- and now this, in the suite whose whole job is making
+    # the harness portable. The question worth asking of any pattern here:
+    # does it split on a character a Windows path contains?
 }
 found=$(pipe_scan tests tools)
 if [ -z "$found" ]; then
