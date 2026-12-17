@@ -28,16 +28,20 @@ program main( args )
         end if
     end while
     print "port=" + port
-    if count(args) > 3 and args[3] = "request" and port != "" then
+    if count(args) > 3 and port != "" then
         ' NOT waited for: the point is that it is still in flight when the stop
         ' arrives, so the drain has something it can never finish.
         c = process.start({ command: "curl",
-                            args: [ "-s", "--max-time", "30",
+                            args: [ "-s", "--max-time", "300",
                                     "http://127.0.0.1:" + port + "/" ],
                             stdout: "null", stderr: "null" })
         sleep(1)
     end if
-    r = process.stop(h, { force_after: 20 })
+    force = 20
+    if count(args) > 3 and args[3] = "hold" then
+        force = 2
+    end if
+    r = process.stop(h, { force_after: force })
     print "exit_code=" + string(r.exit_code)
     print "signal=" + string(r.signal)
 end program

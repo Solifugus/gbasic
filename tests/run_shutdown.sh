@@ -172,22 +172,29 @@ else
 
     # ROW 3: forced. The system's own termination must come through UNTRANSLATED
     # -- never 124, which would claim the program chose its end when it did not.
+    #
+    # ITS PREMISE IS ASSERTED, which the first draft did only for the row above
+    # and which is the whole reason this row ever read green on Linux and FAILED
+    # on Windows: a forced end needs a child that will NOT stop politely, and if
+    # the drain finishes the child exits 0 by right. `exit_code=0` here never
+    # meant "a forced kill reported success" -- every TerminateProcess in
+    # src/platform_win32.c passes 1 -- it meant the force never happened.
     log="$work/forced.log"; rm -f "$log"
-    if GBASIC_SHUTDOWN_GRACE=60 timeout 120 ./gbasic tests/shutdown/grace_supervisor.bas \
-           ./gbasic tests/shutdown/stuck.bas "$log" request > "$work/f.out" 2>&1; then
-        :
-    fi
-    # force_after 20 in the supervisor is longer than this grace, so the polite
-    # stop cannot finish and the FORCE is what ends it.
+    GBASIC_SHUTDOWN_GRACE=600 timeout 120 ./gbasic tests/shutdown/grace_supervisor.bas \
+        ./gbasic tests/shutdown/stuck.bas "$log" hold > "$work/f.out" 2>&1 || true
     code="$(sed -n 's/^exit_code=//p' "$work/f.out")"
     sig="$(sed -n 's/^signal=//p' "$work/f.out")"
-    if [ "$code" = "124" ]; then
+    if ! grep -q '^GOT ' "$log" 2>/dev/null; then
+        bad "the forced tier's premise: no request reached the server, so the"
+        bad "  drain finished by right and nothing was forced"
+    elif [ "$code" = "124" ]; then
         bad "a FORCED end reported 124 -- the chosen status has been applied to a"
         bad "  death the program did not choose"
-    elif [ "$sig" != "0" ] || [ "$code" != "0" ]; then
+    elif [ "$sig" != "0" ] || { [ "$code" != "0" ] && [ -n "$code" ]; }; then
         ok "a forced end keeps the system's own report [exit_code=$code signal=$sig]"
     else
-        bad "a forced end looked like success: exit_code=$code signal=$sig"
+        bad "nothing forced it: exit_code=$code signal=$sig, child log"
+        bad "  [$(tr '\n' '|' < "$log" 2>/dev/null)]"
     fi
 fi
 
