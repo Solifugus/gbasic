@@ -123,6 +123,25 @@ for r in $recipes; do
     if [ -n "${GBASIC_UI:-}" ] && [ -f "$DIR/$r.$GBASIC_UI.out" ]; then
         out="$DIR/$r.$GBASIC_UI.out"
     fi
+    # AND A RECIPE WHOSE OUTPUT IS A FACT ABOUT THE TEST ENVIRONMENT holds that
+    # platform's lines in <recipe>.<platform>.out. There is exactly one so far
+    # and it is worth naming, because the distinction matters: recipe 09 prints
+    # whether a `source` editor's font has one width, which is TRUE on a real
+    # Windows desktop (Courier New) and false under Qt's OFFSCREEN plugin there,
+    # which has no font database to match the generic `monospace` family
+    # against and resolves it to Arial (measured with a Qt probe, win11
+    # 2026-12-16). The page quotes the truth a user sees; this file records what
+    # a headless run on that platform sees. A platform golden is for THAT, not
+    # for papering over a real difference -- one that a user would see belongs
+    # in docs/platform_differences.md and in the page.
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*) cb_plat=windows ;;
+        Darwin)               cb_plat=macos ;;
+        *)                    cb_plat=linux ;;
+    esac
+    if [ -f "$DIR/$r.$cb_plat.out" ]; then
+        out="$DIR/$r.$cb_plat.out"
+    fi
 
     if declare -F cookbook_recipe_skip >/dev/null 2>&1 && cookbook_recipe_skip "$r"; then
         skip=$((skip + 1))
