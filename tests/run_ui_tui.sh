@@ -688,7 +688,19 @@ for t in live live_parts live_dialogs live_editor needs; do
     if [ "$t" = live ] && [ "$TUI_HAS_QT" = 0 ]; then
         printf '  note: no Qt in this build, so the display half of the rule is not measured\n'
     fi
-    out=$(timeout 120 "${TERM_PYTHON:-python3}" -B tests/ui_tui/terminal.py "$t" "$GB" "$PWD/tests/ui_tui" 2>&1); rc=$?
+    # WHETHER "NO DISPLAY" CAN BE ARRANGED AT ALL. On a POSIX desktop, blanking
+    # DISPLAY and WAYLAND_DISPLAY makes the session look like an SSH one, which
+    # is how the live tiers reach step 3 of the selection rule
+    # (docs/tui_design.md §4). Windows has no such variable and always has a
+    # display, so the rule stops at step 2 with a GUI backend -- correctly, and
+    # every live check went red behind that one fact until the driver was told.
+    # It names the backend there instead, which is the same rule's step 1.
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*) no_display_possible=0 ;;
+        *)                    no_display_possible=1 ;;
+    esac
+    out=$(TUI_NO_DISPLAY_POSSIBLE="$no_display_possible" \
+          timeout 120 "${TERM_PYTHON:-python3}" -B tests/ui_tui/terminal.py "$t" "$GB" "$PWD/tests/ui_tui" 2>&1); rc=$?
     printf '%s\n' "$out" | sed 's/^PASS /  ok   /; s/^FAIL /  FAIL /; s/^SKIP /  SKIP /'
     if [ $rc != 0 ]; then
         status=1

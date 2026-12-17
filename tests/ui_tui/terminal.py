@@ -15,6 +15,35 @@ from drive import Run, check, fresh_settings, settings_equal  # noqa: E402
 NO_DISPLAY = {"DISPLAY": "", "WAYLAND_DISPLAY": "", "QT_QPA_PLATFORM": "", "GBASIC_UI": "",
               "GBASIC_TUI_SCREEN": ""}
 
+# WINDOWS HAS NO WAY TO NOT HAVE A DISPLAY, and that is why every live tier
+# failed there (win11, 2026-12-16): ten checks red, all of them downstream of
+# one fact. Blanking DISPLAY and WAYLAND_DISPLAY is how a POSIX desktop is made
+# to look like an SSH session; neither variable means anything to Windows, so
+# `ui.can_display()` stays true and the selection rule of docs/tui_design.md §4
+# picks a GUI backend at step 2 and never reaches step 3. That is the rule
+# WORKING -- Matthew ruled the terminal "a nice fallback", and on Windows there
+# is nothing to fall back from.
+#
+# So on Windows the backend is NAMED, which is step 1 of the same rule, and the
+# one check that is really about the rule itself says it was not measured
+# rather than failing. Every other live check is about what the terminal
+# backend DOES, and those are measured there exactly as here.
+NO_DISPLAY_POSSIBLE = os.environ.get("TUI_NO_DISPLAY_POSSIBLE", "1") == "1"
+if not NO_DISPLAY_POSSIBLE:
+    NO_DISPLAY = dict(NO_DISPLAY, GBASIC_UI="tui")
+
+
+def chose_tui(r, what):
+    """The backend is tui -- by the selection rule where that can be arranged,
+    and by being named where it cannot."""
+    if NO_DISPLAY_POSSIBLE:
+        check(r.wait_err("backend tui", 10), what)
+    else:
+        print("SKIP %s (this platform always has a display, so the rule's "
+              "step 3 cannot be reached by removing one; GBASIC_UI names the "
+              "backend instead and the tier goes on)" % what)
+        check(r.wait_err("backend tui", 10), "the named backend is tui")
+
 # run_ui_tui.sh says whether this build has Qt: two checks are about it
 HAS_QT = os.environ.get("TUI_HAS_QT", "1") == "1"
 
@@ -22,7 +51,7 @@ HAS_QT = os.environ.get("TUI_HAS_QT", "1") == "1"
 def tier_live(gbasic, fixtures):
     prog = os.path.join(fixtures, "live.bas")
     r = Run(gbasic, [prog], cols=40, rows=12, env=NO_DISPLAY)
-    check(r.wait_err("backend tui", 10), "no display, a terminal: the selection rule chose tui")
+    chose_tui(r, "no display, a terminal: the selection rule chose tui")
     r.pump(0.4)
     check(b"\x1b[?1049h" in r.out and b"Who" in r.out, "the window was drawn on the alternate screen")
     r.send(b"hi there", 0.2)
@@ -74,7 +103,7 @@ def tier_live(gbasic, fixtures):
 
 def tier_live_parts(gbasic, fixtures):
     r = Run(gbasic, [os.path.join(fixtures, "live_parts.bas")], cols=40, rows=12, env=NO_DISPLAY)
-    check(r.wait_err("backend tui", 10), "increment 4 live: the terminal was chosen")
+    chose_tui(r, "increment 4 live: the terminal was chosen")
     r.pump(0.5)
     # row 1 is the title, row 2 the menu bar, row 3 the table's headings, so
     # the table's second row (Bo) is the terminal's row 5 (1-based)
@@ -104,7 +133,7 @@ def tier_live_parts(gbasic, fixtures):
 def tier_live_dialogs(gbasic, fixtures):
     folder = os.environ["TUI_PICK"]
     r = Run(gbasic, [os.path.join(fixtures, "live_dialogs.bas"), folder], cols=40, rows=12, env=NO_DISPLAY)
-    check(r.wait_err("backend tui", 10), "increment 5 live: the terminal was chosen")
+    chose_tui(r, "increment 5 live: the terminal was chosen")
     r.pump(0.5)
     r.send(b"\r", 0.3)               # Enter on Ask, which has the focus
     check(b"Sure?" in r.out and b"Yes" in r.out, "Enter on Ask put the question up in a box (its words; the redraw skips cells already blank)")
@@ -140,7 +169,7 @@ def tier_live_dialogs(gbasic, fixtures):
 
 def tier_live_editor(gbasic, fixtures):
     r = Run(gbasic, [os.path.join(fixtures, "live_editor.bas")], cols=40, rows=12, env=NO_DISPLAY)
-    check(r.wait_err("backend tui", 10), "increment 6 live: the terminal was chosen")
+    chose_tui(r, "increment 6 live: the terminal was chosen")
     r.pump(0.5)
     # the memo has the focus: its frame's top is row 2, its text starts at
     # row 3, column 2 (1-based)
