@@ -17,11 +17,13 @@
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap2="http://schemas.microsoft.com/appx/manifest/uap/windows10/2"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
   xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
   xmlns:iot2="http://schemas.microsoft.com/appx/manifest/iot/windows10/2"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap5 desktop4 iot2 rescap">
+  IgnorableNamespaces="uap uap2 uap3 uap5 desktop4 iot2 rescap">
 
   <Identity Name="@IDENTITY_NAME@"
             Publisher="@PUBLISHER@"
@@ -66,6 +68,44 @@
             <uap5:ExecutionAlias Alias="gbasic.exe" />
           </uap5:AppExecutionAlias>
         </uap5:Extension>
+        <!--
+          .gbas, THE OFFICIAL EXTENSION (Matthew 2026-12-16; the default since
+          2026-12-12, include/source_ext.h).
+
+          AND DELIBERATELY NOT THE `open` VERB, which is the whole design of
+          this block. A source file that EXECUTES when double-clicked is how
+          script-borne malware has travelled for thirty years, and gBASIC
+          programs read and write the user's files and start processes. So this
+          package registers the file type, its name and icon in Explorer -
+          and offers exactly one verb, "Run with gBASIC", reached deliberately
+          from the context menu.
+
+          EDITING BELONGS TO STUDIO, which is a separate package from a separate
+          project (~/development/gbasic-studio) and declares the `open` verb
+          itself. With both installed, double-click edits. With only this one
+          installed there is no default handler from us, so Windows asks the
+          user once and remembers their answer, which is what "respect
+          existing user preferences" means here: we never take a default we were
+          not given.
+
+          UNINSTALLATION IS THE PACKAGE MANAGER'S. An MSIX association lives
+          and dies with the package; nothing is written to HKCR and nothing is
+          left behind, which a classic installer could not promise.
+        -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="gbas">
+            <uap:DisplayName>gBASIC source</uap:DisplayName>
+            <uap:Logo>Assets\Square44x44Logo.png</uap:Logo>
+            <uap:InfoTip>A gBASIC program</uap:InfoTip>
+            <uap:EditFlags OpenIsSafe="false" AlwaysUnsafe="false" />
+            <uap:SupportedFileTypes>
+              <uap:FileType>.gbas</uap:FileType>
+            </uap:SupportedFileTypes>
+            <uap2:SupportedVerbs>
+              <uap3:Verb Id="Run" Parameters="&quot;%1&quot;">Run with gBASIC</uap3:Verb>
+            </uap2:SupportedVerbs>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
       </Extensions>
     </Application>
     <!-- The language server. An alias belongs to an Application, so it is a
