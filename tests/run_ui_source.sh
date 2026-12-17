@@ -371,6 +371,15 @@ fi   # tier relocated
 # that needs ClientCharset, and for the identical reason, that the failure is
 # SILENT and so there is nothing on screen to attach a hint to.
 printf 'TIER [C] warning: an absent definition is said out loud, and the editor still works\n'
+# GUARDED LIKE ITS NEIGHBOURS, which it was not. This tier runs $work/whence.bas,
+# written by the `definition source` tier above, and EVERY other tier that runs
+# that fixture is inside `ui_tier_needs highlighting` -- so in the withheld pass
+# the fixture is never written and this tier ran it anyway:
+# "whence.bas: No such file or directory", reported as "the program exited 1
+# instead of warning". Linux never reached it, because a definition installed at
+# /usr/local/share makes this tier skip before the run; Windows has no such
+# install, so the ordering bug was only visible there.
+if ui_tier_needs highlighting; then   # needs highlighting
 set +e
 XDG_DATA_HOME="$work/empty-home" GBASIC_SYNTAX_PATH="$work/no-such-dir" \
     QT_QPA_PLATFORM=offscreen timeout -k 5 60 ./gbasic --line-buffered \
@@ -422,6 +431,7 @@ else
         pass "while a run that found its definition is silent"
     fi
 fi
+fi   # needs highlighting
 
 # ------------------------------------------------------------------- DEGRADE
 printf 'TIER [C] degrade: no display at all\n'
