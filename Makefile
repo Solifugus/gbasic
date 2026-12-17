@@ -910,7 +910,7 @@ src/csv_reader.o: src/csv_reader.c include/gb_csv.h .buildswitch-stamp
 	$(CC) $(CFLAGS) -c $< -o $@
 
 src/term.o: src/term.c src/term_win.c include/term.h src/term_widths.h .buildswitch-stamp
-src/ksyntax.o: src/ksyntax.c include/ksyntax.h src/ksyntax_themes.h .buildswitch-stamp
+src/ksyntax.o: src/ksyntax.c include/ksyntax.h include/platform.h src/ksyntax_themes.h .buildswitch-stamp
 	$(CC) $(CFLAGS) -c $< -o $@
 
 src/frontend.o: src/frontend.c $(wildcard src/gsql/*.h) $(wildcard include/gsql_*.h) include/gbasic.h include/diagnostics.h include/ast.h include/window_check.h include/lexer.h include/deprecated.h .buildswitch-stamp
