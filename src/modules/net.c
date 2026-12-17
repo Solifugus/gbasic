@@ -697,14 +697,24 @@ static void net_resolve_finish(NetResolve *r) {
 static void net_tls_server_release(NetTlsServer *t);
 #endif
 
+#if HAVE_LIBSSL
+static int net_tls_close_notify(NetSocket *s);
+#endif
+
 static void net_close_fd(NetSocket *s) {
 #if HAVE_LIBSSL
     if (s->ssl) {
         /* close_notify, once and without waiting: it tells the peer the end
          * was meant, which is how it tells a close from a truncation. */
+        /* THE SAME DOOR as the service walk's, which is the point: this one
+         * used to call SSL_shutdown itself and ignore the answer, so a refused
+         * alert was simply lost here. On Linux this is the door the drip tier
+         * actually goes through (measured 2026-12-17), and on Windows it is
+         * the one that runs when the loop has already stopped -- a close has
+         * to finish, so the bounded wait inside is all the retry there can be,
+         * and whatever it answers the descriptor still closes below. */
         if (s->fd >= 0 && !s->tls_handshaking && !s->tls_no_notify && !s->tls_notified) {
-            ERR_clear_error();
-            SSL_shutdown(s->ssl);
+            net_tls_close_notify(s);
         }
         SSL_free(s->ssl);
         s->ssl = NULL;
@@ -1918,12 +1928,40 @@ static int net_tls_close_notify(NetSocket *s) {
     if (!s->ssl || s->fd < 0 || s->tls_handshaking || s->tls_no_notify || s->tls_notified) {
         return 1;
     }
-    ERR_clear_error();
-    int r = SSL_shutdown(s->ssl);
-    if (r < 0 && SSL_get_error(s->ssl, r) == SSL_ERROR_WANT_WRITE) {
-        s->tls_notify_wait = 1;
+    /* BEHIND A SLOW READER THE ALERT IS 19 BYTES WITH NOWHERE TO GO. The
+     * payload has drained out of our own queue into the kernel's, and the
+     * kernel's is still full -- so this write is refused for want of room, and
+     * whether it is refused is a matter of microseconds. Measured on win11
+     * (2026-12-17, docs/windows_port_status.md 52.5): the same binary passed
+     * the drip tier 3 times in 3 with a trace line in this function and failed
+     * 2 times in 3 without it, the fprintf being the delay that let the buffer
+     * drain. A graceful close that is a coin toss is not one.
+     *
+     * So the alert is given a BOUNDED WAIT of its own here rather than only a
+     * deferral to the next POLLOUT, which on this path may not arrive before
+     * the descriptor goes. The bound is small because this runs inside the
+     * event loop and other sockets are waiting on it; the deferral is kept
+     * behind it, so a peer that stays congested longer than the bound still
+     * finishes the handshake on a later turn rather than being cut off. */
+    double deadline = net_now() + 0.1;
+    for (;;) {
         ERR_clear_error();
-        return 0;
+        int r = SSL_shutdown(s->ssl);
+        if (r >= 0 || SSL_get_error(s->ssl, r) != SSL_ERROR_WANT_WRITE) {
+            break;
+        }
+        double left = deadline - net_now();
+        if (left <= 0) {
+            s->tls_notify_wait = 1;
+            ERR_clear_error();
+            return 0;
+        }
+        struct pollfd p = { .fd = s->fd, .events = POLLOUT, .revents = 0 };
+        if (poll(&p, 1, (int)(left * 1000) + 1) < 0) {
+            s->tls_notify_wait = 1;
+            ERR_clear_error();
+            return 0;
+        }
     }
     s->tls_notified = 1;
     s->tls_notify_wait = 0;
