@@ -8190,7 +8190,38 @@ extern "C" char *gb_qt_hover(void *window, const char *name, int line, int colum
     QTextCursor c(e->document());
     c.setPosition(at);
     QRect r = e->cursorRect(c);
-    QPoint p(r.left() + 2, r.center().y());
+    /* MIDWAY TO THE NEXT CHARACTER, not a fixed two pixels in from the left.
+     * Qt maps a point back to a cursor with CursorBetweenCharacters -- the
+     * NEAREST boundary -- so the target must be in the left half of the cell
+     * it names. `left() + 2` is in that half for a wide font and past the
+     * middle of a narrow one: measured on win11 2026-12-16, where the system
+     * fixed font is Courier New, `ui.hover(w, "ed", 1, 3)` reported column 4,
+     * while on Linux's wider DejaVu Sans Mono the same code reports 3. A verb
+     * that is given a column and answers a different one is wrong on both
+     * platforms; it simply could not be seen on one.
+     *
+     * The next character's own rect gives the width, whatever the font and
+     * whatever the character -- an emoji's cell is not the font's advance, and
+     * this fixture hovers past one deliberately. Where there is no next
+     * position on this line, two pixels is still inside the last cell. */
+    int x = r.left() + 2;
+    QTextCursor nxt(e->document());
+    nxt.setPosition(at);
+    if (!nxt.atBlockEnd()) {
+        nxt.movePosition(QTextCursor::NextCharacter);
+        QRect r2 = e->cursorRect(nxt);
+        if (r2.top() == r.top() && r2.left() > r.left()) {
+            /* A QUARTER IN, NOT THE MIDDLE. The middle is the one point Qt has
+             * to break a tie at -- it is equidistant from both boundaries --
+             * and it rounded the other way for a wide cell: with `/ 2` the
+             * emoji check went from 14 to 15 on Linux while fixing Windows's
+             * column 3. A quarter is unambiguously in the left half for every
+             * cell width, down to a cell so narrow the quarter is zero, where
+             * the left edge is the right answer anyway. */
+            x = r.left() + (r2.left() - r.left()) / 4;
+        }
+    }
+    QPoint p(x, r.center().y());
     QHelpEvent ev(QEvent::ToolTip, p, e->viewport()->mapToGlobal(p));
     g_hover_tip.clear();
     g_hover_tipped = false;

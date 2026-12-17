@@ -134,7 +134,19 @@ run_fixture() {   # name floor args...
     fi
     grep -v '^ok ' "$work/$name.out" | head -20
     head -5 "$work/$name.err2"
-    fail "$name (exit $rc, floor $floor checks, stderr empty)"
+    # WHICH CONDITION FAILED, not the list of conditions. The old message read
+    # "(exit 0, floor 23 checks, stderr empty)" -- every condition this tier
+    # checks, none of them the one that went wrong -- for a run whose real
+    # trouble was `mismatches: 1` with `checks: 23` MEETING the floor. It cost
+    # two probes to find that out, and the number was in the fixture's own
+    # output the whole time.
+    why=""
+    [ "$rc" = 0 ] || why="$why exit=$rc(want 0)"
+    [ "$(tail -1 "$work/$name.out")" = "mismatches: 0" ] || \
+        why="$why $(tail -1 "$work/$name.out" | tr -d '\n')(want mismatches: 0)"
+    [ "${n:-0}" -ge "$floor" ] || why="$why checks=${n:-0}(want >= $floor)"
+    [ ! -s "$work/$name.err2" ] && : || why="$why stderr=$(wc -c < "$work/$name.err2")bytes(want 0)"
+    fail "$name --$why"
     return 1
 }
 
