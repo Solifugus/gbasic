@@ -215,8 +215,19 @@ def tier_needs(gbasic, fixtures):
     want = "this program's windows need `docking`, and no backend that can draw here has it"
     if HAS_QT:
         want += " -- it is qt's, which cannot draw here"
-    check(want + "\n" in r.err(),
-          "declared needs: the terminal, lacking `docking`, was skipped and the refusal names who has it: %r" % r.err())
+    # THE REFUSAL NEEDS A BACKEND THAT HAS THE GROUP AND CANNOT DRAW, which is a
+    # POSIX desktop with no DISPLAY: Qt is installed, has `docking`, and cannot
+    # open a window, so the rule runs out of backends and says so. On Windows Qt
+    # can ALWAYS draw, so the rule finds it, the window opens, and there is no
+    # refusal to read -- which is the right behaviour and an unmeasurable
+    # premise. Said rather than failed, like the selection-rule check above.
+    if not NO_DISPLAY_POSSIBLE:
+        print("SKIP declared needs (the refusal needs a backend that has the "
+              "group and cannot draw; here Qt always can, so the window opens "
+              "and the rule is never exhausted: NOT measured)")
+    else:
+        check(want + "\n" in r.err(),
+              "declared needs: the terminal, lacking `docking`, was skipped and the refusal names who has it: %r" % r.err())
     r.close()
 
 
