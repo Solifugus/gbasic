@@ -228,5 +228,28 @@ reference's own `process.info` paragraph named the verb all along.
    child, reads its port, puts a `curl` in flight and then stops it. A shell
    cannot do this on Windows, where MSYS2 delivers no signal to a native
    process; `process.stop` can, on both.
+
+   WHAT "PRESERVE NATIVE TERMINATION INFORMATION" MEANS ON EACH PLATFORM, since
+   the two differ and the difference is not a defect:
+
+   | Forced how | POSIX | Windows |
+   | --- | --- | --- |
+   | the system killed it | `exit_code -1, signal 9` | `exit_code -1073741510` (`0xC000013A`, a console control event) -- the system's own, untranslated |
+   | `process.stop` forced it | `exit_code -1, signal 9` | `exit_code -1, signal 0` |
+
+   The second row's Windows cell looks like lost information and is not. The
+   only native code in that case is the exit code **gBASIC itself passed** to
+   TerminateProcess (1, src/platform_win32.c), which carries nothing the system
+   decided; `-1` is docs/reference.md's documented meaning for "terminated
+   rather than exited" and is strictly more informative than echoing our own
+   number back. Reporting 1 would also make a forced kill indistinguishable
+   from a child that chose `exit(1)`, which is the distinction a supervisor
+   most needs. Where the system DOES have something to say -- the first row --
+   it already comes through untouched, which the suite measures.
+
+   What is NOT distinguishable on Windows is the mechanism: POSIX names the
+   signal, Windows has no field for it. That belongs in the platform-differences
+   document (§50.8's "complete documentation of platform differences"), not in a
+   change to the contract.
 4. Deferred, with the architecture already accommodating it: a Windows service
    host that signals the stop event.
