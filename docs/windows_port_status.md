@@ -3566,6 +3566,27 @@ more will be sent, flush what is queued and finish", where `closesocket` alone
 may drop the tail. Built and run three times on Windows: **identical failure**,
 every byte delivered and no close_notify. Reverted.
 
+**A FOURTH HYPOTHESIS TRIED AND DISPROVED (2026-12-16).** Windows discarding a
+queued send when the process ends: the drip closes at the very end with the
+kernel buffer congested behind a slow reader, which is exactly what `flood` --
+the tier that DOES get its close_notify -- never does, so process exit was the
+one thing distinguishing them. The fixture was made to hold the process three
+seconds past `c.close()`. **The drip tier fails identically**, every byte
+arriving and no close_notify. So the alert is not lost to exit timing, and
+`SO_LINGER` is not the fix.
+
+What that leaves is a contradiction worth stating for whoever takes this next.
+TCP is ordered, so an alert written to the socket before the FIN must arrive
+before the FIN -- and the peer reports reading the FIN with no alert
+(`SSLEOFError`). Every byte of payload arrives, the process is still alive, and
+`SSL_shutdown` answers 0, which OpenSSL documents as "the close_notify was
+sent". Those cannot all be true. Either the alert never reached the socket
+despite that return, or it reached a buffer that was not flushed into the
+stream. The next step is therefore to watch the WIRE rather than the API --
+the bytes on the connection, not what libssl says about them -- because every
+hypothesis tried so far has been about the API's account of itself, and four
+of them have been wrong.
+
 **And a third eliminated by reading**: the alert does not sit in a memory BIO
 that nobody pumps. `net_tls_attach` uses `SSL_set_fd`, so libssl writes
 straight to the socket, and the payload proves that path works.
