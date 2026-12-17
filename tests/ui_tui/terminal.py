@@ -28,9 +28,19 @@ NO_DISPLAY = {"DISPLAY": "", "WAYLAND_DISPLAY": "", "QT_QPA_PLATFORM": "", "GBAS
 # one check that is really about the rule itself says it was not measured
 # rather than failing. Every other live check is about what the terminal
 # backend DOES, and those are measured there exactly as here.
+# TWO ENVIRONMENTS, because there are two kinds of check in this file and the
+# first version of this fix conflated them: naming the backend everywhere fixed
+# eight checks and broke the two that are about the RULE CHOOSING, which supply
+# a display on purpose and expect the GUI to win.
+#
+#   NO_DISPLAY  never names a backend. The rule decides. Used by the checks that
+#               are about the rule: the GUI coming first when a display is
+#               there, and `needs:` passing over a backend that lacks a group.
+#   TUI_ENV     names tui where "no display" cannot be arranged. Used by every
+#               check that is about what the terminal backend DOES, which must
+#               reach that backend to measure anything at all.
 NO_DISPLAY_POSSIBLE = os.environ.get("TUI_NO_DISPLAY_POSSIBLE", "1") == "1"
-if not NO_DISPLAY_POSSIBLE:
-    NO_DISPLAY = dict(NO_DISPLAY, GBASIC_UI="tui")
+TUI_ENV = NO_DISPLAY if NO_DISPLAY_POSSIBLE else dict(NO_DISPLAY, GBASIC_UI="tui")
 
 
 def chose_tui(r, what):
@@ -50,7 +60,7 @@ HAS_QT = os.environ.get("TUI_HAS_QT", "1") == "1"
 
 def tier_live(gbasic, fixtures):
     prog = os.path.join(fixtures, "live.bas")
-    r = Run(gbasic, [prog], cols=40, rows=12, env=NO_DISPLAY)
+    r = Run(gbasic, [prog], cols=40, rows=12, env=TUI_ENV)
     chose_tui(r, "no display, a terminal: the selection rule chose tui")
     r.pump(0.4)
     check(b"\x1b[?1049h" in r.out and b"Who" in r.out, "the window was drawn on the alternate screen")
@@ -76,7 +86,7 @@ def tier_live(gbasic, fixtures):
         print("SKIP pyte (the screen itself was not read back)")
     r.close()
 
-    r = Run(gbasic, [prog], cols=40, rows=12, env=NO_DISPLAY)
+    r = Run(gbasic, [prog], cols=40, rows=12, env=TUI_ENV)
     r.wait_err("backend tui", 10)
     r.pump(0.4)
     r.send(b"\x11", 0.3)   # Ctrl-Q
@@ -102,7 +112,7 @@ def tier_live(gbasic, fixtures):
 
 
 def tier_live_parts(gbasic, fixtures):
-    r = Run(gbasic, [os.path.join(fixtures, "live_parts.bas")], cols=40, rows=12, env=NO_DISPLAY)
+    r = Run(gbasic, [os.path.join(fixtures, "live_parts.bas")], cols=40, rows=12, env=TUI_ENV)
     chose_tui(r, "increment 4 live: the terminal was chosen")
     r.pump(0.5)
     # row 1 is the title, row 2 the menu bar, row 3 the table's headings, so
@@ -132,7 +142,7 @@ def tier_live_parts(gbasic, fixtures):
 
 def tier_live_dialogs(gbasic, fixtures):
     folder = os.environ["TUI_PICK"]
-    r = Run(gbasic, [os.path.join(fixtures, "live_dialogs.bas"), folder], cols=40, rows=12, env=NO_DISPLAY)
+    r = Run(gbasic, [os.path.join(fixtures, "live_dialogs.bas"), folder], cols=40, rows=12, env=TUI_ENV)
     chose_tui(r, "increment 5 live: the terminal was chosen")
     r.pump(0.5)
     r.send(b"\r", 0.3)               # Enter on Ask, which has the focus
@@ -168,7 +178,7 @@ def tier_live_dialogs(gbasic, fixtures):
 
 
 def tier_live_editor(gbasic, fixtures):
-    r = Run(gbasic, [os.path.join(fixtures, "live_editor.bas")], cols=40, rows=12, env=NO_DISPLAY)
+    r = Run(gbasic, [os.path.join(fixtures, "live_editor.bas")], cols=40, rows=12, env=TUI_ENV)
     chose_tui(r, "increment 6 live: the terminal was chosen")
     r.pump(0.5)
     # the memo has the focus: its frame's top is row 2, its text starts at
@@ -196,6 +206,10 @@ def tier_live_editor(gbasic, fixtures):
 
 def tier_needs(gbasic, fixtures):
     prog = os.path.join(fixtures, "needs.bas")
+    # NO_DISPLAY, not TUI_ENV: this asks whether the RULE passes over a backend
+    # that lacks a declared group, so naming the backend would answer a
+    # different question -- and did, reporting the refusal `needs:` raises when
+    # tui is chosen outright instead of the rule's own message.
     r = Run(gbasic, [prog], cols=40, rows=12, env=NO_DISPLAY)
     r.finish(10)
     want = "this program's windows need `docking`, and no backend that can draw here has it"
