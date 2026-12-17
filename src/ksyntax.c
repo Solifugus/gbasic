@@ -396,26 +396,80 @@ void ksh_repo_add_path(KshRepo *repo, const char *dir) {
     repo->themes_loaded = 0;
 }
 
-/* KDE's standard locations, then the custom paths: QStandardPaths's
- * GenericDataLocation is $XDG_DATA_HOME, then each of $XDG_DATA_DIRS */
+/* KDE's standard locations, then the custom paths. This says it implements
+ * QStandardPaths's GenericDataLocation, and until 2026-12-16 it implemented
+ * only the POSIX half of it: $XDG_DATA_HOME, then $XDG_DATA_DIRS. On Windows
+ * none of those variables exists, so the TERMINAL backend's highlighter found
+ * no standard location at all and a user's own definition was reachable only
+ * through GBASIC_SYNTAX_PATH -- while the Qt backend, which uses KDE's own
+ * library, found it. Two backends disagreeing about where a definition may
+ * live is the kind of difference the language is supposed not to have.
+ *
+ * WHAT QT ACTUALLY REPORTS THERE, measured with a probe against Qt itself on
+ * win11 rather than read off the documentation (two guesses before it were
+ * wrong): C:/Users/<user>/AppData/Local, C:/ProgramData, THE EXECUTABLE'S OWN
+ * DIRECTORY, and <exedir>/data. The first two are spelled here as the
+ * environment spells them, which Qt does not do -- it asks the operating system
+ * for the known folder and so cannot be redirected at all. Reading the variable
+ * is both closer to the rest of gBASIC (`user_data_dir` uses %LOCALAPPDATA%)
+ * and more useful, since it can be pointed somewhere for a test. */
 static char **search_dirs(KshRepo *repo, const char *leaf, size_t *n) {
     char **out = NULL;
     size_t cnt = 0, cap = 0;
     char buf[4096];
+#ifdef _WIN32
+    const char *local = getenv("LOCALAPPDATA");
+    if (local && *local) {
+        snprintf(buf, sizeof buf, "%s/org.kde.syntax-highlighting/%s", local, leaf);
+        GROW(out, cnt, cap);
+        out[cnt++] = xstrdup(buf);
+    }
+    const char *progdata = getenv("ProgramData");
+    if (progdata && *progdata) {
+        snprintf(buf, sizeof buf, "%s/org.kde.syntax-highlighting/%s", progdata, leaf);
+        GROW(out, cnt, cap);
+        out[cnt++] = xstrdup(buf);
+    }
+    /* The executable's own directory, and `data` beside it: Qt lists both, and
+     * they are how a definition SHIPPED WITH an application is found. */
+    char exe[4096];
+    if (gb_exe_path(exe, sizeof exe)) {
+        char *slash = strrchr(exe, '\\');
+        char *fwd = strrchr(exe, '/');
+        if (fwd > slash) {
+            slash = fwd;
+        }
+        if (slash) {
+            *slash = '\0';
+            snprintf(buf, sizeof buf, "%s/org.kde.syntax-highlighting/%s", exe, leaf);
+            GROW(out, cnt, cap);
+            out[cnt++] = xstrdup(buf);
+            snprintf(buf, sizeof buf, "%s/data/org.kde.syntax-highlighting/%s", exe, leaf);
+            GROW(out, cnt, cap);
+            out[cnt++] = xstrdup(buf);
+        }
+    }
+#endif
     const char *home = getenv("XDG_DATA_HOME");
     if (home && *home) {
         snprintf(buf, sizeof buf, "%s/org.kde.syntax-highlighting/%s", home, leaf);
+        GROW(out, cnt, cap);
+        out[cnt++] = xstrdup(buf);
     } else {
         const char *h = getenv("HOME");
-        snprintf(buf, sizeof buf, "%s/.local/share/org.kde.syntax-highlighting/%s", h ? h : "", leaf);
+        if (h && *h) {
+            snprintf(buf, sizeof buf, "%s/.local/share/org.kde.syntax-highlighting/%s", h, leaf);
+            GROW(out, cnt, cap);
+            out[cnt++] = xstrdup(buf);
+        }
     }
-    GROW(out, cnt, cap);
-    out[cnt++] = xstrdup(buf);
     const char *dirs = getenv("XDG_DATA_DIRS");
+#ifndef _WIN32
     if (!dirs || !*dirs) {
         dirs = "/usr/local/share:/usr/share";
     }
-    const char *p = dirs;
+#endif
+    const char *p = dirs ? dirs : "";
     while (*p) {
         const char *e = strchr(p, ':');
         size_t l = e ? (size_t)(e - p) : strlen(p);
