@@ -4331,3 +4331,39 @@ were wrong because each was a story about what the API reported; the wire
 settled in one run what reading had not settled in four days. And when an
 instrument changes the outcome, stop looking for a logic error -- it has
 already told you the answer is timing.
+
+### 52.6 The mTLS refusal: measured, then said truthfully
+
+§48.3 left one thing deliberately unresolved: *"The racy client-certificate
+check is deliberately NOT being widened to accept `reset`: an assertion
+loosened to fit a flake is how a real regression gets through later. What it is
+about -- whether a fatal alert or an RST reaches the client first when a
+handshake is refused -- wants its own measurement."*
+
+With the drip fixed this became the only thing that could still turn `run_net`
+red on Windows, so the measurement was made: the suite's OWN fixture, a fresh
+peer each run, nothing new written in gBASIC, so the thing counted is the thing
+the gate runs.
+
+| | the alert won (`tls_failed`, named) | the reset won | a third outcome | accepted |
+| --- | --- | --- | --- | --- |
+| win11, 12 runs | **7** | **5** | 0 | **0** |
+| Linux, 4 runs (the control) | 4 | 0 | 0 | 0 |
+
+So it is not a rare flake and it is not a defect. A TLS 1.3 server refuses a
+client certificate AFTER the client's handshake has finished, so its alert and
+the reset it causes race -- and §33 measured, over a year ago, that Windows
+discards received, unread bytes when a reset lands. **The fixture already said
+so one line below, for the late case.** The non-late case is the same fact, and
+the check was asserting an ordering the platform does not promise.
+
+What is asserted now is what is true in all twelve: the connection is REFUSED,
+and the message names whichever of the two the timing produced. The outcome
+that would make this a real defect -- the exchange being ACCEPTED without a
+client certificate -- is still caught, because `ANSWERED` is neither of the
+two. The check count is unchanged, so the tier's floor still does its own job.
+
+This is not an assertion loosened to fit a flake. It is an assertion that was
+describing one platform's timing and now describes the contract: a server that
+requires a client certificate does not serve a client without one, and says
+which.
