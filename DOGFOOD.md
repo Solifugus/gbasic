@@ -14728,3 +14728,23 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
 - **What:** A `memo` whose lines WRAP has a vertical scroll range that is an estimate after a write or `ui.append`, and it moves over the next ticks: Qt's QPlainTextEdit counts a block not yet laid out as one line and lays blocks out as they come into view. 300 wrapped paragraphs appended to 300 read an end of 1225 at once, 1197 a tick later and 1205 the tick after; a view `append` left "at the end" is then not at it. run_ui_append's memo fixture never saw it, its lines being short (a `source` does not wrap, so it cannot have it). Found running the markdown tier in the pass that withholds every group, where a markdown part is a memo stand-in.
 - **Workaround:** none in gBASIC yet; the markdown tier asks for the notebook group. Laying every block out (`QPlainTextDocumentLayout::ensureBlockLayout`) and re-running the range adjustment (turning `centerOnScroll` over and back) read 2391, so the blocks were laid out at some other width; the layout's own `textWidth()` is private. Next: find the width QPlainTextEdit lays out at, or set the range from the laid-out line count as markdown_settle does from the height.
 - **Status 2026-12-08 afternoon: NARROWED, still open, low.** Most of the movement above was the probe's window still taking its width after its first write (the viewport was 254 px at the append, each 92-character paragraph three lines; a tick later the window was wider). Appended in a window that had settled, the view that was at the end STAYS at the end at every tick: `ui.append`'s following works. What is left is the range read straight after the append, an estimate (1219, then 1225 a tick later, about 0.5% short), so a program comparing `ui.scrolled` against the end at once can be off by a few lines. Laying blocks out from outside (`ensureBlockLayout`, then `centerOnScroll` over and back) counted 2391 in that same settled window and kept it, where Qt's own layout gave 1225: it lays out at a width other than the one Qt paints at, which was not found. Not kept.
+
+## 2026-12-17 — CC — while: writing a probe to count which of two TLS refusals a race produces
+- **Type:** language-surprise
+- **Severity:** medium
+- **What:** A one-line `if ... then <statement>` as the LAST statement of a block takes the `else` on the next line as its own, and the enclosing `if` is then left open — so the error is reported wherever the file finally runs out, not where the mistake is. The grammar is deliberate (`if_inline_tail` admits `ELSE` after a NEWLINE, and `%prec IF_WITHOUT_ELSE` picks the innermost `if`, as C does), and `if c then a else b` on ONE line is refused outright, so the only place an inline `if`'s `else` can go is the next line — which is also the only place an enclosing block's `else` can go. Indentation is the reader's cue and the parser cannot see it.
+
+  ```
+  if 1 = 1 then
+      n = n + 1
+      if contains("a", "a") then n = n + 1
+  else                      ' meant for the OUTER if; taken by the inner one
+      n = n + 2
+  end if                    ' closes the INNER if
+  print n
+  end program               ' syntax error at `program`, 5 lines past the cause
+  ```
+
+  Measured the same day: not last in the block, fine; last in a `while` body with no `else` anywhere, fine. It is specifically an inline `if` immediately followed by `else`.
+- **Workaround:** write the inner one as a block (`if c then` / `end if`). Cost me one failed parse and a bisection to find; the diagnostic said `unexpected \`program\`` at the end of the file.
+- **Not proposed as a grammar change.** The resolution is the standard one and the grammar freezes at 1.0; what is worth having is a DIAGNOSTIC — an inline `if` whose `else` is taken while an enclosing `if` is still open is almost always this mistake, and the parser knows both facts at that moment. Filed rather than built: it is a judgement about public diagnostics on the eve of a release, and the workaround is one line.

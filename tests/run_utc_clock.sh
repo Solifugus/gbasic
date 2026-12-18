@@ -56,9 +56,15 @@ if [ "$tz_route" = none ]; then
 elif command -v python3 >/dev/null 2>&1 && python3 -I -c 'import zoneinfo; zoneinfo.ZoneInfo("Pacific/Chatham")' 2>/dev/null; then
     printf -- '-- zones\n'
     for tz in $zones; do
+        # `| tr -d '\r'`, HERE AND BELOW: python3's stdout is TEXT MODE on
+        # Windows, so every line it prints ends CRLF. Command substitution
+        # strips the newline and leaves the carriage return, which would reach
+        # the fixture inside its argument; and the block below compared
+        # unequal against ten lines that looked identical (win11, 2026-12-17 --
+        # the third instance of this class in this tree, §51.1).
         off=$(python3 -I -c 'import sys, datetime, zoneinfo
 t = datetime.datetime(2027, 4, 6, 12, 52, tzinfo=datetime.timezone.utc)
-print(int(t.astimezone(zoneinfo.ZoneInfo(sys.argv[1])).utcoffset().total_seconds() // 60))' "$tz")
+print(int(t.astimezone(zoneinfo.ZoneInfo(sys.argv[1])).utcoffset().total_seconds() // 60))' "$tz" | tr -d '\r')
         d="$work/$(printf '%s' "$tz" | tr '/' '_')"
         mkdir -p "$d"
         out=$(GB_TZ_TIMEOUT=60 gb_tz "$tz" tests/utc_clock_test.bas "$d" "$off" \
@@ -92,7 +98,7 @@ print(int(t.astimezone(zoneinfo.ZoneInfo(sys.argv[1])).utcoffset().total_seconds
             same=0
         fi
     done
-    python3 -I - "$first" >"$work/py.txt" <<'EOF'
+    python3 -I - "$first" <<'EOF' | tr -d '\r' >"$work/py.txt"
 import sys, datetime
 u = datetime.timezone.utc
 f = lambda n: datetime.datetime.fromtimestamp(n, u).strftime("%Y-%m-%d %H:%M:%S")
