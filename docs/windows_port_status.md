@@ -4367,3 +4367,39 @@ This is not an assertion loosened to fit a flake. It is an assertion that was
 describing one platform's timing and now describes the contract: a server that
 requires a client certificate does not serve a client without one, and says
 which.
+
+#### 52.6.1 It was TWO checks, and one green run would not have said so
+
+The fix above was incomplete, and the thing that found it was refusing to
+believe one green run. `run_net` was re-run **three times** on the patched tree
+-- *because the thing fixed in it was a race, and one green run of a race says
+very little* -- and the first of the three failed, one line further down the
+same fixture:
+
+```
+MISMATCH a client certificate from another issuer: got reset (string), want tls_failed (string)
+```
+
+Same mechanism, same reason: a TLS 1.3 server judges the certificate's ISSUER
+after the client's handshake has finished too, so the alert and the reset race
+there exactly as they do when no certificate is sent at all. Having measured
+the one case and widened it, I left its sibling asserting the ordering I had
+just shown the platform does not promise. Runs 2 and 3 were both green, so
+either of the two single runs I would otherwise have made would have reported
+this closed.
+
+Counted the same way -- the suite's own fixture, a fresh peer each run:
+
+| | the alert won (`tls_failed`) | the reset won | a third outcome | accepted |
+| --- | --- | --- | --- | --- |
+| win11, 12 runs | **9** | **3** | 0 | **0** |
+| Linux, 4 runs (the control) | 4 | 0 | 0 | 0 |
+
+Both checks now assert refusal-by-either on Windows and keep the stricter
+wording on Linux, one check on each platform path, so the tier's count is
+unchanged. Two neighbours in `run_web_tls`' client-certificate tier were
+checked and need nothing: they assert only that the body is `REFUSED`, never
+which refusal arrived. The other `tls_failed` assertions in the tree are local
+verdicts reached before or without a received alert -- a CA file that does not
+load, a key that is not the certificate's, a server refusing a plaintext
+client -- and cannot race.

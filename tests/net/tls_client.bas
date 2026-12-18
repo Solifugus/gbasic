@@ -195,7 +195,20 @@ program main(args)
     check("a client certificate the server's CA signed", c.read_line(G.wait), "client:gBASIC Client")
     c.close()
     f = failure(try_exchange, tls_to(P.mtls, { ca: ca, cert: d + "/stranger_client.pem", key: d + "/stranger_client.key" }), nothing)
-    check("a client certificate from another issuer", f.code, "tls_failed")
+    if contains(lower(process.self().interpreter), ".exe") then
+        ' THE SAME RACE AS THE NO-CERTIFICATE CASE ABOVE, for the same reason:
+        ' the ISSUER is judged after the client's handshake has finished too, so
+        ' this check made the same promise the platform does not keep. It was
+        ' missed when that one was fixed, and found by running run_net THREE
+        ' TIMES rather than once -- the first run of the three failed here with
+        ' `got reset`. Counted the same way, 12 runs on win11, 2026-12-17: the
+        ' alert won 9, the reset won 3, NEVER ACCEPTED and never a third
+        ' outcome (Linux, as the control: 4 of 4 the alert).
+        check("a client certificate from another issuer: refused, by the alert or by the reset it causes (Windows)",
+              contains(["tls_failed", "reset"], f.code), true)
+    else
+        check("a client certificate from another issuer", f.code, "tls_failed")
+    end if
 
     ' --- start_tls: an upgrade on an open connection -------------------------
     c = net.connect({ host: "localhost", port: P.starttls, timeout: G.wait })
