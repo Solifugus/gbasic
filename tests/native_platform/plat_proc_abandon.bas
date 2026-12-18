@@ -18,6 +18,18 @@ function open_fds()
   return number(trim(r.stdout))
 end function
 
+' A COUNT CANNOT BE CHASED. The gate's lane 2 failed here on 2026-12-17 with
+' `A_fd_delta=1` and nothing else -- no descriptor named, no listing kept -- and
+' the fixture then passed 30 times standalone, 30 interpreted, 40 under
+' fork-heavy load and 3 times under its own suite, so there was nothing to go
+' on but the number. The listing below is written TO ERROR, and only when a
+' delta is not zero, so the golden stays byte-exact and a recurrence arrives
+' with the open descriptors of both moments attached.
+function fd_detail()
+  r = process.run({ command: "sh", args: ["-c", "ls -l /proc/$PPID/fd"] })
+  return r.stdout
+end function
+
 function zombie_children()
   r = process.run({ command: "sh", args: ["-c", "ps -o stat= --ppid $PPID | grep -c Z || true"] })
   return number(trim(r.stdout))
@@ -30,6 +42,7 @@ if exists(pf) then
 end if
 
 base_fds = open_fds()
+base_detail = fd_detail()
 
 i = 0
 while i < 25
@@ -38,7 +51,15 @@ while i < 25
   h = 0
   i = i + 1
 end while
-print "A_fd_delta=" + (open_fds() - base_fds)
+a_fds = open_fds()
+print "A_fd_delta=" + (a_fds - base_fds)
+if a_fds != base_fds then
+  print to error "A: " + base_fds + " descriptors at the baseline, " + a_fds + " after the loop"
+  print to error "--- at the baseline"
+  print to error base_detail
+  print to error "--- after loop A"
+  print to error fd_detail()
+end if
 print "A_zombies=" + zombie_children()
 
 i = 0
@@ -47,5 +68,13 @@ while i < 25
   h = 0
   i = i + 1
 end while
-print "B_fd_delta=" + (open_fds() - base_fds)
+b_fds = open_fds()
+print "B_fd_delta=" + (b_fds - base_fds)
+if b_fds != base_fds then
+  print to error "B: " + base_fds + " descriptors at the baseline, " + b_fds + " after the loop"
+  print to error "--- at the baseline"
+  print to error base_detail
+  print to error "--- after loop B"
+  print to error fd_detail()
+end if
 print "B_zombies=" + zombie_children()

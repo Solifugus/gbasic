@@ -184,6 +184,10 @@ elif command -v ps >/dev/null 2>&1; then
             printf 'PASS tests/native_platform/plat_proc_abandon.bas\n'
         else
             printf 'FAIL tests/native_platform/plat_proc_abandon.bas\n'
+            # THE FIXTURE'S OWN WORDS, which this branch used to throw away: a
+            # golden mismatch here is an fd or zombie count, and the fixture
+            # writes the descriptor listing behind it to stderr.
+            cat "$stderr_file"
             exit 1
         fi
     else
