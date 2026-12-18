@@ -4403,3 +4403,70 @@ which refusal arrived. The other `tls_failed` assertions in the tree are local
 verdicts reached before or without a received alert -- a CA file that does not
 load, a key that is not the certificate's, a server refusing a plaintext
 client -- and cannot race.
+
+## 53. Local package signing needs a session, not a fix (2026-12-18)
+
+E2 said the MSIX **test** certificate could not be exported, so local package
+signing was broken. Verifying it from this session was not possible, and
+finding that out took four rounds, every one of which blamed something else
+first.
+
+**The measurements, in the order they narrowed it:**
+
+| what was asked | answer |
+| --- | --- |
+| `New-SelfSignedCertificate`, CNG (the script's own call) | `NTE_PERM` 0x80090010, access denied |
+| the same with the legacy CSP | `ERROR_ACCESS_DENIED` 0x80070005 |
+| an **in-memory** `RSA.Create(2048)` in that same session | **works** |
+| `openssl req` + `pkcs12`, three encodings | all three made, the pfx loads with its private key |
+| `signtool sign /f`, each of the three | all three: *"No certificates were found that met all the given criteria"* |
+| `Import-PfxCertificate` | returns 0 certificates, and imports nothing |
+| the certificate that did land in the store | `HasPrivateKey` **true**, and `Remove-Item` says *"Keyset does not exist"* |
+| `GetRSAPrivateKey` on it | *"Invalid provider type specified"* |
+
+One cause accounts for all of it: **a non-interactive OpenSSH logon cannot
+create a key container.** The in-memory key proves it is the store and not the
+crypto; `HasPrivateKey` answering true for a key that does not exist is why the
+earlier rounds looked like a pfx-encoding problem. `signtool /f` must put the
+key in a container, so no local signature can be made OR verified from such a
+session, by any route -- including the openssl one, which was tried precisely
+because it avoids `New-SelfSignedCertificate`.
+
+So E2 is not engineering work. It wants five minutes in an interactive session
+on the VM, and it moves to the administrative list.
+
+### 53.1 Two defects found on the way, both fixed
+
+**The cert script named the wrong cause.** `New-SelfSignedCertificate`'s refusal
+is a NON-TERMINATING error, so `$cert` stayed `$null`, the export then failed
+for that reason, and the `catch` clause reported *"cannot export its private
+key"* -- with an empty thumbprint -- before throwing a `NullReferenceException`
+and a parameter-binding error behind it. Three errors, none of them the one
+that happened, and the only one a reader would trust was false.
+`$ErrorActionPreference = 'Stop'` makes the first raise win, which is this
+tree's own rule for everything else.
+
+**`tools/build-msix.sh` told the reader to use the wrong toolchain.** Its header
+still said *"MSYS2 UCRT64"*; the toolchain has been **CLANG64** since
+2026-12-10 (§42, docs/aot_windows_design.md §7) because the build tools need
+clang. Following the header fails at `src/eval.c:70: libpq-fe.h: No such file
+or directory` -- a stale instruction in the script that builds the shipped
+package, which nothing in the gate or the sweep would have caught, since
+`run_packaging.sh` does not touch MSIX at all.
+
+### 53.2 And three of my own instruments were wrong before the system was
+
+Recorded because the pattern is the point, not the embarrassment:
+
+* `openssl req -subj "/CN=gBASIC Test Build"` -- **`/CN=...` is a POSIX path to
+  MSYS2**, which handed openssl `C:/msys64/CN=gBASIC Test Build`. The tree
+  already knew: `tests/portable.sh:176` exports `MSYS2_ARG_CONV_EXCL="/CN=;/O="`
+  for exactly this, which is why the TLS suites' certificates work. Sixth tool
+  in that family.
+* `out="$(signtool ... | tr -d '\r')"` takes **tr's** exit status, so a probe
+  reported every pfx variant SIGNED while the verifier said `NotSigned` on all
+  three. A success test that cannot fail is not a test.
+* a reuse check compared two thumbprints and printed *"reused: yes ()"* --
+  both were **empty**. Same shape as a ratio whose denominator carries a shared
+  fixed cost: it passes by having nothing to compare.
+

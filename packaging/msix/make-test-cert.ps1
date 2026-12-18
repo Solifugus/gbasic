@@ -16,6 +16,13 @@ param(
     [Parameter(Mandatory = $true)][string]$Subject,
     [Parameter(Mandatory = $true)][string]$Password
 )
+# A failure here must STOP, not continue with nothing. Without this, a refused
+# New-SelfSignedCertificate was a NON-TERMINATING error: $cert stayed $null, the
+# export below failed for that reason, and the catch clause then reported
+# "cannot export its private key" -- naming the wrong cause -- before throwing
+# a NullReferenceException and a parameter-binding error on top of it. Three
+# errors, none of them the one that happened. (win11, 2026-12-18.)
+$ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $pfx = Join-Path $OutDir 'gbasic-test.pfx'
 $cer = Join-Path $OutDir 'gbasic-test.cer'
@@ -26,6 +33,13 @@ function New-GbTestCert {
     # locally failed with `Export-PfxCertificate: Cannot export non-exportable
     # private key` and stayed failed, because the reuse clause below kept
     # finding the same unusable certificate every run (win11, 2026-12-17).
+    # A KEY IS PERSISTED TO THE USER'S STORE, which needs an INTERACTIVE logon
+    # session: over OpenSSH this fails with NTE_PERM (0x80090010) under CNG and
+    # ERROR_ACCESS_DENIED under the legacy CSP, while an in-memory RSA key in
+    # the same session succeeds -- so it is the store, not the crypto, that is
+    # out of reach. Measured on win11, 2026-12-18. A headless or CI signature
+    # therefore cannot come from here; pass MSIX_PFX from a certificate made
+    # elsewhere (openssl can make one) and this script is not called at all.
     New-SelfSignedCertificate -Type CodeSigningCert -Subject $Subject `
         -KeyUsage DigitalSignature -FriendlyName 'gBASIC MSIX test signing' `
         -KeyExportPolicy Exportable `

@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # Build gBASIC's MSIX package (docs/windows_port_status.md §23). Run from an
-# "MSYS2 UCRT64" shell at the repository root, with the Windows SDK installed
+# "MSYS2 CLANG64" shell at the repository root, with the Windows SDK installed
 # (makeappx.exe, signtool.exe).
+#
+# CLANG64, not UCRT64, since 2026-12-10 (§42, docs/aot_windows_design.md §7):
+# the build tools need clang. This header still said UCRT64 on 2026-12-18 and
+# following it failed at `src/eval.c:70: libpq-fe.h: No such file or directory`,
+# that environment not having the headers CLANG64 has -- a stale instruction in
+# the script that builds the shipped package.
 #
 #   tools/build-msix.sh                 # test build, self-signed (see below)
 #   MSIX_SIGN=azure tools/build-msix.sh # RELEASE build, Azure Artifact Signing

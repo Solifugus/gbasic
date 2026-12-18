@@ -32,7 +32,7 @@ downloaded by anybody.**
 | # | Item | Size | Blocks 1.0? |
 | --- | --- | --- | --- |
 | E1 | ~~`run_net`'s drip tier: a `close_notify` that does not arrive on Windows~~ | **CLOSED 2026-12-17** (§52.5): a race at the close, 0/6 before and 6/6 after | no |
-| E2 | The MSIX **test** certificate cannot be exported, so local package signing is broken | small | No -- release signing is Azure's and works |
+| E2 | The MSIX **test** certificate cannot be exported, so local package signing is broken | **RECLASSIFIED 2026-12-18**: needs an INTERACTIVE session on the VM, not engineering (§53) | No -- release signing is Azure's and works |
 | E3 | A clean two-lane gate on the accumulated commits, then the push | 2 x ~80 min | **Yes** |
 | E4 | Re-sweep Windows after tonight's fixes | ~2.5 h unattended | **Yes** |
 | E5 | `run_web_pool`: a deterministic form of the no-table session claim (§51.2) | small | No -- the claim is covered, the distribution is not |
@@ -45,8 +45,31 @@ arrive before the descriptor goes, and lost outright at a second close door
 that ignored the refusal. win11: 0 of 6 runs delivered it before, 6 of 6 after,
 and `run_net tls` passes there for the first time. §52.5 has the measurements.
 
-**Nothing on the engineering list is discovery any more.** E3 and E4 are
-process; E2 is written and awaits a run on the VM; E5 and E6 do not block.
+**E3 is done** (2026-12-18): both lanes clean on `b2b8c7bd63`, pushed
+`4abf3ea8..b2b8c7bd`, six commits, no tag.
+
+**E2 is not engineering work.** Trying to verify it found that a key cannot be
+PERSISTED at all over OpenSSH: `New-SelfSignedCertificate` is refused with
+`NTE_PERM` under CNG and `ERROR_ACCESS_DENIED` under the legacy CSP,
+`Import-PfxCertificate` silently imports nothing, a certificate that does land
+reports `HasPrivateKey` true while `Remove-Item` answers *"Keyset does not
+exist"*, and `GetRSAPrivateKey` answers *"Invalid provider type specified"* --
+one cause behind all of it, since an in-memory RSA key in the same session
+succeeds. `signtool /f` must put the key in a container, so **no local
+signature can be made or verified from a non-interactive session, by any
+route**, including a certificate made with openssl and handed over as
+`MSIX_PFX`. The item therefore belongs with the administrative work: it wants
+someone at the machine, and it is five minutes there. §53 of
+docs/windows_port_status.md records the measurements.
+
+Two real defects were found on the way and are fixed: the cert script named the
+WRONG CAUSE when creation failed (a non-terminating error left `$cert` null, so
+it reported "cannot export its private key" and then threw twice more), and
+`tools/build-msix.sh` still told the reader to use an **UCRT64** shell, which
+has not been the toolchain since 2026-12-10 and fails at `libpq-fe.h`.
+
+**Nothing on the engineering list is discovery any more.** E4 is process; E5 and
+E6 do not block.
 
 ---
 
