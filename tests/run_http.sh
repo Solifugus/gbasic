@@ -146,12 +146,30 @@ else
         bad "CONCURRENCY: the concurrent run took no measurable time"
     else
         ratio_x10=$(( seq_ms * 10 / con_ms ))
-        # Four equal requests: ideal is 4x, the gate is 2x. A `start` that
-        # performed the request would land at 1x.
-        if (( ratio_x10 < 20 )); then
-            bad "CONCURRENCY: sequential ${seq_ms}ms vs concurrent ${con_ms}ms is only ${ratio_x10}/10x; four overlapping requests must beat four sequential ones by at least 2x"
+        # THE SAVING, IN UNITS OF THE WAIT -- not a ratio of two whole runs.
+        # Both runs carry the interpreter's start and teardown and whatever the
+        # machine is doing to them, and a ratio divides one inflated number by
+        # another, so it is partly a property of the machine: this suite's own
+        # riscv64 note says the fixed cost outweighed four unscaled waits and
+        # measured 1.7x for transfers that DID overlap. The 2026-12-18 gate saw
+        # the same thing on x86_64 in lane 2 under memory pressure -- 2100ms
+        # against 1210ms, 1.7x, and red -- while three runs under heavy CPU
+        # load gave 2.7x to 3.1x, so the threshold was tight rather than the
+        # module broken.
+        #
+        # The saving is scale-free where the ratio is not: four requests that
+        # overlap save about three waits, four that do not save none. Two waits
+        # is the floor, which leaves room for a loaded machine and still
+        # catches the defect this tier exists for -- a `start` that performs
+        # the request before returning saves NOTHING, and no amount of load
+        # turns a saving of zero into one of two waits. The ratio is still
+        # reported, because a person reading the line wants it.
+        saved_ms=$(( seq_ms - con_ms ))
+        floor_ms=$(( wait_ms * 2 ))
+        if (( saved_ms < floor_ms )); then
+            bad "CONCURRENCY: sequential ${seq_ms}ms vs concurrent ${con_ms}ms saved only ${saved_ms}ms of the ${wait_ms}ms waits (${ratio_x10}/10x); four overlapping requests must save at least two of their four waits (${floor_ms}ms)"
         else
-            note "PASS CONCURRENCY (sequential ${seq_ms}ms, concurrent ${con_ms}ms, ${ratio_x10}/10x)"
+            note "PASS CONCURRENCY (sequential ${seq_ms}ms, concurrent ${con_ms}ms, saved ${saved_ms}ms of 4x${wait_ms}ms, ${ratio_x10}/10x)"
         fi
     fi
 fi
