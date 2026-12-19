@@ -87,6 +87,7 @@ server site( port: 0 )
         body = ("<main class=\"shell\"><section class=\"hero\">" +
                 "<p class=\"eyebrow\">gBASIC — Good BASIC — " + G.version + "</p>" +
                 "<h1>A modern BASIC for business programming.</h1>" +
+                "<p class=\"motto\">A future, built on the lessons of the past.</p>" +
                 "<p>Familiar control flow, plus records, first-class functions, " +
                 "watchers, shared-nothing actors, and typed values for dates, " +
                 "durations and money. Around it sits a working platform: databases, " +

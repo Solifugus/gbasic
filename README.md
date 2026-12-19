@@ -1,5 +1,7 @@
 # gBASIC — Good BASIC
 
+> *A future, built on the lessons of the past.*
+
 ![Byte Beaver, the gBASIC mascot, standing among a ledger, a database, a spreadsheet, a bar chart and a set of service cubes](docs/assets/mascot.png)
 
 gBASIC — **Good BASIC** — is a **modern BASIC for business programming**: familiar control flow,

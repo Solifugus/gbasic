@@ -50,6 +50,16 @@ h1 {
     letter-spacing: 0;
 }
 
+/* The motto sits under the headline, quieter than it and louder than the body
+   text: it is a claim about the language, not a sentence of prose. */
+.motto {
+    margin: -6px 0 22px;
+    font-size: clamp(1rem, 2.2vw, 1.35rem);
+    font-style: italic;
+    color: var(--muted);
+    opacity: 0.9;
+}
+
 p {
     max-width: 62ch;
     color: var(--muted);

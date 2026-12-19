@@ -1,0 +1,1 @@
+syntax error at tests/negative_duration_literal_seconds.bas:3:10: that would be part of a second, and a duration holds whole seconds; round it first, such as (1 second) * round(n)

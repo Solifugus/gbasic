@@ -110,4 +110,17 @@ check("G37 a missing field takes the fallback", default(rec.candidates, []), [])
 check("G37 a nested missing field too", default(rec.inner.missing, "fallback"), "fallback")
 check("G37 a present field is itself", default(rec.inner.b, 0), 2)
 
+' G67: a FRACTIONAL duration literal. `5.5 hours` was `(int)amount` in the
+' parser -- truncated toward zero in silence -- so it answered 5 hours while
+' `5.5 * (1 hours)` answered 5 hours 30 minutes, and `0.5 minutes` answered
+' ZERO. The property asserted is AGREEMENT WITH THE SCALE, because that is
+' what was broken: one of two paths to the same value, differing in silence.
+check("G67 a fractional hour carries", 5.5 hours, 5.5 * (1 hours))
+check("G67 a fractional day carries", 2.5 days, 2.5 * (1 days))
+check("G67 a fractional week carries", 0.5 weeks, 0.5 * (1 weeks))
+check("G67 a fractional minute is not zero", 0.5 minutes, 30 seconds)
+check("G67 a fractional year is whole months", 0.5 years, 6 months)
+check("G67 the written shape is kept", string(90 minutes), "90 minutes")
+check("G67 and a mixed literal is unchanged", string(1 hour 30 minutes), "1 hour 30 minutes")
+
 print "ok " + string(checks.n) + " checks, " + string(checks.bad) + " mismatches"

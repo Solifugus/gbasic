@@ -1,0 +1,1 @@
+syntax error at tests/negative_duration_literal_months.bas:4:9: a duration cannot hold part of a month, because a month's length is not fixed; write the days or hours you mean

@@ -1,0 +1,1 @@
+syntax error at tests/negative_duration_literal_year.bas:3:9: part of a year has to come out in whole months -- 0.5 years is 6 months -- and this one does not; write the months you mean

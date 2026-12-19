@@ -601,6 +601,30 @@ static int unit_is(const char *text, const char *unit) {
     return strcmp(text, unit) == 0;
 }
 
+/* A fraction no smaller unit can hold. The wording follows the scale's own
+ * refusals, since a reader meeting one has met the other. */
+static void duration_frac_error(gb_parse_ctx *ctx, char *unit, int line, int column,
+                                int end_line, int end_column) {
+    char message[256];
+    if (unit_is(unit, "year") || unit_is(unit, "years")) {
+        /* NOT "needs a whole number": 0.5 years IS accepted, as 6 months. What
+         * cannot be held is a fraction that is not whole months. */
+        snprintf(message, sizeof(message),
+                 "part of a year has to come out in whole months -- 0.5 years is 6 months -- "
+                 "and this one does not; write the months you mean");
+    } else if (unit_is(unit, "month") || unit_is(unit, "months")) {
+        snprintf(message, sizeof(message),
+                 "a duration cannot hold part of a month, because a month's length is not "
+                 "fixed; write the days or hours you mean");
+    } else {
+        snprintf(message, sizeof(message),
+                 "that would be part of a second, and a duration holds whole seconds; "
+                 "round it first, such as (1 second) * round(n)");
+    }
+    free(unit);
+    report_syntax_error(ctx, line, column, end_line, end_column, message);
+}
+
 /* An unknown unit is REPORTED BACK rather than printed. It used to
  * `fprintf` an unlocated line to stderr, answer `0 seconds` and carry on with
  * EXIT 0 -- the exact signature run_silent_traps.sh was built for: a bare
@@ -609,9 +633,34 @@ static int unit_is(const char *text, const char *unit) {
  * stream, which is the defect run_parse_exit.sh exists for. `1 fortnight` was
  * a duration of zero that nothing downstream could detect. It is a LOCATED
  * parse error now, so nothing runs. */
+/* A FRACTION IS CARRIED, NOT CUT. `5.5 hours` was `(int)amount` -- truncation
+ * toward zero, in silence -- answering 5 hours while `5.5 * (1 hours)` answers
+ * 5 hours 30 minutes. `0.5 minutes` was worse: the whole value became ZERO, so
+ * `sleep(0.5 minutes)` did not wait, and `0.5 weeks` and `0.5 years` likewise.
+ * The two cases the SCALE refuses outright -- a non-integer number of months
+ * and a result between two whole seconds -- the literal answered with a
+ * plausible number instead. That is the signature the comment above describes
+ * for the unknown unit, one line up: a plausible value and a successful exit
+ * (G67, from the book session, 2026-12-19).
+ *
+ * The rule is the scale's, because the scale's is right: carry the fraction
+ * into the smaller unit where that is exact, and refuse where no smaller unit
+ * can hold it. Only the FRACTION is carried -- `90 minutes` stays 90 minutes,
+ * so nothing that reads the literal's own fields changes. The tolerance is the
+ * scale's too: relative, so a double's last digit cannot refuse an exact one. */
+static int duration_frac_whole(double x, long long *out) {
+    double r = (double)llround(x);
+    if (fabs(x - r) > 1e-9 * fmax(1.0, fabs(x))) {
+        return 0;
+    }
+    *out = llround(x);
+    return 1;
+}
+
 static AstDuration duration_add_unit(AstDuration duration, double amount, char *unit,
-                                     char **bad_unit) {
+                                     char **bad_unit, char **bad_frac) {
     int value = (int)amount;
+    double frac = amount - (double)value;
     int was_cells = duration.cells;
     int terms_before = duration.years || duration.months || duration.weeks || duration.days ||
                        duration.hours || duration.minutes || duration.seconds || was_cells;
@@ -629,24 +678,62 @@ static AstDuration duration_add_unit(AstDuration duration, double amount, char *
     if (was_cells) {
         duration.cells_mixed = 1;
     }
+    /* Seconds per one of each unit that is a fixed length. A month is not, and
+     * a year is twelve months, so those two carry in MONTHS. */
+    double frac_seconds = 0.0;
+    int carries_seconds = 0;
     if (unit_is(unit, "year") || unit_is(unit, "years")) {
         duration.years += value;
+        if (frac != 0.0) {
+            long long m;
+            if (!duration_frac_whole(frac * 12.0, &m)) {
+                if (bad_frac && !*bad_frac) { *bad_frac = unit; return duration; }
+            } else {
+                duration.months += (int)m;
+            }
+        }
     } else if (unit_is(unit, "month") || unit_is(unit, "months")) {
         duration.months += value;
+        /* No smaller unit holds part of a month: its length is not fixed. The
+         * scale refuses this and so does the literal. */
+        if (frac != 0.0 && bad_frac && !*bad_frac) { *bad_frac = unit; return duration; }
     } else if (unit_is(unit, "week") || unit_is(unit, "weeks")) {
         duration.weeks += value;
+        frac_seconds = frac * 7.0 * 24.0 * 3600.0; carries_seconds = 1;
     } else if (unit_is(unit, "day") || unit_is(unit, "days")) {
         duration.days += value;
+        frac_seconds = frac * 24.0 * 3600.0; carries_seconds = 1;
     } else if (unit_is(unit, "hour") || unit_is(unit, "hours")) {
         duration.hours += value;
+        frac_seconds = frac * 3600.0; carries_seconds = 1;
     } else if (unit_is(unit, "minute") || unit_is(unit, "minutes")) {
         duration.minutes += value;
+        frac_seconds = frac * 60.0; carries_seconds = 1;
     } else if (unit_is(unit, "second") || unit_is(unit, "seconds")) {
         duration.seconds += value;
+        frac_seconds = frac; carries_seconds = 1;
     } else {
         if (bad_unit && !*bad_unit) {
             *bad_unit = unit;   /* ownership moves to the caller, which frees it */
             return duration;
+        }
+    }
+    if (carries_seconds && frac != 0.0) {
+        long long sec;
+        if (!duration_frac_whole(frac_seconds, &sec)) {
+            /* Between two whole seconds, which is the resolution. */
+            if (bad_frac && !*bad_frac) { *bad_frac = unit; return duration; }
+        } else {
+            /* BROKEN DOWN, not poured into seconds. A duration keeps the shape
+             * it was written in -- `1 hour 30 minutes` prints as itself and
+             * `90 minutes` as itself -- so adding 1800 to `seconds` gave a
+             * value EQUAL to the scale's and printed `5 hours 1800 seconds`
+             * where the scale prints `5 hours 30 minutes`. Equal is not the
+             * same as the same. */
+            duration.days    += (int)(sec / 86400); sec %= 86400;
+            duration.hours   += (int)(sec / 3600);  sec %= 3600;
+            duration.minutes += (int)(sec / 60);    sec %= 60;
+            duration.seconds += (int)sec;
         }
     }
     free(unit);
@@ -2603,20 +2690,32 @@ duration_terms
     : NUMBER IDENT {
         AstDuration duration = {0};
         char *bad = NULL;
-        $$ = duration_add_unit(duration, $1.value, $2, &bad);
-        if (bad) {
-            duration_unit_error(ctx, bad, @2.first_line, @2.first_column,
-                                @2.last_line, @2.last_column);
+        char *badfrac = NULL;
+        $$ = duration_add_unit(duration, $1.value, $2, &bad, &badfrac);
+        if (bad || badfrac) {
+            if (bad) {
+                duration_unit_error(ctx, bad, @2.first_line, @2.first_column,
+                                    @2.last_line, @2.last_column);
+            } else {
+                duration_frac_error(ctx, badfrac, @2.first_line, @2.first_column,
+                                    @2.last_line, @2.last_column);
+            }
             $2 = NULL;      /* duration_add_unit took the unit */
             GB_REFUSE;
         }
       }
     | duration_terms NUMBER IDENT {
         char *bad = NULL;
-        $$ = duration_add_unit($1, $2.value, $3, &bad);
-        if (bad) {
-            duration_unit_error(ctx, bad, @3.first_line, @3.first_column,
-                                @3.last_line, @3.last_column);
+        char *badfrac = NULL;
+        $$ = duration_add_unit($1, $2.value, $3, &bad, &badfrac);
+        if (bad || badfrac) {
+            if (bad) {
+                duration_unit_error(ctx, bad, @3.first_line, @3.first_column,
+                                    @3.last_line, @3.last_column);
+            } else {
+                duration_frac_error(ctx, badfrac, @3.first_line, @3.first_column,
+                                    @3.last_line, @3.last_column);
+            }
             $3 = NULL;      /* duration_add_unit took the unit */
             GB_REFUSE;
         }

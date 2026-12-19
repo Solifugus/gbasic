@@ -364,6 +364,9 @@ cases=(
     negative_for_bound_type
     negative_duration_order_months
     negative_duration_scale_fraction
+    negative_duration_literal_months
+    negative_duration_literal_seconds
+    negative_duration_literal_year
     negative_duration_div_zero
     negative_duration_total_months
     negative_datetime_bad_field
