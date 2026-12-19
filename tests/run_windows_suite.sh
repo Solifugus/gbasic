@@ -258,6 +258,13 @@ fi
 # MSIX build reads `gbasic --version` instead); it sat at 0.4.0.0 while the
 # binary said 0.5.1, found only when master was merged. Asked of the source on
 # every platform, since the manifest is a source file.
+#
+# A PRE-RELEASE SUFFIX IS DROPPED ON PURPOSE: the class below is numeric, so
+# `1.0.0-rc1` gives `1.0.0` and the manifest is asked for `1.0.0.0`. A Windows
+# version is four numbers and cannot say "rc", so the manifest carries the
+# numbers while the TAG carries the candidate -- the same split build-msix.sh
+# makes. This check caught the manifest being missed in the 1.0.0-rc1 bump
+# (2026-12-18), which is what it is for.
 gb_version="$(grep -o 'printf("gBASIC (Good BASIC) [0-9][0-9.]*[0-9]' src/main.c | head -1 | sed 's/.* //')"
 manifest_version="$(sed -n 's/.*name="gBASIC.gbasic" version="\([0-9.]*\)".*/\1/p' src/gbasic.manifest)"
 if [ -n "$gb_version" ] && [ "$manifest_version" = "$gb_version.0" ]; then
