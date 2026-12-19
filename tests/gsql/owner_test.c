@@ -43,6 +43,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -779,6 +780,20 @@ static uint32_t env_ms(const char *name) {
  * syncs that fail while a marker file exists. syncbench's seam, in the owner. */
 static long g_sync_delay_us;
 static const char *g_sync_fail_file;
+/* HOW MANY SYNCS THE OWNER MADE, written to GSQL_TEST_SYNC_COUNT_FILE so the
+ * test process can read a number the OWNER counted. The group tier used to
+ * judge grouping by a THROUGHPUT RATIO (eight clients a second against one),
+ * and that ratio is not scale-free: the single client is paced by the 5 ms
+ * sync and barely moves under load, while eight clients compete for the CPU
+ * and fewer reach each sync in time -- so load suppresses the numerator ALONE.
+ * Measured 2026-12-19: idle one=189 eight=1153 (6.11), and inside gate lane 2
+ * one=162 eight=426 (2.62), under the 3.0 bound with nothing wrong. The
+ * denominator fell 14%, the numerator 63%. COMMITS PER SYNC is the quantity
+ * the design is about, and it is COUNTED rather than timed, so no amount of
+ * contention can move it. Atomic because syncs come from more than one thread
+ * (see slow_sync). */
+static _Atomic long g_sync_count;
+static int g_sync_count_fd = -1;
 static GsqlIoOps g_slow_ops;
 static const GsqlIoOps *g_real_ops;
 static int slow_sync(GsqlFile *f) {
@@ -805,6 +820,14 @@ static int slow_sync(GsqlFile *f) {
         struct timespec ts = { g_sync_delay_us / 1000000, (g_sync_delay_us % 1000000) * 1000 };
         nanosleep(&ts, NULL);
 #endif
+    }
+    if (g_sync_count_fd >= 0) {
+        long n = atomic_fetch_add(&g_sync_count, 1) + 1;
+        /* one 8-byte write at a fixed offset: no append, no allocation, and
+         * noise beside a 5 ms sync */
+        if (pwrite(g_sync_count_fd, &n, sizeof n, 0) != (ssize_t)sizeof n) {
+            /* nothing to do here; the test fails on a count it cannot read */
+        }
     }
     if (g_sync_fail_file && access(g_sync_fail_file, F_OK) == 0) {
         return EIO;
@@ -848,7 +871,11 @@ static int owner_main(const char *db, const char *fd, const char *mode) {
         o.store = &so;
     }
     const char *sd = getenv("GSQL_TEST_SYNC_DELAY_US"), *sf = getenv("GSQL_TEST_SYNC_FAIL_FILE");
-    if ((sd && *sd) || (sf && *sf)) {
+    const char *sc = getenv("GSQL_TEST_SYNC_COUNT_FILE");
+    if (sc && *sc) {
+        g_sync_count_fd = open(sc, O_RDWR | O_CREAT, 0600);
+    }
+    if ((sd && *sd) || (sf && *sf) || g_sync_count_fd >= 0) {
         g_sync_delay_us = sd ? atol(sd) : 0;
         g_sync_fail_file = sf && *sf ? sf : NULL;
         GsqlIo *io = gsql_io_real();
@@ -2766,29 +2793,80 @@ static double commit_rate(const char *db, int n, int per, long *refused) {
     return n * per / ((now_us() - t0) / 1e6);
 }
 
+/* the owner's own count of syncs, read back from the file it writes */
+static long syncs_made(const char *path) {
+    long n = -1;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        return -1;
+    }
+    if (pread(fd, &n, sizeof n, 0) != (ssize_t)sizeof n) {
+        n = -1;
+    }
+    close(fd);
+    return n;
+}
+
 static int group_main(const char *dir) {
     char db[600];
     long refused;
     /* a NAS's sync: one client is paced by it, and eight share it */
     setenv("GSQL_TEST_SYNC_DELAY_US", "5000", 1);
+    char synccount[700];
+    snprintf(synccount, sizeof synccount, "%s/syncs", dir);
+    setenv("GSQL_TEST_SYNC_COUNT_FILE", synccount, 1);
     snprintf(db, sizeof db, "%s/g", dir);
     GsqlClient *warm = open_db(db, 1);   /* the owner stays up across both runs */
     if (!warm) {
         return finish();
     }
+    long s0 = syncs_made(synccount);
     double one = commit_rate(db, 1, 40, &refused);
+    long s1 = syncs_made(synccount);
     EXPECT(refused == 0, "%ld of 40 single-client commits were not DONE", refused);
+    long before = s1;
     double eight = commit_rate(db, 8, 40, &refused);
+    long after = syncs_made(synccount);
     EXPECT(refused == 0, "%ld of 320 commits from eight clients were not DONE", refused);
     printf("group one_client_per_s %.0f eight_clients_per_s %.0f ratio %.2f\n", one, eight, eight / one);
-    /* measured 6.6 to 8.2 alone and 7.3 under sixteen busy loops, but 4.56
-       INSIDE A PARALLEL GATE, where the eight clients compete for the CPU and
-       fewer reach each sync in time -- so the bound sits between that and the
-       builds it exists to catch: 1.96 when a group does not wait for the
-       connections that commit (half the clients commit explicitly, holding
-       the writer across round trips), 1.43 to 1.55 with no grouping */
-    EXPECT(eight > 3.0 * one, "eight clients made %.0f commits/s against one client's %.0f: syncs were barely shared",
-           eight, one);
+    /* THE ASSERTION IS COUNTED, NOT TIMED (2026-12-19). It was
+       `eight > 3.0 * one`, a ratio of two throughputs, measured 6.6 to 8.2
+       alone, 7.3 under sixteen busy loops and 4.56 inside a parallel gate --
+       and then 2.62 inside gate LANE 2, red with nothing wrong. A RATIO OF TWO
+       WHOLE RUNS IS NOT SCALE-FREE HERE: the single client is paced by the
+       5 ms sync and hardly moves under load (189 idle, 162 in the lane, -14%)
+       while eight clients compete for the CPU and fewer reach each sync in
+       time (1153 to 426, -63%), so contention suppresses the NUMERATOR alone
+       and the bound became a property of the machine's load.
+       COMMITS PER SYNC is what group commit is about, and the owner counts its
+       own syncs through the same seam that slows them. 320 commits from eight
+       clients, each waiting for its reply, leave up to eight pending at a
+       time, so a sync should cover several. IT IS NOT LOAD-PROOF EITHER, and
+       saying so is the point: under load fewer clients are pending when a sync
+       goes, so the group really is smaller. But it degrades far less, and its
+       floor is PINNED AT EXACTLY 1.0 by the control below rather than by a
+       guess. Measured 2026-12-19: 6.81 and 7.11 idle, 5.16 under 22 busy loops
+       (where the old throughput ratio fell from 6.28 to 4.14, and in gate lane
+       2 to 2.62). The bound is 2.0 -- every sync covering two commits on
+       average is already grouping, and no grouping at all is 1.0, measured
+       beside it in the same run. */
+    EXPECT(s0 >= 0 && after > before, "the owner did not count its syncs (%ld then %ld)", before, after);
+    /* THE CONTROL, FROM THE SAME INSTRUMENT IN THE SAME RUN: one client waiting
+       for each reply is the UNGROUPED case by construction -- nothing else is
+       pending, so each commit gets a sync of its own. It must measure about
+       1.0 commits a sync, which is what a broken group would give eight
+       clients, and it pins the bottom of the scale the bound above sits on.
+       If this ever reads much above 1, the counter is counting the wrong
+       thing and the figure above means nothing. */
+    double one_per_sync = s1 > s0 ? 40.0 / (double)(s1 - s0) : 0.0;
+    printf("group one_client_syncs %ld commits_per_sync %.2f\n", s1 - s0, one_per_sync);
+    EXPECT(one_per_sync > 0.5 && one_per_sync < 1.3,
+           "one client made 40 commits in %ld syncs, %.2f a sync: the control for the figure below is not 1 to 1",
+           s1 - s0, one_per_sync);
+    double per_sync = after > before ? 320.0 / (double)(after - before) : 0.0;
+    printf("group syncs %ld commits_per_sync %.2f\n", after - before, per_sync);
+    EXPECT(per_sync > 2.0, "320 commits from eight clients took %ld syncs, %.2f commits a sync: syncs were barely shared",
+           after - before, per_sync);
     /* a reply is sent only once a sync covers its commit: a client waiting
        for each reply cannot outrun the sync, 200 a second at 5 ms */
     EXPECT(one < 210, "a single client made %.0f commits/s with a 5 ms sync: replies went out before their sync", one);
@@ -2797,6 +2875,8 @@ static int group_main(const char *dir) {
        against 171 to 192 measured, too thin a margin to assert under load */
     EXPECT(one > 100, "a single client made %.0f commits/s at 5 ms a sync: something waits besides the sync", one);
     EXPECT(count_rows(warm) == 360, "the database holds %ld rows, not the 360 committed", count_rows(warm));
+    /* the counting seam belongs to this tier alone */
+    unsetenv("GSQL_TEST_SYNC_COUNT_FILE");
     long wo = (long)gsql_client_owner_pid(warm);
     gsql_client_close(warm);
     gone_within((pid_t)wo, 10000);
