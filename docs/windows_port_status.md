@@ -4421,8 +4421,20 @@ first.
 | `openssl req` + `pkcs12`, three encodings | all three made, the pfx loads with its private key |
 | `signtool sign /f`, each of the three | all three: *"No certificates were found that met all the given criteria"* |
 | `Import-PfxCertificate` | returns 0 certificates, and imports nothing |
-| the certificate that did land in the store | `HasPrivateKey` **true**, and `Remove-Item` says *"Keyset does not exist"* |
+| the certificate found in the store afterwards | `HasPrivateKey` **true**, and `Remove-Item` says *"Keyset does not exist"* |
 | `GetRSAPrivateKey` on it | *"Invalid provider type specified"* |
+
+**Corrected 2026-12-19.** The two rows above were read at the time as a
+PARTIAL import of the openssl certificate -- something of mine landing without
+its key. It was not mine at all: that certificate is `00BA296B...`, issued
+**2026-10-04**, the test certificate from the original MSIX work, which has sat
+in `CurrentUser\My` since. `Import-PfxCertificate` returning zero was the whole
+truth -- nothing of mine was imported -- and what I then inspected was October's
+certificate, whose key is in a container this session cannot open. Its
+*"Invalid provider type specified"* is a CSP-era key seen from a session with no
+access to it, not an artefact of openssl's encoding. The conclusion is
+unchanged and is in fact cleaner: over OpenSSH a key can be neither created nor
+imported, so there was never a pfx-encoding problem to chase.
 
 One cause accounts for all of it: **a non-interactive OpenSSH logon cannot
 create a key container.** The in-memory key proves it is the store and not the

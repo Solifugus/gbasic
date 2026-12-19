@@ -43,6 +43,15 @@ for c in podman docker; do command -v "$c" >/dev/null 2>&1 && { runtime="$c"; br
 [ -n "$runtime" ] || { echo "FAIL: need podman or docker" >&2; exit 1; }
 version="$(sed -n 's/.*printf("gBASIC (Good BASIC) \([0-9][^%\\]*\).*/\1/p' src/main.c | head -1)"
 [ -n "$version" ] || { echo "FAIL: could not read the version from src/main.c" >&2; exit 1; }
+# A PRE-RELEASE MUST NOT CARRY A HYPHEN INTO A PACKAGE (2026-12-18, cutting
+# 1.0.0-rc1). dpkg sorts `1.0.0-rc1` ABOVE `1.0.0` -- measured, `dpkg
+# --compare-versions 1.0.0-rc1 gt 1.0.0` is true -- so a candidate would
+# outrank the release it precedes and block the upgrade to it. rpm is worse
+# than wrong: it separates name, version and release with `-`, so a Version
+# holding one is not a version. The tilde is both managers' own answer:
+# `1.0.0~rc1` sorts BELOW `1.0.0` (measured) and is legal in each. The
+# PACKAGE carries the tilde; the binary keeps the hyphen it reports.
+pkgversion="${version//-/\~}"
 # one directory a release: a .deb for Ubuntu 24.04 and one for Debian 13 have
 # the same name
 OUT="$OUT/$TARGET"
@@ -55,10 +64,13 @@ srcdir="$(mktemp -d)"
 trap 'rm -rf "$srcdir"' EXIT
 git ls-files -co --exclude-standard -z | tar --null -czf "$srcdir/src.tgz" -T -
 
+if [ "$pkgversion" != "$version" ]; then
+    echo "== gbasic $version packages as $pkgversion (a pre-release takes a tilde, not a hyphen) =="
+fi
 echo "== building gbasic $version for $TARGET ($FORMAT) in $IMAGE =="
 # The source goes in as a tarball (above): nothing here writes the checkout,
 # so it can run beside a gate (tools/cross-build-windows.sh did not, 2026-12-08).
-"$runtime" run --rm -v "$srcdir":/src:ro -v "$PWD/$OUT":/out:Z -e VERSION="$version" -e FORMAT="$FORMAT" \
+"$runtime" run --rm -v "$srcdir":/src:ro -v "$PWD/$OUT":/out:Z -e VERSION="$pkgversion" -e FORMAT="$FORMAT" \
     -e TARGET="$TARGET" "$IMAGE" bash -euo pipefail -c '
 mkdir -p /build && tar -xzf /src/src.tgz -C /build && cd /build
 if [ "$FORMAT" = deb ]; then
@@ -80,6 +92,32 @@ hint="the gbasic-build package, which brings the compiler, LLVM and the developm
 make -j"$(nproc)" PREFIX=/usr BUILD_HINT="$hint" >/tmp/make.log 2>&1 || { tail -30 /tmp/make.log; echo "FAIL: make"; exit 1; }
 n=$(grep -c "warning:" /tmp/make.log || true); echo "built: $n warning(s); $(./gbasic --version)"; { grep -B2 -A3 "warning:" /tmp/make.log || true; } | head -30
 ./gbasic --modules | awk "{printf \"%s=%s \", \$1, \$2} END {print \"\"}"
+# NOT A MODULE, SO --modules DOES NOT SHOW IT, and it differs BY
+# DISTRIBUTION: syntax highlighting in the source widget needs KF6
+# KSyntaxHighlighting, which Debian 13 has, Ubuntu 24.04 does NOT (it ships
+# KF5 only, and tools/deps.list names the KF6 package), Fedora 42 has, and
+# AlmaLinux 10 keeps in CRB/EPEL. So one ./install.sh --qt builds a different
+# product per release, and until 2026-12-19 nothing said which one. Printed
+# here so the difference is on the record of every build rather than found by
+# a user whose editor has no colours.
+# WHAT THE BINARY LINKS, not what an API says about itself. The Qt source
+# widget needs KF6 KSyntaxHighlighting (HAVE_KSYNTAX is a Qt-only define);
+# the terminal needs nothing, highlighting with src/ksyntax.c, which is KDE
+# rules in plain C. The difference matters per release: Debian 13 and Fedora
+# 42 have the KF6 package, Ubuntu 24.04 does NOT (it ships KF5 only) and
+# AlmaLinux 10 keeps it in CRB/EPEL -- where it also makes the package
+# UNINSTALLABLE, since the build container enables those repositories and a
+# plain system has neither.
+#
+# Asked of ldd because ui.can("highlighting") DOES NOT ANSWER IT: that reports
+# the capability GROUP, which Qt declares either way, and it said true on this
+# very build -- whose binary ldd shows is not linked against the library at
+# all (2026-12-19, after three probes in a row asked the wrong thing).
+if ldd ./gbasic | grep -qi syntaxhighlighting; then
+    echo "qt source highlighting: yes (links KF6 KSyntaxHighlighting)"
+else
+    echo "qt source highlighting: NO (not linked; the terminal still highlights)"
+fi
 rm -rf /stage && make install PREFIX=/usr BUILD_HINT="$hint" DESTDIR=/stage >/tmp/install2.log 2>&1 || { tail -20 /tmp/install2.log; echo "FAIL: make install"; exit 1; }
 # the LLVM library --build opens, as the Makefile found it; empty without LLVM
 llvm_lib=$(make -s --no-print-directory -f Makefile -f - gb-pkg-llvm-lib PREFIX=/usr <<<"gb-pkg-llvm-lib: ; @echo \$(LLVM_LIB)" 2>/dev/null || true)
@@ -171,3 +209,85 @@ else
     echo "built: /out/$(basename "$f")"; rpm -qpR "$f" | tr "\n" " "; echo
 fi
 '
+
+# --- INSTALLED INTO A SECOND CONTAINER, AND TRIED -----------------------------
+# The header of this file has promised since 2026-12-08 that the package is
+# "installed into a second one to be tried", and until 2026-12-18 it stopped at
+# the build: there was no second container and nothing was installed. A package
+# that has been BUILT is not a package that WORKS -- the dependencies are read
+# from the binary by dpkg-shlibdeps and rpm, so the one thing a build cannot
+# tell you is whether that list is complete, which is exactly what an install
+# into a machine holding none of them answers.
+#
+# Nothing of the build is carried over: a fresh container of the same release,
+# the packages mounted read only, and the package manager asked to bring what
+# the package says it needs.
+echo "== installing into a fresh $IMAGE and trying it =="
+"$runtime" run --rm -v "$PWD/$OUT":/out:ro -e FORMAT="$FORMAT" -e VERSION="$pkgversion" \
+    "$IMAGE" bash -euo pipefail -c '
+fail() { echo "FAIL: $*"; exit 1; }
+if [ "$FORMAT" = deb ]; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq >/dev/null
+    # `apt-get install ./x.deb` resolves the Depends the package declares,
+    # which is the half a build cannot check.
+    apt-get install -y -qq /out/gbasic_"$VERSION"-1_*.deb >/tmp/inst.log 2>&1 \
+        || { tail -20 /tmp/inst.log; fail "installing the package"; }
+else
+    dnf -y -q install /out/gbasic-"$VERSION"-1.*.rpm >/tmp/inst.log 2>&1 \
+        || { tail -20 /tmp/inst.log; fail "installing the package"; }
+fi
+echo "installed: $(gbasic --version)"
+
+# 1. IT RUNS AT ALL, from the PATH, with no environment set.
+cat > /tmp/t1.gbas <<"EOF"
+print "ran " + string(6 * 7)
+EOF
+out="$(gbasic /tmp/t1.gbas)" || fail "running a program"
+[ "$out" = "ran 42" ] || fail "a program printed [$out]"
+
+# 2. THE STDLIB IS FOUND WITH NO GBASIC_PATH -- the compiled-in path, which is
+#    the whole reason PREFIX=/usr was used for the build. A tree-local stdlib
+#    cannot mask it here: there is no tree.
+#    The answer asserted is the TYPE, not a value: finance.pv returns a
+#    negative present value by convention (money out), and a check that
+#    guesses a sign tests the guess. `money` proves the library was found, the
+#    function ran, and a typed value came back.
+cat > /tmp/t2.gbas <<"EOF"
+load finance
+p = finance.pv(0.1, 1, {USD}"100.00")
+print "loaded " + type(p)
+EOF
+out="$(gbasic /tmp/t2.gbas 2>&1)" || fail "loading a stdlib library: $out"
+case "$out" in "loaded money") ;; *) fail "the stdlib did not load: [$out]" ;; esac
+
+# 3. THE MODULES THE PACKAGE CLAIMS ARE REALLY IN IT. A module whose library
+#    the Depends list forgot is a module that reports built and then raises.
+built="$(gbasic --modules | awk "\$2 == \"built\" {printf \"%s \", \$1}")"
+echo "modules built: ${built:-none}"
+# And the capability that is not a module (see the build above).
+# The same question of the INSTALLED binary (see the build above): what it
+# links, not what it says about itself.
+if ldd "$(command -v gbasic)" | grep -qi syntaxhighlighting; then
+    echo "qt source highlighting: yes (links KF6 KSyntaxHighlighting)"
+else
+    echo "qt source highlighting: NO (not linked; the terminal still highlights)"
+fi
+[ -n "$built" ] || fail "no module reports built"
+for m in $built; do
+    # VERIFIED AGAINST THE BINARY, not guessed: `sqlite.open` does not exist
+    # (it is `connect`), a native module still needs its `load`, and `ui` must
+    # NOT have one -- it is part of gbasic, not a library file, and says so.
+    case "$m" in
+        sqlite) { echo "load sqlite"
+                  echo "db = sqlite.connect(\":memory:\")"
+                  echo "sqlite.exec(db, \"create table t(a)\")"
+                  echo "print \"sqlite ok\""; } > /tmp/m.gbas ;;
+        ui)     echo "print \"ui \" + string(ui.can_display())" > /tmp/m.gbas ;;
+        *)      continue ;;
+    esac
+    o="$(gbasic /tmp/m.gbas 2>&1)" || fail "module $m reports built and failed: $o"
+    echo "  $m: $o"
+done
+echo "TRIED OK"
+' || { echo "FAIL: the package does not work in a fresh $IMAGE"; exit 1; }
