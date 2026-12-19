@@ -29,18 +29,36 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# --show prints what this run WOULD do -- the target, its image, its format,
+# whether it carries the highlighter, and the two versions -- and exits before
+# any container. tests/run_linux_package.sh asks every target that, so the
+# decisions above are checked with no download; a target added without a
+# KSYNTAX decision, or a version this script cannot read, fails there.
+show=0
+[ "${1:-}" = --show ] && show=1
 TARGET="${TARGET:-ubuntu-24.04}"
 OUT="${OUT:-dist}"
 case "$TARGET" in
-    ubuntu-24.04) IMAGE=ubuntu:24.04;   FORMAT=deb ;;
-    debian-13)    IMAGE=debian:13;      FORMAT=deb ;;
-    fedora-42)    IMAGE=fedora:42;      FORMAT=rpm ;;
-    almalinux-10) IMAGE=almalinux:10;   FORMAT=rpm ;;
+    ubuntu-24.04) IMAGE=ubuntu:24.04;   FORMAT=deb; KSYNTAX=1 ;;
+    debian-13)    IMAGE=debian:13;      FORMAT=deb; KSYNTAX=1 ;;
+    fedora-42)    IMAGE=fedora:42;      FORMAT=rpm; KSYNTAX=1 ;;
+    # ALMALINUX IS BUILT WITHOUT KSYNTAXHIGHLIGHTING ON PURPOSE (Matthew,
+    # 2026-12-19). RHEL 10 and its rebuilds keep the KF6 package in CodeReady
+    # Builder and EPEL, which the build container enables and a plain system has
+    # not, so a binary linked against it made a package the install tier could
+    # not install -- the one thing a build cannot tell you, and the first thing
+    # that tier found. The Qt editor there has no colours; the terminal still
+    # highlights, src/ksyntax.c being KDE rules in plain C with no library.
+    # Revisitable: an EPEL dependency, or the 2 MB MIT library linked
+    # statically, would give the colours back (he left AlmaLinux open).
+    almalinux-10) IMAGE=almalinux:10;   FORMAT=rpm; KSYNTAX=0 ;;
     *) echo "FAIL: TARGET is one of ubuntu-24.04, debian-13, fedora-42, almalinux-10, not '$TARGET'" >&2; exit 1 ;;
 esac
 runtime=""
-for c in podman docker; do command -v "$c" >/dev/null 2>&1 && { runtime="$c"; break; }; done
-[ -n "$runtime" ] || { echo "FAIL: need podman or docker" >&2; exit 1; }
+if [ "$show" = 0 ]; then
+    for c in podman docker; do command -v "$c" >/dev/null 2>&1 && { runtime="$c"; break; }; done
+    [ -n "$runtime" ] || { echo "FAIL: need podman or docker" >&2; exit 1; }
+fi
 version="$(sed -n 's/.*printf("gBASIC (Good BASIC) \([0-9][^%\\]*\).*/\1/p' src/main.c | head -1)"
 [ -n "$version" ] || { echo "FAIL: could not read the version from src/main.c" >&2; exit 1; }
 # A PRE-RELEASE MUST NOT CARRY A HYPHEN INTO A PACKAGE (2026-12-18, cutting
@@ -52,6 +70,11 @@ version="$(sed -n 's/.*printf("gBASIC (Good BASIC) \([0-9][^%\\]*\).*/\1/p' src/
 # `1.0.0~rc1` sorts BELOW `1.0.0` (measured) and is legal in each. The
 # PACKAGE carries the tilde; the binary keeps the hyphen it reports.
 pkgversion="${version//-/\~}"
+if [ "$show" = 1 ]; then
+    printf 'target=%s image=%s format=%s ksyntax=%s version=%s pkgversion=%s\n' \
+        "$TARGET" "$IMAGE" "$FORMAT" "$KSYNTAX" "$version" "$pkgversion"
+    exit 0
+fi
 # one directory a release: a .deb for Ubuntu 24.04 and one for Debian 13 have
 # the same name
 OUT="$OUT/$TARGET"
@@ -71,7 +94,7 @@ echo "== building gbasic $version for $TARGET ($FORMAT) in $IMAGE =="
 # The source goes in as a tarball (above): nothing here writes the checkout,
 # so it can run beside a gate (tools/cross-build-windows.sh did not, 2026-12-08).
 "$runtime" run --rm -v "$srcdir":/src:ro -v "$PWD/$OUT":/out:Z -e VERSION="$pkgversion" -e FORMAT="$FORMAT" \
-    -e TARGET="$TARGET" "$IMAGE" bash -euo pipefail -c '
+    -e TARGET="$TARGET" -e KSYNTAX="$KSYNTAX" "$IMAGE" bash -euo pipefail -c '
 mkdir -p /build && tar -xzf /src/src.tgz -C /build && cd /build
 if [ "$FORMAT" = deb ]; then
     export DEBIAN_FRONTEND=noninteractive
@@ -89,36 +112,42 @@ make clean >/dev/null 2>&1 || true
 # the same BUILD_HINT to the install, which would otherwise rebuild main.o
 # without it (it is in the build-switch stamp)
 hint="the gbasic-build package, which brings the compiler, LLVM and the development files of each library"
-make -j"$(nproc)" PREFIX=/usr BUILD_HINT="$hint" >/tmp/make.log 2>&1 || { tail -30 /tmp/make.log; echo "FAIL: make"; exit 1; }
+# The highlighter switched off BY THIS TARGET (see the case above): a
+# command-line assignment overrides the Makefile own detection, which would
+# otherwise find the headers install.sh brought from CRB. It is in
+# BUILD_SWITCH_SIG, so every object compiled with CFLAGS is rebuilt against it,
+# and the make install below must carry it too or main.o is remade without it.
+ksw=""
+if [ "$KSYNTAX" = 0 ]; then
+    ksw="KSYNTAX_AVAILABLE=0"
+    echo "KSyntaxHighlighting: left out for $TARGET on purpose (CRB/EPEL would make the package uninstallable)"
+fi
+make -j"$(nproc)" PREFIX=/usr BUILD_HINT="$hint" $ksw >/tmp/make.log 2>&1 || { tail -30 /tmp/make.log; echo "FAIL: make"; exit 1; }
 n=$(grep -c "warning:" /tmp/make.log || true); echo "built: $n warning(s); $(./gbasic --version)"; { grep -B2 -A3 "warning:" /tmp/make.log || true; } | head -30
 ./gbasic --modules | awk "{printf \"%s=%s \", \$1, \$2} END {print \"\"}"
-# NOT A MODULE, SO --modules DOES NOT SHOW IT, and it differs BY
-# DISTRIBUTION: syntax highlighting in the source widget needs KF6
-# KSyntaxHighlighting, which Debian 13 has, Ubuntu 24.04 does NOT (it ships
-# KF5 only, and tools/deps.list names the KF6 package), Fedora 42 has, and
-# AlmaLinux 10 keeps in CRB/EPEL. So one ./install.sh --qt builds a different
-# product per release, and until 2026-12-19 nothing said which one. Printed
-# here so the difference is on the record of every build rather than found by
-# a user whose editor has no colours.
-# WHAT THE BINARY LINKS, not what an API says about itself. The Qt source
-# widget needs KF6 KSyntaxHighlighting (HAVE_KSYNTAX is a Qt-only define);
-# the terminal needs nothing, highlighting with src/ksyntax.c, which is KDE
-# rules in plain C. The difference matters per release: Debian 13 and Fedora
-# 42 have the KF6 package, Ubuntu 24.04 does NOT (it ships KF5 only) and
-# AlmaLinux 10 keeps it in CRB/EPEL -- where it also makes the package
-# UNINSTALLABLE, since the build container enables those repositories and a
-# plain system has neither.
+# NOT A MODULE, SO --modules DOES NOT SHOW IT, and it differs BY RELEASE:
+# syntax highlighting in the Qt source widget needs KF6 KSyntaxHighlighting
+# (HAVE_KSYNTAX is a Qt-only define); the terminal needs nothing, highlighting
+# with src/ksyntax.c, which is KDE rules in plain C. Debian 13 and Fedora 42
+# have the KF6 package, Ubuntu 24.04 does NOT (it ships KF5 only, and
+# tools/deps.list names the KF6 one), and AlmaLinux 10 keeps it where this
+# script will not take it from (the case above). So one ./install.sh --qt
+# builds a different product per release, and until 2026-12-19 nothing said
+# which one. Printed here so the difference is on the record of every build
+# rather than found by a user whose editor has no colours.
 #
-# Asked of ldd because ui.can("highlighting") DOES NOT ANSWER IT: that reports
+# WHAT THE BINARY LINKS, not what an API says about itself:
+# asked of ldd because ui.can("highlighting") DOES NOT ANSWER IT: that reports
 # the capability GROUP, which Qt declares either way, and it said true on this
 # very build -- whose binary ldd shows is not linked against the library at
 # all (2026-12-19, after three probes in a row asked the wrong thing).
 if ldd ./gbasic | grep -qi syntaxhighlighting; then
     echo "qt source highlighting: yes (links KF6 KSyntaxHighlighting)"
+    [ "$KSYNTAX" = 0 ] && { echo "FAIL: $TARGET is built without KSyntaxHighlighting and the binary links it"; exit 1; }
 else
     echo "qt source highlighting: NO (not linked; the terminal still highlights)"
 fi
-rm -rf /stage && make install PREFIX=/usr BUILD_HINT="$hint" DESTDIR=/stage >/tmp/install2.log 2>&1 || { tail -20 /tmp/install2.log; echo "FAIL: make install"; exit 1; }
+rm -rf /stage && make install PREFIX=/usr BUILD_HINT="$hint" $ksw DESTDIR=/stage >/tmp/install2.log 2>&1 || { tail -20 /tmp/install2.log; echo "FAIL: make install"; exit 1; }
 # the LLVM library --build opens, as the Makefile found it; empty without LLVM
 llvm_lib=$(make -s --no-print-directory -f Makefile -f - gb-pkg-llvm-lib PREFIX=/usr <<<"gb-pkg-llvm-lib: ; @echo \$(LLVM_LIB)" 2>/dev/null || true)
 echo "LLVM for --build: ${llvm_lib:-none}"
@@ -224,7 +253,7 @@ fi
 # the package says it needs.
 echo "== installing into a fresh $IMAGE and trying it =="
 "$runtime" run --rm -v "$PWD/$OUT":/out:ro -e FORMAT="$FORMAT" -e VERSION="$pkgversion" \
-    "$IMAGE" bash -euo pipefail -c '
+    -e TARGET="$TARGET" -e KSYNTAX="$KSYNTAX" "$IMAGE" bash -euo pipefail -c '
 fail() { echo "FAIL: $*"; exit 1; }
 if [ "$FORMAT" = deb ]; then
     export DEBIAN_FRONTEND=noninteractive
@@ -270,6 +299,7 @@ echo "modules built: ${built:-none}"
 # links, not what it says about itself.
 if ldd "$(command -v gbasic)" | grep -qi syntaxhighlighting; then
     echo "qt source highlighting: yes (links KF6 KSyntaxHighlighting)"
+    [ "$KSYNTAX" = 0 ] && fail "$TARGET is built without KSyntaxHighlighting and the installed binary links it"
 else
     echo "qt source highlighting: NO (not linked; the terminal still highlights)"
 fi
