@@ -15,7 +15,7 @@ application, not a demonstration.
 
 This repository holds the C implementation of gBASIC `1.0.0-rc1`, **the first
 candidate for 1.0**. The version number is honest about what is settled and what
-is not: the language surface is finished and frozen for 1.x, and **290 test
+is not: the language surface is finished and frozen for 1.x, and **291 test
 suites** gate every change, goldens are byte-exact, and the claims in this file
 that can be measured have been — while the published download is not yet in
 place, which is what keeps this a candidate. From 1.0.0 a name that works keeps
