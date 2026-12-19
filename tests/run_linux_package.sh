@@ -77,11 +77,11 @@ done
 unknown=$(TARGET=ubuntu-24.05 tools/build-linux-package.sh --show 2>&1); rc=$?
 if [ "$rc" = 0 ]; then
     fail "an unknown target was accepted: $unknown"
-elif ! printf '%s' "$unknown" | grep -q "ubuntu-24.05"; then
+elif ! grep -q "ubuntu-24.05" <<<"$unknown"; then
     fail "an unknown target was refused without naming it: $unknown"
 else
     missing=""
-    for t in $targets; do printf '%s' "$unknown" | grep -q -- "$t" || missing="$missing $t"; done
+    for t in $targets; do grep -q -- "$t" <<<"$unknown" || missing="$missing $t"; done
     if [ -n "$missing" ]; then
         fail "the refusal does not list every target it accepts (missing:$missing)"
     else
