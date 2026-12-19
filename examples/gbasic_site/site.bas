@@ -276,7 +276,7 @@ server site( port: 0 )
 end server
 
 program main( args )
-    G = { version: "0.12.0", suites: "290" }
+    G = { version: "1.0.0-rc1", suites: "290" }
 
     port_file{file}= "examples/gbasic_site/tmp_port.txt"
     if exists(port_file) then delete(port_file)

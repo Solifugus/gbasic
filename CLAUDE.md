@@ -8,7 +8,7 @@ gBASIC (Good BASIC; the "g" is for "Good") is a modern BASIC-family language imp
 interpreter in C11. The single binary `gbasic` lexes, parses, and evaluates
 `.gbas` source files -- the default since 2026-12-12 -- and `.bas` and `.gb`,
 which are read for good (include/source_ext.h). Version is
-`0.12.0`. See `README.md` for the language feature surface and `docs/` for
+`1.0.0-rc1`. See `README.md` for the language feature surface and `docs/` for
 design/reference documents.
 
 ## Build & run

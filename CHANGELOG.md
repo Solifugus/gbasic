@@ -2,8 +2,11 @@
 
 All notable changes to gBASIC are recorded here.
 
-This project uses [semantic versioning](https://semver.org/). Until 1.0.0 the
-language surface may still change between releases.
+This project uses [semantic versioning](https://semver.org/). **From 1.0.0 the
+language surface is stable within 1.x**: a name that works in 1.0 works in
+every 1.x release, and anything deprecated keeps working and warns once a site
+naming its replacement (warning `2130`) rather than being removed. The
+deprecation list is empty for 1.0.
 
 ---
 
@@ -15,6 +18,21 @@ reports the mechanical half of this — which pinned diagnostics and goldens mov
 since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
+
+Nothing yet since 1.0.0-rc1.
+
+## 1.0.0-rc1 — 2026-12-18
+
+**The first candidate for 1.0.** 599 commits since 0.12.0, and what the number
+means: from 1.0.0 the language surface is stable within 1.x. The compatibility
+questions behind that are settled rather than deferred — docs/compatibility_1_0.md
+§5.2 put 38 of them to a ruling and each one is built and gated.
+
+What is *not* claimed by this tag: the download. Hosting, the release
+signature, a clean-machine install and SmartScreen's behaviour are open
+(docs/release_readiness_1_0.md §3), which is why this is a candidate and not
+1.0.0. The engineering side is what the candidate is for: both gate lanes clean
+on the same commit, and a full Windows sweep at 270 passed, 0 failed.
 
 - **The compiler builds against LLVM 21 and later**: LLVM 21 removed `LLVMOrcThreadSafeContextGetContext` from its C API, so `jit.c` did not compile against AlmaLinux 10's LLVM 22 though "18 or later" was claimed; it now makes the context itself where the version needs it.
 - **gBASIC as `.deb` and `.rpm` packages** (`tools/build-linux-package.sh`, one release per run: Ubuntu 24.04, Debian 13, Fedora 42, AlmaLinux 10): `gbasic`, every module with Qt, its dependencies read from the binary; and `gbasic-build`, which brings what `--build` links with (the compiler, LLVM, each library's development files), which a packaged gbasic names when `--build` fails.

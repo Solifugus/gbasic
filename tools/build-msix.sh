@@ -50,6 +50,11 @@ make >/dev/null
 version="$(./gbasic.exe --version | awk '{print $NF}')"
 # a build that is not a clean release tag says 0.10.0+<rev>; MSIX wants the numbers
 version="${version%%+*}"
+# A PRE-RELEASE SUFFIX TOO: `1.0.0-rc1` passes the glob below (its third
+# `[0-9]*` matches `0-rc1`) and then fails inside makeappx as `1.0.0-rc1.0`,
+# which is not a version. MSIX has no way to say "rc", so the package carries
+# the numbers and the TAG carries the candidate (2026-12-18).
+version="${version%%-*}"
 case "$version" in
     [0-9]*.[0-9]*.[0-9]*) ;;
     *) echo "build-msix: cannot read a version from ./gbasic.exe --version" >&2; exit 1 ;;

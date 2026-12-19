@@ -288,3 +288,22 @@ assumption that a path is a string.
 And `round(n / 1024)` for a human-readable size needed no second argument,
 because `round(x)` now takes one — DOGFOOD 16, fixed the day before this was
 written. It would have been a two-argument call with a `0` nobody reads.
+
+---
+
+## 2026-12-18 — the pre-1.0 `list_files` → `files(d)` rename broke the site build
+
+**Doing:** checking tedderland.com before the 1.0 release. `build.gbas` refused
+at its first `list_files` call against gBASIC HEAD (`0.12.0+b2b8c7bd`), so
+`deploy.sh` could not have published the 1.0 page at all.
+
+**What was awkward:** `docs/compatibility_1_0.md` item 13 justifies the rename by
+counting callers, and lists Studio and scifi-writer, not tedderland. This site
+had six `list_files` calls. The refusal message and `gbasic --check` were both
+excellent: one pass named all six sites with the exact replacement, and the fix
+(`for each entry in files(d)` / `path = entry.path`) took a minute.
+
+**Suggestion:** add tedderland (`../tedderland/build.gbas`, `devserver.gbas`) to
+whatever corpus the 1.0 rename audit counts callers in. Better still, make running
+`gbasic --check` over the known downstream repos a step in RELEASING.md before a
+tag, so this site isn't the first to find out after the release ships.
