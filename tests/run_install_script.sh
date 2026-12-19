@@ -209,8 +209,25 @@ else
                 *)           pre="true" ;;
             esac
             case "$img" in
-                ubuntu:22.04|ubuntu:24.04|debian:12) expect_unpk="libkf6syntaxhighlighting-dev" ;;
+                # 22.04 also has no LLVM 18 or later in its archive at all, so
+                # llvm-18-dev is ABSENT rather than misnamed -- deps.list says
+                # as much on its llvm row, and naming 22.04's llvm-14-dev would
+                # install an LLVM the Makefile then rejects, which is worse.
+                ubuntu:22.04) expect_unpk="libkf6syntaxhighlighting-dev llvm-18-dev" ;;
+                ubuntu:24.04|debian:12) expect_unpk="libkf6syntaxhighlighting-dev" ;;
                 *) expect_unpk="" ;;
+            esac
+            # WHAT MAY BE LEFT OUT, per image, and nothing else. Demanding that
+            # EVERY image build every module cannot hold on 22.04: `compile`
+            # needs LLVM 18, which that archive does not carry, and `ui` needs
+            # a pkg-config probe to find Qt, which 22.04's qt6-base-dev DOES
+            # NOT SHIP -- measured 2026-12-19, not one Qt6*.pc on disk, only
+            # CMake config, Qt having generated none until after that release.
+            # Both packages install; neither is a wrong name. An UNEXPECTED
+            # module left out still fails, which is what this check is for.
+            case "$img" in
+                ubuntu:22.04) expect_left="ui compile " ;;
+                *) expect_left="" ;;
             esac
             log="$work/$(printf '%s' "$img" | tr ':/' '__').log"
             timeout 3600 "$engine" run --rm -i -v "$work/tree.tar:/tree.tar:ro" "$img" bash -c "
@@ -226,8 +243,12 @@ else
             unpk=$(sed -n 's/^Not packaged on this release, so left out://p' "$log" | grep -oE '[a-z0-9.+-]+ \(' | tr -d ' (' | sort | tr '\n' ' ')
             if [ "$rc" = 0 ] && [ -n "$caps" ]; then
                 pass "$img: installed; built:$built${left:+; left out:$left}"
-                [ -z "$left" ] && pass "  $img: every optional module built, qt included" ||
-                    fail "  $img left out:$left"
+                if [ "$left" = "$expect_left" ]; then
+                    [ -z "$left" ] && pass "  $img: every optional module built, qt included" ||
+                        pass "  $img: left out only what this release cannot carry ($left)"
+                else
+                    fail "  $img left out:$left, expected:${expect_left:-none}"
+                fi
                 [ "$(echo $unpk)" = "$(echo $expect_unpk)" ] &&
                     pass "  $img: unpackaged here only what was expected${expect_unpk:+ ($expect_unpk)}" ||
                     fail "  $img: unpackaged [$(echo $unpk)], expected [$expect_unpk] -- a wrong name in tools/deps.list"
