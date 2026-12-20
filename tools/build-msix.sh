@@ -49,7 +49,39 @@ fi
 makeappx="$sdk_bin/makeappx.exe"
 signtool="$sdk_bin/signtool.exe"
 
+# THE ENVIRONMENT DECIDES WHAT GOES IN THE PACKAGE, so it is checked rather
+# than assumed (2026-12-19). tools/build-msix-tools.sh has always refused a
+# shell that is not CLANG64; this script did not, and it also never set
+# WINDOWS_QT -- which on Windows is what keeps Qt (Makefile: `ifneq
+# ($(WINDOWS_QT),1) QT_AVAILABLE := 0`, an ENVIRONMENT switch because every Qt
+# suite runs make itself and a plain one silently rebuilt gbasic.exe without
+# Qt). So a release built from an ordinary shell packaged and SIGNED a gBASIC
+# with no GUI: 89 files and 17.5 MB against October's 122 and 104 MB, `ui` left
+# out and not one Qt DLL in it. Set here rather than demanded of the reader,
+# since there is no Windows release that wants it off.
+case "${MSYSTEM:-}" in
+    CLANG64) ;;
+    *) echo "build-msix: run this in an MSYS2 CLANG64 shell (MSYSTEM=${MSYSTEM:-unset}); the toolchain has been CLANG64 since 2026-12-10" >&2; exit 1 ;;
+esac
+export WINDOWS_QT=1
 make >/dev/null
+# AND THE BINARY IS ASKED WHAT IT IS, which is the half an environment check
+# cannot cover: a library absent for any other reason leaves a module out just
+# as quietly, and `--modules` is the binary's own answer about itself. This is
+# the MSIX's form of what tools/build-linux-package.sh learned by installing
+# into a second container -- a package that BUILT is not a package that holds
+# what it claims. A RELEASE refuses; a test build says so and goes on, because
+# a developer machine may genuinely lack a library.
+left_out="$(./gbasic.exe --modules | awk -F'\t' '$2 == "left out" { printf "%s (%s) ", $1, $3 }')"
+if [ -n "$left_out" ]; then
+    if [ "${MSIX_SIGN:-test}" = azure ] && [ "${MSIX_ALLOW_PARTIAL:-}" != 1 ]; then
+        echo "build-msix: this gbasic.exe is missing modules, so the package would be incomplete:" >&2
+        echo "  $left_out" >&2
+        echo "A release package carries every module. Install what is missing, or set MSIX_ALLOW_PARTIAL=1 if that is really meant." >&2
+        exit 1
+    fi
+    echo "build-msix: NOT A COMPLETE BUILD -- modules left out: $left_out"
+fi
 # the last word: `gBASIC (Good BASIC) 0.12.0+<rev>`
 version="$(./gbasic.exe --version | awk '{print $NF}')"
 # a build that is not a clean release tag says 0.10.0+<rev>; MSIX wants the numbers

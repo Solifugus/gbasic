@@ -28,7 +28,14 @@ esac
 prefix="$MINGW_PREFIX"
 
 make >/dev/null
-[ -f libgbasic-noqt.a ] || make libgbasic-noqt.a >/dev/null
+# NOT `[ -f ... ] ||`, WHICH ACCEPTED A STALE ONE (2026-12-19). The library was
+# built on 2026-12-18 against a tree that HAD libcurl; the link line compiled
+# into main.o came from a build on the 19th that had not. Because the file
+# existed, make was never asked, and the traced build below failed with twenty
+# undefined curl symbols referenced by eval-noqt.o -- a library and a link line
+# from different build-switch states. make already knows whether it is stale
+# (.buildswitch-stamp is a prerequisite), so let it decide.
+make libgbasic-noqt.a >/dev/null
 ./gbasic.exe --modules | awk -F'\t' '$1 == "compile" { exit !($2 == "built") }' ||
     { echo "build-msix-tools: this gbasic.exe has no --build (LLVM)" >&2; exit 1; }
 
