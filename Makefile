@@ -218,7 +218,21 @@ ODBC_LIBS := -lodbc32
 # exists, so a machine that has not built it still builds a gbasic.exe -- with
 # webclient/http/smtp refusing cleanly, the HAVE_* contract. Its dependencies
 # are zlib and Windows' own libraries: no LGPL (§19 of the status doc).
-CURL_WIN_PREFIX ?= $(shell cygpath -m "$$HOME/gbasic-deps/curl-schannel$(if $(filter CLANG64,$(MSYSTEM)),-clang64)" 2>/dev/null)
+# BOTH HOMES, BECAUSE $HOME DEPENDS ON WHICH SHELL STARTED THE BUILD
+# (2026-12-19, and it cost a signed release package). An interactive MSYS2
+# shell gets HOME=/home/<user> from the passwd database (`db_home: cygwin` in
+# /etc/nsswitch.conf), while a shell Windows OpenSSH starts inherits
+# HOME=C:\Users\<user>. The library sits under one of them, so a build from the
+# Start-menu shell compiled libcurl OUT -- webclient, http and smtp all "left
+# out" -- while the same tree built over ssh had them. Nothing said so: the
+# switch is detection, not a request, so a missing library is a quiet
+# omission by design. Searched as a LIST, the same shape as KSYNTAX_PREFIXES
+# below, and CURL_WIN_PREFIX in the environment still overrides the search.
+CURL_WIN_NAME := curl-schannel$(if $(filter CLANG64,$(MSYSTEM)),-clang64)
+CURL_WIN_HOMES := $(HOME) $(shell cygpath -u "$$USERPROFILE" 2>/dev/null)
+CURL_WIN_FOUND := $(patsubst %/lib/libcurl.a,%,$(firstword \
+    $(wildcard $(foreach h,$(CURL_WIN_HOMES),$(h)/gbasic-deps/$(CURL_WIN_NAME)/lib/libcurl.a))))
+CURL_WIN_PREFIX ?= $(if $(CURL_WIN_FOUND),$(shell cygpath -m "$(CURL_WIN_FOUND)" 2>/dev/null))
 ifneq ($(wildcard $(CURL_WIN_PREFIX)/lib/libcurl.a),)
 LIBCURL_AVAILABLE := 1
 LIBCURL_CFLAGS := -I$(CURL_WIN_PREFIX)/include -DCURL_STATICLIB
