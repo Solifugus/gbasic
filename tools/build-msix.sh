@@ -16,7 +16,11 @@
 # RELEASE SIGNING (MSIX_SIGN=azure) uses the account in
 # packaging/msix/release-signing.env through Microsoft's signtool plug-in
 # (tools/fetch-signing-client.sh), authenticated by `az login` and nothing
-# else. Both gbasic.exe and the package are signed and timestamped, and the
+# else -- IN THE SAME INTERACTIVE SESSION, which is not a detail: the refresh
+# token belongs to the Windows token broker and the logon session it was made
+# in, so this script run over SSH fails with "Please run 'az login' to set up
+# account" after a login that really happened at the desktop (2026-12-19,
+# windows_port_status.md §53.3). Unattended signing needs a service principal. Both gbasic.exe and the package are signed and timestamped, and the
 # build then READS THE SUBJECT BACK from the signed package and fails unless it
 # is the manifest's Publisher and the signature is Valid -- a mismatch is a
 # package Windows refuses to install, found here instead of by a user.

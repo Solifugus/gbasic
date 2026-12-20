@@ -4482,3 +4482,55 @@ Recorded because the pattern is the point, not the embarrassment:
   both were **empty**. Same shape as a ratio whose denominator carries a shared
   fixed cost: it passes by having nothing to compare.
 
+
+### 53.3 And the RELEASE certificate has the same cause, which §53 denied (2026-12-19)
+
+§53 concluded that local signing needs an interactive session and said release
+signing was unaffected, being Azure's. **That distinction was wrong**, and the
+test that seemed to prove it was no test at all.
+
+Matthew ran `az login` in PowerShell at the desktop. Over SSH, as the same user:
+
+```
+$ az.cmd account show --query user.name -o tsv
+matthewct@gmail.com
+```
+
+On that evidence the whole build was launched unattended -- and it got as far as
+`Submitting digest for signing...` before:
+
+```
+Azure.Identity.CredentialUnavailableException: AzureCliCredential authentication
+failed: Please run 'az login' to set up account
+Error information: "Error: SignerSign() failed." (-2147467259/0x80004005)
+```
+
+`az login` *had* been run. Asking the right question says why:
+
+```
+$ az.cmd account get-access-token --scope https://codesigning.azure.net/.default
+ERROR: An attempt was made to reference a token that does not exist..
+Error code: -2147023888
+```
+
+`-2147023888` is `0x80070520`, **`ERROR_NO_SUCH_LOGON_SESSION`**. The refresh
+token is held by the Windows token broker against the interactive logon that
+made it; a key-based SSH logon has no such session and cannot reference it. It
+is **the same mechanism as §53's key container** -- not a different one. What is
+tied to an interactive logon is unreachable without one, whatever the secret is.
+
+**`az account show` PROVES NOTHING ABOUT A CREDENTIAL.** It reads the cached
+profile under `%USERPROFILE%\.azure` and makes no network call, so it answers
+cheerfully for an account that cannot obtain a token. That is why it read as a
+green light. The instrument to use is `get-access-token` **for the scope that
+will be used**, which is the only form that exercises the refresh token.
+
+The same error shape as §53.2's three bad instruments, and the same shape as a
+ratio whose denominator carries a shared fixed cost: a check that cannot fail.
+
+**What this leaves:** the build and the packaging are unattended (make, makeappx
+and a 93 MB package all completed here); only the signature wants a session. So
+either the two `tools/build-msix.sh` runs happen in the same interactive session
+as the login, or signing uses a SERVICE PRINCIPAL -- credentials passed directly,
+belonging to no session, which is the documented CI path and the only route to
+unattended release signing.

@@ -6,7 +6,8 @@
 # serves that day. To move the pin: change both lines, from a download you have
 # looked at.
 #
-# The client needs the .NET 8 runtime (x64) and an `az login`.
+# The client needs the .NET 8 runtime (x64) and an `az login` IN THE SESSION
+# THAT SIGNS (windows_port_status.md §53.3: the token is the logon session's).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

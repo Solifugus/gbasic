@@ -80,7 +80,7 @@ None of this is code, and most of it cannot be done from here.
 | # | Item | Who |
 | --- | --- | --- |
 | A1 | Hosting and TLS for `gbasic.tedderland.com/releases/` | Matthew |
-| A2 | An `az login` as the Certificate Profile Signer, to sign the release package | Matthew |
+| A2 | An `az login` **and the signing build itself**, both from an INTERACTIVE session, as the Certificate Profile Signer | Matthew (§53.3) |
 | A3 | Whether KSyntaxHighlighting's GPL and MIT files beside its LGPL ones change what must ship | a lawyer |
 | A4 | Installing the signed package on a machine that has never trusted the test certificate | an outside machine |
 | A5 | What SmartScreen does to the download on first release | observation, after A1 |
@@ -92,6 +92,25 @@ the `/releases/` directory, and `tools/build-appinstaller.sh` reads it under
 `GBASIC_RELEASE=1`, so the artefacts know where they will live; nothing has
 ever been served from there. Until it is, A4 and A5 cannot happen either,
 because both need a real download.
+
+**A2 IS NOT "RUN ONE COMMAND", measured 2026-12-19 (§53.3).** An `az login` in
+one session does not let another session sign: the refresh token is held by the
+Windows token broker, bound to the interactive logon, and over SSH
+`az account get-access-token` fails with *"An attempt was made to reference a
+token that does not exist"*, error `-2147023888` = `0x80070520`
+`ERROR_NO_SUCH_LOGON_SESSION`. The signing plug-in's `AzureCliCredential` then
+fails with *"Please run 'az login' to set up account"* although `az login` HAD
+been run, in PowerShell at the desktop. So the build must run in the same
+interactive session as the login, or signing needs a SERVICE PRINCIPAL, whose
+secret is supplied directly and belongs to no session -- the documented CI path,
+and the only way this becomes unattended.
+**THE SAME MECHANISM AS E2, which this page said it was not.** The distinction
+drawn here between a key container and the Azure path was wrong: an interactive
+logon is what both secrets are tied to, and a non-interactive one has neither.
+**`az account show` IS NOT A TEST OF IT** -- it reads a cached profile file and
+makes no network call, so it answers for an account whose credential cannot
+obtain a token. `az account get-access-token --scope
+https://codesigning.azure.net/.default` is the question.
 
 **A2 costs $9.99 a month and is already paid for and validated** (§24): the
 account `gbasicsigning`, the profile `gbasicrelease`, an Individual/Public
