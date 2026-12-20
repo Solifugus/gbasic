@@ -19,7 +19,41 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
-Nothing yet since 1.0.0-rc1.
+Nothing yet since 1.0.0-rc2.
+
+## 1.0.0-rc2 — 2026-12-20
+
+**A candidate whose packages hold what they claim.** rc1 was tagged before the
+distribution work was finished, and finishing it found that neither platform's
+package had ever been checked against its own contents. Ten commits, no
+language change but one:
+
+- **G67, the one language fix.** A fractional duration literal was CUT, not
+  carried: `5.5 hours` meant five hours, silently, while `5.5 * (1 hours)` was
+  right. The fraction now carries down the scale's own units (years to months,
+  weeks and below through days, hours, minutes and seconds) and a fraction the
+  scale cannot express — half a month — is refused at PARSE time rather than
+  rounded. Found by the gBASIC book's own session against the gap ledger.
+- **A Linux package is now installed before it is believed.** The build script
+  had promised since 2026-12-08 that each package is "installed into a second
+  container to be tried" and had never done it. It does, and it immediately
+  found the AlmaLinux package uninstallable: RHEL keeps KF6
+  KSyntaxHighlighting in CodeReady Builder and EPEL, which the build container
+  enables and a plain system has not. AlmaLinux is now built without the
+  highlighter by decision; the terminal still highlights everywhere, src/ksyntax.c
+  being KDE's rules in plain C.
+- **The MSIX is now asked what it is before it is packaged.** A release built
+  from an ordinary shell packaged and SIGNED a gBASIC with no GUI and no HTTP
+  client — 89 files against 124, no Qt DLL in it — because Qt on Windows is
+  kept only by `WINDOWS_QT=1` in the environment and libcurl was found under a
+  `$HOME` that differs between an interactive MSYS2 shell and one Windows
+  OpenSSH starts. Both are fixed at the cause, and the package build now reads
+  `--modules` from the binary and refuses to package a release missing any.
+- **tools/build-linux-package.sh is run by a suite** (tests/run_linux_package.sh),
+  having been called by nothing since it was written.
+- A group-commit tier asserted a ratio of two throughputs and so measured the
+  machine's load; it counts commits per sync now, with the ungrouped case
+  measured beside it in the same run as the floor.
 
 ## 1.0.0-rc1 — 2026-12-18
 
