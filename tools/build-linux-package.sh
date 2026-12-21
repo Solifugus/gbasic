@@ -59,6 +59,8 @@ if [ "$show" = 0 ]; then
     for c in podman docker; do command -v "$c" >/dev/null 2>&1 && { runtime="$c"; break; }; done
     [ -n "$runtime" ] || { echo "FAIL: need podman or docker" >&2; exit 1; }
 fi
+. "$(dirname "$0")/net-premise.sh"
+[ "$show" = 1 ] || gb_require_net_for_packages || exit 1
 version="$(sed -n 's/.*printf("gBASIC (Good BASIC) \([0-9][^%\\]*\).*/\1/p' src/main.c | head -1)"
 [ -n "$version" ] || { echo "FAIL: could not read the version from src/main.c" >&2; exit 1; }
 # A PRE-RELEASE MUST NOT CARRY A HYPHEN INTO A PACKAGE (2026-12-18, cutting
