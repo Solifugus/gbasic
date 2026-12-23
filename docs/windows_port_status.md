@@ -4600,3 +4600,81 @@ INSTALLS cleanly (above) and that it WORKS correctly once installed are separate
 questions, and only the first is answered. The three are the first evidence from
 a machine with no development history, which is exactly why they are worth
 having.
+
+### 54.2 `spawn` does not work in the installed package, and the length check looks at the wrong path
+
+`check-installed.ps1` reported **`failures: 3`** on the clean machine. All three
+are one defect:
+
+```
+FAIL spawn re-execs the packaged binary and the child answers
+FAIL the actor transport suite passes inside the package
+FAIL spawn works at the prompt with no HOME
+        actor: could not create mailbox (Input/output error)
+```
+
+**MEASURED, not inferred.** The same program, the same installed package, two
+values of `TEMP`:
+
+| `TEMP` | the path that is really bound | result |
+| --- | --- | --- |
+| the default | 91 chars (redirected) | `Input/output error` |
+| `C:\gbtmp` (plain, short) | 8 chars | **`hi from child`** |
+| a plain path padded to 91 chars | 91 chars | `Filename too long` |
+
+The third row is what separates the two candidate causes, and it names the real
+one. **It is the path length, hidden behind MSIX's filesystem redirection.** A
+packaged process reads `%TEMP%` as `C:\Users\<user>\AppData\Local\Temp` -- 37
+characters, which `mailbox_new_path` measures and accepts against AF_UNIX's
+108-byte `sun_path` -- while every write to it is redirected to
+`...\Packages\gBASIC.gbasic_<hash>\LocalCache\Local\Temp`, which is **91**. With
+the socket name's 38 characters that is 129, and `bind` fails. gBASIC's own
+length check, which exists for exactly this and says so in its comment, is
+**validating a path that is not the path the kernel binds**.
+
+**So the error is EIO rather than the ENAMETOOLONG it should be**, and a reader
+gets "Input/output error" for a name that is too long -- the check cannot see
+what it needs to see.
+
+**§24's "`check-installed.ps1` passes 8/8 on the signed package" (2026-10-05)
+cannot be reconciled with this and should not be relied on.** The Windows
+AF_UNIX transport landed 2026-10-03 and the script, spawn checks included, was
+written 2026-10-04 -- both BEFORE that measurement -- and the socket name's
+format has not changed since. On `win11` the user is `matth`, four characters
+shorter, giving 87 + 38 = 125: also over 108. By arithmetic those checks should
+have failed there too. Either they did not run or the figure is wrong; nothing
+here can tell which, because reproducing it needs the rc2 package installed on
+`win11`, and an MSIX install over ssh is refused (0x80070005).
+
+**THE FOURTH TIME IN THIS PROJECT A GREEN MEASUREMENT MEASURED NOTHING**, after
+`az account show`, the group-commit throughput ratio, and a release page whose
+every word was right while its download button offered the previous version.
+
+### 54.3 What the fix has to do (not yet written)
+
+Available for the socket name under a package is 108 - 91 - 1 = **16
+characters**, against 38 today, so shortening the name alone is not a fix: it
+would work for this username and fail for a longer one, which is the fragility
+that produced this inconsistency in the first place.
+
+The directory has to change. Only `%USERPROFILE%\AppData` and a few other
+locations are virtualised, so a short path OUTSIDE AppData is not redirected --
+`%USERPROFILE%\.gbasic\` is 19-27 characters and leaves 80 for the name.
+`GetCurrentPackageFullName` distinguishes a packaged process from an ordinary
+one (it answers APPMODEL_ERROR_NO_PACKAGE when unpackaged), so the choice can be
+made deliberately rather than by retrying after a failure.
+
+Two things are owed either way, and the second regardless of the first:
+
+1. the mailbox must be bound somewhere a packaged app's writes are not
+   redirected;
+2. **the failure must name the path it tried.** Even with the directory fixed,
+   the length check still measures a path that may not be the one bound, and
+   "Input/output error" for a too-long name is a diagnostic that sends the
+   reader somewhere else entirely.
+
+**Not written here because it cannot be verified here.** The defect only appears
+in a packaged install, and installing an MSIX needs an interactive session
+(§54.1). Writing an unverified Windows-only change into the release path is what
+produced the GUI-less package two days ago; this one waits for a machine that
+can test it.
