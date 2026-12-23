@@ -4534,3 +4534,69 @@ either the two `tools/build-msix.sh` runs happen in the same interactive session
 as the login, or signing uses a SERVICE PRINCIPAL -- credentials passed directly,
 belonging to no session, which is the documented CI path and the only route to
 unattended release signing.
+
+## 54. The clean machine: A4 and A5 answered (2026-12-23)
+
+**A4 asked whether the signed package installs on a machine that has never
+trusted the test certificate**, which `win11` structurally cannot answer: it
+imported that certificate on 2026-10-04 and has carried Qt, LLVM, MSYS2 and
+months of development builds since. **A5 asked what SmartScreen does to the
+download**, which nothing could answer until there was a real URL to download
+from (§A1, closed 2026-12-20).
+
+**The instrument.** A second VM, `win-clean`: Windows 11 26H2 Enterprise
+Evaluation (build 26300), installed from Microsoft's evaluation ISO with a LOCAL
+account, 4 vCPU / 8 GB / 64 GB, q35 with OVMF Secure Boot (`loader secure='yes'`,
+`smm state='on'`) and an emulated TPM 2.0 -- Windows 11's own requirements met
+rather than worked around. Nothing of ours has ever been on it: no test
+certificate, no development build, no guest tools.
+
+A SNAPSHOT NAMED `pristine` IS THE POINT, not the install. A clean machine is
+clean once; installing a candidate on it spends it. Reverting restores the
+machine AND rewinds the 90-day evaluation clock, so one snapshot answers A4 for
+every release instead of one.
+
+**Both answers, measured by Matthew at the console 2026-12-23:** downloading
+`gbasic-1.0.0.appinstaller` in Edge from
+`https://gbasic.tedderland.com/releases/` and installing it **produced no
+SmartScreen warning of any kind, and never asked about a certificate.** The
+Azure Artifact Signing chain is trusted by a stock Windows with nothing
+imported, which §24 predicted from the chain and nothing had observed.
+
+### 54.1 Windows encrypts every disk, which killed two channels in a row
+
+The VM has no guest tools on purpose, so there is no clipboard. Three attempts
+to get a file off it failed, and the last two share one cause:
+
+1. `virt-cat` could not open the qcow2 at all -- `/var/lib/libvirt/images` is
+   root-owned and this user has no passwordless sudo.
+2. With sudo, libguestfs asked for a **passphrase for /dev/sda3**: Windows 11
+   Enterprise had enabled **BitLocker on the system volume** during an ordinary
+   install with a local account. The host cannot read the guest's filesystem,
+   today or ever, without the recovery key.
+3. So a 256 MB raw image was formatted FAT32 with `mformat` and attached as a
+   second SATA disk, to be read back with `mtools` and no privileges at all.
+   Windows mounted it, Matthew wrote the file to it -- and `mdir` then reported
+   `Bad media types ee/f8`. The partition table was intact; the FILESYSTEM was
+   gone, replaced by one whose boot sector reads **`-FVE-FS-`**. BitLocker again,
+   this time on a data disk we had just created.
+
+**So no host-side disk channel works on this build**, which is worth knowing
+about the platform independently of testing it. The channel is Windows' own
+**OpenSSH Server** (an inbox capability: no third-party software, no certificate
+store change, nothing that touches what A4 and A5 measure).
+
+**Installed and not yet reachable:** `Add-WindowsCapability` installed it and
+`sshd` runs, but port 22 is **filtered** -- the capability did not create the
+`OpenSSH-Server-In-TCP` firewall rule. One command at the console finishes it:
+
+```powershell
+New-NetFirewallRule -Name sshd -DisplayName "OpenSSH Server (sshd)" -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22
+```
+
+**Still owed:** `check-installed.ps1` reported **`failures: 3`** on this machine
+and the detail is inside the encrypted volume, uncollected. That the package
+INSTALLS cleanly (above) and that it WORKS correctly once installed are separate
+questions, and only the first is answered. The three are the first evidence from
+a machine with no development history, which is exactly why they are worth
+having.
