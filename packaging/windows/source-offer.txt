@@ -23,11 +23,11 @@ build recipe and the exact upstream release it was built from are published at
 
 in the directory named after the component's package, and the version this
 build used is printed in that component's heading above -- so the source
-corresponding to the binary you have can be identified exactly. The same
-source is also distributed alongside this package wherever gBASIC for Windows
-is offered for download.
+corresponding to the binary you have can be identified exactly. That recipe
+and that version together are the Corresponding Source for the binary in this
+package: MSYS2 publishes both, and this project has changed neither.
 
-Should neither route reach you, write to the address in README.md and ask for
+Should that route not reach you, write to the address in README.md and ask for
 the Corresponding Source for the LGPL components of this release; we will
 supply it, by a medium customarily used for software interchange, for as long
 as we distribute this package.
