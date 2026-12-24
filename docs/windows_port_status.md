@@ -4698,8 +4698,51 @@ directory satisfies whether the socket was created and cleaned up or never
 created at all. A gBASIC program that opens its own mailbox and then lists the
 directory answers it; the fourth row is that control's own control.
 
-**WHAT THIS STILL DOES NOT PROVE.** Every measurement above is unpackaged, so it
-shows the mailbox no longer lives anywhere MSIX redirects -- the mechanism --
-and not that the defect is gone. Only an MSIX that installs and reaches
-`failures: 0` on the clean machine shows that, and installing one needs an
-interactive session (§54.1).
+**CONFIRMED IN A PACKAGED INSTALL, 2026-12-24.** The measurements above are
+unpackaged and show only the mechanism. The package built from 3cf9f424
+(`1.0.0-rc2+3cf9f424`, both signatures Valid) was installed on `win-clean` --
+the same machine, the same user, the same redirected LocalCache that measured
+`failures: 3` -- and `check-installed.ps1` answers **`failures: 0`**, with the
+three that failed now green:
+
+```
+ok  spawn re-execs the packaged binary and the child answers
+ok  the actor transport suite passes inside the package
+ok  spawn works at the prompt with no HOME
+```
+
+The run still prints `note the session cache is redirected to
+...\LocalCache\Local\gbasic`, so the virtualisation has not gone away; the
+mailbox simply no longer lives inside it.
+
+### 54.4 One build of a version cannot replace another (2026-12-24)
+
+Installing that package over the published one was REFUSED:
+
+```
+0x80073D19 ... the provided package has the same identity as an already-installed
+package but the contents are different. Increment the version number of the
+package to be installed, or remove the old package for every user on the system
+```
+
+**Every candidate builds as MSIX version `1.0.0.0`.** `tools/build-msix.sh`
+strips the pre-release suffix deliberately -- makeappx rejects `1.0.0-rc1.0` as
+not a version -- and leaves the fourth number at `.0`, so rc1, rc2 and the
+eventual 1.0.0 all carry the same four numbers. Windows compares identity by
+those numbers, so one build of a version can never replace another.
+
+Two consequences, and the second was not foreseen when the first was recorded on
+2026-12-18: a user who installs a candidate is never offered the release,
+because App Installer sees no version increase; and **testing successive builds
+costs a remove-and-reinstall every time**, which is how this was found.
+`Remove-AppxPackage` works over ssh; `Add-AppxPackage` does not (§54.1), so each
+cycle needs someone at the console.
+
+This argues for the fourth number carrying the candidate rather than staying
+`.0` -- a decision for Matthew, and the opposite of the advice given on
+2026-12-20, which treated the fourth number as unavailable because MSIX versions
+compare numerically and a candidate must sort BELOW its release. It still must:
+`1.0.0.1` for rc1 would outrank `1.0.0.0`. What works is for the RELEASE to take
+the higher number -- candidates at `1.0.0.0`, `1.0.0.1`, and 1.0.0 itself at
+something above them -- which costs a convention nobody reading the version
+would guess, and is why it is a ruling rather than a fix.
