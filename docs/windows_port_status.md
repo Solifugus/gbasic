@@ -4795,3 +4795,50 @@ candidate-to-candidate and candidate-to-release, not rebuild-to-rebuild.
 Checked eight ways by driving the mapping with injected versions: `1.0.0` to
 `.99`, `rc1`/`rc2`/`rc98` to `.1`/`.2`/`.98`, a `+rev` ignored, and `rc99` and
 `-beta1` both refused.
+
+## 56. A3, surveyed: which licence covers what in KSyntaxHighlighting (2026-12-24)
+
+A3 asked whether KSyntaxHighlighting's GPL and MIT files, sitting beside its
+LGPL ones, change what must ship. It was carried as a question for a lawyer. **It
+is partly a question of fact, and the fact half is now answered**, by surveying
+the 6.30.0 source against the DLL that actually ships.
+
+KDE Frameworks are REUSE-compliant: every file carries an SPDX identifier, so
+this needed no legal opinion, only reading. Four files in the whole tree are
+GPL:
+
+| file | licence | what it is |
+| --- | --- | --- |
+| `autotests/input/Kconfig` | GPL-2.0-only | test input |
+| `autotests/folding/Kconfig.fold` | GPL-2.0-only | test data |
+| `data/syntax/bnf.xml` | GPL-3.0-or-later | syntax definition |
+| `data/syntax/j.xml` | GPL-3.0-or-later | syntax definition |
+
+**THE INCOMPATIBLE ONE DOES NOT SHIP.** GPL-2.0-only is the licence that would
+actually be a problem beside Apache-2.0, and it covers two files of test data:
+not built, not installed, absent from everything gBASIC distributes.
+
+**The two GPL-3.0-or-later definitions DO ship**, because `data/CMakeLists.txt`
+has a `QRC_SYNTAX` switch -- ON embeds the definitions in the library as a Qt
+resource, OFF installs them as separate data files -- and MSYS2 builds with it
+ON. Confirmed in the shipped binary rather than inferred from the switch:
+`strings -e l` on `libKF6SyntaxHighlighting.dll` finds the UTF-16 resource names
+`bnf.xml`, `abnf.xml` and `index.katesyntax`. A plain ASCII `strings` finds
+none of them, which is why the first look said zero -- Qt stores resource names
+as UTF-16, so the instrument has to be told.
+
+**What changed in the package:** the notice named only the library's licence.
+It now names both, and `packaging/windows/licences/KSyntaxHighlighting.txt`
+carries both texts with a preamble saying which covers what.
+
+**What is left for a lawyer** is now precise: what, if anything, does embedding
+two GPL-3.0-or-later *data* files in a dynamically linked library require of an
+Apache-2.0 program that redistributes that library? Not an open question about a
+source tree.
+
+**And there is a cheap way out if the answer is unwelcome**, already proven on
+another platform: build Windows without KSyntaxHighlighting, as AlmaLinux 10 now
+does (§54, `KSYNTAX_AVAILABLE=0`). The terminal keeps its highlighting --
+src/ksyntax.c is KDE's rules in plain C with no library -- and the Qt editor
+loses its colours, which is already the shipped state on Ubuntu 24.04 and
+AlmaLinux 10. The question disappears with the DLL.

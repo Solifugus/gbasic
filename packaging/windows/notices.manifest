@@ -62,14 +62,29 @@ mingw-w64-ucrt-x86_64-libjpeg-turbo	libjpeg-turbo	IJG AND BSD-3-Clause AND Zlib	
 # since -- working exactly as intended, and caught only when the database
 # notices sent someone to read its output.
 #
-# Like postgresql it installs no licence text, so the text travels here. The
-# licence named is the one MSYS2 declares for the binary package. UPSTREAM'S
-# SOURCE IS NOT SINGLE-LICENCED: its syntax definitions and themes come from
-# many projects, and its LICENSES/ directory holds GPL and MIT texts as well as
-# this one. What that means for a shipped DLL that embeds those definitions is
-# a question for a lawyer, not for this file; it is open, and it is not a
-# question the database libraries raise.
-mingw-w64-ucrt-x86_64-syntax-highlighting	KDE KSyntaxHighlighting	LGPL-2.0-or-later (package); see https://invent.kde.org/frameworks/syntax-highlighting for per-file terms	packaging/windows/licences/LGPL-2.0.txt
+# Like postgresql it installs no licence text, so the text travels here.
+#
+# UPSTREAM'S SOURCE IS NOT SINGLE-LICENCED, and until 2026-12-24 this said so
+# vaguely -- "its LICENSES/ directory holds GPL and MIT texts as well as this
+# one... a question for a lawyer". THE FACTUAL HALF IS NOW ANSWERED, by survey
+# of the 6.30.0 source against the DLL we actually ship:
+#
+#   - GPL-2.0-only, the one that would matter most since it is incompatible
+#     with Apache-2.0, covers TWO FILES and both are test data:
+#     autotests/input/Kconfig and autotests/folding/Kconfig.fold. Not built,
+#     not installed, not in anything gBASIC ships.
+#   - GPL-3.0-or-later covers two SYNTAX DEFINITIONS, data/syntax/bnf.xml and
+#     data/syntax/j.xml, and those DO ship: MSYS2 builds with QRC_SYNTAX=ON, so
+#     the definitions are embedded in the DLL as a Qt resource. Confirmed in
+#     the shipped binary -- `strings -e l` finds the UTF-16 resource names
+#     `bnf.xml` and `index.katesyntax`, which an ASCII scan does not see.
+#
+# So the licence line below names both, and the text file carries both, saying
+# which covers what. What the GPL-3 data requires of a distribution that embeds
+# it is still a question for a lawyer -- but it is now a precise one about two
+# named data files rather than an open one about a whole source tree, and the
+# incompatible licence is known not to reach us.
+mingw-w64-ucrt-x86_64-syntax-highlighting	KDE KSyntaxHighlighting	LGPL-2.0-or-later (library), with data/syntax/bnf.xml and data/syntax/j.xml GPL-3.0-or-later (embedded definitions); surveyed 2026-12-24	packaging/windows/licences/KSyntaxHighlighting.txt
 # The database client libraries, shipped as DLLs beside gbasic.exe for the same
 # reason Qt's are: MSYS2 builds libpq and OpenLDAP as DLLs ONLY, there is no
 # static form to fold in, and PostgreSQL is a 1.0 release requirement (§50.3).
