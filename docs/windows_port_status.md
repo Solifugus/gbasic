@@ -4650,7 +4650,7 @@ here can tell which, because reproducing it needs the rc2 package installed on
 `az account show`, the group-commit throughput ratio, and a release page whose
 every word was right while its download button offered the previous version.
 
-### 54.3 What the fix has to do (not yet written)
+### 54.3 The fix: the inbox chooses its directory (2026-12-23)
 
 Available for the socket name under a package is 108 - 91 - 1 = **16
 characters**, against 38 today, so shortening the name alone is not a fix: it
@@ -4673,8 +4673,33 @@ Two things are owed either way, and the second regardless of the first:
    "Input/output error" for a too-long name is a diagnostic that sends the
    reader somewhere else entirely.
 
-**Not written here because it cannot be verified here.** The defect only appears
-in a packaged install, and installing an MSIX needs an interactive session
-(§54.1). Writing an unverified Windows-only change into the release path is what
-produced the GUI-less package two days ago; this one waits for a machine that
-can test it.
+**Written and measured on win11 (unpackaged), 2026-12-23.** `mailbox_dir()`
+composes `%USERPROFILE%\.gbasic\`, creates it (treating "already there" as
+success, as `make_dir` does) and falls back to `%TEMP%` only where there is no
+profile at all. **Unconditional, not branching on whether the process is
+packaged**, so one code path serves both and testing it unpackaged tests what a
+package runs -- a branch would have left the packaged case as the only untested
+route, which is exactly how the GUI-less package happened two days earlier.
+
+Measured, built clean with no warnings:
+
+| check | before | after |
+| --- | --- | --- |
+| actors, ordinary `%TEMP%` | works | `hi from child` |
+| actors, `%TEMP%` padded to 91 characters | `Filename too long` | **`hi from child`** |
+| where the socket is, asked of a running mailbox | `%TEMP%` | `~/.gbasic/gbasic-actor-4400-1-0eb15774dbf2.sock` |
+| the same with `%TEMP%` long | -- | still in `.gbasic`, so it is the code's choice |
+| `tests/windows/actor_transport.bas` | -- | `mismatches: 0` |
+| run_inbox, run_tools, run_agent | -- | PASS |
+
+THE THIRD ROW IS A POSITIVE CONTROL AND IT WAS ADDED AFTER A WEAKER ONE. The
+first run only checked that `.gbasic` held no leftover `.sock` -- which an empty
+directory satisfies whether the socket was created and cleaned up or never
+created at all. A gBASIC program that opens its own mailbox and then lists the
+directory answers it; the fourth row is that control's own control.
+
+**WHAT THIS STILL DOES NOT PROVE.** Every measurement above is unpackaged, so it
+shows the mailbox no longer lives anywhere MSIX redirects -- the mechanism --
+and not that the defect is gone. Only an MSIX that installs and reaches
+`failures: 0` on the clean machine shows that, and installing one needs an
+interactive session (§54.1).

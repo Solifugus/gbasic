@@ -541,14 +541,72 @@ static void inbox_service(void) {
     }
 }
 
-int mailbox_new_path(char *buf, size_t size) {
+/* WHERE THE INBOX LIVES, AND IT IS NOT THE TEMPORARY DIRECTORY (2026-12-23,
+ * windows_port_status.md §54.2). It was, and `spawn` did not work from the
+ * installed MSIX at all: `actor: could not create mailbox (Input/output
+ * error)`, on every program and at the prompt.
+ *
+ * MSIX VIRTUALISES A PACKAGED APP'S WRITES TO AppData, and that defeated the
+ * length check twenty lines below -- which exists for exactly this and says so.
+ * A packaged process reads %TEMP% as `C:\Users\<user>\AppData\Local\Temp`,
+ * 37 characters, which fits sun_path's 108 easily; every write to it is
+ * redirected to `...\Packages\gBASIC.gbasic_<hash>\LocalCache\Local\Temp`,
+ * which is 91, and with the socket name's 38 that is 129. So bind failed on a
+ * path the check had measured as short, and reported EIO for a name that was
+ * too long. THE CHECK WAS VALIDATING A PATH THAT IS NOT THE PATH BOUND.
+ *
+ * Measured, same program and package, three temporary directories: the default
+ * (really 91) EIO; `C:\gbtmp` (8) answers; a PLAIN path padded to 91
+ * `Filename too long` -- which is what names length as the cause rather than
+ * the virtualisation itself.
+ *
+ * SO THE DIRECTORY IS CHOSEN, NOT INHERITED, and it is outside AppData, where
+ * nothing is redirected: the path this composes is the path the kernel binds.
+ * %USERPROFILE% is 19-27 characters, leaving 80 for the name against 16 under
+ * a package, so a longer user name cannot bring it back -- which matters,
+ * because that fragility is why the same checks passed on a machine whose user
+ * name was four characters shorter. UNCONDITIONAL rather than branching on
+ * whether this process is packaged: one path, so testing it unpackaged tests
+ * what a package runs.
+ *
+ * A socket is runtime state rather than a temporary file, so it belongs here
+ * anyway; mailbox_close still deletes it, and %TEMP% remains the fallback for a
+ * profile that has no USERPROFILE at all. (POSIX needs none of this: there the
+ * mailbox is a socketpair with no name in the filesystem.) */
+static int mailbox_dir(char *out, size_t size) {
+    WCHAR wprof[MAX_PATH + 1];
+    DWORD n = GetEnvironmentVariableW(L"USERPROFILE", wprof, MAX_PATH + 1);
+    if (n > 0 && n <= MAX_PATH) {
+        WCHAR wdir[MAX_PATH + 16];
+        if (_snwprintf(wdir, sizeof wdir / sizeof wdir[0], L"%ls\\.gbasic", wprof) > 0) {
+            /* already there is success, as it is for the stdlib's make_dir */
+            if (CreateDirectoryW(wdir, NULL) || GetLastError() == ERROR_ALREADY_EXISTS) {
+                if (WideCharToMultiByte(CP_UTF8, 0, wdir, -1, out, (int)size, NULL, NULL)) {
+                    size_t len = strlen(out);
+                    if (len + 1 < size) {
+                        out[len] = '\\';
+                        out[len + 1] = '\0';
+                        return 0;
+                    }
+                }
+            }
+        }
+    }
+    /* no profile: the temporary directory, as before */
     WCHAR wtmp[MAX_PATH + 1];
-    DWORD n = GetTempPathW(MAX_PATH + 1, wtmp);
-    if (n == 0 || n > MAX_PATH) {
+    DWORD t = GetTempPathW(MAX_PATH + 1, wtmp);
+    if (t == 0 || t > MAX_PATH) {
         return -1;
     }
+    if (!WideCharToMultiByte(CP_UTF8, 0, wtmp, -1, out, (int)size, NULL, NULL)) {
+        return -1;
+    }
+    return 0;
+}
+
+int mailbox_new_path(char *buf, size_t size) {
     char tmp[MAX_PATH * 4];
-    if (!WideCharToMultiByte(CP_UTF8, 0, wtmp, -1, tmp, sizeof tmp, NULL, NULL)) {
+    if (mailbox_dir(tmp, sizeof tmp) != 0) {
         return -1;
     }
     static unsigned seq = 0;
