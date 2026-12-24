@@ -4746,3 +4746,52 @@ compare numerically and a candidate must sort BELOW its release. It still must:
 the higher number -- candidates at `1.0.0.0`, `1.0.0.1`, and 1.0.0 itself at
 something above them -- which costs a convention nobody reading the version
 would guess, and is why it is a ruling rather than a fix.
+
+## 55. The portable zip, and the fourth number (2026-12-24)
+
+**Until now the MSIX was the only Windows download**, so a machine without the
+Microsoft Store could not install gBASIC at all: App Installer is what handles
+`.msix` and `.appinstaller`, and Windows 11 Enterprise LTSC ships without the
+Store, as do many locked-down corporate images. Linux has had an
+extract-and-run tarball since 0.2.0. The question that found this was Matthew
+asking what LTSC was, while choosing an ISO for the clean machine (§54).
+
+`tools/build-msix.sh` now also emits `gbasic-<version>-windows-x64.zip`, **from
+the same stage it packs**, taken after the licences are written and before the
+manifest and Assets -- so the archive holds `bin`, `share` and `licenses` and
+nothing only a package needs. Built there rather than by a script of its own
+because the hard part is already solved there: which Qt DLLs to carry, read from
+the binary's own import table, and the `platforms/qwindows.dll` without which no
+window opens. A second script would repeat that and drift from it.
+
+**Measured: extracted to a plain directory, nothing installed, no GBASIC_PATH**
+
+```
+gBASIC (Good BASIC) 1.0.0-rc2+0a44765a
+stdlib money          share/gbasic/stdlib found beside the binary
+actors work           §54.3's fix, unpackaged
+(nothing left out)    all 17 modules
+ui true               the Qt DLLs and the platform plugin travelled
+```
+
+`ui true` is the one that was not obvious: a portable Qt application on Windows
+needs its platform plugin found relative to the executable, and it is.
+
+### 55.1 The fourth number carries the candidate
+
+Matthew's ruling, 2026-12-24, after §54.4: `rcN` packages as `x.y.z.N` and the
+release as `x.y.z.99`. A candidate must sort BELOW its release, which is why the
+obvious reading -- release at `.0` -- is backwards, and was the advice given on
+2026-12-20. `.99` reads as final, needs no lookahead, and leaves room for 98
+candidates; `rc99` is refused because it would collide with it, and a
+pre-release spelling other than `-rcN` is refused rather than guessed at, since
+a guessed number sorts wrong silently.
+
+**What it does not fix:** two BUILDS of one candidate still collide, because
+nothing in four numbers can carry `+0a44765a`. A rebuilt rc3 is still `1.0.0.3`
+and still needs the installed one removed first. The convention fixes
+candidate-to-candidate and candidate-to-release, not rebuild-to-rebuild.
+
+Checked eight ways by driving the mapping with injected versions: `1.0.0` to
+`.99`, `rc1`/`rc2`/`rc98` to `.1`/`.2`/`.98`, a `+rev` ignored, and `rc99` and
+`-beta1` both refused.

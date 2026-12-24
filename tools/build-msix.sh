@@ -138,7 +138,48 @@ case "$version" in
     [0-9]*.[0-9]*.[0-9]*) ;;
     *) echo "build-msix: cannot read a version from ./gbasic.exe --version" >&2; exit 1 ;;
 esac
-msix_version="$version.0"            # MSIX wants four parts
+# THE FOURTH NUMBER CARRIES THE CANDIDATE (Matthew's ruling, 2026-12-24). It was
+# `.0` for everything, so rc1, rc2 and 1.0.0 itself all packaged as 1.0.0.0 --
+# and Windows compares package identity by those four numbers, so one build of a
+# version could never replace another: `0x80073D19 ... the same identity as an
+# already-installed package but the contents are different`. Two costs, measured
+# rather than predicted: a user who installs a candidate is never offered the
+# release, and testing successive builds needs a remove-and-reinstall at a
+# console each time (Remove-AppxPackage works over ssh, Add-AppxPackage does
+# not).
+#
+# A CANDIDATE MUST SORT BELOW ITS RELEASE, which is why the obvious reading --
+# release at `.0`, candidates above it -- is backwards and was the advice given
+# on 2026-12-20. So rcN takes `.N` and the release takes `.99`: monotonic,
+# needing no lookahead, with room for 98 candidates, and `.99` reads as final.
+#
+# WHAT IT DOES NOT FIX, stated because it bit us today: two BUILDS of the same
+# candidate still collide, since nothing in four numbers can carry `+3cf9f424`.
+# A rebuilt rc3 is still 1.0.0.3 and still needs the old one removed first.
+#
+# Only `-rcN` is understood. Another spelling is refused rather than guessed at,
+# because guessing here produces a number that silently sorts wrong.
+pre="${reported%%+*}"
+case "$pre" in
+    *-rc[0-9]*)
+        build_number="${pre##*-rc}"
+        case "$build_number" in
+            [0-9]*) ;;
+            *) echo "build-msix: cannot read a candidate number from $reported" >&2; exit 1 ;;
+        esac
+        if [ "$build_number" -ge 99 ] 2>/dev/null; then
+            echo "build-msix: rc$build_number collides with the release's own .99; the convention allows rc1-rc98" >&2
+            exit 1
+        fi
+        ;;
+    *-*)
+        echo "build-msix: $reported has a pre-release suffix this does not understand (only -rcN)," >&2
+        echo "            and guessing a fourth number would sort wrong against the release's .99." >&2
+        exit 1
+        ;;
+    *) build_number=99 ;;
+esac
+msix_version="$version.$build_number"            # MSIX wants four parts
 
 out=build/msix
 # MSIX_PACKAGE=tools: the BUILD TOOLS' optional package instead
@@ -198,6 +239,39 @@ cp LICENSE NOTICE LICENSING.md "$stage/licenses/"
 # Every statically linked library's licence, generated from what the linker
 # actually used; it fails the build if one has no entry (tools/make-notices.sh).
 bash tools/make-notices.sh "$stage/licenses/THIRD-PARTY-NOTICES.txt" >/dev/null
+
+# THE PORTABLE ZIP, FROM THIS SAME STAGE (Matthew, 2026-12-24). Until now the
+# MSIX was the ONLY Windows download, so a machine without the Microsoft Store
+# could not install gBASIC at all -- App Installer is what handles .msix and
+# .appinstaller, and Windows 11 Enterprise LTSC ships without the Store, as do
+# many locked-down corporate images. Linux has had an extract-and-run tarball
+# since 0.2.0; this is its counterpart, and the question that raised it was
+# Matthew asking what LTSC was.
+#
+# BUILT HERE RATHER THAN BY A SCRIPT OF ITS OWN, because the hard part is
+# already done above: which Qt DLLs to carry, found from the binary's own import
+# table, and the platforms/qwindows.dll plugin without which a window cannot
+# open. A second script would have to repeat that and would drift from it. The
+# layout needs nothing added -- bin\gbasic.exe beside share\gbasic\stdlib is
+# what gb_exe_relative_stdlib already finds with no GBASIC_PATH, which is the
+# same arrangement the MSIX installs.
+#
+# TAKEN AT THIS POINT ON PURPOSE: the manifest and the Assets are written after
+# it, so the stage here holds bin, share and licenses and nothing a package
+# needs that a plain directory does not.
+#
+# The name carries the candidate suffix but not the revision, which is exactly
+# what gbasic-<v>-linux-x86_64.tar.gz does (it takes its version from
+# src/main.c, so it never sees a +rev); only the MSIX is forced into four
+# numbers. Directory inside, like the tarball, so extracting does not scatter
+# files.
+zip_name="gbasic-${pre}-windows-x64"
+rm -f "$out/$zip_name.zip"
+( cd "$out" && mv stage "$zip_name" \
+  && zip -q -r "$zip_name.zip" "$zip_name" \
+  && mv "$zip_name" stage ) || { echo "build-msix: could not make $out/$zip_name.zip" >&2; exit 1; }
+printf 'built %s/%s.zip (%s bytes), the portable download -- no installer, no Store\n' \
+    "$out" "$zip_name" "$(stat -c %s "$out/$zip_name.zip")"
 fi
 
 stage_win="$(cygpath -w "$stage")"
