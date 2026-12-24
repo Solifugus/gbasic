@@ -83,9 +83,52 @@ if [ -n "$left_out" ]; then
     echo "build-msix: NOT A COMPLETE BUILD -- modules left out: $left_out"
 fi
 # the last word: `gBASIC (Good BASIC) 0.12.0+<rev>`
-version="$(./gbasic.exe --version | awk '{print $NF}')"
+reported="$(./gbasic.exe --version | awk '{print $NF}')"
+version="$reported"
 # a build that is not a clean release tag says 0.10.0+<rev>; MSIX wants the numbers
 version="${version%%+*}"
+# AND WHICH TREE IT CAME FROM, asked of the binary for the same reason
+# `--modules` is (2026-12-24). The module guard above answers what is IN the
+# package; this answers what COMMIT it is. Nothing else does: on 2026-12-24
+# Matthew nearly built a release in ~/development/gbasic, an old windows-port
+# checkout, instead of ~/development/gbclang -- and the signing would have
+# succeeded, producing a perfectly valid, correctly signed package of a tree
+# three weeks stale, with none of the work the release exists to carry. The
+# completeness check cannot see it: that tree has every module too.
+#
+# THE BINARY ALREADY KNOWS. GBASIC_REVISION is empty exactly when
+# `git describe --tags --exact-match HEAD` succeeds (Makefile), so `--version`
+# reporting a bare `1.0.0-rc2` means a tag and `1.0.0-rc2+3cf9f424` means a
+# snapshot of something. A release package is cut from a tag or it is not a
+# release.
+#
+# A MODIFIED TRACKED FILE IS THE SAME HAZARD AND THE BINARY CANNOT SEE IT: the
+# revision follows the COMMIT and says nothing about edits on top of it (the
+# Makefile's own comment explains why -- a marker that came and went mid-gate
+# rebuilt main.o under the suites), so a tagged tree with an edited file reports
+# a clean version while shipping something else. Asked of git, and only tracked
+# files: a build product like src/embed_gen.exe sits untracked in that tree and
+# is not a reason to refuse.
+#
+# As with the module guard, a RELEASE refuses and a test build says so and goes
+# on -- the verification build of this very fix was deliberately untagged.
+if [ "${MSIX_SIGN:-test}" = azure ] && [ "${MSIX_ALLOW_UNTAGGED:-}" != 1 ]; then
+    case "$reported" in
+        *+*)
+            echo "build-msix: this gbasic.exe reports $reported -- the +suffix means its tree is NOT a tag," >&2
+            echo "            so the package would carry a snapshot signed as a release. Check out the tag" >&2
+            echo "            you mean to ship, rebuild, or set MSIX_ALLOW_UNTAGGED=1 for a test build." >&2
+            exit 1
+            ;;
+    esac
+    dirty="$(git status --porcelain --untracked-files=no 2>/dev/null)"
+    if [ -n "$dirty" ]; then
+        echo "build-msix: the tree has modified tracked files, which the reported version cannot show:" >&2
+        printf '%s\n' "$dirty" | sed 's/^/              /' >&2
+        echo "            Commit, stash or revert them, or set MSIX_ALLOW_UNTAGGED=1 for a test build." >&2
+        exit 1
+    fi
+fi
 # A PRE-RELEASE SUFFIX TOO: `1.0.0-rc1` passes the glob below (its third
 # `[0-9]*` matches `0-rc1`) and then fails inside makeappx as `1.0.0-rc1.0`,
 # which is not a version. MSIX has no way to say "rc", so the package carries
