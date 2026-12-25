@@ -13,7 +13,7 @@ covering double-entry accounting, loan servicing, deposits, credit analytics,
 securities analysis and more. A gBASIC program is meant to be a real
 application, not a demonstration.
 
-This repository holds the C implementation of gBASIC `1.0.0-rc2`, **the first
+This repository holds the C implementation of gBASIC `1.0.0-rc3`, **the first
 candidate for 1.0**. The version number is honest about what is settled and what
 is not: the language surface is finished and frozen for 1.x, and **291 test
 suites** gate every change, goldens are byte-exact, and the claims in this file
@@ -788,11 +788,11 @@ design proposal as an available feature.
 ## Version
 
 ```sh
-./gbasic --version        # gBASIC (Good BASIC) 1.0.0-rc2
+./gbasic --version        # gBASIC (Good BASIC) 1.0.0-rc3
 ```
 
 That is a release built from its tag. Any other build names its revision, so
-it cannot be mistaken for the release: `gBASIC (Good BASIC) 1.0.0-rc2+99341ab`. A build from a
+it cannot be mistaken for the release: `gBASIC (Good BASIC) 1.0.0-rc3+99341ab`. A build from a
 source tarball, which has no git history, says the version alone. Uncommitted
 changes are not marked: the revision is the commit the tree was built from.
 

@@ -19,7 +19,44 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
-Nothing yet since 1.0.0-rc2.
+Nothing yet since 1.0.0-rc3.
+
+## 1.0.0-rc3 — 2026-12-25
+
+**A candidate whose Windows package works.** rc2's packages were complete and
+installed cleanly on a machine that had never seen a gBASIC build — which is
+what a release candidate is for, and what it found was a defect no test suite
+could see. Twelve commits, no language change.
+
+- **`spawn` did not work from the installed MSIX at all.** Actors are a core
+  feature the books teach, and in the package every `spawn`, and the prompt's
+  own, failed with `actor: could not create mailbox`. MSIX redirects a packaged
+  app's writes to `%LOCALAPPDATA%`, so gBASIC measured a 37-character `%TEMP%`
+  against AF_UNIX's 108-byte limit while the kernel bound a 91-character
+  redirected path — **the length check was validating a path that was not the
+  path bound**. The inbox now chooses `%USERPROFILE%\.gbasic\`, outside the
+  virtualised area, where the path composed is the path bound. Confirmed in a
+  packaged install on the machine that measured the failure.
+- **A portable Windows `.zip`**, so a machine with no Microsoft Store can run
+  gBASIC at all. App Installer is what handles `.msix`, and Windows 11
+  Enterprise LTSC ships without the Store, as do many locked-down corporate
+  images; until now the MSIX was the only Windows download. Extract and run,
+  GUI included.
+- **A candidate no longer collides with its release.** Every rc packaged as
+  MSIX version `1.0.0.0`, so Windows refused to replace one build with another
+  and a user who installed a candidate would never be offered the release. `rcN`
+  now packages as `.N` and the release as `.99`.
+- **A shipped licence notice promised source we do not publish**, which became
+  untrue the day the package was first hosted. Removed; the LGPL obligation is
+  met by MSYS2's published recipe and the written offer, both of which remain.
+- **KSyntaxHighlighting's licensing, surveyed rather than assumed**: of four GPL
+  files in its source, the two under GPL-2.0-only — the licence that would
+  matter beside Apache-2.0 — are test data and ship nowhere; two syntax
+  definitions under GPL-3.0-or-later are embedded in the library. The notice now
+  names both licences and carries both texts.
+- **Three ways of shipping the wrong thing are now refused** by the Windows
+  build: a shell without Qt, a binary missing modules, and a tree that is not
+  the tag it claims to package. Each guard was written after a real mistake.
 
 ## 1.0.0-rc2 — 2026-12-20
 
