@@ -1463,6 +1463,97 @@ for n in neg6 neg7; do
     fi
 done
 
+# --- Tier 3c: a damaged stored VALUE is not guessed at ---------------------------
+# Two conversions read a cell's stored text and never asked where conversion
+# stopped, so a cell nobody could read came back as a plausible value:
+#
+#   1,250.5   a thousands separator in the STORED value -> strtod got 1, and a
+#             ledger amount lost 1249.5 of itself in silence (finding 09)
+#   <v>x</v>  a shared-string index -> strtol got 0, which is IN RANGE, so the
+#             cell answered with entry zero: the header "Account", in a data
+#             row (finding 10)
+#
+# Both are the signature this file's negative tier exists for one level up --
+# the container's errors are reported, and then a cell's were guessed at. An
+# index past the end already answered `unknown`, so the rule here is only that
+# an index which is not a number is treated the same as one past the end, and a
+# number cell whose text is not a number reads as `unknown`, exactly as a
+# number cell with no stored value already does.
+#
+# The fixture is damaged HERE with unzip, sed and zip, so the tier needs no
+# python3: one byte-level edit per case, each asserted to have landed.
+printf -- '-- damaged (a stored value that is not what its type says)\n'
+fixabs="$PWD/$FIXTURE"
+dmg_make() { # from to
+    rm -rf "$tmp/dmg" "$tmp/dmg.xlsx"
+    mkdir -p "$tmp/dmg"
+    ( cd "$tmp/dmg" && unzip -q "$fixabs" )
+    sed -i "s|$1|$2|" "$tmp/dmg/xl/worksheets/sheet1.xml"
+    # THE EDIT IS ASSERTED, or a case passes having measured an unchanged file.
+    grep -qF "$2" "$tmp/dmg/xl/worksheets/sheet1.xml" \
+        || { printf 'FAIL damaged (the edit %s -> %s did not land)\n' "$1" "$2"; status=1; return 1; }
+    ( cd "$tmp/dmg" && zip -q -r -X "$tmp/dmg.xlsx" . )
+}
+printf 'program main(args)\n  c = xlsx.open(args[0]).cell(args[1], args[2])\n  print [c.kind, c.value]\nend program\n' >"$tmp/dmg_cell.bas"
+damaged_cell() { # label from to sheet ref want
+    local label=$1 from=$2 to=$3 sheet=$4 ref=$5 want=$6
+    dmg_make "$from" "$to" || return
+    local got
+    got=$(timeout 60 ./gbasic "$tmp/dmg_cell.bas" "$tmp/dmg.xlsx" "$sheet" "$ref" 2>&1 </dev/null)
+    if [ "$got" = "$want" ]; then
+        printf 'PASS damaged %-22s %s\n' "$label" "$want"
+    else
+        printf 'FAIL damaged %-22s\n  want: %s\n  got:  %s\n' "$label" "$want" "$got"
+        status=1
+    fi
+}
+
+damaged_cell "thousands separator" '1250\.5' '1,250.5' Ledger B2 '["number",unknown]'
+damaged_cell "a letter in a number" '1250\.5' '12O'     Ledger B2 '["number",unknown]'
+damaged_cell "index is not a number" '<v>2</v>' '<v>x</v>' Ledger A2 '["text",unknown]'
+# Already right, and kept here as the neighbour the rule is stated against: an
+# index PAST THE END answers unknown, which is what an unreadable one now does.
+damaged_cell "index past the end"   '<v>2</v>' '<v>999</v>' Ledger A2 '["text",unknown]'
+
+# THE CONTROLS. Without them every assertion above is satisfied by a reader that
+# answers `unknown` for every cell: the same two cells, undamaged, still read.
+got=$(timeout 60 ./gbasic "$tmp/dmg_cell.bas" "$FIXTURE" Ledger B2 2>&1 </dev/null)
+if [ "$got" = '["number",1250.5]' ]; then
+    printf 'PASS damaged %-22s %s\n' "control: the number" "$got"
+else
+    printf 'FAIL damaged %-22s got: %s\n' "control: the number" "$got"; status=1
+fi
+got=$(timeout 60 ./gbasic "$tmp/dmg_cell.bas" "$FIXTURE" Ledger A2 2>&1 </dev/null)
+if [ "$got" = '["text","Opening & carry"]' ]; then
+    printf 'PASS damaged %-22s %s\n' "control: the text" "$got"
+else
+    printf 'FAIL damaged %-22s got: %s\n' "control: the text" "$got"; status=1
+fi
+
+# AND THE EVALUATOR, which reads the same stored text through its own snapshot:
+# B5 is SUM(B2:B3), so a fabricated 1 in B2 became a TOTAL, which is the harm
+# the finding describes arriving one hop further in. A cell whose stored value
+# cannot be read is an error cell there -- Excel's own answer for a value it
+# cannot use -- so the error propagates and the sheet refuses to total rather
+# than totalling the wrong thing.
+printf 'program main(args)\n  wb = xlsx.open(args[0])\n  print xlsx.evaluate(wb, "Ledger", "B5")\nend program\n' >"$tmp/dmg_eval.bas"
+if dmg_make '1250\.5' '1,250.5'; then
+    got=$(timeout 60 ./gbasic "$tmp/dmg_eval.bas" "$tmp/dmg.xlsx" 2>&1 </dev/null)
+    if [ "$got" = "#VALUE!" ]; then
+        printf 'PASS damaged %-22s %s\n' "a total over it" "$got"
+    else
+        printf 'FAIL damaged %-22s\n  want: #VALUE!\n  got:  %s\n' "a total over it" "$got"
+        status=1
+    fi
+fi
+# THE CONTROL: the undamaged sheet still totals.
+got=$(timeout 60 ./gbasic "$tmp/dmg_eval.bas" "$FIXTURE" 2>&1 </dev/null)
+if [ "$got" = "1151.25" ]; then
+    printf 'PASS damaged %-22s %s\n' "control: the total" "$got"
+else
+    printf 'FAIL damaged %-22s got: %s\n' "control: the total" "$got"; status=1
+fi
+
 # --- Tier 4: valgrind ----------------------------------------------------------
 if vg_available; then
     if vg_run ./gbasic examples/xlsx_read_test.bas >"$out" 2>"$err" </dev/null; then

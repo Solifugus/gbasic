@@ -1684,7 +1684,19 @@ library web
         ' pool drains, so the caller's own print never runs while serving).
         print "PORT " + string(super.port)
         me = process.self()
-        margs = ["--line-buffered", me.script]
+        ' HOW A COPY OF THIS PROGRAM IS LAUNCHED DEPENDS ON WHAT IT IS. The
+        ' interpreter is given `--line-buffered <script>` before the program's
+        ' own arguments; a BUILT executable takes every argument as the
+        ' program's, so the same command line left it unbuffered -- the
+        ' worker's READY line sat in a block buffer until the supervisor gave
+        ' up at its 10 s deadline, so `workers: 2` could not start at all --
+        ' and handed `--line-buffered` and the script path to the handler as
+        ' arguments (RC3 findings 16 and 17, one cause). pool_start asks for
+        ' line buffering through the environment, which both forms read.
+        margs = []
+        if not me.built then
+            margs = ["--line-buffered", me.script]
+        end if
         for each a in me.args
             append(margs, a)
         end for
@@ -2216,8 +2228,17 @@ library web
         ' the raise that ends it) was pumped into the supervisor's memory by
         ' pool_tick's process.poll and never read, so it reached no log and
         ' grew for as long as the worker ran (2026-12-01).
+        ' LINE BUFFERING IS ASKED FOR THROUGH THE ENVIRONMENT, because the pool's
+        ' whole startup protocol is a line the worker prints: a block-buffered
+        ' worker is ready and silent, and the supervisor can only time out. The
+        ' flag is the interpreter's own spelling and a built executable reads
+        ' GBASIC_LINE_BUFFERED (src/aot.c) -- which the interpreter ignores, so
+        ' setting it here costs nothing and is what makes a built worker speak.
+        ' env: is merged over the inherited environment, so a worker keeps
+        ' GBASIC_PATH and everything else it was started with.
         h = process.start({ command: p.command, args: p.args,
-                            listen_fds: [p.listener], stderr: "inherit" })
+                            listen_fds: [p.listener], stderr: "inherit",
+                            env: { GBASIC_LINE_BUFFERED: "1" } })
         waited = 0
         seen = ""
         while waited < p.ready_timeout

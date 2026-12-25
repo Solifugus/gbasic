@@ -151,7 +151,7 @@ else
 fi
 rm -rf /stage && make install PREFIX=/usr BUILD_HINT="$hint" $ksw DESTDIR=/stage >/tmp/install2.log 2>&1 || { tail -20 /tmp/install2.log; echo "FAIL: make install"; exit 1; }
 # the LLVM library --build opens, as the Makefile found it; empty without LLVM
-llvm_lib=$(make -s --no-print-directory -f Makefile -f - gb-pkg-llvm-lib PREFIX=/usr <<<"gb-pkg-llvm-lib: ; @echo \$(LLVM_LIB)" 2>/dev/null || true)
+llvm_lib=$(make -s --no-print-directory -f Makefile -f - gb-pkg-llvm-lib PREFIX=/usr $ksw <<<"gb-pkg-llvm-lib: ; @echo \$(LLVM_LIB)" 2>/dev/null || true)
 echo "LLVM for --build: ${llvm_lib:-none}"
 # WHAT THE LINK OF --build NEEDS, read here: each library the link names (-lX, as
 # the Makefile gives it to a built program) by its development file, libX.so,
@@ -164,7 +164,14 @@ owner() {
     else rpm -qf --qf "%{NAME}\n" "$1" 2>/dev/null | head -1; fi
 }
 build_pkgs=""
-for l in $(make -s --no-print-directory -f Makefile -f - print-ldlibs PREFIX=/usr <<<"gb-pkg-ldlibs: ; @echo \$(LDFLAGS) \$(LDLIBS)" | tr " " "\n" | grep "^-l" | sort -u); do
+# $ksw IS PASSED HERE TOO, and leaving it out is RC3 finding 18. This make
+# asks what the LINK needs, and without the switch it answers for a DIFFERENT
+# build from the one just made: on AlmaLinux 10, where the highlighter is left
+# out on purpose, it still named -lKF6SyntaxHighlighting, so gbasic-build
+# required kf6-syntax-highlighting-devel -- a package the stock image cannot
+# resolve, which made the add-on uninstallable for exactly the users it is for.
+# A query about a build must be asked of THAT build.
+for l in $(make -s --no-print-directory -f Makefile -f - print-ldlibs PREFIX=/usr $ksw <<<"gb-pkg-ldlibs: ; @echo \$(LDFLAGS) \$(LDLIBS)" | tr " " "\n" | grep "^-l" | sort -u); do
     f=$(gcc -print-file-name="lib${l#-l}.so")
     [ "$f" = "lib${l#-l}.so" ] && continue
     pk=$(owner "$(realpath -s "$f")"); [ -n "$pk" ] || pk=$(owner "$(readlink -f "$f")")
@@ -172,6 +179,13 @@ for l in $(make -s --no-print-directory -f Makefile -f - print-ldlibs PREFIX=/us
 done
 build_pkgs="$(echo gcc $build_pkgs | tr " " "\n" | sort -u | tr "\n" " ")"
 echo "gbasic-build brings: $build_pkgs"
+# AND THE TRIPWIRE, because the line above is a list nobody reads until an
+# install fails: a target built WITHOUT the highlighter may not require its
+# development files, however the list came to hold them.
+if [ "$KSYNTAX" = 0 ] && echo "$build_pkgs" | grep -qi syntax; then
+    echo "FAIL: $TARGET is built without KSyntaxHighlighting and gbasic-build requires it: $build_pkgs"
+    exit 1
+fi
 if [ "$FORMAT" = deb ]; then
     arch=$(dpkg --print-architecture)
     mkdir -p /pkgctl/debian && cd /pkgctl
@@ -321,5 +335,28 @@ for m in $built; do
     o="$(gbasic /tmp/m.gbas 2>&1)" || fail "module $m reports built and failed: $o"
     echo "  $m: $o"
 done
+
+# 4. AND THE ADD-ON, which nothing installed until RC3 finding 18: the runtime
+#    package installed and worked while `gbasic-build` could not be installed at
+#    all, because its dependency list was collected from a build that had the
+#    highlighter and this one does not. The hint the runtime prints sends
+#    users straight at it, so "the runtime installs" was never the whole
+#    question. --build is then RUN, since a dependency list that resolves and a
+#    link that works are two different facts.
+if [ "$FORMAT" = deb ]; then
+    apt-get install -y -qq /out/gbasic-build_"$VERSION"-1_*.deb >/tmp/inst2.log 2>&1         || { tail -30 /tmp/inst2.log; fail "installing gbasic-build (the compiler add-on)"; }
+else
+    dnf -y -q install /out/gbasic-build-"$VERSION"-1.*.rpm >/tmp/inst2.log 2>&1         || { tail -30 /tmp/inst2.log; fail "installing gbasic-build (the compiler add-on)"; }
+fi
+echo "installed: gbasic-build"
+cat > /tmp/t4.gbas <<"EOF"
+program main( args )
+    print "built " + string(6 * 7)
+end program
+EOF
+gbasic --build /tmp/t4.gbas -o /tmp/t4 >/tmp/build.log 2>&1     || { tail -20 /tmp/build.log; fail "--build with the add-on installed"; }
+out="$(/tmp/t4)" || fail "running what --build made"
+[ "$out" = "built 42" ] || fail "the built program printed [$out]"
+echo "  --build: $out"
 echo "TRIED OK"
 ' || { echo "FAIL: the package does not work in a fresh $IMAGE"; exit 1; }

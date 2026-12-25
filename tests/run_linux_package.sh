@@ -130,6 +130,42 @@ fi
 # asked -- said, not skipped silently.
 echo "  note rpm refuses a hyphen in a Version structurally; that is answered in the build container, not here"
 
+# --- TIER devdeps ---------------------------------------------------------------
+echo "--- TIER devdeps ---"
+# WHAT gbasic-build SAYS IT NEEDS is collected by asking make what the link
+# names, and that question was asked of a DIFFERENT build from the one being
+# packaged: the runtime build gets KSYNTAX_AVAILABLE=0 for a target that leaves
+# the highlighter out, and the query did not, so on AlmaLinux 10 the add-on
+# required kf6-syntax-highlighting-devel -- which the stock image cannot resolve,
+# making the compiler add-on uninstallable for exactly the users it exists for
+# (RC3 finding 18). The runtime package installed and worked throughout.
+#
+# Measurable HERE, with no container: the query is a make invocation, and the
+# rule is that a build without the highlighter must not name its library. This
+# machine must HAVE the library for the check to mean anything, so the control
+# comes first and the tier skips when it cannot be made.
+ldlibs() { # extra make assignments
+    make -s --no-print-directory -f Makefile -f - print-ldlibs PREFIX=/usr "$@" \
+        <<<"gb-pkg-ldlibs: ; @echo \$(LDFLAGS) \$(LDLIBS)" 2>/dev/null | tr ' ' '\n'
+}
+if ! ldlibs | grep -qi -- '-l.*syntax'; then
+    skip "this machine's build does not link KSyntaxHighlighting, so the switch's effect on the dev dependencies was NOT measured"
+else
+    pass "CONTROL: an ordinary build here links KSyntaxHighlighting, so the switch has something to remove"
+    if ldlibs KSYNTAX_AVAILABLE=0 | grep -qi -- '-l.*syntax'; then
+        fail "KSYNTAX_AVAILABLE=0 still names a syntax-highlighting library, so gbasic-build would require its headers on a target built without it"
+    else
+        pass "KSYNTAX_AVAILABLE=0 removes it, so the dev dependencies follow the build that was made"
+    fi
+    # AND THE SCRIPT ASKS WITH THE SWITCH. The rule above is only kept if the
+    # packaging script passes it -- which is the line that was missing.
+    if grep -q 'print-ldlibs PREFIX=/usr \$ksw' tools/build-linux-package.sh; then
+        pass "tools/build-linux-package.sh asks the ldlibs query with the build's own switch"
+    else
+        fail "tools/build-linux-package.sh asks the ldlibs query WITHOUT \$ksw, so it answers for a build it did not make"
+    fi
+fi
+
 # --- TIER packages --------------------------------------------------------------
 echo "--- TIER packages ---"
 if [ "${LINUX_PACKAGE_TEST:-}" != 1 ]; then

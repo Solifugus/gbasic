@@ -7307,9 +7307,48 @@ static int currency_find_alpha(const char *alpha,
     return 0;
 }
 
-/* The display name for a numeric code. A value whose code is unknown locally
- * -- deserialized from a program that registered it, say -- still computes and
- * displays correctly; only its NAME falls back to the number. */
+/* ADD A CURRENCY THE LOCAL TABLE DOES NOT HAVE, answering its new local
+ * number. Two doors call it: `money.register`, and the deserializer, which
+ * meets a code it has never heard of whenever a value crosses from a program
+ * that registered it -- the ordinary case for an actor, since actors are
+ * fork+exec and the child's table starts empty.
+ *
+ * Answers 0 -- no number -- for a code that is not 2 to 6 capitals, and when
+ * the range is exhausted. The numbers are handed out by counting up from one
+ * base, so the range ENDS; it used to run off the end of an unsigned short and
+ * wrap, which would hand a new currency a number ISO already uses, confusing
+ * two identities exactly as finding 11 did one table along. */
+static int currency_register_new(const char *alpha, unsigned char exponent,
+                                 unsigned short *out) {
+    size_t len = 0;
+    while (alpha[len]) {
+        if (alpha[len] < 'A' || alpha[len] > 'Z' || ++len > 6) {
+            return 0;
+        }
+    }
+    if (len < 2) {
+        return 0;
+    }
+    if (currency_next_code == 0xFFFF) {
+        return 0;
+    }
+    CurrencyReg *grown = realloc(currency_registered,
+                                 sizeof(CurrencyReg) * (currency_registered_count + 1));
+    if (!grown) abort();
+    currency_registered = grown;
+    CurrencyReg *slot = &currency_registered[currency_registered_count++];
+    memset(slot, 0, sizeof(*slot));
+    snprintf(slot->alpha, sizeof(slot->alpha), "%s", alpha);
+    slot->exponent = exponent;
+    slot->historical = 0;
+    /* Registered codes sit ABOVE ISO's numeric range so they can never be
+     * mistaken for a standard one on the wire. */
+    slot->numeric = currency_next_code++;
+    *out = slot->numeric;
+    return 1;
+}
+
+/* The display name for a numeric code. */
 static const char *currency_alpha_of(unsigned short numeric) {
     for (size_t i = 0; i < currency_registered_count; i++) {
         if (currency_registered[i].numeric == numeric) {
@@ -9943,6 +9982,8 @@ static Value duration_field_value(Duration d, const char *name) {
 static Value eval_expr(AstExpr *expr);
 static Value eval_comparison(AstExpr *expr, Value left, Value right);
 static Value lock_convert(const TypeLock *lock, const char *var, Value value);
+/* a counted text handed to a parser that walks a C string; see the definition */
+static int text_nul_refused(Value v, const char *who);
 /* The function whose body is running, for a `return` to find its declared
  * return type. Saved and restored by invoke_function, as current_env is, and
  * cleared around a modifier body, the other body that can `return` while a
@@ -11462,10 +11503,15 @@ static char *library_filename_ext(const char *name, const char *ext) {
     return filename;
 }
 
-static char *read_source_file(const char *path) {
+static char *read_source_file(const char *path, size_t *out_len) {
     /* a built program reads the copy the build took (include/gb_aot.h) */
     char *carried = gb_aot_source(path);
     if (carried) {
+        /* The build refused a damaged file at --check time, so what it carried
+         * is a text with no zero byte in it and its length is its strlen. */
+        if (out_len) {
+            *out_len = strlen(carried);
+        }
         return carried;
     }
     FILE *file = fopen(path, "rb");
@@ -11501,6 +11547,9 @@ static char *read_source_file(const char *path) {
     }
     source[read_count] = '\0';
     fclose(file);
+    if (out_len) {
+        *out_len = read_count;
+    }
     return source;
 }
 
@@ -11599,13 +11648,29 @@ static LoadedFile *loaded_file_get_opt(const char *path, int quiet) {
         return loaded;
     }
 
-    char *source = read_source_file(path);
+    size_t source_len = 0;
+    char *source = read_source_file(path, &source_len);
     if (!source) {
         if (quiet) {
             return NULL;
         }
         char message[512];
         snprintf(message, sizeof(message), "could not load library file: %s", path);
+        runtime_error_raise(message, 1003, "use");
+        return NULL;
+    }
+    /* A zero byte inside the file would otherwise be the lexer's end of input,
+     * so the library would load as the prefix before it and every declaration
+     * below the damage would be reported as missing. `quiet` is a file that
+     * may not be a library at all, and is passed over without a word as it is
+     * for any other reason it does not parse. */
+    if (!gb_source_bytes_ok(source, source_len, quiet ? NULL : path)) {
+        free(source);
+        if (quiet) {
+            return NULL;
+        }
+        char message[512];
+        snprintf(message, sizeof(message), "could not parse library file: %s", path);
         runtime_error_raise(message, 1003, "use");
         return NULL;
     }
@@ -21352,6 +21417,34 @@ static Value deserialize_value(SerReader *r, int depth) {
             unsigned short local = 0;
             if (alen && currency_find_alpha(alpha, &local, NULL, NULL)) {
                 v.as.money.currency = local;
+            } else if (alen) {
+                /* THE CODE IS THE IDENTITY; THE NUMBER IS NOT (finding 11).
+                 * Keeping the writer's number here made a value written as one
+                 * currency come back as another AND ADD TO IT: registered
+                 * numbers are handed out in registration order from one base,
+                 * so the first code each process registers gets the same
+                 * number, and the reader's `ABC` swallowed the writer's `PTS`
+                 * in silence. The serializer's own comment above names that
+                 * hazard, which is why it writes the code at all.
+                 *
+                 * So the code is LEARNED rather than guessed at: the value is
+                 * self-describing -- it carries the code and the minor-unit
+                 * exponent, which is everything `money.register` takes -- and
+                 * a reader that holds a PTS value and cannot name it is worse
+                 * off than one whose table gained a row. `money.currencies()`
+                 * will list it, which is true: the program does hold values in
+                 * it.
+                 *
+                 * A code that is not 2 to 6 capitals was never written by a
+                 * `money.register` that validates, so it is corruption. An
+                 * exhausted range is not, and is refused with the same words
+                 * for want of anything safe to answer -- a wrong currency is
+                 * the failure this whole branch exists to prevent. */
+                if (!currency_register_new(alpha, v.as.money.exponent, &local)) {
+                    r->ok = 0;
+                    return value_null();
+                }
+                v.as.money.currency = local;
             }
         } else if (r->version >= 2) {
             serread_bytes(r, &v.as.money.units, sizeof v.as.money.units);
@@ -23311,6 +23404,13 @@ static int decode_depth_limit(void) {
 
 typedef struct {
     const char *text;
+    /* THE DOCUMENT'S LENGTH, because a gBASIC string is COUNTED BYTES and a NUL
+     * in it is content (PLAT-NUL). The end-of-document test used to be
+     * `text[pos] != '\0'`, which read the buffer as a C string: `decode("0" +
+     * chr(0) + "1")` answered 0 and `try_decode` reported ok, hiding a second
+     * value and making a malformed document look well formed (RC3 finding 07).
+     * The strict reader refuses an interior NUL outright and never gets here. */
+    size_t len;
     size_t pos;
     int ok;
     int json_only;
@@ -23325,8 +23425,25 @@ static void decode_error(DecodeParser *parser, const char *message) {
     parser->ok = 0;
 }
 
+/* WHITESPACE IS THE RFC'S IN STRICT MODE, NOT THE C LIBRARY'S (RC3 finding 05).
+ * RFC 8259 §2 names exactly four bytes -- space, horizontal tab, LF, CR -- while
+ * `isspace` also takes form feed and vertical tab, so `json_decode("0" + chr(12))`
+ * read as 0: trailing bytes JSON does not allow, accepted in silence. It is
+ * locale-dependent too, which makes the accepted set a property of the
+ * environment rather than of the format.
+ *
+ * The permissive dialect (`decode`, `try_decode`, gBASIC's own notation) keeps
+ * the wider set deliberately -- it is not claiming to be JSON -- so the two
+ * answers are given here, side by side, rather than in two scanners. */
+static int decode_is_ws(const DecodeParser *parser, unsigned char c) {
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+        return 1;
+    }
+    return !parser->json_only && (c == '\f' || c == '\v');
+}
+
 static void decode_skip_ws(DecodeParser *parser) {
-    while (isspace((unsigned char)parser->text[parser->pos])) {
+    while (decode_is_ws(parser, (unsigned char)parser->text[parser->pos])) {
         parser->pos++;
     }
 }
@@ -23880,12 +23997,13 @@ static Value builtin_decode_text(Value text) {
 
     DecodeParser parser = {0};
     parser.text = text.as.string;
+    parser.len = string_length(text.as.string);
     parser.ok = 1;
     parser.pos = text_bom_skip(text.as.string, string_length(text.as.string), "decode");
     Value result = decode_parse_value(&parser);
     if (parser.ok) {
         decode_skip_ws(&parser);
-        if (parser.text[parser.pos] != '\0') {
+        if (parser.pos != parser.len) {
             value_free(result);
             decode_error(&parser, "unexpected trailing text");
             result = value_null();
@@ -23969,12 +24087,13 @@ static Value builtin_try_decode_text(Value text) {
 
     DecodeParser parser = {0};
     parser.text = text.as.string;
+    parser.len = string_length(text.as.string);
     parser.ok = 1;
     parser.pos = text_bom_skip(text.as.string, string_length(text.as.string), "try_decode");
     Value result = decode_parse_value(&parser);
     if (parser.ok) {
         decode_skip_ws(&parser);
-        if (parser.text[parser.pos] != '\0') {
+        if (parser.pos != parser.len) {
             value_free(result);
             decode_error(&parser, "unexpected trailing text");
             result = value_null();
@@ -24006,15 +24125,37 @@ static int json_strict_decode(const char *body, size_t length, Value *out, char 
         }
         return 0;
     }
+    /* AND THE WHOLE DOCUMENT IS UTF-8, which RFC 8259 §8.1 requires of JSON text
+     * ("SHALL be encoded in UTF-8") and nothing here asked (RC3 finding 06). A
+     * lone Latin-1 byte inside a string came back as a gBASIC `string` that
+     * `valid_utf8` then called false -- text that cannot be written back out,
+     * handed to a program that believes it exchanged JSON. Checked over the
+     * whole body rather than per string, because the requirement is of the
+     * text, and an invalid byte anywhere else is a parse error regardless.
+     *
+     * The PERMISSIVE reader is byte-preserving on purpose and is not touched:
+     * tests/run_try_decode.sh pins that an invalid sequence inside a string
+     * comes back as its bytes. */
+    {
+        size_t bad = utf8_first_invalid((const unsigned char *)body, length);
+        if (bad != length) {
+            if (why) {
+                snprintf(why, why_cap,
+                         "not UTF-8 at byte %zu; JSON text is UTF-8 (RFC 8259 8.1)", bad);
+            }
+            return 0;
+        }
+    }
     DecodeParser parser = {0};
     parser.text = body;
+    parser.len = length;
     parser.ok = 1;
     parser.pos = text_bom_skip(body, length, who);   /* RFC 8259 §8.1 lets a parser ignore it */
     parser.json_only = 1;
     Value result = decode_parse_value(&parser);
     if (parser.ok) {
         decode_skip_ws(&parser);
-        if (parser.text[parser.pos] != '\0') {
+        if (parser.pos != parser.len) {
             if (why) {
                 snprintf(why, why_cap, "text after the JSON value at byte %zu", parser.pos);
             }
@@ -34094,11 +34235,13 @@ static int pg_array_literal_append(StringBuilder *builder, Value value) {
 static Value pg_decode_json(const char *text) {
     DecodeParser parser = {0};
     parser.text = text;
+    /* libpq hands back a C string, so here the terminator IS the length. */
+    parser.len = strlen(text);
     parser.ok = 1;
     Value result = decode_parse_value(&parser);
     if (parser.ok) {
         decode_skip_ws(&parser);
-        if (parser.text[parser.pos] != '\0') {
+        if (parser.pos != parser.len) {
             value_free(result);
             decode_error(&parser, "unexpected trailing text");
             result = value_null();
@@ -37612,6 +37755,16 @@ static Value process_do_self(AstExpr *expr) {
         items[i] = value_string(program_args[i]);
     }
     record_set(&result, "args", value_array(items, program_arg_count));
+    /* WHETHER THIS IS A BUILT EXECUTABLE, which decides how to launch another
+     * copy and was the one part of the triple above a program could not get
+     * (RC3 findings 16, 17). The interpreter takes `--line-buffered <script>`
+     * before the program's own arguments; a built executable takes EVERY
+     * argument as the program's (docs/aot_design.md), so the same command line
+     * left it unbuffered -- its worker's READY line sat in a block buffer until
+     * the supervisor gave up -- and handed the flag and the script path to the
+     * handler as arguments. `script` is still answered: it is the source the
+     * build carried, which a program may want to name. */
+    record_set(&result, "built", value_bool(gb_aot_active()));
     /* this process's id (Transward): a spawned actor is a process of its own
        and answers its own */
     record_set(&result, "pid", value_number_exact((long long)getpid()));
@@ -39765,19 +39918,13 @@ static Value money_eval_call(AstExpr *expr) {
                 return value_number_exact((long long)num);
             }
         }
-        CurrencyReg *grown = realloc(currency_registered,
-                                     sizeof(CurrencyReg) * (currency_registered_count + 1));
-        if (!grown) abort();
-        currency_registered = grown;
-        CurrencyReg *slot = &currency_registered[currency_registered_count++];
-        memset(slot, 0, sizeof(*slot));
-        snprintf(slot->alpha, sizeof(slot->alpha), "%s", alpha);
-        slot->exponent = (unsigned char)e;
-        slot->historical = 0;
-        /* Registered codes sit ABOVE ISO's numeric range so they can never be
-         * mistaken for a standard one on the wire. */
-        slot->numeric = currency_next_code++;
-        unsigned short assigned = slot->numeric;
+        unsigned short assigned = 0;
+        if (!currency_register_new(alpha, (unsigned char)e, &assigned)) {
+            value_free(code); value_free(expv);
+            runtime_error_raise("no numbers are left for another currency code",
+                                1003, "money");
+            return value_null();
+        }
         value_free(code); value_free(expv);
         return value_number_exact((long long)assigned);
     }
@@ -39832,6 +39979,10 @@ static Value money_eval_call(AstExpr *expr) {
                      code.as.string);
             value_free(code); value_free(text);
             runtime_error_raise(message, 1003, "money");
+            return value_null();
+        }
+        if (text_nul_refused(text, "money.of")) {
+            value_free(code); value_free(text);
             return value_null();
         }
         int scale = (int)exponent + MONEY_GUARD_DIGITS;
@@ -43316,6 +43467,13 @@ static GB_NOINLINE Value eval_call_rest(AstExpr *expr) {
             return value;
         }
         if (value.kind == VALUE_STRING) {
+            /* A zero byte ends both readers below, so `number("1.25" + chr(0) +
+             * "9")` answered 1.25 while `number("1.25 9")` was refused; one
+             * malformed field, two answers (text_nul_refused). */
+            if (text_nul_refused(value, "number")) {
+                value_free(value);
+                return value_null();
+            }
             /* INTEGER TEXT IS EXACT -- the design's own named remedy; see
              * exact_from_integer_text. Tried FIRST because strtod would answer
              * the same digits as a lossy double and nothing downstream could
@@ -49422,7 +49580,56 @@ static GB_NOINLINE Value binary_apply(AstExpr *expr, Value left, Value right, in
          * the resolution, so a result between two whole seconds is refused
          * too: it was rounded in silence, `(1 second) * 2.5` answering 3
          * seconds (DOGFOOD row 14). The tolerance is relative, so a double's
-         * last-digit error leaves `(1 hour) / 3` whole either way. */
+         * last-digit error leaves `(1 hour) / 3` whole either way.
+         *
+         * AN INTEGER FACTOR IS DONE IN INTEGERS, because only integers can
+         * answer "is this a whole number of seconds" exactly, and a relative
+         * tolerance cannot (RC3 finding 15). At 1e-9 the tolerance reaches half
+         * a second once the result passes 500 million, so
+         * `(1000000001 seconds) / 2` was ROUNDED and accepted -- and came back
+         * equal to `(1000000002 seconds) / 2`, two different durations halving
+         * to one answer, with doubling the result adding a second to the
+         * original. `%` decides it with no tolerance at all, and the ordinary
+         * cases (`/ 2`, `/ 3`, `* 7`) are all of this form.
+         *
+         * On overflow it falls through to the double path below, which refuses
+         * a product too large to hold -- measured, `(1 day) * 1e15` -- rather
+         * than this inventing a second refusal for it. */
+        if (n == floor(n) && fabs(n) <= 9.0e18) {
+            long long k = (long long)n;
+            long long im = 0, is = 0;
+            int exact = 0;
+            if (divide) {
+                if (dm % k != 0) {
+                    runtime_error_raise("cannot scale a duration with months or years by a non-integer",
+                                        1003, "duration");
+                    return value_null();
+                }
+                if (ds % k != 0) {
+                    /* THE SAME WORDS AS THE DOUBLE PATH BELOW, deliberately: the
+                     * two paths refuse the same thing and a second phrasing is a
+                     * second thing to keep right. A first draft said "514 and
+                     * 2/7 seconds", which is exact and reads correctly only
+                     * while nothing is negative -- `/ -7` gave "2/-7". */
+                    char m[240];
+                    snprintf(m, sizeof m,
+                             "that duration would be %.10g seconds, and a duration holds whole "
+                             "seconds; round the seconds first, such as (1 second) * round(n)",
+                             (double)ds / (double)k);
+                    runtime_error_raise(m, 1003, "duration");
+                    return value_null();
+                }
+                im = dm / k;
+                is = ds / k;
+                exact = 1;
+            } else if (!__builtin_mul_overflow(dm, k, &im) &&
+                       !__builtin_mul_overflow(ds, k, &is)) {
+                exact = 1;
+            }
+            if (exact) {
+                return value_duration(duration_from_totals(im, is));
+            }
+        }
         double scaled_months = divide ? (double)dm / n : (double)dm * n;
         if (fabs(scaled_months - llround(scaled_months)) > 1e-9 * fmax(1.0, fabs(scaled_months))) {
             runtime_error_raise("cannot scale a duration with months or years by a non-integer",
@@ -51684,9 +51891,52 @@ static int assign_modifier_may_be_number(void) {
     return may;
 }
 
+/* A COUNTED TEXT HANDED TO A PARSER THAT WALKS A C STRING (RC3 findings 13, 14).
+ *
+ * gBASIC strings are counted bytes and a NUL in one is CONTENT (PLAT-NUL), but
+ * every text-to-value parser here reads to a terminator -- so
+ * `number("1.25" + chr(0) + "9")` answered 1.25, silently dropping two of the
+ * six bytes the string plainly holds, while the same field with a SPACE in
+ * place of the NUL was refused as malformed. Measured across the doors rather
+ * than at the two that were reported: `number`, an exact `number`, `money.of`,
+ * `{USD}`, `{date}`, `{time}`, `{datetime}`, `{duration}` and `x:number = `
+ * all truncated, nine for nine.
+ *
+ * REFUSED, NOT REPAIRED, which is the PLAT-NUL rule: repair is possible only
+ * where the far side takes a byte count, and a parser that takes a `const char *`
+ * has nothing to be handed. A field holding a NUL came from somewhere it should
+ * not have -- a damaged CSV cell, a truncated read -- and reading four of its
+ * bytes as an amount is the one answer worse than refusing.
+ *
+ * Answers 1 when it raised, naming `who` and the byte. */
+static int text_nul_refused(Value v, const char *who) {
+    if (v.kind != VALUE_STRING) {
+        return 0;
+    }
+    size_t n = string_length(v.as.string);
+    const char *at = memchr(v.as.string, '\0', n);
+    if (!at) {
+        return 0;
+    }
+    char message[200];
+    snprintf(message, sizeof message,
+             "%s: this text holds a zero byte at byte %zu, so it cannot be read "
+             "as a value; the bytes after it would be dropped in silence",
+             who, (size_t)(at - v.as.string));
+    runtime_error_raise(message, 1003, "conversion");
+    return 1;
+}
+
 static Value lock_convert(const TypeLock *lock, const char *var, Value value) {
     if (lock_admits(lock, &value)) {
         return value;
+    }
+    /* Past lock_admits, a string being converted is a string being PARSED --
+     * a text lock holding text has already returned -- and a parser cannot see
+     * past a zero byte (text_nul_refused). */
+    if (value.kind == VALUE_STRING && text_nul_refused(value, lock_word(lock))) {
+        value_free(value);
+        return value_null();
     }
     if (lock->kind == LOCK_SHAPE) {
         /* A plain record, or one of ANOTHER shape, converts field by field
@@ -53541,6 +53791,35 @@ static Value apply_one_assignment_modifier(AstModifierUse modifier, Value value,
     const char *args_text = "";
     if (modifier_resolve(modifier, "assign", &args_text)) {
         return eval_assign_modifier(modifier, value);
+    }
+
+    /* THE TYPED MODIFIERS PARSE, so a zero byte in their subject is refused
+     * here, once, for all of them (text_nul_refused). Asked AFTER
+     * modifier_resolve, so a program's own modifier -- and every text modifier,
+     * `{trimmed}` and `{caseless}` among them -- still receives its bytes as
+     * they are; those are text handling, not parsing. */
+    if (!modifier.library && value.kind == VALUE_STRING) {
+        /* `file` and `dir` are NOT here: a path already refuses an interior NUL
+         * at its own door, in words about paths, and pre-empting it here
+         * replaced a better message with a worse one. */
+        static const char *const parses[] = { "date", "time", "datetime",
+                                              "duration", "number" };
+        int parsing = 0;
+        for (size_t i = 0; !parsing && i < sizeof parses / sizeof parses[0]; i++) {
+            parsing = strcmp(modifier.name, parses[i]) == 0;
+        }
+        if (!parsing) {
+            unsigned short probe_ccy = 0;
+            parsing = currency_find_alpha(modifier.name, &probe_ccy, NULL, NULL);
+        }
+        if (parsing) {
+            char who[80];
+            snprintf(who, sizeof who, "{%s}", modifier.name);
+            if (text_nul_refused(value, who)) {
+                value_free(value);
+                return value_null();
+            }
+        }
     }
 
     unsigned short mod_ccy = 0;
@@ -57953,8 +58232,16 @@ static void check_report(const char *path, const Token *t, const char *message) 
  * its `program` block. */
 static void check_calls_in(const char *path, const char *library, CheckNames *declared,
                            const CheckNames *root_declared) {
-    char *source = read_source_file(path);
+    size_t source_len = 0;
+    char *source = read_source_file(path, &source_len);
     if (!source) {
+        return;
+    }
+    /* Said once, by the pass that reads the file as a program rather than as a
+     * stream of tokens; scanning the prefix here would report every name below
+     * the damage as undeclared. */
+    if (!gb_source_bytes_ok(source, source_len, NULL)) {
+        free(source);
         return;
     }
     const char *saved_library = current_function_library;

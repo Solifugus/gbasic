@@ -85,6 +85,46 @@ timeout -k 5 30 ./gbasic tests/serialize/serialize_test.bas write_reg "$work/reg
 timeout -k 5 30 ./gbasic tests/serialize/serialize_test.bas read_reg "$work/reg.hex" > "$work/r.out" 2>&1
 report "registered currency across two processes" "$work/r.out" "$?" 2
 
+printf 'TIER collision: an unknown code must not become the currency holding its number\n'
+# The tier above registers the incoming code on BOTH sides, so it never asks
+# what happens when the reader has not. A registered currency's NUMBER is handed
+# out in registration order from one base, so the first code each process
+# registers gets the same number -- and the reader used to keep the writer's
+# number when it could not resolve the code, which made a value written as one
+# currency come back as another AND ADD TO IT. Found against 1.0.0-rc3
+# (finding 11); the serializer's own comment at src/eval.c names the hazard the
+# reader then walked into.
+timeout -k 5 30 ./gbasic tests/serialize/serialize_test.bas write_unknown "$work/unk.hex" > "$work/wu.out" 2>&1
+timeout -k 5 30 ./gbasic tests/serialize/serialize_test.bas read_unknown "$work/unk.hex" > "$work/ru.out" 2>&1
+report "an unknown currency code keeps its identity" "$work/ru.out" "$?" 4
+
+# AND ACROSS AN ACTOR, which is the ORDINARY case for this branch rather than
+# an edge of it: actors are fork+exec, so the child's currency table starts
+# empty and every registered code it receives is one it has never heard of. The
+# finding reached only two programs and a file; the reader is the same, but the
+# path that meets an unknown code on every message deserves its own measurement.
+cat > "$work/actor.bas" <<'BAS'
+function child()
+    m = receive()
+    print "child: " + money.currency(m) + " " + string(m)
+    return nothing
+end function
+
+program main()
+    code = money.register("XEE", 2)
+    h = spawn child()
+    send(h, money.of("XEE", "5"))
+    sleep(2)
+end program
+BAS
+got=$(timeout -k 5 30 ./gbasic "$work/actor.bas" 2>&1 | grep '^child:')
+if [ "$got" = "child: XEE 5.00" ]; then
+    pass "a child that registered nothing names the currency it was sent"
+else
+    printf '     %s\n' "$got"
+    fail "the actor child lost the currency (want: child: XEE 5.00)"
+fi
+
 printf 'TIER frame: grouping is by `=`, which does not ask about exactness\n'
 cat > "$work/frame.bas" <<'BAS'
 load frame

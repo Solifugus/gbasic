@@ -153,6 +153,14 @@ int             gb_report_note(int subcode, const char *path, gb_span span,
 void            gb_report_to(gb_diagnostics *sink, gb_diag_code code, int subcode,
                              const char *path, gb_span span, const char *message);
 
+/* Whether `length` bytes read from a file are usable as gBASIC source: they
+ * are not when a zero byte lies inside them, which every reader must ask
+ * because the parser is handed a NUL-terminated pointer and cannot tell
+ * damage from its own end of input. Reports the byte's position against
+ * `path` and answers 0; a NULL `path` asks silently. See the definition. */
+int             gb_source_bytes_ok(const char *source, size_t length,
+                                   const char *path);
+
 /* Emit one diagnostic to `out` as "<kind> at <path>:<line>:<col>: <msg>\n"
  * (path segment omitted when path is NULL/empty), using span.start_* — the exact
  * legacy CLI format. */

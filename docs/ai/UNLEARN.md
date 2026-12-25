@@ -235,6 +235,13 @@ the standing ones.
   both did it. If you have a script that seemed to stop halfway with no
   complaint, this was why.
 
+  ONE BYTE WAS STILL OUTSIDE THAT (1.0.0): a zero byte, which the lexer never
+  reaches as a token because it IS its end of input. `print 1\n\0print 2\n`
+  printed 1 and exited 0, and `--check` said nothing, through every release
+  that carried the paragraph above. A file's bytes are refused now, located, at
+  the door that read them -- which is the only place the length is known, and
+  so the only place a terminator can be told from damage.
+
 - **A raise inside a watcher body STOPS the program** (0.1.0-rc5). It used to
   be dropped — the watcher never fired, execution continued, and the error only
   surfaced at exit — so results were built on a watcher that had not run.

@@ -14748,3 +14748,26 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   Measured the same day: not last in the block, fine; last in a `while` body with no `else` anywhere, fine. It is specifically an inline `if` immediately followed by `else`.
 - **Workaround:** write the inner one as a block (`if c then` / `end if`). Cost me one failed parse and a bisection to find; the diagnostic said `unexpected \`program\`` at the end of the file.
 - **Not proposed as a grammar change.** The resolution is the standard one and the grammar freezes at 1.0; what is worth having is a DIAGNOSTIC — an inline `if` whose `else` is taken while an enclosing `if` is still open is almost always this mistake, and the parser knows both facts at that moment. Filed rather than built: it is a judgement about public diagnostics on the eve of a release, and the workaround is one line.
+
+## 2026-12-25 — CC — while: fixing RC3 finding 16 (a built program's worker pool)
+- **Type:** missing-feature
+- **Severity:** low
+- **What:** A program cannot flush its own standard output, so it cannot make sure
+  a line it printed has actually left the process. `web.serve`'s supervisor prints
+  `PORT <n>` as the only way a caller can learn the port a `port: 0` declaration
+  bound, and then blocks serving — so under a **built** executable with stdout
+  redirected (a pipe or a file, which is how anything reads that line) the
+  announcement sits in a block buffer for as long as the service runs. The
+  interpreter has `--line-buffered` and a built program reads
+  `GBASIC_LINE_BUFFERED`, but both are the *launcher's* decision; the program
+  itself has no verb. `print to error` is unbuffered, but the port belongs on
+  stdout by the reference's own description.
+
+  It cost a test: `tests/run_aot.sh`'s pool tier reads no `PORT` line and chooses
+  the port from outside instead (`web.configure`), because the first draft waited
+  for an announcement that was in a buffer — a tier that measured nothing and said
+  `FAIL ... never announced a port` for a build that was serving correctly.
+- **Workaround:** choose the port outside the program and pass it in, or have the
+  launcher set `GBASIC_LINE_BUFFERED=1`. A `flush()` builtin, or line-buffering a
+  `print` the runtime knows is an announcement, would both do; neither is proposed
+  on the eve of a release.

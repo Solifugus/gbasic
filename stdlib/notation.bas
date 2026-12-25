@@ -691,47 +691,20 @@ library notation
             return v
         end if
         if tag = "duration" then
-            return _duration(text, line, col)
+            v {duration}= text
+            return v
         end if
-        if len(tag) = 3 and tag = upper(tag) then
+        ' A CURRENCY CODE IS 2 TO 6 CAPITALS -- `money.register`'s own rule --
+        ' not three. The writer writes whatever code a value carries, so a
+        ' registered `XY` or `XCOIN` produced a document this very library then
+        ' refused to read, as "unknown type tag" (RC3 finding 12). A tag with no
+        ' letters in it (`{12}`) is not a currency and keeps the unknown-tag
+        ' message; an upper-case tag that is not a registered code gets money's
+        ' own, which names the cause better than this function could.
+        if len(tag) >= 2 and len(tag) <= 6 and tag = upper(tag) and tag != lower(tag) then
             return money.of(tag, text)
         end if
         error "unknown type tag '" + tag + "'"
-    end function
-
-    ' `duration(text)` does not exist, so a duration is parsed into components
-    ' and composed arithmetically. Checking that this was reachable at all is
-    ' what settled whether this library could be written in gBASIC.
-    function _duration(text, line, col)
-        parts = split(trim(text), " ")
-        total = 0 * (1 seconds)
-        i = 0
-        while i + 1 < count(parts)
-            n = number(parts[i])
-            unit = parts[i + 1]
-            if is_unknown(n) then
-                error "'" + text + "' is not a duration"
-            end if
-            if unit = "second" or unit = "seconds" then
-                total = total + (n * (1 seconds))
-            else
-                if unit = "minute" or unit = "minutes" then
-                    total = total + (n * (1 minutes))
-                else
-                    if unit = "hour" or unit = "hours" then
-                        total = total + (n * (1 hours))
-                    else
-                        if unit = "day" or unit = "days" then
-                            total = total + (n * (1 days))
-                        else
-                            error "unknown duration unit '" + unit + "'"
-                        end if
-                    end if
-                end if
-            end if
-            i = i + 2
-        end while
-        return total
     end function
 
     ' A bare word: the values with no quotes of their own.

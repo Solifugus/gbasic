@@ -121,6 +121,51 @@ program main(args)
         print "ok   " + string(tally.checks) + " checks, " + string(tally.mismatches) + " mismatches"
         return
     end if
+    ' THE COLLISION, which the tier above cannot see because it registers the
+    ' incoming code on BOTH sides. Here the reader has never heard of XCC, and
+    ' the number it was written with names a DIFFERENT currency there.
+    if mode = "write_unknown" then
+        a = money.register("XCC", 2)
+        v {XCC}= 1
+        write({file}args[1], hex_encode(serialize(v)))
+        return
+    end if
+    if mode = "read_unknown" then
+        ' XDD takes the number the writer gave XCC: registered codes are handed
+        ' out in order from one base, so the FIRST code each process registers
+        ' gets the same number.
+        d = money.register("XDD", 2)
+        v = deserialize(hex_decode(read({file}args[1])))
+        check("a code the reader never registered keeps its own identity",
+              money.currency(v), "XCC")
+        ' The load-bearing half: it must not ADD to the currency whose number
+        ' it was carrying. Money across currencies raises -- that refusal is
+        ' the only thing standing between this and a silently wrong total.
+        on error goto next
+        other {XDD}= 1
+        sum = v + other
+        if error then
+            ' The refusal NAMES BOTH, so the identity is asserted in the
+            ' message as well as in money.currency above.
+            check("and it refuses to add to the currency holding that number",
+                  error.message,
+                  "cannot add money in different currencies (XCC and XDD)")
+        else
+            check("and it refuses to add to the currency holding that number",
+                  "added: " + string(sum), "a refusal")
+        end if
+        on error stop
+        ' THE CONTROL: the reader's own currency still adds to itself, or the
+        ' check above is satisfied by a build that refuses every addition.
+        mine {XDD}= 2
+        check("the reader's own currency still adds", string(mine + other),
+              string(money.of("XDD", "3")))
+        ' And the value still computes: identity was the question, not arithmetic.
+        check("the read value adds to its own kind", string(v + v),
+              string(money.of("XCC", "2")))
+        print "ok   " + string(tally.checks) + " checks, " + string(tally.mismatches) + " mismatches"
+        return
+    end if
 
     print "-- THE LOAD-BEARING TIER: exactness crosses the boundary"
     ' Until v3 this was a NEGATIVE CONTROL in tests/exact/exact_test.bas: the

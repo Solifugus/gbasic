@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # GATE-LANE: exclusive -- runs packaging/build-deb.sh, which does `make clean` and a LEAN rebuild IN THIS TREE, so every other suite's plain `make` then relinks the binary back under it
-# GATE-ROUTINE: when ^packaging/ ^Makefile$ ^install\.sh$ ^tools/build- ^tests/run_packaging\.sh$ -- builds a package with a lean rebuild; a routine gate runs it when packaging or the build moved
+# GATE-ROUTINE: when ^packaging/ ^Makefile$ ^install\.sh$ ^tools/build- ^tools/msix-version\.sh$ ^tests/run_packaging\.sh$ -- builds a package with a lean rebuild; a routine gate runs it when packaging or the build moved
 . "$(dirname "$0")/portable.sh"   # GNU-style tools where the system's are BSD, and TMPDIR as the PLATFORM spells it
 set -uo pipefail
 
@@ -340,6 +340,65 @@ if [ "$pinned" != "999" ] && [ -n "$pinned" ]; then
     pass "loading by absolute path is immune (got $pinned, not the stray's 999)"
 else
     fail "loading by absolute path is immune (got '$pinned')"
+fi
+
+# --- MSIXVER: the four numbers a Windows package is identified by ---------------
+# tools/build-msix.sh needs an MSYS2 CLANG64 shell, a Windows SDK, a rebuild and
+# a tag before it reaches its version mapping, so for the six days the mapping
+# existed NOTHING could exercise it -- and it shipped with a `case` glob of
+# `[0-9]*`, which is "a digit followed by ANYTHING": `1.0.0-rc3a` passed the
+# guard written to refuse it and produced the version `1.0.0.3a`, and `rc0`
+# produced `.0`, the number the first candidates were already published under.
+# The rule now lives in tools/msix-version.sh, which runs anywhere, and this is
+# what runs it.
+printf -- '-- MSIXVER (the mapping from a reported version to four numbers)\n'
+msixver() { # reported want   ('REFUSE' to require a refusal)
+    local reported=$1 want=$2 got rc
+    got="$(tools/msix-version.sh "$reported" 2>&1)"; rc=$?
+    if [ "$want" = REFUSE ]; then
+        if [ "$rc" != 0 ]; then
+            pass "$reported is refused"
+        else
+            fail "$reported mapped to $got, and must be refused"
+        fi
+    elif [ "$rc" = 0 ] && [ "$got" = "$want" ]; then
+        pass "$reported -> $want"
+    else
+        fail "$reported -> '$got' (exit $rc), want $want"
+    fi
+}
+
+# A CANDIDATE SORTS BELOW ITS RELEASE, which is the whole point of the mapping.
+msixver 1.0.0-rc1       1.0.0.1
+msixver 1.0.0-rc3       1.0.0.3
+msixver 1.0.0-rc98      1.0.0.98
+msixver 1.0.0           1.0.0.99
+# A snapshot's +revision is cut; the candidate still decides the number.
+msixver 1.0.0+3cf9f424  1.0.0.99
+msixver 1.0.0-rc3+abc   1.0.0.3
+# Each refusal is a number that would SORT WRONG if it were guessed at, which is
+# why none of these may map to anything.
+msixver 1.0.0-rc3a      REFUSE      # the glob that matched more than it meant
+msixver 1.0.0-rc0       REFUSE      # .0, which rc1 and rc2 already published as
+msixver 1.0.0-rc99      REFUSE      # collides with the release's own .99
+msixver 1.0.0-beta      REFUSE      # a suffix with no place in the convention
+msixver 1.0.0-rcx       REFUSE
+msixver 1.0.0.0         REFUSE      # four parts in, four parts guessed out
+msixver 1.0             REFUSE
+msixver 1.0.0abc        REFUSE
+# AND THE ORDER IS ASSERTED, not just the numbers: sort -V over the mapped
+# versions must put every candidate below the release, or the convention is
+# satisfied in words and broken in fact.
+mapped=""
+for v in 1.0.0-rc1 1.0.0-rc2 1.0.0-rc3 1.0.0-rc98 1.0.0; do
+    mapped="$mapped$(tools/msix-version.sh "$v")
+"
+done
+if [ "$(printf '%s' "$mapped" | sort -V | tail -1)" = "1.0.0.99" ] &&
+   [ "$(printf '%s' "$mapped" | sort -V | head -1)" = "1.0.0.1" ]; then
+    pass "every candidate sorts below the release"
+else
+    fail "the mapped versions do not sort candidates below the release: $(printf '%s' "$mapped" | sort -V | tr '\n' ' ')"
 fi
 
 rm -f "$DEB"

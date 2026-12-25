@@ -101,7 +101,40 @@ check("a bare clock keeps {time}", contains(notation.to_text({ v: tt }), "v {tim
 check("a full datetime keeps it ", contains(notation.to_text({ v: pt }), "v {datetime}:"), true)
 check("and a partial one is date", contains(notation.to_text({ v: i_p }), "v {date}:"), true)
 rt("money at four precisions", { a: usd, b: sub, c: neg, d: jpy, e: kwd })
+' A REGISTERED CODE OF ANY LENGTH. `money.register` takes 2 to 6 letters and the
+' writer writes whatever code the value carries, but the reader tried `money.of`
+' only for a THREE-letter tag -- so a 2- or 5-letter code wrote a document this
+' very library could not read back, failing as "unknown type tag" (finding 12).
+reg2 = money.register("XY", 2)
+reg5 = money.register("XCOIN", 3)
+rt("a 2- and a 5-letter code", { a: money.of("XY", "12.34"), b: money.of("XCOIN", "1.234") })
 rt("file, dir, duration", { a: fl, b: dr, c: dur })
+' EVERY DURATION UNIT, AND THE FIELDS -- not just the elapsed time. The reader
+' was a hand-rolled parser written when no text form of a duration existed, and
+' it diverged from the writer three ways at once (RC3 findings 02, 03, 04): it
+' knew four of the seven units, so a WEEK THE WRITER PRODUCED came back as a
+' refusal; it composed the value arithmetically, and arithmetic normalises, so
+' `24 hours` reloaded as `1 day` with an hours field of 0; and it walked pairs
+' `while i + 1 < count(parts)`, so a dangling token was dropped in silence and
+' `2 hours 3` read as two hours -- a hand-edited time limit silently shortened.
+wk {duration}= "1 week"
+mo {duration}= "3 months"
+yr {duration}= "2 years"
+h24 {duration}= "24 hours"
+mix {duration}= "1 year 2 months 3 weeks 4 days 5 hours 6 minutes 7 seconds"
+rt("every duration unit", { a: wk, b: mo, c: yr, d: h24, e: mix })
+' THE FIELDS ARE THE ASSERTION, because `=` on two durations compares elapsed
+' time: 24 hours and 1 day are equal under it, so the round trip above passes
+' either way and only the components tell them apart. docs/reference.md says
+' reading text keeps 24 hours and 1 day distinct.
+back24 = notation.from_text(notation.to_text({ v: h24 })).v
+check("24 hours keeps its hours   ", back24.hours, 24)
+check("and does not become a day  ", back24.days, 0)
+backwk = notation.from_text(notation.to_text({ v: wk })).v
+check("a week keeps its weeks     ", backwk.weeks, 1)
+check("and does not become 7 days ", backwk.days, 0)
+backmo = notation.from_text(notation.to_text({ v: mo })).v
+check("a month stays a month      ", backmo.months, 3)
 rt("nesting", { a: { b: { c: [ 1, [ 2, [ 3 ] ] ] } } })
 rt("array of records", { rows: [ { a: 1 }, { a: 2 } ] })
 rt("a matrix of dates", { m: [ [ dt, dt ], [ dt ] ] })
@@ -252,6 +285,20 @@ error.clear()
 notation.from_text("{ a: 1")
 check("an unclosed brace is refused", contains(error.message, "expected"), true)
 error.clear()
+' A DAMAGED DURATION IS REFUSED RATHER THAN SHORTENED. Both of these were
+' ACCEPTED, and that is the harm: the text is hand-editable by design, so a
+' dropped token is a time limit a person meant to set and did not.
+notation.from_text("{ a {duration}: \"2 hours 3\" }")
+check("a dangling amount is refused", contains(error.message, "duration"), true)
+error.clear()
+notation.from_text("{ a {duration}: \"hours\" }")
+check("a unit with no amount too  ", contains(error.message, "duration"), true)
+error.clear()
+notation.from_text("{ a {duration}: \"2 fortnights\" }")
+check("and an unknown unit        ", contains(error.message, "duration"), true)
+error.clear()
+check("CONTROL: a whole duration still reads",
+      notation.from_text("{ a {duration}: \"2 hours 3 minutes\" }").a.minutes, 3)
 ' A MISSING SEPARATOR IS AT LEAST AS LIKELY AS A MISSING BRACKET, so the
 ' message names both rather than sending a reader to hunt for a brace that is
 ' exactly where they left it.

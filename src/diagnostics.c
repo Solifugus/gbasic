@@ -298,3 +298,48 @@ int gb_report_note(int subcode, const char *path, gb_span span,
                        subcode, path, span, message);
     return 1;
 }
+
+/* A FILE'S BYTES ARE NOT A C STRING (RC3 finding 01).
+ *
+ * Every reader of gBASIC source NUL-terminates what it read and hands the
+ * parser a pointer, and the lexer's end of input IS that terminator
+ * (src/lexer.c is_at_end) -- so a zero byte inside the file ended the parse at
+ * a point nothing reported. `print 1\n\0print 2\n` printed 1, said nothing
+ * about line 2 and exited 0, and `--check` had nothing to say either.
+ *
+ * The check lives here, called by each reader, rather than in the lexer,
+ * because the LENGTH is what distinguishes the two cases and only the reader
+ * knows it: given a pointer alone, a terminator and damage are the same byte.
+ *
+ * A zero byte is not gBASIC source in any position -- a NUL inside TEXT is
+ * written with an escape -- so the file is refused, located, before a
+ * statement runs. Reports against `path` and answers 0 when it did; answers 1
+ * when the bytes are usable. A reader with no business reporting (one probing
+ * a file that may not be a library at all) passes a NULL `path` and gets the
+ * verdict silently. */
+int gb_source_bytes_ok(const char *source, size_t length, const char *path) {
+    const char *nul = memchr(source, '\0', length);
+    if (!nul) {
+        return 1;
+    }
+    /* The lexer's own units: lines counted by '\n', columns in bytes, both
+     * from 1 (see gb_span). Counted here rather than taken from a lexer that
+     * never reaches this byte. */
+    int line = 1;
+    int column = 1;
+    for (const char *p = source; p < nul; p++) {
+        if (*p == '\n') {
+            line++;
+            column = 1;
+        } else {
+            column++;
+        }
+    }
+    if (path) {
+        gb_span span = { line, column, line, column + 1 };
+        gb_report(GB_DIAG_LEX_DETAIL, 0, path, span,
+                  "a zero byte is not gBASIC source: this file is damaged, "
+                  "or is not a text file");
+    }
+    return 0;
+}

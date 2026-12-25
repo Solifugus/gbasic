@@ -2287,9 +2287,11 @@ m = money.of("KWD", "1234.5678")   ' three minor-unit digits, per KWD
 **`money.currency(amount)`** returns the amount's ISO code as a string. Money
 is otherwise the one typed value you cannot fully introspect — `type(m)` says
 `money` and nothing says *which* — and grouping amounts by currency needs it.
-A value deserialized from an actor whose currency this process never registered
-answers with its numeric code as text, rather than losing information the value
-still carries.
+A value deserialized from an actor or a file whose currency this process never
+registered answers with its **code**: the payload carries it, and the reader
+registers what it does not hold (see below). Only an older payload that carries
+no code -- `SER_VERSION` 1 or 2 -- answers with its numeric code as text, rather
+than losing information the value still carries.
 
 The built-in table is the **current** ISO 4217 list, so withdrawn currencies
 (ITL, DEM, FRF) are not in it. Register what you need:
@@ -2309,9 +2311,13 @@ self-describing: actors are separate processes and a currency registered in
 the parent is not registered in the child. Since `SER_VERSION` 3 it also
 carries the currency's **code**, and the reader looks the code up first: a
 registered currency's number depends on the order a program registered things
-in, so the same number can name different currencies in two programs.
-`SER_VERSION` 1 payloads (a bare integer of cents) still deserialize, rescaled
-and assumed USD.
+in, so the same number can name different currencies in two programs. A code
+the reader does not hold it **registers**, with the exponent the value carries,
+so the value keeps its own identity and `money.currencies()` gains a row --
+which is true, since the program now holds amounts in it. Until 1.0.0 the
+reader kept the writer's number instead, and a value written as one currency
+came back as another and added to it. `SER_VERSION` 1 payloads (a bare integer
+of cents) still deserialize, rescaled and assumed USD.
 
 #### Allocation (*since 0.1.0-rc9*)
 
@@ -6079,10 +6085,17 @@ routes and static fallback (a stream route answers with its opening head);
 `source_outline` shows the block, its sites and every route.
 
 Three primitives shipped with the block and are general:
-`process.self()` → `{ interpreter, script, args, pid, started, uid, user }` (how
-a program launches another copy of itself, and *since 0.11.0* its own process
-id, when it started as epoch seconds, and the user it acts as; a spawned actor
-is a process of its own and answers its own); `process.alive(pid)` (whether a
+`process.self()` → `{ interpreter, script, args, built, pid, started, uid, user }`
+(how a program launches another copy of itself, and *since 0.11.0* its own
+process id, when it started as epoch seconds, and the user it acts as; a spawned
+actor is a process of its own and answers its own). **`built`** (*since 1.0.0*)
+is whether this is an executable `--build` made: the interpreter is launched as
+`interpreter [--line-buffered] script args…` and a built program takes **every**
+argument as the program's, so a launcher that does not ask cannot build either
+command line — which is how `web.serve`'s `workers:` pool came to hand
+`--line-buffered` and the script path to a built worker as arguments, leaving it
+block-buffered so its readiness line never arrived. A built program still
+answers `script`: the source the build carried. Also `process.alive(pid)` (whether a
 process with that id exists now) and `process.info(pid)` → `{ pid, alive,
 started, command }`, so a pid recorded by an earlier run can be told from a
 reused one by its start time and command line. **Its own command line every
@@ -9649,8 +9662,15 @@ count({})                      ' 0
   2026-12-02*):
   `null` is `nothing`, and gBASIC's own notation (`{kind: "repair"}`,
   `nothing`, `unknown`, `inf`), a key written twice, text after the value and a
-  NUL are refused, naming the byte. The reader for untrusted text that must be
-  JSON, such as a model's reply; `decode` reads the dialect as well.
+  NUL are refused, naming the byte. **Whitespace is the RFC's four bytes** --
+  space, tab, LF, CR -- so a form feed or a vertical tab is text after the
+  value, not space before or after it; and **the document must be valid UTF-8**
+  (§8.1), so a lone Latin-1 byte or a cut-short sequence is refused rather than
+  handed back as a string `valid_utf8` would call false. Both were the C
+  library's answers rather than the RFC's until 1.0.0. The reader for untrusted
+  text that must be JSON, such as a model's reply; `decode` reads the dialect as
+  well, and deliberately keeps the wider whitespace set and a string's bytes as
+  they came.
 - `decode(text)` - parses JSON *and* the dialect back into values; **raises** on
   malformed input. An integer that fits 64 bits comes back **exact**
   *(0.8.1)*, so `decode(encode(x))` is `x`; before that `encode` wrote every

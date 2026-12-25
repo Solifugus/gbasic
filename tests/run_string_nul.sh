@@ -504,5 +504,29 @@ case "$tail_out" in
 esac
 rm -rf "$nulpath_dir"
 
+# --- every text-to-value door, asked of a text holding a zero byte -------------
+# The mirror of the path guard above, one layer in: a path REFUSES an interior
+# NUL, and the conversions PARSED PAST IT. `number("1.25" + chr(0) + "9")`
+# answered 1.25 -- four of the six bytes the string holds -- while the same
+# field with a space where the NUL is was refused as malformed: one damaged
+# field, two answers (RC3 findings 13 and 14, which named `number` and
+# `money.of`; the sweep found all nine doors doing it).
+#
+# Golden rather than self-checking, because WHICH doors refuse is the fact: a
+# new conversion that forgets the guard shows up as a line that changed.
+checks=$((checks + 1))
+if timeout 60 ./gbasic tests/string_nul_convert.bas >"$scratch/conv.out" 2>"$scratch/conv.err" </dev/null; then
+    if diff -u tests/string_nul_convert.out "$scratch/conv.out" >"$scratch/conv.diff" 2>&1; then
+        printf '  ok   every text-to-value door refuses a zero byte, and the controls still convert\n'
+    else
+        printf '  FAIL a conversion door changed its answer:\n'
+        sed -n '1,20p' "$scratch/conv.diff"
+        failures=$((failures + 1))
+    fi
+else
+    printf '  FAIL tests/string_nul_convert.bas did not run: %s\n' "$(cat "$scratch/conv.err")"
+    failures=$((failures + 1))
+fi
+
 printf '\nrun_string_nul: %d checks, %d failed\n' "$checks" "$failures"
 [ "$failures" -eq 0 ] || exit 1

@@ -84,9 +84,6 @@ if [ -n "$left_out" ]; then
 fi
 # the last word: `gBASIC (Good BASIC) 0.12.0+<rev>`
 reported="$(./gbasic.exe --version | awk '{print $NF}')"
-version="$reported"
-# a build that is not a clean release tag says 0.10.0+<rev>; MSIX wants the numbers
-version="${version%%+*}"
 # AND WHICH TREE IT CAME FROM, asked of the binary for the same reason
 # `--modules` is (2026-12-24). The module guard above answers what is IN the
 # package; this answers what COMMIT it is. Nothing else does: on 2026-12-24
@@ -129,57 +126,13 @@ if [ "${MSIX_SIGN:-test}" = azure ] && [ "${MSIX_ALLOW_UNTAGGED:-}" != 1 ]; then
         exit 1
     fi
 fi
-# A PRE-RELEASE SUFFIX TOO: `1.0.0-rc1` passes the glob below (its third
-# `[0-9]*` matches `0-rc1`) and then fails inside makeappx as `1.0.0-rc1.0`,
-# which is not a version. MSIX has no way to say "rc", so the package carries
-# the numbers and the TAG carries the candidate (2026-12-18).
-version="${version%%-*}"
-case "$version" in
-    [0-9]*.[0-9]*.[0-9]*) ;;
-    *) echo "build-msix: cannot read a version from ./gbasic.exe --version" >&2; exit 1 ;;
-esac
-# THE FOURTH NUMBER CARRIES THE CANDIDATE (Matthew's ruling, 2026-12-24). It was
-# `.0` for everything, so rc1, rc2 and 1.0.0 itself all packaged as 1.0.0.0 --
-# and Windows compares package identity by those four numbers, so one build of a
-# version could never replace another: `0x80073D19 ... the same identity as an
-# already-installed package but the contents are different`. Two costs, measured
-# rather than predicted: a user who installs a candidate is never offered the
-# release, and testing successive builds needs a remove-and-reinstall at a
-# console each time (Remove-AppxPackage works over ssh, Add-AppxPackage does
-# not).
-#
-# A CANDIDATE MUST SORT BELOW ITS RELEASE, which is why the obvious reading --
-# release at `.0`, candidates above it -- is backwards and was the advice given
-# on 2026-12-20. So rcN takes `.N` and the release takes `.99`: monotonic,
-# needing no lookahead, with room for 98 candidates, and `.99` reads as final.
-#
-# WHAT IT DOES NOT FIX, stated because it bit us today: two BUILDS of the same
-# candidate still collide, since nothing in four numbers can carry `+3cf9f424`.
-# A rebuilt rc3 is still 1.0.0.3 and still needs the old one removed first.
-#
-# Only `-rcN` is understood. Another spelling is refused rather than guessed at,
-# because guessing here produces a number that silently sorts wrong.
-pre="${reported%%+*}"
-case "$pre" in
-    *-rc[0-9]*)
-        build_number="${pre##*-rc}"
-        case "$build_number" in
-            [0-9]*) ;;
-            *) echo "build-msix: cannot read a candidate number from $reported" >&2; exit 1 ;;
-        esac
-        if [ "$build_number" -ge 99 ] 2>/dev/null; then
-            echo "build-msix: rc$build_number collides with the release's own .99; the convention allows rc1-rc98" >&2
-            exit 1
-        fi
-        ;;
-    *-*)
-        echo "build-msix: $reported has a pre-release suffix this does not understand (only -rcN)," >&2
-        echo "            and guessing a fourth number would sort wrong against the release's .99." >&2
-        exit 1
-        ;;
-    *) build_number=99 ;;
-esac
-msix_version="$version.$build_number"            # MSIX wants four parts
+# THE FOUR NUMBERS, worked out by tools/msix-version.sh -- its own script so the
+# rule can be RUN somewhere other than an MSYS2 CLANG64 shell with a Windows SDK
+# in it, which is everywhere the gate is. Read it for why rcN takes `.N` and the
+# release takes `.99`; it refuses a spelling it cannot map rather than guessing a
+# number that silently sorts wrong.
+msix_version="$(tools/msix-version.sh "$reported")"
+version="${msix_version%.*}"
 
 out=build/msix
 # MSIX_PACKAGE=tools: the BUILD TOOLS' optional package instead

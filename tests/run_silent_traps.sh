@@ -217,5 +217,136 @@ printf 'program main( args )\n    f {file}= "%s/ok.txt"\n    r = write(f, "abc")
 grep -qxF "true true abcdef" "$scratch/out" || fail "write control (got: $(cat "$scratch/out"))"
 ok ordinary_write_unchanged
 
+# --- a zero byte ENDED THE PROGRAM and said nothing ------------------------
+# The same signature as every case above, one stage earlier: no diagnostic, no
+# consequence, and a program that silently did LESS THAN IT SAYS. A file's
+# bytes are not a C string -- every reader NUL-terminates what it read and
+# hands the parser a pointer, and the lexer's end of input IS that terminator,
+# so a zero byte between two statements ended the parse where nobody looked.
+# `print 1\n\0print 2\n` printed 1, said nothing about line 2 and EXITED 0;
+# `--check`, whose whole job is to find this before anything runs, printed
+# nothing at all. Found by a bug-hunting session against 1.0.0-rc3 (finding 01)
+# after docs/ai/UNLEARN.md had recorded the earlier truncation as fixed.
+#
+# The length is known only at the door that read the bytes, which is why the
+# refusal lives at every reader rather than in the lexer: given a pointer
+# alone, a terminator and damage are the same byte.
+nul_refused() { # file what
+    if ./gbasic "$1" >"$scratch/out" 2>"$scratch/err"; then
+        fail "nul/$2 (a damaged file exited 0: $(cat "$scratch/out"))"
+    fi
+    grep -qE "^syntax error at .+:[0-9]+:[0-9]+:" "$scratch/err" \
+        || fail "nul/$2 (not LOCATED: $(cat "$scratch/err"))"
+    grep -qF "zero byte" "$scratch/err" \
+        || fail "nul/$2 (the message does not name the cause: $(cat "$scratch/err"))"
+    # NOTHING RAN. The old failure's whole harm was that the prefix executed.
+    [ -s "$scratch/out" ] && fail "nul/$2 (it ran: $(cat "$scratch/out"))"
+    ok "nul_$2"
+}
+
+printf 'print 1\n\000print 2\n' >"$scratch/nul_mid.gbas"
+nul_refused "$scratch/nul_mid.gbas" between_statements
+
+# At the end of the file it is the same damage, and it is the case a check that
+# only compared the byte count against strlen of the whole buffer would miss.
+printf 'print 1\n\000' >"$scratch/nul_tail.gbas"
+nul_refused "$scratch/nul_tail.gbas" at_the_end
+
+# Inside a string literal it is still not source: a NUL in TEXT is written with
+# an escape, and a raw one means the file is damaged or is not a text file.
+printf 'print "a\000b"\n' >"$scratch/nul_text.gbas"
+nul_refused "$scratch/nul_text.gbas" inside_text
+
+# --check is the mode that exists to find this WITHOUT running anything, and it
+# found nothing to say: exit 0, stdout empty. Its stream is JSON lines, so the
+# position is asserted from the stream rather than from a prose line.
+if ./gbasic --check "$scratch/nul_mid.gbas" >"$scratch/out" 2>"$scratch/err"; then
+    fail "nul/check (--check passed a damaged file)"
+fi
+grep -qF '"severity":"error"' "$scratch/out" \
+    || fail "nul/check (no error diagnostic: $(cat "$scratch/out") $(cat "$scratch/err"))"
+grep -qF '"start":{"line":2,"column":1}' "$scratch/out" \
+    || fail "nul/check (wrong position: $(cat "$scratch/out"))"
+[ -s "$scratch/err" ] && fail "nul/check (a bare line in the JSON stream: $(cat "$scratch/err"))"
+ok nul_check_reports_it
+
+# A LIBRARY is read by a different door (src/eval.c), so it is measured
+# separately or a fix covers one reader and not the other. This library still
+# PARSES after the truncation, which is the shape that misdiagnoses: the old
+# build reported an unknown function `g` in a file that plainly declares one.
+mkdir -p "$scratch/lib"
+printf 'function f()\n    return 1\nend function\n\000function g()\n    return 2\nend function\n' \
+    >"$scratch/lib/util.bas"
+printf 'load util\nprint util.g()\n' >"$scratch/lib/prog.gbas"
+if ./gbasic "$scratch/lib/prog.gbas" >"$scratch/out" 2>"$scratch/err"; then
+    fail "nul/library (a damaged library exited 0: $(cat "$scratch/out"))"
+fi
+grep -qF "zero byte" "$scratch/err" \
+    || fail "nul/library (the cause is not named: $(cat "$scratch/err"))"
+grep -qF "util.bas" "$scratch/err" \
+    || fail "nul/library (the damaged FILE is not named: $(cat "$scratch/err"))"
+ok nul_library_refused
+
+# THE CONTROL, and without it every assertion above is satisfied by a build
+# that refuses every file: the same two statements with the byte removed run,
+# both of them, and exit 0.
+printf 'print 1\nprint 2\n' >"$scratch/nul_ok.gbas"
+./gbasic "$scratch/nul_ok.gbas" >"$scratch/out" 2>"$scratch/err" \
+    || fail "nul control (an undamaged file failed: $(cat "$scratch/err"))"
+printf '1\n2\n' >"$scratch/nul_want"
+diff -u "$scratch/nul_want" "$scratch/out" || fail "nul control (output diverged)"
+ok nul_undamaged_unchanged
+
+# --- a duration ROUNDED ITSELF once the result got big enough -----------------
+# `(1 second) * 2.5` has refused since DOGFOOD row 14, because a duration holds
+# whole seconds and rounding one in silence is a wrong answer. The refusal was
+# written with a RELATIVE tolerance of 1e-9, which reaches HALF A SECOND once
+# the result passes 500 million -- so `(1000000001 seconds) / 2` was rounded and
+# accepted, no diagnostic, exit 0, and it came back EQUAL to
+# `(1000000002 seconds) / 2`: two different durations halving to one answer, and
+# doubling the result adds a second to the original (RC3 finding 15).
+#
+# An integer factor is now done in integers, where `%` decides it with no
+# tolerance at all. The double path remains for a FRACTIONAL factor, which is
+# what the relative tolerance was written for.
+dur() { # label expression want   ('REFUSE' to require a raise)
+    local label=$1 expr=$2 want=$3 got
+    printf 'program main( args )\n    print %s\nend program\n' "$expr" >"$scratch/d.bas"
+    got=$(timeout -k 5 20 ./gbasic "$scratch/d.bas" 2>&1 </dev/null) || true
+    if [ "$want" = REFUSE ]; then
+        case "$got" in
+            *"whole seconds"*|*"non-integer"*) ok "duration_$label" ;;
+            *) fail "duration/$label (expected a refusal, got <$got>)" ;;
+        esac
+    elif [ "$got" = "$want" ]; then
+        ok "duration_$label"
+    else
+        fail "duration/$label (want <$want>, got <$got>)"
+    fi
+}
+
+# THE TWO HALVINGS ARE THE POINT: an odd number of seconds cannot be halved, at
+# any magnitude. The smaller one was always refused, which is what makes the
+# larger one a defect rather than a policy.
+dur half_odd_big   '(1000000001 seconds) / 2' REFUSE
+dur half_odd_small '(999999999 seconds) / 2'  REFUSE
+dur half_odd_tiny  '(3 seconds) / 2'          REFUSE
+# ...and the even neighbour, which must still halve. Before the fix this and
+# half_odd_big gave the SAME answer.
+dur half_even_big  '(1000000002 seconds) / 2' '5787 days 53 minutes 21 seconds'
+# CONTROLS: ordinary scaling still works, exactly, including a factor that only
+# divides because the arithmetic is integer.
+dur hour_by_three  '(1 hours) / 3'            '20 minutes'
+dur day_times_two  '(1 days) * 2'             '2 days'
+dur divides_exactly '(1000000001 seconds) / 7' '1653 days 10 hours 32 minutes 23 seconds'
+# A FRACTIONAL FACTOR still goes through the double path, and both of its
+# answers must stand: the refusal that started this rule, and the division by a
+# tenth that the relative tolerance exists for.
+dur times_two_half '(1 seconds) * 2.5'        REFUSE
+dur by_a_tenth     '(3 seconds) / 0.1'        '30 seconds'
+# Months and years scale only by whole numbers, at either path.
+dur months_fraction '(3 months) * 1.5'        REFUSE
+dur months_whole    '(3 months) * 2'          '6 months'
+
 printf 'run_silent_traps: %d cases passed\n' "$cases"
 

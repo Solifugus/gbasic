@@ -4796,6 +4796,24 @@ Checked eight ways by driving the mapping with injected versions: `1.0.0` to
 `.99`, `rc1`/`rc2`/`rc98` to `.1`/`.2`/`.98`, a `+rev` ignored, and `rc99` and
 `-beta1` both refused.
 
+**And those eight checks were run by hand, once, which is how two of them stayed
+wrong** (2026-12-25, RC3 finding 19). A `case` glob of `[0-9]*` is *a digit
+followed by anything*, so `1.0.0-rc3a` passed the guard written to refuse it and
+produced the version `1.0.0.3a`, and `rc0` mapped to `.0` — the number `rc1` and
+`rc2` were already published under. Neither was reachable from the gate:
+`tools/build-msix.sh` wants an MSYS2 CLANG64 shell, a Windows SDK, a rebuild and
+a tag before it reaches the mapping, so the rule could not be run anywhere the
+suites run.
+
+The mapping is now **`tools/msix-version.sh`**, one argument in and four numbers
+out, called by `build-msix.sh` and held by `tests/run_packaging.sh`'s MSIXVER
+tier — fifteen cases that run on any machine, including the order itself
+(`sort -V` must put every candidate below the release). Every pattern now
+rejects what it must rather than accepting what it recognises: a version that is
+not three dot-separated numbers is refused, and a candidate number is matched as
+`[1-9]` or `[1-9][0-9]` rather than compared numerically, because `[ 3a -ge 99 ]`
+fails with an error and that error was being swallowed by a `2>/dev/null`.
+
 ## 56. A3, surveyed: which licence covers what in KSyntaxHighlighting (2026-12-24)
 
 A3 asked whether KSyntaxHighlighting's GPL and MIT files, sitting beside its

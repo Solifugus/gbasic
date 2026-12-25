@@ -275,6 +275,93 @@ else
     fail "GBASIC_JSON_DIAGNOSTICS=1 gave: $(head -2 "$tmp/json.err")"
 fi
 
+echo "--- TIER pool ---"
+# A BUILT PROGRAM'S WORKER POOL. `web.serve` with `workers: 2` spawns copies of
+# the program, and it built the command as the INTERPRETER takes it --
+# `--line-buffered <script> <args...>` -- while a built executable takes every
+# argument as the program's (the args tier above). So the flag was not consumed
+# and the executable was never line buffered: the worker's READY line sat in a
+# block buffer until the supervisor gave up at its 10 s deadline, exit 1, on
+# every build and every package, so `workers: 2` could not start at all (RC3
+# finding 16). The flag and the script path ALSO arrived as program arguments,
+# so a handler reading its own saw `["--line-buffered", "/tmp/.../serve.gbas",
+# "north"]` instead of `["north"]` (finding 17). One cause, one tier.
+#
+# THE PORT IS CHOSEN HERE rather than announced, because a built supervisor's
+# stdout is block-buffered like the interpreter's and `PORT n` would sit in the
+# buffer while it serves -- which is a separate matter from whether the pool
+# starts, and mixing the two is how this tier first measured nothing.
+if command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+    cat >"$tmp/serve.gbas" <<'BAS'
+server demo( port: 0, workers: 2 )
+    get "/args"( req )
+        return { body: encode(process.self().args) }
+    end get
+end server
+
+program main( args )
+    ' configure RETURNS the updated server; dropping it loses the port (2101)
+    sv = web.configure(demo, { port: number(args[0]) })
+    h = web.serve(sv)
+end program
+BAS
+    pool_port=$(python3 -I -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')
+    if ./gbasic --build "$tmp/serve.gbas" -o "$tmp/site" >/dev/null 2>"$tmp/build.err"; then
+        # No override of any kind: that is the whole point of finding 16.
+        ( cd "$tmp" && exec env -u GBASIC_LINE_BUFFERED ./site "$pool_port" north \
+             >"$tmp/site.out" 2>"$tmp/site.err" ) &
+        site_pid=$!
+        body=""
+        for _ in $(seq 1 80); do
+            body=$(curl -sS --max-time 2 "http://127.0.0.1:$pool_port/args" 2>/dev/null) && [ -n "$body" ] && break
+            kill -0 "$site_pid" 2>/dev/null || break
+            sleep 0.25
+        done
+        if [ "$body" = "[\"$pool_port\",\"north\"]" ]; then
+            pass "a built worker answers, seeing only the program's arguments: $body"
+        else
+            fail "pool: a worker answered <$body>, want [\"$pool_port\",\"north\"] ($(tail -2 "$tmp/site.err" 2>/dev/null))"
+        fi
+        # AND IT IS STILL UP: the failure was the supervisor exiting 1 at its
+        # own readiness deadline, so a build that answered once and then died
+        # would satisfy the check above alone.
+        if kill -0 "$site_pid" 2>/dev/null; then
+            pass "and the supervisor is still up, with nothing on stderr"
+        else
+            fail "pool: the supervisor exited: $(tail -3 "$tmp/site.err" 2>/dev/null)"
+        fi
+        if [ -s "$tmp/site.err" ]; then
+            fail "pool: the supervisor wrote to stderr: $(tail -2 "$tmp/site.err")"
+        fi
+        kill -TERM "$site_pid" 2>/dev/null
+        wait "$site_pid" 2>/dev/null
+        # THE CONTROL: the same program under the INTERPRETER, which is the
+        # arrangement that always worked -- without it the checks above are
+        # satisfied by a pool that refuses every spelling.
+        ctl_port=$(python3 -I -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')
+        ( cd "$tmp" && exec "$root/gbasic" serve.gbas "$ctl_port" north \
+             >"$tmp/int.out" 2>"$tmp/int.err" ) &
+        int_pid=$!
+        body=""
+        for _ in $(seq 1 80); do
+            body=$(curl -sS --max-time 2 "http://127.0.0.1:$ctl_port/args" 2>/dev/null) && [ -n "$body" ] && break
+            kill -0 "$int_pid" 2>/dev/null || break
+            sleep 0.25
+        done
+        if [ "$body" = "[\"$ctl_port\",\"north\"]" ]; then
+            pass "CONTROL: the interpreter's pool answers the same"
+        else
+            fail "pool control: the interpreter answered <$body> ($(tail -2 "$tmp/int.err" 2>/dev/null))"
+        fi
+        kill -TERM "$int_pid" 2>/dev/null
+        wait "$int_pid" 2>/dev/null
+    else
+        fail "pool: --build failed: $(tail -3 "$tmp/build.err")"
+    fi
+else
+    printf '  SKIP pool (no curl or no python3: the built worker pool was NOT measured)\n'
+fi
+
 echo "--- TIER manifest ---"
 if [ -n "$exe" ]; then
     # a built program reads its strings as UTF-8, as gbasic.exe does: without

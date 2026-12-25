@@ -38,6 +38,64 @@ else
     exit 1
 fi
 
+# --- Tier 1b: strict means the RFC's bytes, not C's -----------------------------
+# `json_decode` promises RFC 8259 and nothing else, and two of its decisions were
+# the C library's rather than the RFC's (RC3 findings 05, 06):
+#
+#   isspace()  also accepts form feed and vertical tab, so `0\f` and `0\v`
+#              decoded as 0 -- trailing bytes the RFC does not allow, accepted
+#              silently, and locale-dependent besides
+#   UTF-8      RFC 8259 says JSON text SHALL be encoded in UTF-8, and a lone
+#              Latin-1 byte inside a string came back as a `string` that
+#              valid_utf8 then called false: text that cannot be written back out
+#
+# The permissive dialect (`decode`/`try_decode`) is deliberately byte-preserving
+# and is NOT changed: tests/run_try_decode.sh holds that half.
+strict() { # label gbasic-expression want   ('REFUSE' to require a raise)
+    local label=$1 expr=$2 want=$3 got
+    printf 'print %s\n' "$expr" >"$stdout_file.bas"
+    got=$(timeout 60 ./gbasic "$stdout_file.bas" 2>&1 </dev/null) || true
+    if [ "$want" = REFUSE ]; then
+        case "$got" in
+            *"not JSON"*) printf 'PASS strict %-28s refused: %s\n' "$label" "${got##*not JSON: }" ;;
+            *) printf 'FAIL strict %-28s (want a refusal, got <%s>)\n' "$label" "$got"; exit 1 ;;
+        esac
+    elif [ "$got" = "$want" ]; then
+        printf 'PASS strict %-28s %s\n' "$label" "$got"
+    else
+        printf 'FAIL strict %-28s (want <%s>, got <%s>)\n' "$label" "$want" "$got"
+        exit 1
+    fi
+}
+
+# THE FOUR THE RFC ALLOWS, each as trailing whitespace after a complete value.
+strict "trailing space"    'json_decode("0 ")'           0
+strict "trailing tab"      'json_decode("0" + chr(9))'   0
+strict "trailing LF"       'json_decode("0" + chr(10))'  0
+strict "trailing CR"       'json_decode("0" + chr(13))'  0
+# AND THE TWO IT DOES NOT, beside an ordinary trailing letter as the control:
+# all three are text after the JSON value.
+strict "trailing form feed" 'json_decode("0" + chr(12))'  REFUSE
+strict "trailing vtab"      'json_decode("0" + chr(11))'  REFUSE
+strict "trailing letter"    'json_decode("0" + chr(120))' REFUSE
+# The same two LEADING, where they used to be skipped just as quietly.
+strict "leading form feed"  'json_decode(chr(12) + "0")'  REFUSE
+strict "leading space"      'json_decode(" 0")'           0
+
+# UTF-8, which the RFC requires of the whole document. 233 alone is Latin-1 `é`;
+# 195,169 is its UTF-8 spelling and must still read.
+strict "a lone Latin-1 byte" 'json_decode(from_bytes([34,233,34]))'       REFUSE
+strict "a cut-short sequence" 'json_decode(from_bytes([34,226,130,34]))'  REFUSE
+strict "a bare continuation"  'json_decode(from_bytes([34,169,34]))'      REFUSE
+strict "é in UTF-8"          'valid_utf8(json_decode(from_bytes([34,195,169,34])))' true
+strict "and it is the é"     'byte_count(json_decode(from_bytes([34,195,169,34])))'  2
+# Invalid UTF-8 OUTSIDE a string is refused for the same reason.
+strict "an invalid byte outside" 'json_decode(from_bytes([91,233,93]))'   REFUSE
+# THE CONTROL: ordinary documents still decode, or every refusal above is
+# satisfied by a reader that refuses everything.
+strict "CONTROL: an object"  'json_encode(json_decode("{\"a\":[1,2,null],\"b\":\"x\"}"))' '{"a":[1,2,null],"b":"x"}'
+rm -f "$stdout_file.bas"
+
 # --- Tier 2: independent standards proof ------------------------------------
 if ! command -v python3 >/dev/null 2>&1; then
     printf 'SKIP standards proof (python3 not available)\n'

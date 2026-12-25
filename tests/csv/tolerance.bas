@@ -30,6 +30,24 @@ program main(args)
     x = read_all("a value in the unnamed column", "sku,price,\nA,1,\nB,2,oops\n", {})
     ' an unnamed column BEFORE a name is a header missing a word
     x = read_all("unnamed in the middle", "sku,,price\nA,x,1\n", {})
+    ' A HEADER THAT NAMES NOTHING IS NOT A HEADER. The trim above can take every
+    ' column, which left no names at all -- and no names reads as "no header
+    ' given", so every width check was skipped and the data row came back as an
+    ' ARRAY with ok true, two lines after the warning promised that a record
+    ' with something in an unnamed column is refused. `sku,` refused the row and
+    ' `,` did not, which is what makes it a defect rather than a rule.
+    x = read_all("every column unnamed", ",\nx,y\n", {})
+    x = read_all("three unnamed", ",,\nx,y,z\n", {})
+    ' ...and a BLANK first line is not an unnamed header: blank lines are
+    ' skipped, so the header is the first line that has anything on it. Here
+    ' because the refusal above must not be mistaken for this.
+    x = read_all("a blank line first", "\nx\ny\n", {})
+    ' THE NEIGHBOUR, and the reason: one name left is enough to be a header, and
+    ' then the row IS refused -- which is the behaviour the all-unnamed case now
+    ' shares.
+    x = read_all("one name left", "sku,\nA,oops\n", {})
+    ' ...and `header: false` is how a file with no names is actually read.
+    x = read_all("no header asked for", ",\nx,y\n", { header: false })
     ' names trimmed
     x = read_all("spaces around names", " sku ,price \nA,1\n", {})
     ' the same through a shape, and as columns

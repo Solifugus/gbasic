@@ -103,7 +103,7 @@ static void print_tokens(const char *source) {
     }
 }
 
-static char *read_file(const char *path) {
+static char *read_file(const char *path, size_t *out_len) {
     FILE *file = fopen(path, "rb");
     if (!file) {
         perror(path);
@@ -141,6 +141,25 @@ static char *read_file(const char *path) {
 
     source[bytes_read] = '\0';
     fclose(file);
+    if (out_len) {
+        *out_len = bytes_read;
+    }
+    return source;
+}
+
+/* A file read AS GBASIC SOURCE: the same bytes, refused at the door when a
+ * zero byte lies inside them, because past this point the length is gone and
+ * that byte is indistinguishable from the end of the file (the lexer's end of
+ * input is the terminator; see gb_source_bytes_ok). read_file itself stays a
+ * plain byte reader -- `--licenses` reads a notices file through it, and a
+ * notices file is not a program to report a syntax error about. */
+static char *read_source(const char *path) {
+    size_t len = 0;
+    char *source = read_file(path, &len);
+    if (source && !gb_source_bytes_ok(source, len, path)) {
+        free(source);
+        return NULL;
+    }
     return source;
 }
 
@@ -280,7 +299,7 @@ static ParsedFile *parsed_file_get(AddUsesContext *ctx, const char *path) {
         }
     }
 
-    char *source = read_file(path);
+    char *source = read_source(path);
     if (!source) {
         return NULL;
     }
@@ -1024,7 +1043,7 @@ static int run_actor_mode(int argc, char **argv) {
         return 2;
     }
 
-    char *source = read_file(prog_path);
+    char *source = read_source(prog_path);
     if (!source) {
         return 1;
     }
@@ -1349,7 +1368,7 @@ static char *read_file_quiet(const char *path) {
         return NULL;
     }
     fclose(f);
-    return read_file(path);
+    return read_file(path, NULL);
 }
 
 static int licenses_mode(void) {
@@ -2091,12 +2110,18 @@ static int build_mode(int argc, char **argv) {
     }
 
     ast_record_nodes(2);
-    char *source = read_file(path);
-    if (!source) {
-        return 1;
-    }
+    /* The sink first: a file refused for its BYTES reports through it like any
+     * other diagnostic, and --build's own drain below is what prints it. */
     gb_diagnostics diags;
     gb_diagnostics_init(&diags);
+    gb_set_active_sink(&diags);
+    char *source = read_source(path);
+    gb_set_active_sink(NULL);
+    if (!source) {
+        drain_diagnostics(&diags, 0);
+        gb_diagnostics_free(&diags);
+        return 1;
+    }
     AstStmtList program = ast_stmt_list_empty();
     if (gb_parse(source, path, &program, &diags) != 0) {
         drain_diagnostics(&diags, 0);
@@ -2515,6 +2540,13 @@ int main(int argc, char **argv) {
         return 2;
     }
 
+    /* THE SINK IS INSTALLED BEFORE THE FILE IS READ, because reading it can
+     * now produce a diagnostic of its own: a zero byte inside the bytes is
+     * refused there (read_source), and under --check or --json-diagnostics
+     * that refusal belongs on the JSON stream like every other one. */
+    gb_diagnostics diags;
+    gb_diagnostics_init(&diags);
+
     char *source;
     static char shell_path[4096];
     if (gsql_shell) {
@@ -2536,20 +2568,25 @@ int main(int argc, char **argv) {
         }
         memcpy(source, wrapper, sizeof wrapper);
     } else {
-        source = read_file(path);
+        gb_set_active_sink(&diags);
+        source = read_source(path);
+        gb_set_active_sink(NULL);
     }
     if (!source) {
+        /* Reported into the sink installed above, and drained in the mode this
+         * run asked for: a damaged file under --check or --json-diagnostics is
+         * a JSON line on the stream, never a bare line in the middle of it. */
+        drain_diagnostics_to(&diags, json_diagnostics, check_only ? stdout : stderr);
+        gb_diagnostics_free(&diags);
         return 1;
     }
 
     if (tokens_only) {
         print_tokens(source);
         free(source);
+        gb_diagnostics_free(&diags);
         return 0;
     }
-
-    gb_diagnostics diags;
-    gb_diagnostics_init(&diags);
 
     AstStmtList program = ast_stmt_list_empty();
     if (gb_parse(source, path, &program, &diags) != 0) {

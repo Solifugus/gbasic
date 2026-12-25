@@ -1,0 +1,16 @@
+REFUSED  number
+REFUSED  number exact
+REFUSED  money.of
+REFUSED  {USD}
+REFUSED  {date}
+REFUSED  {time}
+REFUSED  {datetime}
+REFUSED  {duration}
+REFUSED  x:number
+REFUSED  x:money(USD)
+REFUSED  CONTROL spaced number
+REFUSED  CONTROL spaced money.of
+ACCEPTED CONTROL good number -> 1.259
+ACCEPTED CONTROL good money.of -> 1.259000
+ACCEPTED CONTROL good date -> 2026-03-15
+ACCEPTED CONTROL trim keeps bytes -> 6

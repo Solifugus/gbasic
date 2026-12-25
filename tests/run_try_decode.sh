@@ -285,6 +285,42 @@ else
     status=1
 fi
 
+# --- Tier 3d: a NUL does not end the document ----------------------------------
+# A gBASIC string is COUNTED BYTES and a NUL in it is content (PLAT-NUL), but the
+# decoder's end-of-document test was `text[pos] != '\0'`, which reads the buffer
+# as a C string: `"0" + chr(0) + "1"` decoded as 0 and try_decode reported
+# ok=true, so a document with a SECOND VALUE in it looked well formed (RC3
+# finding 07). The same byte written as a space is the control, and it was
+# always reported.
+printf 'program main()\n  on error goto next\n  s = "0" + chr(%s) + "1"\n  r = try_decode(s)\n  print "ok=" + string(r.ok) + " off=" + string(r.offset)\n  x = decode(s)\n  if error then\n    print "raised"\n    error.clear()\n  else\n    print "answered " + string(x)\n  end if\nend program\n' 0 >"$work/nul_tail.bas"
+out=$(timeout 60 ./gbasic "$work/nul_tail.bas" 2>/dev/null </dev/null)
+if [ "$out" = "ok=false off=1
+raised" ]; then
+    printf 'PASS try_decode_nul_trailing (a NUL does not hide a second value)\n'
+else
+    printf 'FAIL try_decode_nul_trailing (out=<%s>)\n' "$out"
+    status=1
+fi
+# THE CONTROL, both halves: the same shape with a space is reported the same way,
+# and a document that really is one value still decodes.
+printf 'program main()\n  on error goto next\n  s = "0" + chr(32) + "1"\n  r = try_decode(s)\n  print "ok=" + string(r.ok) + " off=" + string(r.offset)\n  x = decode(s)\n  if error then\n    print "raised"\n    error.clear()\n  else\n    print "answered " + string(x)\n  end if\nend program\n' >"$work/sp_tail.bas"
+out=$(timeout 60 ./gbasic "$work/sp_tail.bas" 2>/dev/null </dev/null)
+if [ "$out" = "ok=false off=2
+raised" ]; then
+    printf 'PASS try_decode_space_trailing (the control reports the same way)\n'
+else
+    printf 'FAIL try_decode_space_trailing (out=<%s>)\n' "$out"
+    status=1
+fi
+printf 'r = try_decode("0")\nprint "ok=" + string(r.ok) + " v=" + string(r.value)\n' >"$work/one.bas"
+out=$(timeout 60 ./gbasic "$work/one.bas" 2>/dev/null </dev/null)
+if [ "$out" = "ok=true v=0" ]; then
+    printf 'PASS try_decode_one_value (the control: one value still decodes)\n'
+else
+    printf 'FAIL try_decode_one_value (out=<%s>)\n' "$out"
+    status=1
+fi
+
 # --- Tier 4: memory, including the malformed paths -----------------------------
 if vg_available; then
     if vg_run ./gbasic tests/try_decode_test.bas >/dev/null 2>"$stderr_file" </dev/null; then

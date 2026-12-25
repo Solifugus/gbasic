@@ -863,6 +863,26 @@ static int csv_cursor_open(CsvCursor *c, CsvSourceValue *s) {
         n--;
         c->unnamed_tail++;
     }
+    /* A HEADER THAT NAMES NOTHING IS NOT A HEADER (RC3 finding 08). The trim
+     * above can take EVERY column, leaving no names at all -- and no names is
+     * how `header: false` is represented, so csv_row_width read it as "no
+     * header given", skipped every width check, and handed back an ARRAY with
+     * `ok` true, two lines after the 2133 below had promised that a record with
+     * something in an unnamed column is refused. `sku,` refused such a row and
+     * `,` did not, which is the inconsistency that makes this a defect rather
+     * than a rule: one name left is a header, none is apparently no file.
+     *
+     * Refused with the remedy an unnamed column BEFORE a name already gets,
+     * because it is the same mistake and has the same answer. */
+    if (n == 0) {
+        snprintf(message, sizeof message,
+                 "%s: the header on line %llu names no columns; give names: and header: false "
+                 "to name the columns yourself", label,
+                 (unsigned long long)gb_csv_line(c->reader));
+        csv_raise_at(message, gb_csv_line(c->reader), gb_csv_offset(c->reader), 0);
+        csv_cursor_close(c);
+        return 0;
+    }
     int trimmed = 0;
     for (size_t i = 0; i < n; i++) {
         size_t len;

@@ -651,13 +651,63 @@ static void xlsx_part_replace(XlsxPart *sp, const char *dumped, size_t n) {
     sp->length = at;
 }
 
+/* WHETHER THE WHOLE TEXT IS A NUMBER as a spreadsheet stores one: an optional
+ * sign, digits, an optional fraction, an optional exponent, and NOTHING AFTER
+ * IT. `strtod` answers how far it got and nobody asked, so `1,250.5` -- a
+ * thousands separator added to the STORED value, not to its display format --
+ * converted as 1, and a ledger amount lost 1249.5 of itself in silence. It
+ * also accepts `inf`, `nan` and hexadecimal, none of which a spreadsheet
+ * stores, so the shape is checked here rather than by reading an endptr. */
+static int xlsx_num_shape(const char *t) {
+    const char *p = t;
+    if (*p == '-' || *p == '+') p++;
+    size_t whole = strspn(p, "0123456789");
+    p += whole;
+    size_t frac = 0;
+    if (*p == '.') {
+        p++;
+        frac = strspn(p, "0123456789");
+        p += frac;
+    }
+    if (!whole && !frac) {
+        return 0;
+    }
+    if (*p == 'e' || *p == 'E') {
+        p++;
+        if (*p == '-' || *p == '+') p++;
+        size_t ex = strspn(p, "0123456789");
+        if (!ex) {
+            return 0;
+        }
+        p += ex;
+    }
+    return *p == '\0';
+}
+
+/* A number cell's stored text. UNREADABLE TEXT IS `unknown`, which is what a
+ * number cell with no stored value at all already answers -- the one thing it
+ * must not be is a number nobody wrote. */
 static Value xlsx_num_text(const char *t) {
+    if (!xlsx_num_shape(t)) {
+        return value_unknown();
+    }
     const char *p = t;
     if (*p == '-' || *p == '+') p++;
     if (*p && strspn(p, "0123456789") == strlen(p) && strlen(p) <= 18) {
         return value_number_exact(strtoll(t, NULL, 10));
     }
     return value_number(strtod(t, NULL));
+}
+
+/* A shared-string index, or -1 for text that is not one. `strtol` read `x` as
+ * 0, which is IN RANGE, so the cell answered with entry zero -- in
+ * examples/fixtures/xlsx/basic.xlsx, the header "Account" in a data row. An
+ * index that is not a number is now treated exactly as one past the end is. */
+static long xlsx_shared_index(const char *t) {
+    if (!t || !*t || strspn(t, "0123456789") != strlen(t)) {
+        return -1;
+    }
+    return strtol(t, NULL, 10);
 }
 
 typedef struct { long si; char *text; long row, col; } XlsxSharedMaster;
@@ -1027,7 +1077,7 @@ static Value xlsx_cell_record(XlsxWorkbook *wb, xmlNodePtr c, const XlsxShared *
     Value val = value_unknown();
     if (type && strcmp(type, "s") == 0) {
         kind = "text";
-        long idx = vtext ? strtol(vtext, NULL, 10) : -1;
+        long idx = xlsx_shared_index(vtext);
         if (idx >= 0 && (size_t)idx < wb->shared_count) {
             val = value_string(wb->shared[idx]);
         } else {
@@ -1058,7 +1108,9 @@ static Value xlsx_cell_record(XlsxWorkbook *wb, xmlNodePtr c, const XlsxShared *
     long style_n = style ? strtol(style, NULL, 10) : 0, format_id = 0;
     const char *format = xlsx_style_format(wb, style_n, &format_id);
     Value serial = value_unknown();
-    if (strcmp(kind, "number") == 0 && vtext) {
+    /* ...and a cell whose text is not a number is not given a DATE either: the
+     * format would otherwise turn the fabricated prefix into an instant. */
+    if (strcmp(kind, "number") == 0 && vtext && xlsx_num_shape(vtext)) {
         Value typed;
         const char *tk = NULL;
         double num = strtod(vtext, NULL);
@@ -1755,7 +1807,7 @@ static int xlsx_snapshot(XlsxWorkbook *wb, const char *sheet_name, XlsxSnap *out
                 sc->array_formula = is_array;
                 sc->style = style_n;
                 if (type && strcmp(type, "s") == 0) {
-                    long idx = vtext ? strtol(vtext, NULL, 10) : -1;
+                    long idx = xlsx_shared_index(vtext);
                     sc->kind = XV_STR;
                     sc->str = copy_string(idx >= 0 && (size_t)idx < wb->shared_count
                                           ? wb->shared[idx] : "");
@@ -1769,8 +1821,22 @@ static int xlsx_snapshot(XlsxWorkbook *wb, const char *sheet_name, XlsxSnap *out
                     sc->kind = XV_ERR;
                     sc->str = copy_string(vtext ? vtext : "#ERROR");
                 } else if (vtext) {
-                    sc->kind = XV_NUM;
-                    sc->num = strtod(vtext, NULL);
+                    /* THE EVALUATOR NEEDS A VALUE, and the one thing it must
+                     * not be given is a number nobody wrote: B5 is SUM(B2:B3),
+                     * so a `1,250.5` read as 1 became a TOTAL. An unreadable
+                     * stored value is an error cell here -- Excel's own answer
+                     * for a value it cannot use -- so the error propagates and
+                     * the sheet refuses to total rather than totalling the
+                     * wrong thing. `cell()` answers `unknown` instead, because
+                     * there the question is what the cell HOLDS, not what
+                     * arithmetic over it gives. */
+                    if (xlsx_num_shape(vtext)) {
+                        sc->kind = XV_NUM;
+                        sc->num = strtod(vtext, NULL);
+                    } else {
+                        sc->kind = XV_ERR;
+                        sc->str = copy_string("#VALUE!");
+                    }
                 }
                 free(type); free(vtext); free(inl);
             }
