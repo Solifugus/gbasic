@@ -4842,3 +4842,33 @@ does (§54, `KSYNTAX_AVAILABLE=0`). The terminal keeps its highlighting --
 src/ksyntax.c is KDE's rules in plain C with no library -- and the Qt editor
 loses its colours, which is already the shipped state on Ubuntu 24.04 and
 AlmaLinux 10. The question disappears with the DLL.
+
+### 56.1 Matthew's ruling (2026-12-24): keep it for 1.0, unify after
+
+**Dropping the DLL was the wrong answer and the reason is Studio.** The Qt
+`source` widget is what gBASIC Studio edits in, and the argument offered for
+dropping it -- that Windows would then merely match Ubuntu 24.04 -- treated a
+DEFECT AS A PRECEDENT. The live consequence of the current build matrix is that
+**Studio has no syntax highlighting on Ubuntu 24.04**, the most common Linux
+desktop, because Ubuntu ships KF5 only; nor on AlmaLinux 10 since §54's ruling.
+Extending that to the platform where an IDE matters most is not a fix.
+
+**For 1.0: ship as it now stands.** The conservative reading is already adopted
+-- the notice names both licences, both texts travel, the library goes out
+unmodified as a replaceable DLL, and the written offer covers its Corresponding
+Source. That is what the LGPL asks and what a notice-and-source obligation for
+the embedded GPL-3 data would ask. A3 does not block the tag on that basis; the
+remaining question is narrow and can be answered at leisure.
+
+**For 1.0.x, before Studio bundles: give the Qt widget src/ksyntax.c too.** This
+is the real fix and its value is not mainly legal -- it gives Studio
+highlighting on EVERY platform, including the Ubuntu desktop where it is broken
+today. One implementation instead of two, no 2 MB DLL in the package, only our
+own editors/kate/gbasic.xml shipped rather than KDE's definitions, and A3 moot
+for good. The expensive part exists: src/ksyntax.c is held to the library line
+by line over 451 definitions and 30 themes by run_ui_tui's `syntax` tier.
+
+The work is a QSyntaxHighlighter that calls the C highlighter per block instead
+of KSyntaxHighlighting's: `qt_backend.cpp` touches HAVE_KSYNTAX in eight places,
+and it wants run_ui_source and run_ui_notebook passing on the new path. Bounded,
+and deliberately not landed days before a freeze.
