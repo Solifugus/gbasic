@@ -7,24 +7,26 @@ nobody is going to ship.
 
 ## The candidate, which every section below means
 
-**Superseded by `v1.0.0-rc5` on 2026-12-26.** rc4 could not be packaged on
-Windows at all, so the session below now targets rc5; everything else in this
-document stands, and rc4's row is kept so a report naming it can be placed.
+**The candidate is `v1.0.0-rc6` since 2026-12-26.** rc4 could not be packaged
+on Windows at all; rc5 packaged, installed, ran and spawned, and then could not
+`--build` from the installed package. Each superseded row is kept so that a
+report naming an older candidate can still be placed.
 
-| | rc5 (the candidate) | rc4 (superseded) |
-|---|---|---|
-| tag | `v1.0.0-rc5` | `v1.0.0-rc4` |
-| commit | `6d0cdb3b223cb7f3f09ff801dc3cf50854e2017f` | `65cb64ba55a0f7bf919953344459e7c42bbad8f4` |
-| `--version` says | `gBASIC (Good BASIC) 1.0.0-rc5` with **no `+revision` suffix** | `…1.0.0-rc4`, same rule |
-| MSIX/package version | `1.0.0.5` | `1.0.0.4` |
+| | rc6 (the candidate) | rc5 | rc4 |
+|---|---|---|---|
+| tag | `v1.0.0-rc6` | `v1.0.0-rc5` | `v1.0.0-rc4` |
+| commit | `5a1c5d77b17308eba353173a5013075d5ab82ad7` | `6d0cdb3b2…` | `65cb64ba5…` |
+| `--version` says | `gBASIC (Good BASIC) 1.0.0-rc6` with **no `+revision` suffix** | `…-rc5` | `…-rc4` |
+| MSIX/package version | `1.0.0.6` | `1.0.0.5` | `1.0.0.4` |
 
-Between the two, `src/`, `stdlib/` and `include/` differ only in three version
-literals, so **a finding against rc4 is a finding against rc5** and nothing
-reported needs retesting for the change of candidate.
+Across all three, `src/`, `stdlib/` and `include/` differ only by the
+scratch-directory fix (`d6f7d13b`, Windows `--build` only) and the version
+literals, so **a finding against any of them is a finding against rc6** and
+nothing already reported needs retesting for the change of candidate.
 
 **A `+revision` suffix means you are not on the tag.** `GBASIC_REVISION` is
 empty exactly when `git describe --tags --exact-match HEAD` succeeds, so
-`1.0.0-rc5+6d0cdb3b` is a snapshot of something near the candidate and not the
+`1.0.0-rc6+5a1c5d77` is a snapshot of something near the candidate and not the
 candidate. Check this before you report anything.
 
 Each section is self-contained. Read your own and ignore the others.
@@ -165,8 +167,11 @@ inference:
    redirected, and gBASIC was measuring one path while the kernel bound
    another. Run a program that spawns an actor and gets a reply.
 3. The headless portion of the suite reports **0 failures**.
-4. `gbasic --version` from the installed package prints `1.0.0-rc5`, with no
+4. `gbasic --version` from the installed package prints `1.0.0-rc6`, with no
    `+revision` suffix.
+5. **`gbasic --build` makes an executable from the installed package**, and it
+   runs away from any gBASIC tree. rc5 could not: its scratch directory was a
+   hardcoded `/tmp`, which on Windows means `C:\tmp`.
 
 Report what you ran and what it printed. If something is not measured, say so
 rather than inferring it from something adjacent.

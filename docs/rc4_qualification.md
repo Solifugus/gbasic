@@ -697,3 +697,30 @@ The next session asks the deployment log rather than guessing: `-Verbose` on
 the install, `Get-AppxPackage` filtered by name rather than matched exactly,
 `Add-AppxPackage -Path <main> -OptionalPackagePath <tools>` as the second
 attempt, and `Get-AppxLog` if both fail.
+
+---
+
+## 1.0.0-rc6: both lanes, and what still needs a console
+
+| | |
+|---|---|
+| tag | `v1.0.0-rc6`, signed (ED25519, `SHA256:fAQUW9w+gYUloux0PfuAzEdUlqISnE8R0iiqcg87I6k`) |
+| commit | `5a1c5d77b17308eba353173a5013075d5ab82ad7` |
+| package number | `1.0.0.6` |
+
+**Gate 1 on this commit: both lanes 287 passed / 0 failed**, 2 opt-in Postgres
+suites skipped, both stamped on `5a1c5d77b1`, `push_ready.sh` READY. The new
+`scratch` tier of `run_aot.sh` ran in both lanes.
+
+**Carried from rc5**, whose source differs only by `d6f7d13b` and three version
+literals: the four Linux package targets installed into second containers, AOT
+in clean containers, the nine Linux artifact checksums (rc5's own artifacts,
+not rebuilt for a candidate whose purpose is Windows), and every language
+result including rc5's own clean-machine passes for install, execution, `spawn`
+and the seventeen modules.
+
+**Needs a console, and is not inferred from anything above:** the signed MSIX
+and add-on for this candidate, and a clean-machine run that reaches
+`--build` — the thing rc6 exists to fix and which no session has yet measured
+from an installed package. `win-clean` is back at its `pristine` snapshot, so
+rc6's install will again be a first-ever install rather than an upgrade.
