@@ -209,6 +209,7 @@ read-only media. **This is the release artifact itself, not a candidate's:**
 |---|---|
 | main package | `gBASIC.gbasic 1.0.0.99` |
 | **add-on** | `gBASIC.BuildTools 1.0.0.99` — **visible at last**, see below |
+| **no SmartScreen warning, no certificate prompt** | **Matthew's direct observation**, watching both installs: "No SmartScreen warnings or certificate prompts appeared." Recorded as an observation rather than as a measurement, because no script can see what a dialog did or did not put in front of a person — the release notes make this claim publicly, and this is the only evidence there can be for it |
 | `--version` | `gBASIC (Good BASIC) 1.0.0`, no `+revision`, through the package's own alias |
 | `--modules` | seventeen rows |
 | execution | `execution: ran 42` |
