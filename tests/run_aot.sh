@@ -27,6 +27,10 @@
 #   carried    built from a copy whose directory is then deleted, run from
 #              elsewhere with GBASIC_PATH unset: the program's libraries come
 #              from the executable.
+#   scratch    where --build puts its scratch: the platform's temp directory
+#              (TMPDIR, GetTempPathW), not a hardcoded /tmp. rc5's packaged
+#              Windows build refused every --build with "no scratch
+#              directory" because /tmp there means C:\tmp.
 #   data       a library's data directory (X/ beside X.bas) travels with
 #              it: web's Swagger UI served by a built server whose stdlib
 #              copy was deleted, byte for byte.
@@ -180,6 +184,35 @@ if [ -s "$tmp/carried.out" ] && cmp -s "$tmp/carried.out" "$tmp/callbacks.iout";
     pass "its sources deleted and GBASIC_PATH unset, the program runs from what it carries"
 else
     fail "carried: $(diff "$tmp/callbacks.iout" "$tmp/carried.out" | head -4)"
+fi
+
+echo "--- TIER scratch ---"
+# WHERE --build PUTS ITS SCRATCH -- rc5's clean-Windows finding, 2026-12-26.
+# The directory came from a hardcoded "/tmp/gbasic-build-XXXXXX", and on
+# Windows that path means C:\tmp, which an install has no reason to have: on a
+# machine holding only the MSIX, EVERY `--build` refused with "no scratch
+# directory". Linux always has /tmp and the build VM happened to have a C:\tmp,
+# so nothing here or there could show it. The property asserted is the one that
+# was missing -- the scratch directory is the PLATFORM's (gb_make_temp_dir:
+# TMPDIR then /tmp on POSIX, GetTempPathW on Windows) -- and it is asserted
+# BOTH WAYS, because the old code did not merely prefer /tmp, it never asked.
+mkdir -p "$tmp/scratchroot"
+if TMPDIR="$tmp/scratchroot" "$root/gbasic" --build tests/aot/top.bas -o "$tmp/scr_top" >"$tmp/scr.log" 2>&1; then
+    pass "scratch: a build with TMPDIR set to a directory of its own succeeds"
+else
+    fail "scratch: TMPDIR set to a real directory refused the build: $(head -2 "$tmp/scr.log")"
+fi
+if TMPDIR="$tmp/scratchroot/missing" "$root/gbasic" --build tests/aot/top.bas -o "$tmp/scr_none" >"$tmp/scr2.log" 2>&1; then
+    fail "scratch: TMPDIR pointing nowhere still BUILT, so the scratch directory is not the platform's"
+elif grep -q "no scratch directory" "$tmp/scr2.log"; then
+    pass "scratch: a TMPDIR that does not exist is refused by name, so the platform is what is asked"
+else
+    fail "scratch: refused, but not for the scratch directory: $(head -2 "$tmp/scr2.log")"
+fi
+if "$root/gbasic" --build tests/aot/top.bas -o "$tmp/scr_plain" >"$tmp/scr3.log" 2>&1 && [ -x "$tmp/scr_plain$exe" ]; then
+    pass "scratch: CONTROL -- with no TMPDIR at all the default still builds"
+else
+    fail "scratch: no TMPDIR: $(head -2 "$tmp/scr3.log")"
 fi
 
 echo "--- TIER data ---"

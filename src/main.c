@@ -1417,7 +1417,15 @@ static char **build_files;
 static size_t build_file_count;
 static const char *build_why;
 static int build_done;
-static char build_dir[] = "/tmp/gbasic-build-XXXXXX";
+/* THE SCRATCH DIRECTORY IS THE PLATFORM'S, not a hardcoded "/tmp". MEASURED
+ * 2026-12-26 on a clean Windows machine with only the MSIX installed: a
+ * `mkdtemp` on "/tmp/gbasic-build-XXXXXX" resolves to C:\tmp, which a Windows
+ * install has no reason to have, so EVERY `--build` there refused with "no
+ * scratch directory". The build VM had a C:\tmp and never showed it, and
+ * Linux always has /tmp. `gb_make_temp_dir` is the seam the actor mailbox
+ * already uses -- GetTempPathW on Windows, TMPDIR then /tmp on POSIX -- which
+ * is why `spawn` worked from the same package that could not build. */
+static char build_dir[4096];
 static char build_object[4200];
 static size_t build_skipped;
 static char **build_resolutions;
@@ -1706,7 +1714,7 @@ static void build_collect(AstStmtList *program) {
     for (size_t i = 0; i < 3 * build_resolution_count; i++) {
         build_resolutions[i] = strdup(found[i]);
     }
-    if (!mkdtemp(build_dir)) {
+    if (gb_make_temp_dir(NULL, "gbasic-build-", build_dir, sizeof build_dir) != 0) {
         build_why = "no scratch directory";
         return;
     }

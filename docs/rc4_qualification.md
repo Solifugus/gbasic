@@ -626,3 +626,74 @@ the tag: 17 modules with Qt, `execution: ran 42`, and
 **`spawn: worker got: 7`**. rc4's equivalent pass now has rc5's beside it. It
 is still not the packaged answer — rc3 passed unpackaged and failed inside the
 MSIX — which is what run 2 is for.
+
+### The clean-VM session, run 2 — the question rc3 existed to answer is answered
+
+10:45, same machine, the capture pattern that was proven first.
+
+| | |
+|---|---|
+| execution from the installed package | **PASS** — `execution: ran 42` |
+| **`spawn` FROM THE INSTALLED PACKAGE** | **PASS** — `spawn: worker got: 7`, `rc=0` |
+| `--modules` from the installed package | **PASS** — all seventeen rows, `ui built Qt 6` among them |
+| `--version` | **PASS** — `1.0.0-rc5`, resolved through the package's `WindowsApps` alias |
+| the build-tools add-on | **NOT INSTALLED**, with `Add-AppxPackage` reporting no error |
+| AOT, the built executable, standalone | **FAILED** — see below |
+
+**`spawn` is the one that mattered.** It is rc3's own finding — a packaged
+app's `%TEMP%` writes are redirected, and gBASIC was measuring one path while
+the kernel bound another — and it is why rc3, rc4 and rc5 exist at all. It
+works from the installed MSIX.
+
+### Release blocker: `--build` from the installed package had no scratch directory
+
+```
+gbasic --build aotcheck.gbas -o aotcheck
+   | gbasic.exe : aotcheck.gbas: not built: no scratch directory
+   rc=1
+```
+
+`src/main.c` held `static char build_dir[] = "/tmp/gbasic-build-XXXXXX"` and
+called `mkdtemp` on it. On Windows that path means `C:\tmp`, which an install
+has no reason to have, **so every `--build` from a packaged gBASIC refused** —
+and nothing in this project could have seen it: Linux always has `/tmp`, and
+the build VM happened to have a `C:\tmp` (created 09:30 today), which is why
+`--build` passed there this morning.
+
+The sharpest detail is in `include/platform.h`'s own words. `gb_make_temp_dir`
+is documented as the seam that asks "GetTempPathW on Windows, TMPDIR then /tmp
+on POSIX — **the same source `mailbox_new_path` already uses for actor
+sockets**". That is exactly why the same package could `spawn` and could not
+build: `spawn` went through the seam and `--build` hardcoded a path around it.
+
+**Fixed** by asking the seam, with the buffer sized to leave room for the names
+built from it so the build still prints no warnings. **Guarded** by a `scratch`
+tier in `tests/run_aot.sh` that asserts the property both ways, since the old
+code did not prefer `/tmp` — it never asked at all:
+
+| | |
+|---|---|
+| with the defect reintroduced | the differential check **FAILS**: "TMPDIR pointing nowhere still BUILT, so the scratch directory is not the platform's" |
+| with the fix | three checks pass, and `run_aot.sh` is green end to end (40 ok) |
+
+It also un-suppressed a diagnostic. §47.2 of `docs/windows_port_status.md`
+records a sentence written for exactly this situation — "`--build` needs
+gBASIC's build tools, which are not installed…" — and calls a suppressed
+diagnostic worse than a missing one. The scratch refusal happens *before* the
+compiler is looked for, so that sentence could never be reached from a packaged
+install.
+
+### Still open: the add-on would not install, and said nothing
+
+`Add-AppxPackage -Path D:\gbasic-build-tools-1.0.0-x64.msix` returned without
+error and `Get-AppxPackage -Name gBASIC.BuildTools` then reported it absent, in
+the same script, two lines apart. No conclusion is offered. What is known from
+`docs/windows_port_status.md` §47.1 is that these two are a main package and an
+optional package and **not** a related set, since gBASIC ships plain `.msix`
+files with no bundle — so the documented standalone install ought to work, and
+`--build` from an install was measured working on 2026-12-10.
+
+The next session asks the deployment log rather than guessing: `-Verbose` on
+the install, `Get-AppxPackage` filtered by name rather than matched exactly,
+`Add-AppxPackage -Path <main> -OptionalPackagePath <tools>` as the second
+attempt, and `Get-AppxLog` if both fail.
