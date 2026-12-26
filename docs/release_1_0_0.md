@@ -30,6 +30,7 @@ part way through.
 
 ```
 313061ff34308dcc9171d648a14cd5de7e762f14fd53ed6da065b56d8d004e4c  gbasic-1.0.0-linux-x86_64.tar.gz
+96a8868271546c03ef94c6efaae8713104f3f9cd6ef8e9753c36e6c600bdb68d  gbasic-1.0.0-linux-x86_64-full.tar.gz
 112d0bb06aa2219515400baa689d7d9f644da0e05b4045e30d40073d01774f11  ubuntu-24.04/gbasic_1.0.0-1_amd64.deb
 09ff1e70f8c2b50ba44bfc6cd198e07e1e217c1db4c53028d5243d18a5f80542  ubuntu-24.04/gbasic-build_1.0.0-1_amd64.deb
 34b121306a2d5e658c09dd2adfb7579230378d4a084158d7a96bfe1df8d1d983  debian-13/gbasic_1.0.0-1_amd64.deb
@@ -152,3 +153,32 @@ sha256 is the same as the one recorded above:
 back from the published release, its `.sha256` verified, extracted, and its
 binary asked what it is — `gBASIC (Good BASIC) 1.0.0`, no `+revision`, which
 means a build from the tag and not a snapshot near it.
+
+### The `-full` tarball, added 2026-12-26 after it was noticed missing
+
+**The release went out with nine artifacts and should have had ten.** Every
+release before it shipped two tarballs — the lean one and a `TIER=full` one
+that links libcrypto, libssl and libcurl dynamically — and this one shipped
+only the lean. That is not a cosmetic omission: with the lean download the
+database, internet and AI chapters of the beginner book cannot be followed at
+all (DOGFOOD 44), and the project's public page has offered both since 0.10.0.
+
+It was noticed because Matthew asked whether the website was up to date. The
+site's own `check-gbasic-release.sh` could not have caught it — it compares the
+page against the version the page claims, and that page still claims rc3 — so
+the question found what neither repository's checks were looking for.
+
+| | |
+|---|---|
+| file | `gbasic-1.0.0-linux-x86_64-full.tar.gz`, 4,165,793 bytes |
+| sha256 | `96a8868271546c03ef94c6efaae8713104f3f9cd6ef8e9753c36e6c600bdb68d` |
+| built | from the same clean worktree of the tag, in `ubuntu:22.04` |
+| glibc floor | 2.34 |
+| links | exactly the full tier's set: `libcrypto.so.3 libc.so.6 libcurl.so.4 libm.so.6 libssl.so.3` |
+| its own checks | sqlite 3.54.0 answering a query with FTS5, RTREE, maths and JSON; password hashing reading a hash libxcrypt wrote; 67 libraries swept with exactly the 2 the derivation predicts unable to load; `has_builtin` agreeing with what the artifact can do across 47 optional builtins; and it finds its own stdlib after being moved |
+
+**Checked as a reader would:** downloaded back from the release, verified
+against its sidecar, extracted, and asked what it is — `gBASIC (Good BASIC)
+1.0.0` with **12 modules built**, against the lean tarball's smaller set.
+
+The release now carries 20 assets: ten artifacts and a `.sha256` for each.
