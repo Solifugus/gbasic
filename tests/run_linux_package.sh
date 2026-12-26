@@ -175,13 +175,29 @@ else
     if [ -z "$engine" ]; then
         fail "LINUX_PACKAGE_TEST=1 but no podman or docker"
     else
+        # THE LOGS ARE KEPT, in a directory named on the way out: on success this
+        # loop deleted them, so the only record of what each package declared
+        # and installed was the two lines printed here -- and when one of those
+        # greps matched the wrong line, the evidence was simply gone.
+        keep="${LINUX_PACKAGE_LOGS:-$(mktemp -d)}"
+        mkdir -p "$keep"
         for t in ${LINUX_PACKAGE_TARGETS:-$targets}; do
-            log=$(mktemp)
+            log="$keep/$t.log"
             if TARGET="$t" tools/build-linux-package.sh >"$log" 2>&1; then
                 if grep -q "^TRIED OK" "$log"; then
                     pass "$t: built, installed into a fresh container and tried -- $(grep -c '^built: /out/' "$log") packages"
                     printf '    %s\n' "$(grep -m1 'qt source highlighting:' "$log")"
                     printf '    %s\n' "$(grep -m1 'modules built:' "$log")"
+                    # THE ADD-ON'S OWN EVIDENCE, printed rather than left in a
+                    # log this loop deletes: `gbasic-build` was never installed
+                    # by anything until RC3 finding 18, so what it brings and
+                    # that --build RAN are the lines worth keeping per target.
+                    printf '    %s\n' "$(grep -m1 'gbasic-build brings:' "$log")"
+                    # ANCHORED, because `--build:` alone matches the BUILD
+                    # phase's own "LLVM for --build:" line first and reported
+                    # that instead -- the add-on's evidence, which is what this
+                    # line exists for, never appeared (2026-12-25).
+                    printf '    add-on: %s\n' "$(grep -m1 '^  --build: ' "$log" | sed 's/^ *//')"
                 else
                     fail "$t: the script succeeded without reaching TRIED OK"
                     tail -20 "$log" | sed 's/^/    /'
@@ -190,8 +206,8 @@ else
                 fail "$t: $script failed"
                 tail -25 "$log" | sed 's/^/    /'
             fi
-            rm -f "$log"
         done
+        printf '  the per-target build and install logs are in %s\n' "$keep"
     fi
 fi
 

@@ -19,7 +19,107 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
-Nothing yet since 1.0.0-rc3.
+**Nineteen defects an independent bug hunt found in rc3, fixed.** The hunt ran
+against the released candidate and reported each with a reproduction; every one
+was reproduced here before anything was changed, and four turned out to be
+samples of a wider defect, so what is fixed and tested is in those cases the
+sweep rather than the instance. Fourteen touched the language or the standard
+library, which is why they landed before the tag rather than after it.
+
+**WHAT CHANGES FOR A PROGRAM THAT RUNS TODAY.** These are the entries that can
+turn a running program into one that refuses — deliberately, because each was
+answering wrongly in silence:
+
+- **A zero byte in a source file is refused**, located, before a statement runs.
+  It was the lexer's end of input, so `print 1` + `chr(0)` + `print 2` printed 1
+  and exited 0, and `--check` — whose whole job is to find this without running
+  anything — said nothing at all. A library with one in it loaded as the prefix
+  before the damage, so every declaration below it was reported as missing.
+- **A zero byte in text being converted to a value is refused.** gBASIC strings
+  are counted bytes and a NUL in one is content, but every parser read to a
+  terminator: `number("1.25" + chr(0) + "9")` answered 1.25 — four of the six
+  bytes the string holds — while the same field with a *space* in that position
+  was refused as malformed. One damaged field, two answers. Measured at all nine
+  doors (`number`, `money.of`, `{USD}`, `{date}`, `{time}`, `{datetime}`,
+  `{duration}`, and the `x:number` and `x:money(USD)` locks), not the two
+  reported. Text handling is untouched: `trim` still returns all six bytes.
+- **`decode` and `try_decode` no longer end a document at a NUL**, so
+  `"0" + chr(0) + "1"` is trailing text rather than the value `0` with `ok`
+  true.
+- **`json_decode` keeps RFC 8259 where it was keeping C's answers**: whitespace
+  is the RFC's four bytes, so a form feed or vertical tab after a value is
+  trailing text rather than space (and the accepted set is no longer the
+  locale's); and the document must be valid UTF-8, so a lone Latin-1 byte is
+  refused instead of coming back as a string `valid_utf8` calls false. The
+  permissive dialect is deliberately unchanged and still preserves a string's
+  bytes.
+- **A duration is refused when scaling leaves part of a second, at any size.**
+  The refusal used a relative tolerance that reached half a second once the
+  result passed 500 million, so `(1000000001 seconds) / 2` was accepted — and
+  came back equal to `(1000000002 seconds) / 2`, two different durations halving
+  to one answer, with doubling the result adding a second to the original. An
+  integer factor is done in integers now, where `%` decides it exactly.
+- **A CSV header that names no columns is refused.** Trimming the unnamed tail
+  could take every column, and no names is how `header: false` is represented,
+  so every width check was skipped and a data row came back as an array with
+  `ok` true — two lines after warning 2133 promised that a record with something
+  in an unnamed column is refused. `sku,` refused such a row and `,` did not.
+- **A spreadsheet cell whose stored value is not what its type says reads as
+  `unknown`** instead of as a number nobody wrote. `strtod` and `strtol` were
+  never asked where conversion stopped, so `1,250.5` read as `1` — a ledger
+  amount losing 1249.5 of itself in silence, and a `SUM` over it totalling that
+  `1` — and a shared-string index of `x` read as `0`, answering with entry zero:
+  a header in a data row. In the formula evaluator such a cell is an error cell,
+  so a sheet refuses to total rather than totalling the wrong thing.
+
+**WHAT NOW WORKS THAT DID NOT.**
+
+- **Money keeps its currency across a file or an actor.** Registered currency
+  numbers are handed out in order from one base, so the first code each process
+  registers gets the same number — and a reader that could not resolve a code
+  kept the writer's number, so a value written as `PTS` came back as `ABC` and
+  **added to it**. The code is registered now, from the exponent the value
+  carries. An actor is the ordinary case, not an edge: actors are fork+exec, so
+  the child's table starts empty and every registered code it receives is one it
+  has never heard of.
+- **`notation` reads back every duration it writes.** Its reader was written
+  when gBASIC had no text form of a duration and diverged from its own writer
+  three ways: it knew four of the seven units, so a *week the writer produced*
+  came back as a refusal; it composed the value arithmetically, and arithmetic
+  normalises, so `24 hours` reloaded as `1 day` with an hours field of 0; and it
+  walked pairs while two tokens remained, so `2 hours 3` silently read as two
+  hours — a hand-edited time limit quietly shortened. It is the `{duration}`
+  modifier now. A money tag may be 2 to 6 capitals, `money.register`'s own rule,
+  rather than exactly three.
+- **A built program's worker pool starts.** `web.serve` with `workers: 2` built
+  the worker command the way the *interpreter* takes it, while a built
+  executable takes every argument as the program's — so `--line-buffered` was
+  never consumed, the worker's readiness line sat in a block buffer, and the
+  supervisor gave up at its ten-second deadline. `workers: 2` could not start at
+  all under `--build`, on every build and every package. The flag and the script
+  path also arrived as the handler's own arguments.
+- **The AlmaLinux compiler add-on installs.** `gbasic-build`'s dependencies were
+  collected by asking `make` what the link names — of a *different* build from
+  the one being packaged — so on a target that leaves the syntax highlighter out
+  the add-on required its development files, which the stock image cannot
+  resolve. The runtime package installed and worked throughout, and its own hint
+  sent users straight at the add-on.
+
+**ADDED**
+
+- **`process.self()` answers `built`**, whether this is an executable `--build`
+  made. It is how a program launches another copy of itself, and the one part of
+  that it could not ask: the interpreter is launched as
+  `interpreter [--line-buffered] script args…` and a built program takes every
+  argument as the program's, so a launcher that cannot tell them apart cannot
+  build either command line.
+
+**ALSO**
+
+- A registered currency number could run off the end of its range and wrap into
+  ISO's, giving a new currency a number a standard one already uses.
+- `--licenses` reading a notices file no longer goes through the source reader,
+  so a notices file is never reported as a damaged program.
 
 ## 1.0.0-rc3 — 2026-12-25
 

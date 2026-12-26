@@ -144,6 +144,19 @@ fi
 # every core busy 4 runs in 60 were outside 2.5-3.5 for the binary before
 # increment 2 of the LLVM work as for the one after. Interleaved (three hot
 # to each cold, 2026-11-22): 0 in 40, 2.86-3.33.
+# The summed self share of shares.bas lines FIRST..LAST, from the `lines` table.
+# A RANGE rather than one line, because hot's time divides between its loop
+# header and its body and main calls it from three lines.
+lines_share() { # FILE FIRST LAST
+    awk -v a="$2" -v b="$3" '
+        /^lines/ { f = 1; next }
+        f && $1 ~ /shares\.bas:[0-9]+$/ {
+            n = $1; sub(/.*:/, "", n)
+            if (n + 0 >= a + 0 && n + 0 <= b + 0) { v = $3; sub(/%/, "", v); s += v }
+        }
+        END { printf "%.1f", s + 0 }' "$1"
+}
+
 echo "--- TIER shares ---"
 ./gbasic --profile="$tmp/shares.txt" tests/profile/shares.bas >/dev/null 2>"$tmp/shares.err" </dev/null || true
 hot="$(self_of "$tmp/shares.txt" hot)"; cold="$(self_of "$tmp/shares.txt" cold)"
@@ -157,14 +170,45 @@ else
 fi
 bad="$(awk '/^functions/ { f = 1; next } /^lines/ { f = 0 } f { t = $3; s = $4; sub(/%/, "", t); sub(/%/, "", s); if (t + 0 < s + 0) print $1 }' "$tmp/shares.txt")"
 if [ -z "$bad" ]; then pass "every function's total is at least its self"; else fail "total under self: $bad"; fi
-# A sample is the innermost statement's: the loop body inside hot, not the
-# line in main that called hot.
-body="$(awk '/^lines/ { f = 1; next } f && $1 == "tests/profile/shares.bas:6" { sub(/%/, "", $3); print $3 }' "$tmp/shares.txt")"
-caller="$(awk '/^lines/ { f = 1; next } f && $1 == "tests/profile/shares.bas:22" { sub(/%/, "", $3); print $3 }' "$tmp/shares.txt")"
-if in_range "$body" 30 100 && in_range "$caller" 0 2; then
-    pass "a sample is the innermost line's: hot's body $body%, its caller's line $caller%"
+# A SAMPLE IS THE INNERMOST LINE'S, not the line in main that called hot --
+# asserted as a RATIO between the two, with absolute bounds as guards.
+#
+# IT USED TO BE ONE ABSOLUTE FLOOR ON ONE LINE: line 6 (`s = s + i`) in 30-100%.
+# That read 27.3% in lane 2 of the 2026-12-25 gate and failed, having measured
+# nothing wrong -- 50 interleaved runs against the previous release put both
+# builds at a mean of 36.9% and 37.1% with nothing under 33% idle, so the floor
+# sat about two standard deviations from a quantity that is SAMPLED. The serial
+# lane exists for that sensitivity, but it runs FIRST, so lane 2 sampled it two
+# minutes after lane 1's 80-minute parallel run ended: the least idle moment in
+# the sequence.
+#
+# THE FLOOR WAS ALSO CARRYING LITTLE: hot's time is split between the loop
+# header (line 5, ~33%) and the loop body (line 6, ~39%), and how it divides
+# between them is a sampling detail. Worse, the old check read ONE of hot's
+# THREE call sites (lines 22-24). What the tier actually claims is that the
+# lines INSIDE hot carry the time while the lines that CALL it carry almost
+# none -- and if attribution were reversed that is a SWAP, not a slide: the
+# inside goes to ~0 and the call sites to ~70. A ratio sees the swap and does
+# not ask how fast the machine is.
+samples="$(sed -n 's/^profile: [^,]*, \([0-9][0-9]*\) samples.*/\1/p' "$tmp/shares.txt")"
+inside="$(lines_share "$tmp/shares.txt" 4 8)"      # hot's own lines
+deepest="$(lines_share "$tmp/shares.txt" 6 6)"     # the innermost statement
+callsites="$(lines_share "$tmp/shares.txt" 22 24)" # all three `x = x + hot(...)`
+ratio="$(awk -v a="$inside" -v b="$callsites" 'BEGIN { printf "%.0f", (b + 0 > 0.05 ? a / b : 9999) }')"
+# ENOUGH SAMPLES TO MEAN ANYTHING comes first: every share below is a fraction
+# of this, and a run that sampled three times satisfies any bound on shares.
+# Measured ~6100 in 0.6 s; 500 is an order of magnitude of headroom.
+if [ "${samples:-0}" -ge 500 ] 2>/dev/null; then
+    pass "the shares rest on $samples samples"
 else
-    fail "innermost line: hot's body '$body'%, its caller's line '$caller'%"
+    sed 's/^/  /' "$tmp/shares.txt"; fail "only '${samples:-none}' samples: every share below is a fraction of too few"
+fi
+if in_range "$ratio" 20 100000 && in_range "$inside" 50 100 \
+   && in_range "$deepest" 10 100 && in_range "$callsites" 0 2; then
+    pass "a sample is the innermost line's: inside hot $inside% (line 6 alone $deepest%), its 3 call sites $callsites%, ${ratio}x"
+else
+    sed 's/^/  /' "$tmp/shares.txt"
+    fail "innermost line: inside hot '$inside'% (line 6 '$deepest'%), call sites '$callsites'%, ratio '$ratio'x (want >=20x, inside >=50, line 6 >=10, call sites <=2)"
 fi
 ./gbasic --profile="$tmp/recurse.txt" tests/profile/recurse.bas >/dev/null 2>&1 </dev/null || true
 fib_total="$(total_of "$tmp/recurse.txt" fib)"
