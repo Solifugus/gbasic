@@ -535,3 +535,30 @@ first, so a console session cannot be spent on a syntax error.
 portion reports 0 failures" needs the source tree, which a clean machine by
 definition has not got. That item is answered on the build VM instead — ten
 changed-area suites, recorded under gate 3 above — and is not claimed here.
+
+### The add-on, rebuilt and signed, 2026-12-26 09:37
+
+| | |
+|---|---|
+| file | `build/msix/gbasic-build-tools-1.0.0-x64.msix`, 94,551,895 bytes, 359 files |
+| sha256 | `f5bf36c040951a82851305dbd419494bda3013f567cb4a7113cb2c035072f1b0`, equal after transfer |
+| identity | `Name="gBASIC.BuildTools"`, **`Version="1.0.0.5"`** — the number is derived from the binary's own `--version` at build time, so `1.0.0.5` is itself evidence the build ran against an rc5 tree |
+| publisher | `CN=Matthew Tedder, …` |
+| signature | **Valid**, "Signature verified.", `Microsoft ID Verified CS EOC CA 04`, Microsoft timestamp authority |
+| the runtime it ships | `lib/gbasic/libgbasic.a` (22,343,410 bytes) and `libgbasic-noqt.a` (13,753,530), both stamped 2026-12-26 09:37 — **rebuilt with the candidate**, which is the whole point of rebuilding it |
+
+### The disc, and getting the numbers back without retyping them
+
+`win-clean` is running from `pristine`, with
+`/home/solifugus/ISOs/gbasic-rc5-test-b.iso` on its `sdb` drive. The disc holds
+both signed packages, the two programs, `run-checks.ps1` and a README, and its
+own `SHA256SUMS.txt`; extracted back out of the finished image, all five files
+verify against that manifest, so what is on the disc is what was signed.
+
+`run-checks.ps1` writes a PowerShell transcript and **sends it to the Linux
+host** (`192.168.122.1:8099`, the VM's own NAT network) instead of leaving it to
+be read off a screen. Hand transcription is a measurement step like any other,
+and this session has already lost four measurements to steps that looked
+harmless; rc3's console session was typed by hand. Nothing is installed on the
+clean machine to make that possible — one `Invoke-WebRequest` to the host, over
+the network the VM already had.
