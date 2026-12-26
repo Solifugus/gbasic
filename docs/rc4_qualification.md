@@ -463,3 +463,75 @@ left out, which is the build the figures above come from.
 **Still needing an interactive console, and not inferred from any of the
 above:** the signed MSIX (three distinct logon-bound failures, recorded under
 gate 3), and the clean-VM install, packaged `spawn`, and uninstall.
+
+### The signed MSIX, 2026-12-26 09:07 (at the build VM's console)
+
+Matthew signed it interactively — `az login` then `MSIX_SIGN=azure
+tools/build-msix.sh`, exit 0 — which is the step no SSH session can perform.
+Asked of the artifact rather than read off its name or its build log:
+
+| | |
+|---|---|
+| file | `build/msix/gbasic-1.0.0-x64.msix` (the MSIX is named from the release version; the zip carries the candidate's) |
+| size | 41,936,545 bytes |
+| sha256 | `e14ed1548e0eedab6444e94e84595c6539f6dc4d83cd51c7e3fa9552353eb35d`, recomputed after transfer to the Linux host and equal |
+| package identity | `Name="gBASIC.gbasic"`, `Version="1.0.0.5"` — the candidate's number, which sorts above rc4's `.4` and below the release's `.99` |
+| publisher | `CN=Matthew Tedder, O=Matthew Tedder, L=Fayetteville, S=ny, C=US`; `PublisherDisplayName` Matthew Tedder |
+| signature | `Get-AuthenticodeSignature`: **Valid**, "Signature verified.", issuer `CN=Microsoft ID Verified CS EOC CA 04` |
+| timestamp | `CN=Microsoft Public RSA Time Stamping Authority` |
+| the packaged binary itself | `bin/gbasic.exe` answers `gBASIC (Good BASIC) 1.0.0-rc5`; `--modules` 17 built, **none left out** |
+
+The signing certificate's `NotAfter` is **2026-12-27**, the day after it was
+issued. That is Azure Trusted Signing working as designed — the certificate is
+short-lived and the signature outlives it because it is countersigned by
+Microsoft's timestamp authority, which is why `build-msix.sh` passes `/tr`.
+Nothing expires on the 27th except the ability to sign with that certificate.
+
+**The portable `.zip` was rebuilt by that same run and the earlier hash is
+superseded.** In `azure` mode the script also signs `gbasic.exe` and
+`gbasic-lsp.exe` themselves, "for anywhere they travel without the package
+around them", and the zip is packed afterwards — so the shipping zip is 654
+bytes larger than the unsigned-exe one recorded above:
+
+| | |
+|---|---|
+| file | `build/msix/gbasic-1.0.0-rc5-windows-x64.zip`, 40,965,305 bytes |
+| sha256 | `4ab7af41547c3008a41ca817187a2223b807e585c16121ac6539c5dac70e5fff`, identical on the VM and after transfer |
+
+### A finding: the Windows add-on was not rebuilt, and it carries the runtime
+
+`tools/build-msix.sh` builds **one** package a run; the build-tools add-on is a
+second invocation (`MSIX_PACKAGE=tools`). So after the signing run the artifact
+set on disk was `gbasic` at `1.0.0.5` beside `gbasic-build-tools` at
+**`1.0.0.3`** — built 2026-12-25 during rc3 and never rebuilt.
+
+This is not cosmetic. `tools/build-msix-tools.sh` stages `libgbasic.a` and
+`libgbasic-noqt.a` into the add-on: **the add-on ships the runtime a built
+program links against.** Installing that pair and running `gbasic --build`
+would link rc3's runtime behind an rc5 interpreter, and the AOT result would be
+a measurement of neither candidate. `BuildTools.xml.in`'s
+`uap3:MainPackageDependency` binds by name and publisher with no `MinVersion`,
+so Windows would raise nothing.
+
+The add-on is therefore rebuilt and signed before the clean-VM session, not
+after it. The same applies to 1.0.0: its artifact set is two Windows packages,
+both at `1.0.0.99`.
+
+### The clean-VM session, prepared 2026-12-26
+
+`win-clean` is reverted to its `pristine` snapshot (2026-12-22) and left shut
+off until the disc is final. The package and everything the checks need go in
+on **read-only media** — an ISO on the VM's empty `sdb` drive — because
+`win-clean` has no SSH route and no clipboard, and rc3's session was typed by
+hand. Media is not contamination: it is how anyone installs.
+
+The disc carries the two signed packages, `checks.gbas` (execution, and `spawn`
+from the installed package), `aotcheck.gbas`, a `run-checks.ps1` that prints
+each step's raw output and exit code and judges nothing, and a `READ-ME-FIRST`
+with the three commands and the uninstall. Both programs were run on Linux
+first, so a console session cannot be spent on a syntax error.
+
+**What the clean machine cannot answer:** the handoff's "the suite's headless
+portion reports 0 failures" needs the source tree, which a clean machine by
+definition has not got. That item is answered on the build VM instead — ten
+changed-area suites, recorded under gate 3 above — and is not claimed here.
