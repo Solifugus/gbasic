@@ -233,9 +233,258 @@ removed). **If a grace period is wanted, it is a rule with a stated length that
 belongs here and in the checker — not a judgement made per release in a commit
 message.**
 
-## 8. Manual tail
+## 8. The GitHub release
 
-- A GitHub Release page, if wanted — the changelog section is paste-ready.
+Written out properly after 1.0.0, where this step was one line reading "a
+GitHub Release page, if wanted" and everything below had to be improvised. It
+is not optional: since 0.7.0 the GitHub release is where the artifacts a reader
+downloads actually live, and the website links them.
+
+**The one distinction that governs everything here:**
+
+| | |
+|---|---|
+| **the tag** | immutable in practice. Once pushed and fetched by anyone, moving it is a lie about history. Get this right. |
+| **the page and its assets** | editable forever — title, notes, files added, replaced or removed. Nothing here needs to be perfect first time. |
+
+So: take care over the tag, and treat the page as amendable.
+
+### 8.1 Which kind of release this is
+
+Three kinds, and every version-bearing thing in the project derives from which
+one it is. Nothing below is a judgement call — each column is produced by a
+script from the version string.
+
+| | candidate | stable | maintenance |
+|---|---|---|---|
+| version | `1.1.0-rc2` | `1.1.0` | `1.0.1` |
+| deb / rpm | `1.1.0~rc2-1` — the **tilde** sorts BELOW the release | `1.1.0-1` | `1.0.1-1` |
+| MSIX / package number | `1.1.0.2` | `1.1.0.99` | `1.0.1.99` |
+| `gh release create` | `--prerelease` | `--latest` | `--latest` |
+| the website's `version:` | unchanged — a candidate is not what the page offers | moves to it | moves to it |
+| superseded artifacts | kept while the candidate is current | see step 7's `pinned:` rule | same |
+
+`tools/msix-version.sh` is the one place the four-number mapping lives; ask it
+rather than working it out:
+
+```sh
+tools/msix-version.sh 1.1.0-rc2   # 1.1.0.2
+tools/msix-version.sh 1.1.0       # 1.1.0.99
+```
+
+**Why `.99`.** Four numbers cannot carry a `+revision`, so `rcN` takes `.N` and
+a release takes `.99`, which sorts above every candidate of that version. It
+also means a **rebuilt candidate collides with itself**: a second build of
+`rc2` is still `1.1.0.2`, and Windows refuses it with `0x80073D19`. Remove the
+installed one first, or bump the candidate.
+
+A maintenance release is procedurally a stable release. The only differences
+are social: its changelog section says what it fixes rather than what it adds,
+and the version it supersedes usually becomes `pinned:` on the website rather
+than being removed.
+
+### 8.2 The tag, and keeping it
+
+Created and signed in step 3, pushed in step 6. Before anything else here,
+prove both ends agree:
+
+```sh
+git tag -v vX.Y.Z                                  # "Good signature"
+test "$(git rev-parse vX.Y.Z)" = "$(git ls-remote --tags origin vX.Y.Z | cut -f1)" \
+    && echo "tag objects match"
+```
+
+**Superseded candidate tags are kept, not deleted.** `v1.0.0-rc4` through
+`v1.0.0-rc6` are still published, because a finding reported against one has to
+remain placeable and because each records what it was qualified against.
+
+### 8.3 The artifact inventory
+
+Thirteen files for a release that ships Windows, which 1.0.0 was the first to
+do. Check them off; the release went out once with nine because nothing was
+counting:
+
+| | file |
+|---|---|
+| Linux, portable | `gbasic-X.Y.Z-linux-x86_64.tar.gz` |
+| Linux, portable, full tier | `gbasic-X.Y.Z-linux-x86_64-full.tar.gz` |
+| Ubuntu 24.04 | `gbasic_X.Y.Z-1_amd64.deb` + `gbasic-build_…` |
+| Debian 13 | `gbasic_X.Y.Z-1_amd64.deb` + `gbasic-build_…` |
+| Fedora 42 | `gbasic-X.Y.Z-1.x86_64.rpm` + `gbasic-build-…` |
+| AlmaLinux 10 | `gbasic-X.Y.Z-1.x86_64.rpm` + `gbasic-build-…` |
+| Windows, installer | `gbasic-X.Y.Z-x64.msix` |
+| Windows, build tools | `gbasic-build-tools-X.Y.Z-x64.msix` |
+| Windows, portable | `gbasic-X.Y.Z-windows-x64.zip` |
+| (not an asset — see 8.8) | `gbasic-X.Y.Z.appinstaller` |
+
+**Both tarball tiers ship.** The lean one carries no libcrypto, libssl or
+libcurl, so with it alone the database, internet and AI chapters of the
+beginner book cannot be followed at all (DOGFOOD 44). `TIER=full
+tools/build-release-tarball.sh` builds the second; step 4 builds the first.
+
+### 8.4 Distribution-qualified filenames
+
+**A release's assets are one flat list.** Both the Ubuntu and the Debian build
+are called `gbasic_X.Y.Z-1_amd64.deb`, and the second upload collides with the
+first. Copy to qualified names, and keep `dist/`'s own layout untouched:
+
+| asset | from |
+|---|---|
+| `gbasic_X.Y.Z-1_ubuntu24.04_amd64.deb` | `ubuntu-24.04/gbasic_X.Y.Z-1_amd64.deb` |
+| `gbasic_X.Y.Z-1_debian13_amd64.deb` | `debian-13/gbasic_X.Y.Z-1_amd64.deb` |
+| `gbasic-X.Y.Z-1.fc42.x86_64.rpm` | `fedora-42/gbasic-X.Y.Z-1.x86_64.rpm` |
+| `gbasic-X.Y.Z-1.el10.x86_64.rpm` | `almalinux-10/gbasic-X.Y.Z-1.x86_64.rpm` |
+
+(and the same four for `gbasic-build`). Renaming is safe — a package's version
+lives in its metadata, not its filename, which is why step 5 asks `dpkg-deb -f`
+and `rpm -qp` rather than reading the name. **Then prove the bytes survived the
+copy** by re-hashing each renamed file against the value recorded in step 5.
+
+### 8.5 SHA-256 beside every asset
+
+The convention since 0.10.0: one `.sha256` per artifact, holding the asset's
+own name so `sha256sum -c` works where it lands.
+
+```sh
+cd <the qualified-name staging directory>
+for f in *; do case "$f" in *.sha256) ;; *) sha256sum "$f" > "$f.sha256" ;; esac; done
+sha256sum -c *.sha256          # every line must say OK
+```
+
+### 8.6 Windows: signing is console work
+
+**Three artifacts, two of which must be signed, and none of it can be done over
+SSH.** The signing credential is bound to an interactive logon — measured three
+ways: `az account get-access-token` fails DPAPI decryption, even
+`New-SelfSignedCertificate` returns `NTE_PERM`, and `Add-AppxPackage` returns
+`0x80070005`. `az account show` is **not** a test of the first; it reads a
+cached profile and makes no network call.
+
+At the build VM's console, in an MSYS2 CLANG64 shell:
+
+```sh
+export PATH="$PATH:/c/Program Files/Microsoft SDKs/Azure/CLI2/wbin"   # MSYS2's
+                        # login profile replaces PATH, so az is missing from it
+cd /c/Users/matth/development/gbclang
+git fetch --tags && git checkout vX.Y.Z      # or `git fetch <bundle>` if the
+                                             # tag is not yet published
+az login                                     # only if the token is stale
+MSIX_SIGN=azure tools/build-msix.sh               # main package + the zip
+MSIX_PACKAGE=tools MSIX_SIGN=azure tools/build-msix.sh   # the add-on
+```
+
+**`build-msix.sh` builds ONE package a run.** 1.0.0-rc5 shipped a main package
+at `1.0.0.5` beside an add-on still at `1.0.0.3` because the second invocation
+was forgotten — and the add-on stages `libgbasic.a`, the runtime a built
+program links against, so that pair would have linked rc3's runtime behind an
+rc5 interpreter with nothing raising a word.
+
+Then ask each artifact what it is, rather than reading its name:
+
+```sh
+unzip -p gbasic-X.Y.Z-x64.msix AppxManifest.xml | grep -o 'Version="[0-9.]*"' | head -1
+powershell -NoProfile -Command "(Get-AuthenticodeSignature '<path>').Status"
+unzip -o gbasic-X.Y.Z-x64.msix -d /tmp/pkg && /tmp/pkg/bin/gbasic.exe --version
+unzip -l gbasic-build-tools-X.Y.Z-x64.msix | grep libgbasic   # dated TODAY
+```
+
+The manifest `Version` is derived from the binary's own `--version` at build
+time, so `X.Y.Z.99` is itself evidence the build ran against a release tree.
+
+### 8.7 Draft first, publish when the set is complete
+
+```sh
+gh release create vX.Y.Z --draft --verify-tag \
+    --title "gBASIC X.Y.Z" --notes-file notes.md  <assets>
+# ... upload anything that arrives later, check the page, then:
+gh release edit vX.Y.Z --draft=false --latest
+```
+
+`--verify-tag` **aborts if the tag is not already on the remote** — without it,
+a typo'd tag name is created for you against the default branch. A draft is
+also the only way to be safe if immutable releases is ever enabled (8.10).
+
+Browser equivalents, for each of the above: Releases → *Draft a new release* →
+choose the existing tag from the dropdown (never *create new tag*) → title,
+body, drag the files in → *Save draft*, then *Publish release*. Same result; the
+CLI is preferable only because it is repeatable and leaves a record of what was
+run.
+
+### 8.8 The website and the App Installer come after
+
+`tools/build-appinstaller.sh` generates `gbasic-X.Y.Z.appinstaller`, which
+installs both Windows packages in one step (§9 of
+`docs/aot_windows_design.md`). It needs both `.msix` files to exist first:
+
+```sh
+GBASIC_RELEASE=1 tools/build-appinstaller.sh
+```
+
+**It is NOT a GitHub release asset.** Its URIs come from
+`packaging/distribution.conf` — the single place that address is written —
+and point at `https://gbasic.tedderland.com/releases/…`. Until the website
+hosts the two `.msix` files at exactly those URLs, the file is inert and
+anyone who downloads it gets a failure. Publishing an asset that cannot work is
+worse than publishing none. It goes up with the site, in step 7.
+
+Step 7 is also what moves the website to this release: its `version:` front
+matter, its download links, and `./check-gbasic-release.sh`, which **reads this
+tree** and so needs no version typed into it. Note what that checker cannot do:
+it compares the page against the version THE PAGE claims, so a page left on an
+old release agrees with itself perfectly. It will not tell you the site is
+stale.
+
+### 8.9 Verify what a reader gets, not what you built
+
+Every check before this one was asked of a file on the build machine. This one
+is asked of the published release:
+
+```sh
+gh release download vX.Y.Z --dir /tmp/dl \
+    --pattern "gbasic-X.Y.Z-linux-x86_64.tar.gz" \
+    --pattern "gbasic-X.Y.Z-linux-x86_64.tar.gz.sha256"
+cd /tmp/dl && sha256sum -c *.sha256
+tar xzf gbasic-X.Y.Z-linux-x86_64.tar.gz
+gbasic-X.Y.Z-linux-x86_64/bin/gbasic --version    # X.Y.Z with NO +revision
+```
+
+A `+revision` suffix means a snapshot near the tag rather than the tag, which
+is what a correctly-signed package of a three-week-old tree looked like once.
+Run `gh release download` from inside a checkout (or pass `-R OWNER/REPO`); it
+needs the repository context, and `-D/--dir` is where the files go.
+
+### 8.10 Corrections, and the one thing that cannot be corrected
+
+| | |
+|---|---|
+| notes wrong or now false | `gh release edit vX.Y.Z --notes-file notes.md` |
+| an asset missing | `gh release upload vX.Y.Z <file> <file>.sha256` |
+| an asset wrong | `gh release upload vX.Y.Z <file> --clobber`, or `gh release delete-asset vX.Y.Z <name>` |
+| not meant to be latest | `gh release edit vX.Y.Z --prerelease`, or `--latest` on the one that is |
+| **the tag points at the wrong commit** | **nothing.** Cut the next version. Do not move a published tag |
+
+1.0.0 needed three of these: the `-full` tarball was missing, the notes
+promised Windows packages that did not exist yet, and the notes later had to
+name them. All three were ordinary.
+
+### 8.11 Immutable releases
+
+A repository or organisation setting, **off by default and not enabled here**.
+With it on, a published release's assets and its Git tag cannot be changed or
+deleted, the tag cannot be reused even if the repository is recreated, and an
+attestation records the tag, commit and assets. Title, notes and the
+latest/prerelease flags stay editable.
+
+What it would change about this procedure: 8.7's draft stops being a
+convenience and becomes mandatory, because protections take effect at
+publication and 8.10's `upload`, `--clobber` and `delete-asset` all stop
+working on a published release. The `gh release verify` and
+`gh release verify-asset` subcommands that check immutability need a newer CLI
+than the 2.46.0 this machine has — its `gh release` offers only create, list,
+delete, delete-asset, download, edit, upload and view.
+
+## 9. Manual tail
+
 - Tell any downstream session that pins a release (the book pins one, and runs
   its examples against the **tarball's** binary rather than `PATH`, or the pin is
   decorative).
