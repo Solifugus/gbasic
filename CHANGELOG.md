@@ -19,6 +19,18 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
+Nothing yet since 1.0.0-rc4.
+
+## 1.0.0-rc4 — 2026-12-25
+
+**The candidate rc3's own defects produced.** rc3 was cut, published, and then
+read by a bug hunt with no stake in it, which found nineteen defects with a
+reproduction each -- fourteen in the language or the standard library, two of
+them answering wrongly in silence. 287 suites across two lanes had passed on
+rc3 and those nineteen were still there, which is the argument for this
+candidate existing rather than a release: a release must not be the first
+build anyone exercises.
+
 **Nineteen defects an independent bug hunt found in rc3, fixed.** The hunt ran
 against the released candidate and reported each with a reproduction; every one
 was reproduced here before anything was changed, and four turned out to be

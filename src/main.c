@@ -2242,7 +2242,7 @@ static int build_mode(int argc, char **argv) {
         fprintf(out, " },\n");
     }
     fprintf(out, "    { 0, 0, 0 }\n};\n\n");
-    fprintf(out, "static const GbAotImage gb_aot_image = {\n    \"1.0.0-rc3\", \"%s\", ", GBASIC_REVISION);
+    fprintf(out, "static const GbAotImage gb_aot_image = {\n    \"1.0.0-rc4\", \"%s\", ", GBASIC_REVISION);
     build_c_string(out, path);
     char build_cwd[4096];
     if (!getcwd(build_cwd, sizeof build_cwd)) {
@@ -2327,7 +2327,7 @@ int main(int argc, char **argv) {
     char stack_mark = 0;
     gb_stack_base_note(&stack_mark, argv, environ);
     /* the same two pieces `--version` prints, below; a runner checks the two agree */
-    gb_runtime_identity_set("1.0.0-rc3", GBASIC_REVISION);
+    gb_runtime_identity_set("1.0.0-rc4", GBASIC_REVISION);
     int ast_only = 0;
     int tokens_only = 0;
     int json_diagnostics = 0;
@@ -2456,7 +2456,7 @@ int main(int argc, char **argv) {
     } else if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         /* GBASIC_REVISION is "" for a release tag, else "+<rev>" (the
          * Makefile says how) */
-        printf("gBASIC (Good BASIC) 1.0.0-rc3%s\n", GBASIC_REVISION);
+        printf("gBASIC (Good BASIC) 1.0.0-rc4%s\n", GBASIC_REVISION);
         return 0;
     } else if (argc == 2 && strcmp(argv[1], "--capabilities") == 0) {
         /* WHAT THIS INTERPRETER CAN TOUCH: one name per line, tab, its labels,
