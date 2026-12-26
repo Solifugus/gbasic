@@ -6,8 +6,11 @@ unbuildable Windows package, rc5's unbuildable `--build`, and the evidence
 audit that followed four lost measurements — is in
 [rc4_qualification.md](rc4_qualification.md). This page is the release itself.
 
-**Nothing here is a publication decision.** The tag exists locally so that the
-artifacts could be built from it; whether any of it is pushed is Matthew's.
+**Published 2026-12-26 on Matthew's approval.** `master` and the signed
+`v1.0.0` tag are on the remote, and the release at
+<https://github.com/Solifugus/gbasic/releases/tag/v1.0.0> carries the nine
+Linux artifacts with a `.sha256` beside each. The Windows packages follow, and
+are the one thing still owed.
 
 ## The release
 
@@ -119,3 +122,33 @@ broken without it. Three items are filed and deliberately not built, listed in
 [rc4_qualification.md](rc4_qualification.md): a `flush()` builtin, a
 diagnostic for an inline `if` whose `else` is taken while an enclosing `if` is
 open, and a build environment of its own for every destructive test suite.
+
+## Published
+
+| | |
+|---|---|
+| `master` | `01c719e280f88a02576770ac09939a8e55591b4f` |
+| tag | `v1.0.0` → `ff43e6e1403bf263091342418fdaa02689be5354`, remote identical to local |
+| release | 18 assets: nine artifacts and a `.sha256` for each |
+
+The assets carry **distribution-qualified names** because a release's assets
+are one flat list and `gbasic_1.0.0-1_amd64.deb` is what both the Ubuntu and
+the Debian build is called. The bytes are untouched — every renamed asset's
+sha256 is the same as the one recorded above:
+
+| asset | from |
+|---|---|
+| `gbasic_1.0.0-1_ubuntu24.04_amd64.deb` | `ubuntu-24.04/gbasic_1.0.0-1_amd64.deb` |
+| `gbasic-build_1.0.0-1_ubuntu24.04_amd64.deb` | `ubuntu-24.04/gbasic-build_1.0.0-1_amd64.deb` |
+| `gbasic_1.0.0-1_debian13_amd64.deb` | `debian-13/gbasic_1.0.0-1_amd64.deb` |
+| `gbasic-build_1.0.0-1_debian13_amd64.deb` | `debian-13/gbasic-build_1.0.0-1_amd64.deb` |
+| `gbasic-1.0.0-1.fc42.x86_64.rpm` | `fedora-42/gbasic-1.0.0-1.x86_64.rpm` |
+| `gbasic-build-1.0.0-1.fc42.x86_64.rpm` | `fedora-42/gbasic-build-1.0.0-1.x86_64.rpm` |
+| `gbasic-1.0.0-1.el10.x86_64.rpm` | `almalinux-10/gbasic-1.0.0-1.x86_64.rpm` |
+| `gbasic-build-1.0.0-1.el10.x86_64.rpm` | `almalinux-10/gbasic-build-1.0.0-1.x86_64.rpm` |
+| `gbasic-1.0.0-linux-x86_64.tar.gz` | unchanged |
+
+**Checked as a reader would**, not as the builder: the tarball was downloaded
+back from the published release, its `.sha256` verified, extracted, and its
+binary asked what it is — `gBASIC (Good BASIC) 1.0.0`, no `+revision`, which
+means a build from the tag and not a snapshot near it.
