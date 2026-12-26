@@ -86,7 +86,14 @@ nothing else building. `tools/push_ready.sh` reports whether both stamped HEAD.
 **Passes when** both lanes report 0 failed and the skip list is only the two
 opt-in Postgres suites.
 
-*Evidence on `a7d76fb8`:* lane 1 287 passed / 0 failed; lane 2 287 passed / 0
+*Evidence on the candidate `65cb64ba`:* lane 1 287 passed / 0 failed, stamped
+20:24; lane 2 287 passed / 0 failed, stamped 21:00; 2 skipped entirely, both
+the opt-in Postgres suites, which is exactly the pass condition above.
+`.git/gbasic-gate-lane1` and `-lane2` both name `65cb64ba55`, and each lane
+runs its own `make` on a tree it has checked is clean, so neither inherited a
+build from anything before it.
+
+*Earlier, on `a7d76fb8`:* lane 1 287 passed / 0 failed; lane 2 287 passed / 0
 failed. Lane 2 needed a second run: `run_profile`'s sampled attribution check
 read 27.3% against a floor of 30 having measured nothing wrong, because the
 serial lane runs FIRST and so sampled two minutes after lane 1's 80-minute
@@ -107,7 +114,13 @@ and worked.
 `gbasic-build brings:` line names the KF6 syntax-highlighting development
 package **if and only if** that target builds with the highlighter.
 
-*Evidence on `a7d76fb8`:*
+*Evidence on the candidate `65cb64ba`,* from the clean worktree of the tag
+(`scratchpad/rc4tree`): the nine artifacts were built 21:03-21:17 and each
+target's container installed and tried its own two packages 21:07-21:18, so
+**the packages tested are the packages checksummed above** rather than a
+second build of the same source. The checksums were recomputed from those
+files during the audit below and all nine match.
+
 
 | target | highlighter | requires the KF6 dev package | add-on installed, `--build` ran |
 |---|---|---|---|
@@ -287,7 +300,7 @@ could not otherwise tell an interpreter from a built executable, and the worker
 pool was broken without it. Enhancements wait for 1.1, including the two design
 drafts parked in `docs/`.
 
-**Two items filed and deliberately not built:**
+**Three items filed and deliberately not built:**
 
 - A `flush()` builtin, or a line-buffered announcement. A program cannot flush
   its own stdout, so a built supervisor's `PORT n` line sits in a buffer while
@@ -296,9 +309,89 @@ drafts parked in `docs/`.
 - A diagnostic for an inline `if` whose `else` is taken while an enclosing `if`
   is open (DOGFOOD). A judgement about public diagnostics on the eve of a
   release.
+- **A build environment of its own for every destructive suite** — the
+  post-1.0 engineering improvement the audit below asks for. The suites marked
+  `# GATE-LANE: exclusive` rebuild THIS tree: `run_packaging` does `make clean`
+  and a LEAN rebuild, `run_platform` switches each optional dependency off,
+  `run_examples` does `make clean && make`. `tests/run_all.sh` contains the
+  damage by running them last and restoring with `make`, which is enough for a
+  gate lane and nothing else: run one by hand and the next measurement is of a
+  different binary. The fix is for each to build in a copy — a scratch
+  directory or a container — so that no suite can change the binary another
+  suite or a person is about to measure, and so the restoring `make` (today
+  `|| true`, so a failed restore is silent) stops being load-bearing. Not a
+  1.0 change: it touches the gate, and the gate is the thing qualifying the
+  release.
 
 **And one test-quality item not taken:** the gate's serial lane runs first, so
 every suite asserting an absolute bound is sampled at the machine's least idle
 moment when lanes run back to back. `run_profile`'s instance is fixed by making
 its assertion relative; the lane ordering is untouched, by Matthew's
 instruction, and is the general form of the same hazard.
+
+---
+
+## The evidence audit, 2026-12-25
+
+Asked for by Matthew after **four measurements were lost in one day**, each to
+output shaping or quoting rather than to anything the code did, and **each
+producing something that looked like success**: `tail` eating an exit status,
+`grep` eating a suite's verdict, `rpm`'s empty fields read as empty package
+metadata, and `cmd` eating a whole Windows build while the previous artifact
+sat on disk with the same size and hash. A gate's green line is worth exactly
+what its measurement is worth, so every claim above is classified here, and
+only the claims whose evidence was insufficient were repeated.
+
+| # | Claim | Class | What the evidence is |
+|---|---|---|---|
+| 1 | Both gate lanes on the candidate | **PASS** | `.git/gbasic-gate-lane{1,2}` both name `65cb64ba55`; 287 passed / 0 failed each, 2 opt-in Postgres suites skipped. A stamp is written only on a clean tree, and each lane runs its own `make` first |
+| 2 | Four Linux targets built and installed into second containers | **PASS** | Per-target logs retained (`LINUX_PACKAGE_LOGS`), all four `TRIED OK`, each with the add-on installed and `--build` run: `built 42` |
+| 3 | The nine artifact checksums | **PASS** (repeated) | All nine recomputed from `rc4tree/dist` during this audit; all nine match the list above |
+| 4 | Package version metadata and tilde ordering | **PASS** | Asked of each artifact, not of its filename; `rpm` asked **inside a container**, which is the remedy for failure three |
+| 5 | AOT standalone execution in clean containers | **PASS** (repeated) | Had run at 19:48 on `ff48eeeb`, one commit *before* the tag. The diff to the candidate is three version-string literals and nothing else (`git diff ff48eeeb 65cb64ba -- src/main.c`), but a gate is met when it runs on the candidate — so it was run again on the candidate's own source: four programs built in a fresh `ubuntu:24.04`, run in a second container with nothing installed, no network, not root, `ldd` naming only libc, libm and libpcre2-8 |
+| 6 | Windows build from the tag, normal execution, AOT compile, standalone deployment, unpackaged spawn, a built program that spawns, ten changed-area suites | **PASS** | On the build VM's own full build: `BUILD_RC=0`, every `HAVE_*` on (yescrypt in place of libxcrypt, as Windows builds are), `--version` `1.0.0-rc4` with no `+revision` |
+| 7 | The Windows package builds from the tag **as committed** | **FAIL** | `pre: unbound variable`; the blocker above. Corrected in `d0999a5d`, which is held |
+| 8 | The corrected script builds the portable `.zip` with no workaround | **PASS** (repeated) | This is failure four. Retaken with the artifact deleted first and the deletion asserted: `pre_in_env=[UNSET]`, `deleted_first=YES`, `unbound variable` count 0, 40,964,651 bytes, a new hash |
+| 9 | Packaged install, packaged `spawn`, uninstall, no SmartScreen warning, no certificate prompt | **UNVERIFIED** | Needs an interactive console. The unpackaged spawn pass is **not** evidence for the packaged one — rc3 passed unpackaged and failed inside the MSIX. No inference offered |
+| 10 | MSIX signing at any level | **UNVERIFIED — not possible in this environment** | Three distinct interactive-logon failures, recorded above; deferred, not pursued |
+| 11 | Independent bug hunting | **UNVERIFIED — not run** | Gate 5. rc4 is published for it |
+| 12 | Book examples | **UNVERIFIED — not run** | Gate 6 |
+| 13 | `run_profile`'s attribution assertion detects wrong attribution | **PASS** | A real source perturbation, plus 25 interleaved runs of HEAD against rc3. This is failure two: the first reading was taken through `grep` and retaken whole |
+| 14 | rc5's packaging guard fails against the defect and passes after the fix | **PASS** | 5 of 44 checks fail and the suite exits 1 with the deletion reintroduced; 44 pass with it restored |
+| 15 | **rc5 (`d0999a5d`) itself** | **UNVERIFIED — ungated** | No lane has run on it. Both lanes must pass on the rc5 candidate before it is tagged, with the Windows VMs shut down |
+
+### Test-environment contamination
+
+The question asked was whether a suite's lean rebuild invalidated a later
+qualification result. Traced, rather than assumed:
+
+- **Inside a lane, no.** `tests/run_all.sh` builds once up front and fails the
+  run if that build fails, runs every rebuilding suite last in its exclusive
+  lane, and restores the tree with `make` afterwards. Everything a lane
+  measures is measured before the lean rebuild happens.
+- **Every gate's evidence came from a build no destructive suite could
+  reach:** a lane that built first (gate 1), a container (gates 2 and 4), the
+  clean worktree of the tag (the artifacts), or the Windows VM's own checkout
+  (gate 3). None of it was taken from this tree after a standalone
+  `run_packaging`.
+- **One result was contaminated, and it was not rc4 evidence.** Running
+  `run_packaging` by hand for the rc5 demonstrations left a LEAN binary, and
+  `run_docs_gate` then reported `has_builtin("password_hash")` false — a
+  documentation defect that was not one. It concerns `d0999a5d`, which is
+  ungated anyway (row 15), and it was re-run after a plain `make`.
+- **The restoring `make` works; the mistake was measuring before it.** The
+  binary left by `make` after the lean rebuild answers `--capabilities`
+  (48 rows) and `has_builtin` **identically** to one from `make clean && make`,
+  so `.buildswitch-stamp` did its job. `make -q` reports work pending either
+  way, because the stamp's rule is `FORCE`, so it is not a staleness test.
+
+### The build this tree now holds
+
+Restored and asked, not assumed: `make clean && make`, exit 0, **zero
+warnings**, 17 modules built and none left out, `--version`
+`1.0.0-rc4+d0999a5d` (the `+revision` correctly marking a snapshot past the
+tag). `tests/run_capabilities.sh` 78 checks / 0 mismatches, including its
+control that a `--modules` with every answer flipped is caught, and
+`tests/run_docs_gate.sh` clean.
+
+**The published `v1.0.0-rc4` tag is untouched by all of this.**
