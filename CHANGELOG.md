@@ -19,7 +19,22 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
-Nothing yet since 1.0.0-rc5.
+Nothing yet since 1.0.0-rc6.
+
+## 1.0.0-rc6 — 2026-12-26
+
+**`gbasic --build` works from an installed Windows package.** It did not, in
+any release before this one: the scratch directory came from a hardcoded
+`/tmp/gbasic-build-XXXXXX`, and on Windows that path means `C:\tmp`, which an
+install has no reason to have — so every `--build` from a packaged gBASIC
+refused with `not built: no scratch directory`. It asks the platform now
+(`GetTempPathW` on Windows, `TMPDIR` then `/tmp` on POSIX), which is the same
+source `spawn`'s mailboxes already used, and is why the same package could
+spawn and could not build. **Nothing changes on Linux**, where `/tmp` is always
+there; a program that builds today builds the same way.
+
+Found by installing rc5 on a Windows machine that had never held a gBASIC
+build, which is the one place it could be found.
 
 ## 1.0.0-rc5 — 2026-12-25
 
