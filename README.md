@@ -13,12 +13,10 @@ covering double-entry accounting, loan servicing, deposits, credit analytics,
 securities analysis and more. A gBASIC program is meant to be a real
 application, not a demonstration.
 
-This repository holds the C implementation of gBASIC `1.0.0-rc6`, **the first
-candidate for 1.0**. The version number is honest about what is settled and what
-is not: the language surface is finished and frozen for 1.x, and **291 test
-suites** gate every change, goldens are byte-exact, and the claims in this file
-that can be measured have been — while the published download is not yet in
-place, which is what keeps this a candidate. From 1.0.0 a name that works keeps
+This repository holds the C implementation of gBASIC `1.0.0`. The language
+surface is finished and **frozen for 1.x**, **291 test suites** gate every
+change, goldens are byte-exact, and the claims in this file that can be
+measured have been. From 1.0.0 a name that works keeps
 working within 1.x; [CHANGELOG.md](CHANGELOG.md) records what changed
 and why, and the [documentation index](docs/README.md) marks every document
 Shipped, Partial, Proposal or Record so a description of working behaviour is
@@ -788,11 +786,11 @@ design proposal as an available feature.
 ## Version
 
 ```sh
-./gbasic --version        # gBASIC (Good BASIC) 1.0.0-rc6
+./gbasic --version        # gBASIC (Good BASIC) 1.0.0
 ```
 
 That is a release built from its tag. Any other build names its revision, so
-it cannot be mistaken for the release: `gBASIC (Good BASIC) 1.0.0-rc6+99341ab`. A build from a
+it cannot be mistaken for the release: `gBASIC (Good BASIC) 1.0.0+99341ab`. A build from a
 source tarball, which has no git history, says the version alone. Uncommitted
 changes are not marked: the revision is the commit the tree was built from.
 

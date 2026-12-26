@@ -19,9 +19,28 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
-Nothing yet since 1.0.0-rc6.
+Nothing yet since 1.0.0.
 
-## 1.0.0-rc6 — 2026-12-26
+## 1.0.0 — 2026-12-26
+
+**The language surface is finished and frozen for 1.x.** A name that works in
+1.0 works in every 1.x release; anything deprecated keeps working and warns
+once a site naming its replacement (warning `2130`), and the deprecation list
+is empty. What this release contains is in the candidate sections below — read
+rc4's if you are revising a book or a program, because that is where the
+behavioural changes are. rc5 and rc6 changed packaging and one Windows path and
+nothing a program can observe.
+
+**What it took to get here, since it is the argument for the version number.**
+rc3 was cut, published, and then read by a bug hunt with no stake in it, which
+found nineteen defects with a reproduction each — on a tree where 287 suites
+across two lanes had just passed. Those were fixed, and rc4 was cut to be
+exercised rather than released. rc4 could not be packaged on Windows at all.
+rc5 packaged, installed, ran and spawned from a signed MSIX on a machine that
+had never held a gBASIC build — and could not compile a program there, because
+`--build`'s scratch directory was a hardcoded `/tmp`. rc6 fixed that and was
+qualified the same way. **Four candidates, each one found something the one
+before could not have told you**, which is what candidates are for.
 
 **`gbasic --build` works from an installed Windows package.** It did not, in
 any release before this one: the scratch directory came from a hardcoded
