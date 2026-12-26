@@ -571,6 +571,7 @@ the network the VM already had.
 | | |
 |---|---|
 | **install from a machine that never held gBASIC** | **PASS** — `Add-AppxPackage` succeeded; `Get-AppxPackage` reports `gBASIC.gbasic` `1.0.0.5`, publisher `CN=Matthew Tedder, …` |
+| **no SmartScreen warning, no certificate prompt** | **PASS** — Matthew, watching the install: "did not show any smartscreen warning or a certificate prompt or anything like that". This one has no other possible witness: no transcript records what a screen did or did not put in front of a person, which is why it was asked rather than assumed |
 | the installed package answers | **PASS** — `gbasic --version` → `gBASIC (Good BASIC) 1.0.0-rc5`, `rc=0`, resolved through `…\AppData\Local\Microsoft\WindowsApps\gbasic.exe`, which is the package's own execution alias |
 | `--modules` | **PARTIAL** — `rc=0`, but only the last nine of seventeen rows reached the transcript |
 | **execution and packaged `spawn`** | **UNVERIFIED** — `rc=0` and **no output at all**. Nothing is concluded from that: an exit code beside no output is not evidence either way |
