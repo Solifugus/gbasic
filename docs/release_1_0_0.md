@@ -8,9 +8,10 @@ audit that followed four lost measurements — is in
 
 **Published 2026-12-26 on Matthew's approval.** `master` and the signed
 `v1.0.0` tag are on the remote, and the release at
-<https://github.com/Solifugus/gbasic/releases/tag/v1.0.0> carries the nine
-Linux artifacts with a `.sha256` beside each. The Windows packages follow, and
-are the one thing still owed.
+<https://github.com/Solifugus/gbasic/releases/tag/v1.0.0> carries thirteen
+artifacts — two Linux tarballs, four distributions' packages with their add-ons,
+and the two signed Windows packages with the portable zip — each with a
+`.sha256` beside it.
 
 ## The release
 
@@ -182,3 +183,60 @@ against its sidecar, extracted, and asked what it is — `gBASIC (Good BASIC)
 1.0.0` with **12 modules built**, against the lean tarball's smaller set.
 
 The release now carries 20 assets: ten artifacts and a `.sha256` for each.
+
+## The Windows artifacts, 2026-12-26, and the release's own install
+
+Signed at the build VM's console on the `v1.0.0` tag, which reached that
+machine as a **git bundle** rather than from the remote, so the artifacts could
+be built before anything was published.
+
+| | |
+|---|---|
+| `gbasic-1.0.0-x64.msix` | 41,936,577 bytes, `a3d374cc0a8d50c7152f79707b74894bec28afc26f4afa7c88e652982042d376` |
+| `gbasic-build-tools-1.0.0-x64.msix` | 94,551,876 bytes, `8d7f2e9edd6cb494a2c6f55d7f9ed8ce737ad8e756df7be20761f5ea54654ca2` |
+| `gbasic-1.0.0-windows-x64.zip` | 40,964,262 bytes, `63804a1c34feba8089a52d4a9040ec69df576a09a461e1eac8bef33d33f9ed77` |
+| identity, both packages | `Version="1.0.0.99"` |
+| signature, both | **Valid**, "Signature verified.", `CN=Microsoft ID Verified CS EOC CA 04`, Microsoft timestamp authority |
+| the packaged binary | `gBASIC (Good BASIC) 1.0.0`, 17 modules, **none left out** |
+| the runtime the add-on ships | `libgbasic.a` and `libgbasic-noqt.a` stamped with this build |
+
+### The release's own packages, installed on a machine that had never held gBASIC
+
+`win-clean` reverted to `pristine`, the two signed packages handed to it on
+read-only media. **This is the release artifact itself, not a candidate's:**
+
+| | |
+|---|---|
+| main package | `gBASIC.gbasic 1.0.0.99` |
+| **add-on** | `gBASIC.BuildTools 1.0.0.99` — **visible at last**, see below |
+| `--version` | `gBASIC (Good BASIC) 1.0.0`, no `+revision`, through the package's own alias |
+| `--modules` | seventeen rows |
+| execution | `execution: ran 42` |
+| **`spawn`** | `spawn: worker got: 7` |
+| **`--build`** | `1 of 1 bodies compiled`, leaving `aotcheck.exe` 21,480,448 bytes |
+| the built executable | `built 42` |
+| **standalone, no tree, no `GBASIC_PATH`** | `built 42` |
+| `CC`, `GBASIC_BUILD_TOOLS` | both empty — so nothing but the add-on supplied clang and the runtime |
+
+The add-on appearing in that listing is the correction from rc6 taking effect:
+the script now asks `Get-AppxPackage -PackageTypeFilter Optional` as well,
+because the default returns main packages only. rc5's and rc6's reports both
+said `NOT INSTALLED` about a package that was installed and working, and this
+is the first run where the listing and the behaviour agree.
+
+### The App Installer file, built and deliberately not published yet
+
+`tools/build-appinstaller.sh` generated `gbasic-1.0.0.appinstaller` (1,302
+bytes) from the packages themselves, naming `gBASIC.gbasic 1.0.0.99` with
+`gBASIC.BuildTools` as an optional package — §9 of
+`docs/aot_windows_design.md`, the one-step install of both.
+
+**Its URIs are the site's**, from `packaging/distribution.conf`, the single
+place that address is written: `https://gbasic.tedderland.com/releases/…`. Until
+the site hosts the two `.msix` files at exactly those URLs, the file is inert,
+and anyone downloading it gets a failure. It is therefore **not** on the GitHub
+release: publishing an asset that cannot work is the failure mode this
+document's audit section exists for. It goes up when the site does.
+
+It was built at all only because Matthew asked whether the website was up to
+date — the same question that found the missing `-full` tarball.
