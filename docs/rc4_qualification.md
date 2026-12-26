@@ -395,3 +395,35 @@ control that a `--modules` with every answer flipped is caught, and
 `tests/run_docs_gate.sh` clean.
 
 **The published `v1.0.0-rc4` tag is untouched by all of this.**
+
+---
+
+## 1.0.0-rc5, and what carries over from rc4
+
+rc5 exists for one reason: **rc4 cannot produce a Windows artifact**, and a
+candidate that cannot be packaged cannot be installed on a clean machine, which
+is the gate rc3 was cut for. rc5 is rc4 plus the one-line packaging correction,
+the dry-run guard over the region nothing could run, and this audit.
+
+**What changed, exactly.** Between the two tags, `src/`, `stdlib/` and
+`include/` differ only in the three version literals of `src/main.c`:
+
+```sh
+git diff v1.0.0-rc4 v1.0.0-rc5 -- src stdlib include
+```
+
+Everything else is `tools/build-msix.sh`, `tests/run_packaging.sh` and
+documentation. **Nothing a program can observe is different**, which is what
+makes the carry-over below legitimate rather than convenient.
+
+| Gate | rc5 |
+|---|---|
+| 1. Both gate lanes | **re-run on the rc5 candidate.** A gate is met when it runs on the candidate, and `tests/run_packaging.sh` is one of the 287 suites and is a suite rc5 changed |
+| 2. Four Linux package targets | **carried from rc4.** `tools/build-linux-package.sh` is untouched by rc5 and the packaged binary is built from identical source; the four targets' artifacts are rebuilt for 1.0.0 rather than for a candidate whose purpose is the Windows path |
+| 3. Clean Windows installation | **the gate rc5 exists for.** The corrected script is proven to build the portable `.zip` with no workaround; the MSIX, its signature and the clean-VM install need an interactive console |
+| 4. AOT standalone execution | **carried from rc4**, where it was re-run on the candidate's own source during the audit above |
+| 5. Independent bug hunting | nothing has been reported against rc4. The hunt's findings stay valid across rc5, which changes no language surface |
+| 6. Book examples | nothing has been reported against rc4 |
+
+**The published `v1.0.0-rc4` tag stays as it is.** rc5 is a new tag, not a
+rewritten one, and rc4's record above is not edited to describe it.

@@ -19,7 +19,32 @@ since the last tag — and is a floor on what changed, never a ceiling: it sees
 only messages a golden pins. This section is the curated half and is the one a
 reader sees.
 
-Nothing yet since 1.0.0-rc4.
+Nothing yet since 1.0.0-rc5.
+
+## 1.0.0-rc5 — 2026-12-25
+
+**Nothing changes for a program that runs today.** rc5 is rc4 with one line of
+a packaging script put back; the interpreter, the standard library and every
+artifact's behaviour are rc4's, and rc4's qualification evidence carries over
+unchanged. If you are reading this to find out what to revise, read rc4's
+section below -- that is the release with behavioural changes in it.
+
+**The Windows package could not be built from the rc4 tag.** Extracting the
+four-number version mapping into `tools/msix-version.sh` removed the block
+defining `pre="${reported%%+*}"` while the portable `.zip`'s name ninety lines
+below still used it; under `set -euo pipefail` that aborts before either
+artifact exists. The version forms are now all derived in one place, and
+`tests/run_packaging.sh` gained a dry run of the real script -- `MSIX_DRY_RUN`
+stops it before the first Windows-only step -- so the region nothing could run
+is now checked by something. The guard fails against the original defect and
+passes after the correction.
+
+**And an audit of what the release evidence rests on.** Four measurements were
+lost in one day to output shaping and quoting rather than to anything the code
+did, each producing something that looked like success; every qualification
+claim is now classified with its evidence named in
+`docs/rc4_qualification.md`, and the two rules it cost are in `CLAUDE.md` and
+`AGENTS.md`.
 
 ## 1.0.0-rc4 — 2026-12-25
 
