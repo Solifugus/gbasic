@@ -771,3 +771,23 @@ had already succeeded: `Add-AppxPackage -OptionalPackagePath` and
 
 **That makes rc5's AOT failure cleanly attributable.** It was the scratch
 directory and nothing else — not a missing add-on, which was present then too.
+
+### Uninstall, and gate 3's standing
+
+Matthew ran the removal — the add-on through `-PackageTypeFilter Optional`,
+which is the same trap as the listing above — and reports that
+`gbasic --version` then **gave an error**. The command being gone is the
+result: nothing of the package is left on `PATH`.
+
+Gate 3 for rc6, in full:
+
+| | |
+|---|---|
+| the package can be built from the tag | PASS |
+| signed, identity `1.0.0.6`, publisher and timestamp verified | PASS (both packages) |
+| installs on a machine that never held gBASIC | PASS |
+| no SmartScreen warning, no certificate prompt | PASS on rc5's signature; **rc6's awaits the same observation** |
+| the installed package's version and modules | PASS |
+| **`spawn` from the installed package** | PASS |
+| **`--build` from the installed package, and the executable away from any tree** | PASS |
+| uninstall leaves nothing behind | PASS |
