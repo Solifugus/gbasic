@@ -724,3 +724,50 @@ and add-on for this candidate, and a clean-machine run that reaches
 `--build` — the thing rc6 exists to fix and which no session has yet measured
 from an installed package. `win-clean` is back at its `pristine` snapshot, so
 rc6's install will again be a first-ever install rather than an upgrade.
+
+### rc6 on the clean machine, 13:16 — `--build` works from an installed package
+
+From `win-clean`'s `pristine` snapshot again, so this was a first-ever install
+and not an upgrade. Every command captured through the pipeline.
+
+| | |
+|---|---|
+| install, main package | **PASS** — `gBASIC.gbasic 1.0.0.6`, `C:\Program Files\WindowsApps\gBASIC.gbasic_1.0.0.6_x64__k6g5nvxez8q90` |
+| install, build-tools add-on | **PASS** — `Operation completed for: D:\gbasic-build-tools-1.0.0-x64.msix` |
+| `--version` | **PASS** — `gBASIC (Good BASIC) 1.0.0-rc6`, through the package's `WindowsApps` alias |
+| `--modules` | **PASS** — seventeen rows, `ui built Qt 6` among them |
+| execution | **PASS** — `execution: ran 42` |
+| **`spawn` from the installed package** | **PASS** — `spawn: worker got: 7` |
+| **`--build` from the installed package** | **PASS** — `built aotcheck: 1 of 1 bodies compiled, 0 functions the program never names left interpreted`, `rc=0`, leaving `aotcheck.exe` 21,480,448 bytes |
+| the built executable | **PASS** — `built 42` |
+| **standalone: no tree, no `GBASIC_PATH`** | **PASS** — `built 42` |
+
+`--build`'s line arrives decorated as a PowerShell `NativeCommandError` because
+gBASIC writes it to stderr; `rc=0` and the executable on disk are what the
+result rests on.
+
+**This is what rc6 exists for.** rc5 could not build at all from an installed
+package, and no candidate before it had ever been asked.
+
+### The add-on "not installing" was a query error of mine, not a defect
+
+rc5's open item is closed, and closed against this project's own
+documentation. `Get-AppxPackage` returns **main** packages unless asked
+otherwise, and the build tools are an *optional* package — so the listing that
+reported `gBASIC.BuildTools NOT INSTALLED` was never going to show it, on rc5
+or rc6. `docs/aot_windows_design.md` §8 says where the truth is: gbasic.exe
+finds the add-on through `GetCurrentPackageInfo` with
+**`PACKAGE_FILTER_OPTIONAL`**, and that is how `build_cc`, `build_runtime` and
+`jit_load` reach the compiler, the runtime and LLVM.
+
+So the evidence that the add-on is installed is that **`--build` worked**,
+which cannot happen without it: `CC` is empty and `GBASIC_BUILD_TOOLS` is
+empty (§47.2's two values, printed at last, both unset), so nothing but the
+optional package could have supplied clang and `libgbasic.a`.
+
+Two parameters I guessed at did not exist and cost nothing, because attempt 1
+had already succeeded: `Add-AppxPackage -OptionalPackagePath` and
+`Get-AppxLog -Tail`. Recorded because a reader of the report sees them fail.
+
+**That makes rc5's AOT failure cleanly attributable.** It was the scratch
+directory and nothing else — not a missing add-on, which was present then too.
