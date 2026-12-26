@@ -17,6 +17,47 @@ and nothing else.
 
 ---
 
+## The candidate, and what was built from it
+
+| | |
+|---|---|
+| tag | `v1.0.0-rc4`, signed (ED25519, `SHA256:fAQUW9w+gYUloux0PfuAzEdUlqISnE8R0iiqcg87I6k`) |
+| commit | `65cb64ba55a0f7bf919953344459e7c42bbad8f4` |
+| `--version` | `gBASIC (Good BASIC) 1.0.0-rc4`, **no `+revision`** — a suffix means a snapshot near the tag, not the tag |
+| MSIX / package number | `1.0.0.4` (`tools/msix-version.sh`), which sorts above rc3's `.3` and below the release's `.99` |
+
+Built from a **clean worktree of the tag**, not from the working tree: other
+sessions work in this checkout, and a release built from it is a release built
+from whatever those sessions were part way through.
+
+### Artifacts and their checksums
+
+```
+eab4f18146f457a6496d86adf153541118f4dce42eb925b32f0c5deb00c8d5ec  gbasic-1.0.0-rc4-linux-x86_64.tar.gz
+5b76461d9211efb6559b4a7b5260707c46fc29dd81c57888c0db4f3615271dfc  ubuntu-24.04/gbasic_1.0.0~rc4-1_amd64.deb
+1029e8023f50c2acc6c1868452da17dcc9491b3e7bd23634897b766ffb48436d  ubuntu-24.04/gbasic-build_1.0.0~rc4-1_amd64.deb
+6a026a135d31baa83216679f8568d6338643923e324aa3ba128c31fcd217f8d8  debian-13/gbasic_1.0.0~rc4-1_amd64.deb
+e9dfc11c5141ef3d1b80d2898d277e127cb34f0b171c0fcaf2f73ace632ac41f  debian-13/gbasic-build_1.0.0~rc4-1_amd64.deb
+dd30f5e1057d16db1adf6646cf6bff3f0286e6249d1628e818ba9c150c605b0b  fedora-42/gbasic-1.0.0~rc4-1.x86_64.rpm
+819f57002e3813ad559be788add346cc23487cc77f252650a59006a26c26d2d4  fedora-42/gbasic-build-1.0.0~rc4-1.x86_64.rpm
+2c7ca6025372c3f460c4f0efb7aec0d5ce7de2b118d894b9594fc441d5d2b93c  almalinux-10/gbasic-1.0.0~rc4-1.x86_64.rpm
+b65ea8186da0cccf48f014139e6310d46089c92a5491f4badcb96a00c40a7d8c  almalinux-10/gbasic-build-1.0.0~rc4-1.x86_64.rpm
+```
+
+**The Windows artifacts are not in that list and cannot be**: the MSIX and the
+portable `.zip` are built on Windows, by the session in
+`docs/rc4_handoff.md` §A, which records their checksums when it reports.
+
+### Version metadata, asked of each artifact rather than of its filename
+
+- The tarball's binary answers `gBASIC (Good BASIC) 1.0.0-rc4`.
+- Every `.deb` carries `Version: 1.0.0~rc4-1` (`dpkg-deb -f`).
+- Every `.rpm` carries `1.0.0~rc4-1` — asked inside a container, because this
+  host has no `rpm` and an empty answer from a missing tool reads exactly like
+  an empty field in the package.
+- The **tilde** is why rc4 sorts below `1.0.0`; `rpm` refuses a hyphen in a
+  Version structurally, which is answered in the build container.
+
 ## The six gates
 
 Each must pass **against the rc4 tag's own build**, not against a later tree.
@@ -26,10 +67,10 @@ candidate.
 
 | # | Gate | What it answers | State |
 |---|---|---|---|
-| 1 | Both gate lanes | Does every suite pass, interpreted and compiled? | run on `a7d76fb8`, to rerun on the tag |
-| 2 | All four Linux package targets | Does each distribution's package install **and the add-on with it**? | run on `a7d76fb8`, to rerun on the tag |
+| 1 | Both gate lanes | Does every suite pass, interpreted and compiled? | **met on `65cb64ba`** |
+| 2 | All four Linux package targets | Does each distribution's package install **and the add-on with it**? | **met on `65cb64ba`** |
 | 3 | Clean Windows installation | Does the package install and run on a machine that has never seen gBASIC? | **not run since rc3** |
-| 4 | AOT standalone execution | Does `--build` make something that runs away from the tree? | partly; see below |
+| 4 | AOT standalone execution | Does `--build` make something that runs away from the tree? | **met** (containers, post-fix tree) |
 | 5 | Independent bug hunting | Did fixing nineteen defects introduce any? | **not run** |
 | 6 | Book examples | Does the books session's material still hold? | **not run** |
 
@@ -117,8 +158,12 @@ in a fresh `ubuntu:24.04`, run in a **second** fresh container with nothing
 installed, no network, not root, and `ldd` naming only libc, libm and PCRE2.
 
 **Passes when** `run_aot.sh` is clean in both lanes (gate 1 covers it) **and**
-`run_aot_clean.sh` passes. The second has not been run against the post-fix
-tree and is the gap in this gate.
+`run_aot_clean.sh` passes. *Both now hold:* four programs built in a fresh
+`ubuntu:24.04` and run in a second container with nothing installed, no network
+and not root, with `ldd` naming only `libc`, `libm` and `libpcre2-8`. The
+older-system rows are notes rather than failures by design — a program built on
+24.04 does not start on debian:12 or ubuntu:22.04 (`GLIBC_2.38`), which is why
+the release tarball is built in `ubuntu:22.04` and carries a 2.34 floor.
 
 ### 5. Independent bug hunting
 
