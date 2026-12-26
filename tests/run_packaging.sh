@@ -401,6 +401,105 @@ else
     fail "the mapped versions do not sort candidates below the release: $(printf '%s' "$mapped" | sort -V | tr '\n' ' ')"
 fi
 
+# --- MSIXDRY: the packaging script's own naming, run ----------------------------
+# MSIXVER above tests tools/msix-version.sh, which is a SCRIPT because
+# build-msix.sh could not be run here. That left the rest of build-msix.sh
+# exercised by nothing -- and it broke in exactly that region, twice in one day:
+# first a `case` glob that matched more than it meant (RC3 finding 19), then the
+# fix for it deleted the line defining `pre` while `${pre}` still named the
+# portable zip 90 lines below. Under `set -u` that is fatal, so 1.0.0-rc4 could
+# not build a Windows artifact AT ALL, and nothing knew until someone tried.
+#
+# `MSIX_DRY_RUN=1` resolves the names from `MSIX_DRY_REPORTED` and stops before
+# the first Windows-only step, so THE REAL SCRIPT runs here. What it covers is
+# the naming; the packaging below the stop is still only exercised by a real
+# build on Windows, and stubbing six Windows tools to pretend otherwise would be
+# fiction that drifts.
+printf -- '-- MSIXDRY (build-msix.sh resolves its own names)\n'
+dry() { # reported  -> prints "pre|version|msix_version|zip_name", or the error
+    MSIX_DRY_RUN=1 MSIX_DRY_REPORTED="$1" bash tools/build-msix.sh 2>&1
+}
+dry_field() { printf '%s\n' "$1" | sed -n "s/^$2=//p"; }
+
+for spec in "1.0.0-rc4|1.0.0-rc4|1.0.0|1.0.0.4" \
+            "1.0.0-rc5|1.0.0-rc5|1.0.0|1.0.0.5" \
+            "1.0.0|1.0.0|1.0.0|1.0.0.99" \
+            "1.0.0-rc4+65cb64ba|1.0.0-rc4|1.0.0|1.0.0.4"; do
+    IFS='|' read -r rep want_pre want_ver want_msix <<EOF
+$spec
+EOF
+    out="$(dry "$rep")"
+    got_pre="$(dry_field "$out" pre)"
+    got_ver="$(dry_field "$out" version)"
+    got_msix="$(dry_field "$out" msix_version)"
+    got_zip="$(dry_field "$out" zip_name)"
+    if [ "$got_pre" = "$want_pre" ] && [ "$got_ver" = "$want_ver" ] \
+       && [ "$got_msix" = "$want_msix" ] && [ "$got_zip" = "gbasic-$want_pre-windows-x64" ]; then
+        pass "$rep -> zip $got_zip, msix $got_msix"
+    else
+        fail "$rep -> pre '$got_pre' version '$got_ver' msix '$got_msix' zip '$got_zip' (want $want_pre / $want_ver / $want_msix); script said: $(printf '%s' "$out" | head -2 | tr '\n' ' ')"
+    fi
+done
+
+# EVERY NAME THE SCRIPT USES IS ONE IT DEFINES. The guard above sees a variable
+# that is empty; this sees one that is not defined at all, anywhere in the file,
+# which is what `pre` became -- and `set -u` turns that into an abort at the use
+# site, a hundred lines from the deletion that caused it.
+# The files it SOURCES define names too, so they are harvested as well.
+sourced="$(sed -n 's/^[ \t]*\(\.\|source\) \+\([^ ;&|]*\).*/\2/p' tools/build-msix.sh | sort -u)"
+undef="$(awk -v extra="$sourced" '
+    function note_assign(v) { sub(/=.*/, "", v); if (v != "") have[v] = 1 }
+    {
+        # A COMMENT IS NOT AN EXPANSION. Without this, a comment explaining
+        # `${pre}` is itself reported as a use of it -- which happened, naming
+        # the right variable at a line that only talks about it.
+        if ($0 ~ /^[ \t]*#/) { line[NR] = ""; next }
+        line[NR] = $0
+        # an assignment anywhere a word can start: line start, after ;, &, |,
+        # ( or a case arm like `main) stage=...`
+        s2 = $0
+        while (match(s2, /(^|[;&|()\t ])[A-Za-z_][A-Za-z0-9_]*=/)) {
+            v = substr(s2, RSTART, RLENGTH); sub(/^[^A-Za-z_]*/, "", v); note_assign(v)
+            s2 = substr(s2, RSTART + RLENGTH)
+        }
+        if ($1 == "for" && $3 == "in") have[$2] = 1
+        if ($1 == "local" || $1 == "read" || $1 == "export") for (i = 2; i <= NF; i++) note_assign($i)
+    }
+    END {
+        # names the sourced files define
+        n = split(extra, files, "\n")
+        for (f = 1; f <= n; f++) {
+            if (files[f] == "") continue
+            while ((getline l < files[f]) > 0) {
+                if (match(l, /^[ \t]*[A-Za-z_][A-Za-z0-9_]*=/)) {
+                    v = substr(l, RSTART, RLENGTH); sub(/^[ \t]*/, "", v); note_assign(v)
+                }
+            }
+            close(files[f])
+        }
+        for (m = 1; m <= NR; m++) {
+            t = line[m]
+            while (match(t, /\$\{?[A-Za-z_][A-Za-z0-9_]*/)) {
+                v = substr(t, RSTART, RLENGTH); sub(/^\$\{?/, "", v)
+                rest = substr(t, RSTART + RLENGTH, 2)
+                if (rest !~ /^(:-|:\?|:=|\?})/ && !(v in have) && !(v in seen)) {
+                    seen[v] = 1; printf "%s (line %d)\n", v, m
+                }
+                t = substr(t, RSTART + RLENGTH)
+            }
+        }
+    }' tools/build-msix.sh |
+    # awk built-ins inside this script\'s own embedded awk programs are not shell
+    # expansions; the shell never sees them. The limit is stated rather than
+    # parsed around: this is a lint for the unbound-variable CLASS, not a shell.
+    grep -vwE 'PWD|HOME|PATH|IFS|RANDOM|OLDPWD|MSYSTEM|MINGW_PREFIX|LINENO|BASH_SOURCE|FUNCNAME|NF|NR|RSTART|RLENGTH|FS|OFS|FILENAME' || true)"
+if [ -z "$undef" ]; then
+    pass "every variable build-msix.sh reads is one it defines (or supplies a default for)"
+else
+    printf '     %s\n' "$undef"
+    fail "build-msix.sh reads a variable nothing defines -- set -u aborts at the use site"
+fi
+
 rm -f "$DEB"
 
 if [ "$failures" -gt 0 ]; then

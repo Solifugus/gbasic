@@ -41,6 +41,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# A DRY RUN RESOLVES THE NAMES AND STOPS, so the naming can be exercised on a
+# machine with no Windows SDK, no MSYS2 and no gbasic.exe -- which is every
+# machine the gate runs on. It exists because this script broke twice in one
+# day in exactly that region and NOTHING could run it: finding 19 was a `case`
+# glob that matched more than it meant, and the fix for it deleted the line
+# defining `pre` while leaving `${pre}` in the zip's name, so rc4 could not
+# build a Windows artifact at all (set -u, fatal at the use site).
+#
+# It covers the NAMING and not the packaging: everything below the stop is
+# still only exercised by a real build on Windows. Stubbing six Windows tools
+# to pretend otherwise would be fiction that can drift from the real thing.
+# tests/run_packaging.sh drives this; the real script is still what runs.
+dry_run="${MSIX_DRY_RUN:-0}"
+if [ "$dry_run" = 1 ]; then
+    reported="${MSIX_DRY_REPORTED:?MSIX_DRY_RUN=1 needs MSIX_DRY_REPORTED, the version gbasic.exe would report}"
+else
 sdk_bin="$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"10.*/x64 2>/dev/null | sort -V | tail -1)"
 if [ -z "$sdk_bin" ] || [ ! -x "$sdk_bin/makeappx.exe" ]; then
     echo "build-msix: no Windows SDK (makeappx.exe) found" >&2
@@ -84,6 +100,7 @@ if [ -n "$left_out" ]; then
 fi
 # the last word: `gBASIC (Good BASIC) 0.12.0+<rev>`
 reported="$(./gbasic.exe --version | awk '{print $NF}')"
+fi
 # AND WHICH TREE IT CAME FROM, asked of the binary for the same reason
 # `--modules` is (2026-12-24). The module guard above answers what is IN the
 # package; this answers what COMMIT it is. Nothing else does: on 2026-12-24
@@ -109,7 +126,7 @@ reported="$(./gbasic.exe --version | awk '{print $NF}')"
 #
 # As with the module guard, a RELEASE refuses and a test build says so and goes
 # on -- the verification build of this very fix was deliberately untagged.
-if [ "${MSIX_SIGN:-test}" = azure ] && [ "${MSIX_ALLOW_UNTAGGED:-}" != 1 ]; then
+if [ "$dry_run" != 1 ] && [ "${MSIX_SIGN:-test}" = azure ] && [ "${MSIX_ALLOW_UNTAGGED:-}" != 1 ]; then
     case "$reported" in
         *+*)
             echo "build-msix: this gbasic.exe reports $reported -- the +suffix means its tree is NOT a tag," >&2
@@ -133,6 +150,18 @@ fi
 # number that silently sorts wrong.
 msix_version="$(tools/msix-version.sh "$reported")"
 version="${msix_version%.*}"
+# THE THIRD FORM, and the one whose absence broke rc4: the version AS WRITTEN
+# with any +revision cut, which is what the portable zip's name carries where
+# the MSIX carries four numbers. All three are derived HERE, together, because
+# the zip's name used to be built 90 lines further down from a variable nothing
+# defined any more.
+pre="${reported%%+*}"
+zip_name="gbasic-${pre}-windows-x64"
+if [ "$dry_run" = 1 ]; then
+    printf 'reported=%s\npre=%s\nversion=%s\nmsix_version=%s\nzip_name=%s\n' \
+        "$reported" "$pre" "$version" "$msix_version" "$zip_name"
+    exit 0
+fi
 
 out=build/msix
 # MSIX_PACKAGE=tools: the BUILD TOOLS' optional package instead
@@ -218,7 +247,6 @@ bash tools/make-notices.sh "$stage/licenses/THIRD-PARTY-NOTICES.txt" >/dev/null
 # src/main.c, so it never sees a +rev); only the MSIX is forced into four
 # numbers. Directory inside, like the tarball, so extracting does not scatter
 # files.
-zip_name="gbasic-${pre}-windows-x64"
 rm -f "$out/$zip_name.zip"
 ( cd "$out" && mv stage "$zip_name" \
   && zip -q -r "$zip_name.zip" "$zip_name" \

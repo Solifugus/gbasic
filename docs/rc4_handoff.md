@@ -67,7 +67,83 @@ convention regressed.
   carry `+revision`, so a second build of rc4 is still `1.0.0.4` and Windows
   refuses it with `0x80073D19`. Remove the installed one first.
 
+### What must be done AT A CONSOLE, and why (measured 2026-12-25)
+
+**None of the signing or installing can be driven over SSH.** Three separate
+failures, each a credential or key bound to the interactive logon:
+
+| step | over key-based SSH |
+|---|---|
+| `az account get-access-token --scope https://codesigning.azure.net/.default` | `Decryption failed: [WinError -2146893813] Key not valid for use in specified state` — DPAPI will not decrypt the token cache |
+| `New-SelfSignedCertificate` (even a TEST cert) | `Access denied. 0x80090010 (NTE_PERM)` — key container bound to the logon |
+| `Add-AppxPackage` | `0x80070005`. `Remove-AppxPackage` *does* work over SSH |
+
+`az account show` is **not** a test of the first: it reads a cached profile and
+makes no network call. Only the scoped token request is.
+
+What this leaves: the portable `.zip` builds headlessly and the MSIX does not,
+at any signature level. So the sequence below is **console work on the build
+VM, then console work on `win-clean`** — and it is written to be typed, because
+`win-clean` has no clipboard channel (rc3's session was hand-typed).
+
+#### On the build VM, at the console
+
+```sh
+# an MSYS2 CLANG64 shell
+cd /c/Users/matth/development/gbclang
+git fetch --tags && git checkout <the candidate tag>
+./gbasic.exe --version          # the tag, with NO +suffix
+az login                        # interactive; this is what SSH cannot do
+MSIX_SIGN=azure tools/build-msix.sh
+```
+
+Expect both artifacts: `build/msix/gbasic-<version>-x64.msix` and
+`build/msix/gbasic-<version>-windows-x64.zip`. Record both SHA-256 sums. A zip
+built twice never matches by hash (archives embed timestamps) — compare the
+BYTE SIZE, which is stable.
+
+Before going further: the manifest must carry `Version="1.0.0.N"` for candidate
+`rcN`. `tools/build-msix.sh` with `MSIX_DRY_RUN=1 MSIX_DRY_REPORTED=<version>`
+prints every name it will use without building anything, and needs no SDK.
+
+#### On `win-clean`, at the console, from the `pristine` snapshot
+
+Keep the typing short — serve the package over the LAN rather than retyping
+paths. Then, in order:
+
+```powershell
+Add-AppxPackage -Path <the .msix>
+gbasic --version
+```
+
+1. **Install** — no SmartScreen warning, no certificate prompt.
+2. **Version** — prints the candidate, no `+suffix`.
+3. **Execution** — a program that prints something.
+4. **Spawning, FROM THE INSTALLED PACKAGE.** This is the one that cannot be
+   substituted: spawn works unpackaged on every build, and failed *only* inside
+   the MSIX on rc3, because a packaged app's `%TEMP%` writes are redirected and
+   gBASIC measured one path while the kernel bound another. Run a program that
+   spawns an actor and reads a reply back.
+5. **AOT** — `gbasic --build prog.gbas -o prog`, then run `prog.exe`.
+6. **Standalone deployment** — move that `.exe` to a folder with no gBASIC tree
+   and no `GBASIC_PATH`, and run it there.
+7. **Uninstall** — `Remove-AppxPackage` (this part does work over SSH, if you
+   would rather do it from here afterwards), then confirm `gbasic` is gone from
+   `PATH`.
+
+**A rebuilt candidate collides with itself**: four version numbers cannot carry
+a revision, so a second build of `rcN` is still `1.0.0.N` and Windows refuses it
+with `0x80073D19`. Remove the installed one first.
+
+Items 3, 5 and 6 have already passed **unpackaged** on the build VM for rc4
+(`ran 42`, `1 of 1 bodies compiled`, `built 42` away from the tree, and a built
+program that spawns: `worker got: 7`). Repeating them from the installed package
+is what adds information, because the package is the thing that was broken
+before.
+
 ### What must be true
+
+
 
 Install from the `pristine` snapshot of the `win-clean` VM — a machine that
 has never held a gBASIC build — and report each of these as a fact, not an

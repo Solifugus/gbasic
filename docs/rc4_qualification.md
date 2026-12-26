@@ -69,7 +69,7 @@ candidate.
 |---|---|---|---|
 | 1 | Both gate lanes | Does every suite pass, interpreted and compiled? | **met on `65cb64ba`** |
 | 2 | All four Linux package targets | Does each distribution's package install **and the add-on with it**? | **met on `65cb64ba`** |
-| 3 | Clean Windows installation | Does the package install and run on a machine that has never seen gBASIC? | **not run since rc3** |
+| 3 | Clean Windows installation | Does the package install and run on a machine that has never seen gBASIC? | **FAILED — the package cannot be built** |
 | 4 | AOT standalone execution | Does `--build` make something that runs away from the tree? | **met** (containers, post-fix tree) |
 | 5 | Independent bug hunting | Did fixing nineteen defects introduce any? | **not run** |
 | 6 | Book examples | Does the books session's material still hold? | **not run** |
@@ -144,6 +144,91 @@ installs with no SmartScreen warning and no certificate prompt; `spawn` works
 from the installed package (rc3's own finding); and the test suite's headless
 portion reports 0 failures. The version packages as `1.0.0.4`
 (`tools/msix-version.sh`), which must sort below the release's `.99`.
+
+### What happened, 2026-12-25
+
+**rc4 cannot produce a Windows artifact at all.** `tools/build-msix.sh` aborts
+at line 221 with `pre: unbound variable`: extracting the version mapping into
+`tools/msix-version.sh` that morning removed the block defining
+`pre="${reported%%+*}"`, and the portable `.zip`'s name still used it. Under
+`set -euo pipefail` that is fatal, before either artifact is made.
+
+**Classified: Blocker** — a package that cannot be built is the "does not work
+at all" case. It blocks the WINDOWS ARTIFACTS only; the language and the Linux
+artifacts are unaffected and are gated on this commit.
+
+*How it got through.* `build-msix.sh` needs an MSYS2 CLANG64 shell and a
+Windows SDK, so nothing on the gate runs it -- which is the very reason the
+mapping was extracted into a script that could be tested. The extraction added
+fifteen cases for the part that moved and broke the part that stayed, in the
+same commit. `run_packaging`'s MSIXVER tier passes and is blind to it.
+
+*Confirmed as the only breakage without touching the candidate*: supplying
+`pre` from the environment satisfies `set -u` and the script then produced
+`build/msix/gbasic-1.0.0-rc4-windows-x64.zip`, 40,964,651 bytes,
+`sha256 03a9332fc8697a81ca31987beaa0a42ab402246baeb329419412287c57cc9229`.
+That zip is evidence the fix is one line; it is **not a releasable artifact**,
+since the script that makes it is broken as committed.
+
+*And then verified properly.* The first attempt to confirm the CORRECTED script
+built the zip without a workaround **did not run** -- `cmd` split the command on
+an unescaped `|` and `bash` never saw the build -- while leaving the earlier
+workaround zip on disk, same size, same hash, looking exactly like a pass. Only
+the hash matching the previous build gave it away. Redone with the artifact
+deleted first and the deletion asserted: `pre` unset, `deleted_first=YES`,
+`unbound variable` count 0, and `built build/msix/gbasic-1.0.0-rc4-windows-x64.zip
+(40964651 bytes)` -- the same byte size, a different hash, because a zip embeds
+timestamps and two builds of identical content never match. The run then stops
+at signing, which is the limitation below rather than a defect.
+
+### What WAS measured on Windows, and what was not
+
+Measured on the build VM, on the tag (`65cb64ba`, tracked tree clean,
+`--version` reporting `1.0.0-rc4` with no `+revision`):
+
+| | |
+|---|---|
+| build from the tag | clean; 17 modules, **none left out** |
+| normal execution | `ran 42` |
+| process spawning | `child got: 42` -- **unpackaged** |
+| AOT compilation | 1 of 1 bodies compiled |
+| standalone deployment | moved away, no tree, no `GBASIC_PATH`: `built 42` |
+| a **built** program that spawns, away from the tree | `worker got: 7` |
+| ten changed-area suites | `run_silent_traps`, `run_string_nul`, `run_serialize`, `run_notation`, `run_csv`, `run_json_strict`, `run_try_decode`, `run_money`, `run_core`, `run_aot` -- all PASS |
+
+`run_serialize` matters most of those: the currency fix depends on an actor
+child's registry starting empty, and a Windows actor is spawn+exec rather than
+fork+exec.
+
+**NOT measured, and no inference is offered for any of it:**
+
+- **The packaged install and uninstall.** `Add-AppxPackage` needs an
+  interactive logon (`0x80070005` over key-based SSH); `win-clean` has no SSH
+  route at all, and enabling one needs console access. The host-side disk
+  channel does not exist either: Enterprise BitLocker encrypts the data disk and
+  `win-clean-scratch.img` reads as all zeros.
+- **`spawn` from the installed package**, which is the question rc3 existed to
+  answer and is NOT answered by the unpackaged pass above: spawn worked
+  unpackaged on rc3 too, and failed only inside the MSIX, where `%TEMP%` writes
+  are redirected.
+- **No SmartScreen warning, no certificate prompt.** Properties of a release
+  signature, and no signature can be made over SSH -- see the limitation below.
+
+### Signing is not possible in this headless environment (a limitation, not a defect)
+
+Recorded so it is not rediscovered. Over key-based SSH, on the build VM:
+
+| step | failure |
+|---|---|
+| Azure release signing | `az account get-access-token --scope https://codesigning.azure.net/.default` -> `Decryption failed: [WinError -2146893813] Key not valid for use in specified state` (DPAPI will not decrypt the token cache without the interactive logon) |
+| a self-signed TEST certificate | `New-SelfSignedCertificate` -> `Access denied. 0x80090010 (NTE_PERM)` -- a key container bound to the interactive logon |
+| installing any package | `Add-AppxPackage` -> `0x80070005`; `Remove-AppxPackage` works |
+
+`az account show` is **not** a test of this: it reads a cached profile and
+makes no network call. The scoped token request is the test.
+
+So the portable `.zip` can be built headlessly and the MSIX cannot, at any
+signature level. Unattended signing is deferred, not pursued.
 
 ### 4. AOT standalone execution
 
