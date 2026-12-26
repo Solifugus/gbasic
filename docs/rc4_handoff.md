@@ -7,16 +7,24 @@ nobody is going to ship.
 
 ## The candidate, which every section below means
 
-| | |
-|---|---|
-| tag | `v1.0.0-rc4` |
-| commit | `65cb64ba55a0f7bf919953344459e7c42bbad8f4` |
-| `--version` says | `gBASIC (Good BASIC) 1.0.0-rc4` with **no `+revision` suffix** |
-| MSIX/package version | `1.0.0.4` |
+**Superseded by `v1.0.0-rc5` on 2026-12-26.** rc4 could not be packaged on
+Windows at all, so the session below now targets rc5; everything else in this
+document stands, and rc4's row is kept so a report naming it can be placed.
+
+| | rc5 (the candidate) | rc4 (superseded) |
+|---|---|---|
+| tag | `v1.0.0-rc5` | `v1.0.0-rc4` |
+| commit | `6d0cdb3b223cb7f3f09ff801dc3cf50854e2017f` | `65cb64ba55a0f7bf919953344459e7c42bbad8f4` |
+| `--version` says | `gBASIC (Good BASIC) 1.0.0-rc5` with **no `+revision` suffix** | `…1.0.0-rc4`, same rule |
+| MSIX/package version | `1.0.0.5` | `1.0.0.4` |
+
+Between the two, `src/`, `stdlib/` and `include/` differ only in three version
+literals, so **a finding against rc4 is a finding against rc5** and nothing
+reported needs retesting for the change of candidate.
 
 **A `+revision` suffix means you are not on the tag.** `GBASIC_REVISION` is
 empty exactly when `git describe --tags --exact-match HEAD` succeeds, so
-`1.0.0-rc4+65cb64ba` is a snapshot of something near the candidate and not the
+`1.0.0-rc5+6d0cdb3b` is a snapshot of something near the candidate and not the
 candidate. Check this before you report anything.
 
 Each section is self-contained. Read your own and ignore the others.
@@ -157,7 +165,8 @@ inference:
    redirected, and gBASIC was measuring one path while the kernel bound
    another. Run a program that spawns an actor and gets a reply.
 3. The headless portion of the suite reports **0 failures**.
-4. `gbasic --version` from the installed package prints `1.0.0-rc4`.
+4. `gbasic --version` from the installed package prints `1.0.0-rc5`, with no
+   `+revision` suffix.
 
 Report what you ran and what it printed. If something is not measured, say so
 rather than inferring it from something adjacent.
