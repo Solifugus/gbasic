@@ -1,0 +1,121 @@
+# gBASIC 1.0.0: the release, and what qualifies it
+
+**Status: RECORD** (a checklist with results, not a description of behaviour).
+Written 2026-12-26. The candidate history — rc3's nineteen defects, rc4's
+unbuildable Windows package, rc5's unbuildable `--build`, and the evidence
+audit that followed four lost measurements — is in
+[rc4_qualification.md](rc4_qualification.md). This page is the release itself.
+
+**Nothing here is a publication decision.** The tag exists locally so that the
+artifacts could be built from it; whether any of it is pushed is Matthew's.
+
+## The release
+
+| | |
+|---|---|
+| tag | `v1.0.0`, signed (ED25519, `SHA256:fAQUW9w+gYUloux0PfuAzEdUlqISnE8R0iiqcg87I6k`) |
+| commit | `ca8f63818b0a54bedf4b7525b63f7e8a839b5a1e` |
+| `--version` | `gBASIC (Good BASIC) 1.0.0`, **no `+revision`** — a suffix means a snapshot near the tag, not the tag |
+| MSIX / package number | `1.0.0.99`, which sorts above every candidate's `.N` |
+| deb / rpm version | `1.0.0-1` — **no tilde**, which is what distinguishes a release from `1.0.0~rcN-1` |
+
+Built from a **clean worktree of the tag**, because other sessions work in this
+checkout and a release built from it is a release built from whatever they were
+part way through.
+
+## The artifacts, checksummed from the files themselves
+
+```
+313061ff34308dcc9171d648a14cd5de7e762f14fd53ed6da065b56d8d004e4c  gbasic-1.0.0-linux-x86_64.tar.gz
+112d0bb06aa2219515400baa689d7d9f644da0e05b4045e30d40073d01774f11  ubuntu-24.04/gbasic_1.0.0-1_amd64.deb
+09ff1e70f8c2b50ba44bfc6cd198e07e1e217c1db4c53028d5243d18a5f80542  ubuntu-24.04/gbasic-build_1.0.0-1_amd64.deb
+34b121306a2d5e658c09dd2adfb7579230378d4a084158d7a96bfe1df8d1d983  debian-13/gbasic_1.0.0-1_amd64.deb
+3becec399aa74e41e8658ff8dc30a0cb1e95c583ccaca69f73abab88fa10291e  debian-13/gbasic-build_1.0.0-1_amd64.deb
+9e29c6a9dfafc2b4897e4948592bb2c8ef29de8f9affe913f5765606f936a0b7  fedora-42/gbasic-1.0.0-1.x86_64.rpm
+017f52667841770aadf5385a6782f935338fd04aa84d5044f0babcd9950bcc3e  fedora-42/gbasic-build-1.0.0-1.x86_64.rpm
+64db3ae5bdf6df5ed22377a006716581815b54c7e3733cf6dec1a279635675b7  almalinux-10/gbasic-1.0.0-1.x86_64.rpm
+143161df818aa904fb067e0eae5f4cb9cbde0649bf23fb9c840b24060f15627f  almalinux-10/gbasic-build-1.0.0-1.x86_64.rpm
+```
+
+The Windows artifacts are built on Windows and are not in that list yet.
+
+### Version metadata, asked of each artifact rather than of its filename
+
+- The tarball's own binary answers `gBASIC (Good BASIC) 1.0.0`.
+- Every `.deb` carries `Version: 1.0.0-1` (`dpkg-deb -f`).
+- Every `.rpm` carries `1.0.0-1`, **asked inside a container**, because this
+  host has no `rpm` and an empty answer from a missing tool reads exactly like
+  an empty field in the package.
+
+## The gates
+
+| # | Gate | State |
+|---|---|---|
+| 1 | Both gate lanes on this commit | **PASS** — 287 passed / 0 failed each, 2 opt-in Postgres suites skipped, both stamped on `ca8f63818b` |
+| 2 | All four Linux package targets | **PASS** — each built in a container of its own release and installed into a second one, the `gbasic-build` add-on installed with it and `--build` run inside the stock image: `built 42` four times |
+| 3 | Clean Windows installation | **PASS on rc6**, whose source differs from this commit only in the version literals; the 1.0.0 packages themselves are not yet built |
+| 4 | AOT standalone execution | **PASS** — in the tree by `run_aot.sh` in both lanes; in a fresh container with nothing installed, no network and not root by `run_aot_clean.sh`, `ldd` naming only libc, libm and PCRE2 |
+| 5 | Independent bug hunting | **NOT RUN** against any candidate |
+| 6 | Book examples | **NOT RUN** against any candidate |
+
+### 1. Both lanes
+
+`./tests/run_all.sh`, then `GBASIC_COMPILE=all ./tests/run_all.sh`, each clean
+and unfiltered on a clean tree, under `systemd-inhibit`, no VM running.
+`tools/push_ready.sh` reports READY.
+
+### 2. The four Linux targets
+
+`LINUX_PACKAGE_TEST=1`, run from the clean worktree of the tag, so the packages
+qualified are the packages checksummed. Each target's `gbasic-build brings:`
+line names the KF6 syntax-highlighting development package **if and only if**
+that target builds with the highlighter — AlmaLinux 10 is built without it on
+purpose, because RHEL keeps it in CRB/EPEL, which a build container enables and
+a stock system has not. That mismatch is RC3 finding 18, and it is the reason
+this line is checked rather than assumed.
+
+### 3. Windows
+
+The whole of it was measured on rc6: the package built from the tag, both
+packages signed (identity `1.0.0.6`, `Get-AuthenticodeSignature` Valid under
+`Microsoft ID Verified CS EOC CA 04`, Microsoft's timestamp authority
+countersigning), installed on a machine that had **never held a gBASIC build**
+with no SmartScreen warning and no certificate prompt, then `--version`,
+seventeen modules, `execution: ran 42`, **`spawn: worker got: 7`**,
+**`--build` compiling 1 of 1 bodies**, the built executable printing
+`built 42`, and that same executable printing `built 42` again in a folder with
+no gBASIC tree and no `GBASIC_PATH` — and finally an uninstall after which
+`gbasic --version` errors.
+
+**What is owed for 1.0.0 itself:** the two Windows packages at `1.0.0.99`,
+signed, which needs an interactive logon and therefore Matthew at a console.
+The install itself does not need repeating on identical source; the artifacts
+do need building.
+
+### 4. AOT standalone
+
+`run_aot.sh` in both lanes, including the `scratch` tier added for rc6 — where
+`--build` puts its temporary directory, which is the platform's and not a
+hardcoded `/tmp`. `AOT_CONTAINER_TEST=1 ./tests/run_aot_clean.sh` built four
+programs in a fresh `ubuntu:24.04` and ran them in a **second** fresh container
+with nothing installed.
+
+### 5 and 6. The two that were never run
+
+Neither an independent bug hunt nor the books session has been run against rc4,
+rc5 or rc6. Both are recorded here as **NOT RUN** rather than as satisfied,
+because rc3 is this project's own demonstration that they are not redundant:
+nineteen defects, every one of them in code that 287 suites across two lanes
+had just passed, two of which answered wrongly in silence. Shipping without
+them is a decision that can be made deliberately; it cannot be made by
+omission.
+
+## What does not qualify it
+
+The feature freeze held throughout. The only additive surface across the four
+candidates is `process.self().built`, which exists because a launcher could not
+otherwise tell an interpreter from a built executable, and the worker pool was
+broken without it. Three items are filed and deliberately not built, listed in
+[rc4_qualification.md](rc4_qualification.md): a `flush()` builtin, a
+diagnostic for an inline `if` whose `else` is taken while an enclosing `if` is
+open, and a build environment of its own for every destructive test suite.
