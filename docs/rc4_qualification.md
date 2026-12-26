@@ -427,3 +427,39 @@ makes the carry-over below legitimate rather than convenient.
 
 **The published `v1.0.0-rc4` tag stays as it is.** rc5 is a new tag, not a
 rewritten one, and rc4's record above is not edited to describe it.
+
+### rc5's Windows artifacts, 2026-12-26
+
+Both gate lanes passed on `6d0cdb3b` — 287 passed / 0 failed each, 2 opt-in
+Postgres suites skipped — and `tools/push_ready.sh` reported READY, which is
+what the tag was cut on.
+
+**The portable `.zip` builds from the tag with no environment workaround**, the
+thing rc4 could not do:
+
+| | |
+|---|---|
+| checkout | `git describe --tags --exact-match` = `v1.0.0-rc5`, tracked tree clean |
+| no workaround | `PRE_IN_ENV=[UNSET]`, `unbound variable` count **0** |
+| not a stale file | the old artifact deleted first and the deletion asserted (`DELETED_FIRST=YES`) |
+| artifact | `build/msix/gbasic-1.0.0-rc5-windows-x64.zip`, 40,964,651 bytes, 128 files |
+| sha256 | `bae57f037e7efa798005ae39f102288764aa48c3a99fdde42fae80d38b14e00e` |
+
+The byte size is **identical to rc4's zip**, because `rc4` and `rc5` are the
+same length and the archive's contents are otherwise the same; the hash
+differs. A size that matches is exactly what masked a build that never ran on
+2026-12-25, so the artifact was asked what it is rather than inferred from its
+name: the packaged `bin/gbasic.exe` answers `gBASIC (Good BASIC) 1.0.0-rc5`,
+`--modules` 17 built and **none left out**, with Qt's five DLLs beside it.
+
+One figure elsewhere in this session's notes is a measurement of the wrong
+thing and is corrected here: a `make` run by hand on the build VM reported `ui`
+left out. On Windows the Makefile sets `QT_AVAILABLE := 0` unless `WINDOWS_QT=1`
+is in the environment — deliberately, since every Qt suite runs `make` itself
+and a plain one silently dropped Qt (Makefile, 2026-11-14). `build-msix.sh`
+exports it and builds for itself, and refuses to package a binary with anything
+left out, which is the build the figures above come from.
+
+**Still needing an interactive console, and not inferred from any of the
+above:** the signed MSIX (three distinct logon-bound failures, recorded under
+gate 3), and the clean-VM install, packaged `spawn`, and uninstall.
