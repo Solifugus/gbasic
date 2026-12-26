@@ -562,3 +562,66 @@ and this session has already lost four measurements to steps that looked
 harmless; rc3's console session was typed by hand. Nothing is installed on the
 clean machine to make that possible — one `Invoke-WebRequest` to the host, over
 the network the VM already had.
+
+### The clean-VM session, run 1 — a mixed result, and the instrument was wrong
+
+09:46, from the `pristine` snapshot of `win-clean` (`DESKTOP-RL8CKIG`, Windows
+10.0.26300, PowerShell 5.1.26100.10248). Classified as the evidence allows:
+
+| | |
+|---|---|
+| **install from a machine that never held gBASIC** | **PASS** — `Add-AppxPackage` succeeded; `Get-AppxPackage` reports `gBASIC.gbasic` `1.0.0.5`, publisher `CN=Matthew Tedder, …` |
+| the installed package answers | **PASS** — `gbasic --version` → `gBASIC (Good BASIC) 1.0.0-rc5`, `rc=0`, resolved through `…\AppData\Local\Microsoft\WindowsApps\gbasic.exe`, which is the package's own execution alias |
+| `--modules` | **PARTIAL** — `rc=0`, but only the last nine of seventeen rows reached the transcript |
+| **execution and packaged `spawn`** | **UNVERIFIED** — `rc=0` and **no output at all**. Nothing is concluded from that: an exit code beside no output is not evidence either way |
+| AOT, the built executable, standalone | **NOT MEASURED** — `gbasic --build` returned `rc=1` and produced no `aotcheck.exe`, because **the build-tools add-on was never installed**: step 2 lists only `gBASIC.gbasic` |
+
+**The instrument was the problem, and it is the fifth lost measurement of this
+release.** PowerShell 5.1's `Start-Transcript` does not reliably record a
+*native* command's stdout — it recorded `--version`, truncated `--modules` to
+its tail, and recorded nothing from the program that matters, while faithfully
+recording every exit code. A green exit code beside an empty capture is exactly
+the shape the rule added to `CLAUDE.md` and `AGENTS.md` this morning warns
+about, and it was walked into anyway, one layer further out than before: the
+check ran, the capture did not.
+
+Run 2 therefore captures every command through the PowerShell pipeline
+(`& $cmd @argv 2>&1 | Out-String`, written back out as pipeline data, which the
+transcript does record), asks `gbasic` for `--line-buffered`, installs the
+add-on itself and says what that returned, and prints the file listing after
+`--build` so "no executable" cannot be confused with "no output". The pattern
+is proven against a real `gbasic.exe` on the build VM before the clean machine
+is asked to run it, because a second wasted session costs more than the probe.
+
+**What run 1 does establish and run 2 cannot:** the install onto a machine that
+had never held a gBASIC build. That happened once, from `pristine`, and
+succeeded. Run 2 adds the add-on to a machine that now carries the main
+package, which is the documented install order anyway.
+
+### The instrument, tested before it is used again
+
+The capture pattern was run against a real `gbasic.exe` on the build VM, and it
+records what the transcript lost — all seventeen `--modules` rows and both of
+the program's lines:
+
+```
+== program ==
+   | execution: ran 42
+   | spawn: worker got: 7
+   rc=0
+```
+
+Its own first attempt measured nothing and said so loudly, which is the
+difference between a probe and a guess: run from PowerShell rather than an
+MSYS2 shell, the dev-tree `gbasic.exe` has no `/clang64/bin` on `PATH`, cannot
+find Qt's DLLs and dies at startup — `rc=-1073740612` for `--version`,
+`--modules` and the program alike. An installed package ships its DLLs beside
+the binary, so this is a property of the build VM's dev tree and not of
+anything shipped; `PATH` was corrected and the pattern then captured
+everything.
+
+**And it is the first evidence for rc5's own Windows binary**, unpackaged, from
+the tag: 17 modules with Qt, `execution: ran 42`, and
+**`spawn: worker got: 7`**. rc4's equivalent pass now has rc5's beside it. It
+is still not the packaged answer — rc3 passed unpackaged and failed inside the
+MSIX — which is what run 2 is for.
