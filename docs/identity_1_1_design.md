@@ -126,10 +126,10 @@ r = id.present_factor(auth, { session: r.session, method: "totp", code: code })
 s = id.validate(auth, session_id)     ' a record, or nothing
 ' s.principal, s.realm, s.strength, s.idle_deadline, s.absolute_deadline
 
-' authorize
-d = id.authorize(auth, { principal: s.principal, organization: org,
+' authorize -- from session EVIDENCE, not from a principal the caller supplies
+d = id.authorize(auth, { session: session_id, organization: org,
                          operation: "report.read", resource: report_id })
-' d.allowed, d.reason
+' d.allowed, d.reason, d.principal, d.strength   -- all DERIVED by the authority
 
 ' lifecycle
 id.revoke_session(auth, session_id)
@@ -158,6 +158,12 @@ callers.
 ## 4. Deployment modes
 
 The same application code, three arrangements. 1.1 builds the first two.
+**Matthew's ruling, 2026-12-27: embedded is the library default**, preserving
+gBASIC's simplicity and standalone deployment; **local-service is the
+recommended production configuration** for multi-worker web servers and shared
+identity deployments. The default is what a program gets when it asks for
+nothing; the recommendation is what the documentation tells a deployment to
+configure.
 
 | mode | where the authority runs | what the application holds | 1.1 |
 |---|---|---|---|
@@ -349,6 +355,155 @@ rotating it is a release procedure**, not a configuration change.
 
 ---
 
+## 9a. Configuration-driven initialization
+
+**The same compiled application changes deployment mode without a source change
+or a rebuild.** This matters most for an executable made by `gbasic --build`,
+which carries its program's text: a mode compiled in would be a mode frozen in.
+
+Both forms exist, and the programmatic one is not deprecated by the other:
+
+```basic
+auth = id.authority()                        ' configured: read at start
+auth = id.authority({ config: "etc/identity.gbn" })   ' a named configuration
+auth = id.authority({ transport: "embedded", store: store.open("var/identity") })
+```
+
+**Where a configuration comes from**, in this order, and the first that exists
+wins:
+
+1. the `config:` option, when given;
+2. `GINTEGRATOR_CONFIG` in the environment;
+3. `identity.gbn` beside the program — `here()` is the directory of the file a
+   call is written in, which is the executable's own directory for a built
+   program;
+4. the platform's configuration directory;
+5. nothing — and then **embedded**, with a store under the application's data
+   directory, which is Matthew's default of §4.
+
+**The format is `notation`**, gBASIC's own readable typed text
+(`stdlib/notation.bas`: `from_text`, `to_text`, `try_from_text`), rather than
+JSON — because a session policy is written in durations and `notation` keeps a
+duration a duration rather than turning it into a number of seconds somebody
+has to remember the unit of:
+
+```
+{ transport: "local",
+  socket: {file}"/run/g-integrator/authority.sock",
+  application: "tedderland-web",
+  credential: {file}"/etc/g-integrator/tedderland-web.cred",
+  session: { idle: 30 minutes, absolute: 12 hours } }
+```
+
+**Refusals.** A configuration is read with `try_from_text`, so a malformed one
+is reported with its line and column rather than raising from inside a library.
+A `transport:` the build cannot provide is refused **by name** rather than
+degraded. An option the record does not take is refused with the list of the
+ones it does.
+
+**What is not configurable:** anything in §6's rules. Configuration chooses a
+deployment, never a trust property — there is no setting that disables the
+browser binding, the revocation check, or an operation's trust requirement.
+
+## 9b. The trust boundary of every operation
+
+**A correction to this design, and the reason the review was worth asking for.**
+§3's first draft of `authorize` took a `principal` from its caller. In embedded
+mode that is merely redundant; the moment the authority is a service it is an
+authorization bypass — any application that can reach the socket could name any
+principal it liked. The verb now takes **session evidence** and the authority
+**derives** the principal and the strength itself. Nothing an application asserts
+about who it is acting for is trusted; only what the authority validated.
+
+Three distinct parties, which this section keeps apart:
+
+| | |
+|---|---|
+| **the subject** | the person or workload the operation is for |
+| **the calling application** | the program holding the authority handle |
+| **the authority** | the only party that decides anything |
+
+**The calling application is itself authenticated**, separately from the
+subject, whenever the authority is a service. It presents an application
+credential at connect — enrolled once, short-lived, rotated, per Draft 0.2
+§8.1's "no permanent global shared secret" — and that identity is what
+administrative grants are attached to. In embedded mode the calling application
+*is* the process and no credential is presented; the capability record says so,
+so a deployment cannot mistake one for the other.
+
+| operation | what the caller must present | what the authority DERIVES rather than accepts | refused when |
+|---|---|---|---|
+| `validate` | a session id | principal, realm, strength, deadlines, revocation state | the session is unknown, expired or revoked — answered as `nothing`, never as a guess |
+| `authorize` | **session evidence**, the organization, the operation, the resource | **principal and strength**, from that evidence | no organization; evidence that does not validate; the authority cannot answer |
+| `authenticate`, password | realm, account, secret, request | the principal, the strength earned, the rate-limit verdict | rate limit exceeded; realm forbids the method; uniform answer for unknown accounts |
+| `authenticate`, external | **a claim reference**, not a claim | the claim itself, read from its own storage | a reference that is unknown, consumed or expired |
+| `present_factor` | session, method, code | the replay state, atomically | a code already consumed; a session not recently authenticated |
+| administrative — `revoke_sessions`, link/unlink, realm policy | an **administrative grant** on the calling application | everything else | the application has no such grant, whatever it can reach |
+| `capabilities` | nothing | — | never; it is how a caller discovers the rest |
+
+**External claims are references, not records.** This is the second hole the
+review found. If `authenticate` took a claim record, an application could
+assemble one and sign anyone in — the validation in `oidc.complete` would be
+decoration. So `oidc.complete` writes the verified claim **into the authority**
+and returns a single-use, short-lived **claim reference**; `authenticate`
+accepts only the reference and reads the claim from storage. An application
+never handles a credential-equivalent it could have forged.
+
+**Administrative operations are not merely privileged, they are separately
+granted.** Reachability is not authority: an application that can open the
+socket can still only revoke another principal's sessions if its own
+application identity carries that grant. The suite plants an application with no
+grant and asserts the refusal.
+
+## 9c. The local-service transport, on both platforms
+
+Platform detail stays behind the transport, but the **strength of the access
+control differs by platform and the capability record says which checks are in
+force**, because a design that hid that difference would be hiding a security
+property.
+
+| | POSIX | Windows |
+|---|---|---|
+| transport | `AF_UNIX` stream socket (`net`, `path:`) | the same — `net`'s `AF_UNIX` is stream-only on Windows and needs Windows 10 1803 or later (`afunix.h`) |
+| peer identity | `c.peer_credentials` → `{ pid, uid, gid }` via `SO_PEERCRED` | **the peer's process id and nothing else** (`SIO_AF_UNIX_GETPEERPID`); there is no uid |
+| primary access control | directory and socket permissions, owned by the service account | **NTFS ACLs on the socket path**, granting the service account and the permitted application accounts |
+| additional check | uid matched against the permitted set | — a pid is reusable, so it is **logged and never trusted as authorization** |
+| what closes the gap | — | the application credential of §9b, which is transport-independent and is why it is required rather than optional |
+
+**Why one transport rather than a named pipe on Windows.** A named pipe would
+give a proper client token (`GetNamedPipeClientProcessId` and impersonation),
+which is stronger than a pid. But `net` has no named-pipe support, so that is
+new native work in a platform-specific layer — and the application credential
+already supplies caller identity on both platforms. If the pid's weakness ever
+matters more than that, a named pipe becomes a second transport **behind the
+same interface**, which is what §6 exists to allow.
+
+Either way the socket path is created with owner-only permissions and its
+directory is the service's, never a world-writable one; the suite asserts the
+mode it was created with rather than the mode a document claims.
+
+## 9d. No silent fallback, ever
+
+**A configured service authority that cannot be reached is a failure, not a
+reason to open a local store.** A fallback would be the worst available
+outcome: an application that appears to work while every session it issues is
+invisible to every other worker, and every revocation is a lie.
+
+- `id.authority()` resolving to `transport: "local"` connects at start. If it
+  cannot, it **refuses by name** — `"identity: the configured local authority at
+  /run/g-integrator/authority.sock cannot be reached; this is not a reason to
+  start an embedded one"` — and the application does not start.
+- There is no `fallback:` option. Changing mode is editing the configuration,
+  which is a deployment act with a record, not something a library decides at
+  three in the morning.
+- Losing a reachable authority mid-run is §3's table, not this: privileged
+  operations are denied, public ones are served, and recovery is measured.
+
+**The measurable part**, which is what makes it a test rather than a promise:
+with `transport: "local"` configured and no service running, the application
+must refuse to start **and no database file may exist afterwards.** A fallback
+leaves one behind; its absence is the evidence.
+
 ## 10. The flow
 
 ```basic
@@ -415,7 +570,7 @@ server site( auth: { scheme: "cookie", cookie: "sid", check: signed_in } )
 end server
 
 function signed_in( req )
-    s = id.validate(authority, web.cookie(req, "sid"))
+    s = id.validate(authority, req.cookies["sid"])
     if s = nothing then return nothing      ' a 401
     return s.principal
 end function
@@ -464,7 +619,8 @@ field wrong in turn); *oracle* (a python3 fixture issuer serving discovery and
 JWKS and signing real tokens, checked against an independent client);
 *refusals* (§10's twelve, each beside the working neighbour it differs from);
 *binding* (§8's four cases **and its control**); *replay* (a consumed
-transaction, a second callback, a stale `state`); *valgrind*. The fixture issuer
+transaction, a second callback, a stale `state`, and a **claim reference
+presented twice**, since §9b makes the reference the credential); *valgrind*. The fixture issuer
 must be able to **produce** the attacks — `alg: "none"`, a token signed with the
 public key as an HMAC key, an access token offered as an ID token — or the
 refusals are untested.
@@ -493,6 +649,25 @@ refusals are untested.
   privileged request denied while the owner is gone, a public request still
   served, and recovery time measured once the owner returns. Builds on G-SQL's
   existing lease and lost-owner machinery rather than inventing a second one.
+- *configured* — the **same built executable** run three times against three
+  configurations, embedded and local and a malformed one, with no rebuild
+  between them: the first two answer identically, the third is refused with its
+  line and column. The control is that the binary's checksum is the same for
+  all three runs, or the tier proved nothing about recompilation.
+- *trust* — §9b's table, one case per row: an `authorize` given evidence that
+  does not validate; an `authenticate` given a **forged claim record** where a
+  reference belongs; a claim reference used twice; an administrative verb from
+  an application with no grant, which can reach the socket and must still be
+  refused. Each beside the working neighbour it differs from.
+- *nofallback* — `transport: "local"` configured, no service running: the
+  application refuses to start, the refusal names the socket, **and no database
+  file exists afterwards**. The file's absence is the evidence; a fallback
+  leaves one.
+- *socketmode* — the socket is created owner-only, asserted by reading the mode
+  from the filesystem rather than from the library, and its directory is not
+  world-writable. On Windows the tier records that peer identity is a pid only
+  and that authorization rests on the ACL and the application credential —
+  stated as a measurement of what the platform gives, not skipped.
 
 **3. `accounts`: local credentials and factors.** Registration, password
 verification, per-attempt rate limiting, uniform responses, TOTP enrollment with
