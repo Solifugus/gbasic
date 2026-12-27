@@ -388,12 +388,19 @@ duration a duration rather than turning it into a number of seconds somebody
 has to remember the unit of:
 
 ```
-{ transport: "local",
-  socket: {file}"/run/g-integrator/authority.sock",
+{
+  transport: "local",
+  socket {file}: "/run/g-integrator/authority.sock",
   application: "tedderland-web",
-  credential: {file}"/etc/g-integrator/tedderland-web.cred",
-  session: { idle: 30 minutes, absolute: 12 hours } }
+  credential {file}: "/etc/g-integrator/tedderland-web.cred",
+  session: { idle {duration}: "30 minutes", absolute {duration}: "12 hours" }
+}
 ```
+
+**That spelling is `notation`'s, not a program's** — the type tag follows the
+key, where in source it precedes the value. Measured during increment 0's audit:
+the record above round-trips through `to_text` and `from_text` byte for byte,
+with `socket` coming back a `file` and `idle` a `duration` of 30 minutes.
 
 **Refusals.** A configuration is read with `try_from_text`, so a malformed one
 is reported with its line and column rather than raising from inside a library.
@@ -728,3 +735,103 @@ Draft 0.2's five, which are the right five: OpenID Connect Core 1.0 §§3.1 and
 documentation; the OWASP authentication cheat sheet; W3C Web Authentication
 Level 2. Add RFC 7636 (PKCE) for increment 1's vectors and RFC 6265bis for the
 cookie attributes §8 and §10 assert.
+
+---
+
+## 15. Increment 0: the audit, performed 2026-12-27
+
+Draft 0.2 §14 asked for this before implementation decisions that depend on it,
+and said its own inventory came from a transcript and must be rechecked. Each
+item below was **measured against the tree and both platforms**, not read.
+
+### Closed favourably
+
+**Password hashes are portable between Linux and Windows.** This was the item
+with a migration story attached, and it does not need one. Measured both
+directions: a hash made on Linux verifies on Windows, a hash made on Windows
+verifies on Linux, and each refuses the wrong password. Both write
+`$y$j9T$` — and this is not luck. `docs/reference.md` records that
+`password_hash` writes **yescrypt with N=4096, r=32, p=1 over 16 bytes of
+salt**, unconditionally with the vendored backend, and that this was measured to
+be libxcrypt's own default from 4.4.27 to 4.5.2. The two builds agree because
+the format and the parameters are fixed, not because they happen to match.
+
+**The local-service transport needs no new native work, on either platform.**
+`net`'s `AF_UNIX` was exercised on Linux and on Windows in the same program:
+the listener binds, bytes cross, the path is removed on close, and
+`net.listen({ path: …, mode: "0600" })` already takes the mode §9c asks for —
+so an owner-only socket is a parameter, not something to build.
+
+**And §9c's platform asymmetry is confirmed rather than assumed.** The peer's
+process id is available on both; the **uid is available only on Linux**
+(`peer uid known: true` against `false`). `tests/run_net.sh` already carries a
+tier for exactly this, with "Windows: AF_UNIX names the peer's process and has
+no user id to give" written into the fixture. The conclusion stands: the pid is
+logged, never trusted as authorization, and the application credential of §9b
+carries caller identity on both platforms.
+
+**`notation` can carry the configuration of §9a**, with one correction already
+applied above: the type tag follows the key (`socket {file}: "…"`), where in
+program source it precedes the value. The example round-trips through
+`to_text`/`from_text` byte for byte, with `socket` returning as a `file` and
+`idle` as a `duration` of 30 minutes.
+
+**`docs/gbasic_site_auth_plan.md` is accurate**, and describes
+`examples/gbasic_site/site_postgres.bas`, which really does implement
+username/password login, server-side sessions and CSRF — 79 references to them,
+against 1 in the non-database `site.bas`, which is why a careless check of the
+wrong file would call the document stale. It is a **hand-rolled, site-specific**
+implementation, which makes it the reference to read before increment 5 rather
+than a competitor to it. One thing it does that the new design must not inherit:
+it keeps a **shared CSRF token in a file inside the repository tree**
+(`csrf_token.txt`), where the plan's own target model asks for a token tied to
+the server-side session.
+
+**`docs/ldap_design.md` is accurate**: bind and search, and nothing else, which
+is what §1 assumes of it.
+
+### Confirmed, with the framing corrected
+
+**The HS256 helper is unsuitable for OIDC, as Draft 0.2 §14 says — but not for
+the reason a reader might assume, and it is better code than the summary
+suggests.** `jwt_verify` never reads the header at all: it computes the expected
+HS256 signature and compares, so it **cannot be confused into another
+algorithm**, which is the shape the attacks of §10 exploit elsewhere. It already
+compares with `byte_equal`, which `docs/reference.md` documents as constant
+time. Its real limits are narrower than "unsafe": only `exp` is enforced, only
+when present and numeric, and there is no `iss`, `aud`, `nbf` or `sub` check. It
+is a "did I sign this, and has it expired" helper. §2.1 keeps it off the login
+path, and nothing needs to change about it.
+
+**`otp` cannot guarantee replay protection by itself, and correctly does not
+try.** `check(secret, typed, last_counter, at, options)` is a pure function
+answering `{ ok, counter, code }`: **persistence is the caller's**, so
+durability across restarts and atomicity under concurrent requests are the
+authority's responsibility, discharged by writing `counter` in the same
+transaction as the accept. Two careful properties found while reading it, worth
+not undoing: the comparison is `byte_equal`, and the candidate loop deliberately
+does **not** stop at a match, so the reply time does not leak which step
+matched.
+
+### One new decision for Matthew
+
+**The password hash costs 12.0 ms here, and no API can raise it.**
+`password_hash_cost()` reports `{ ms: 12.030934, prefix: "$y$j9T$" }`.
+`password_hash(password)` takes **one argument** and uses the backend's default;
+there is no cost parameter, so a library cannot choose a stronger setting —
+raising it would be a *platform* change (an optional argument), not a 1.1
+library change.
+
+What makes this a decision rather than a defect: `password_verify` reads the
+parameters from the stored hash, so raising the cost later is **additive and
+safe** — old hashes keep verifying, and §5's `credential.version` and
+`cost parameters` columns exist so a credential records what it was made with
+and can be rehashed on next successful sign-in. So the question is only whether
+12 ms is the number to launch with, and it can be deferred without painting
+anything into a corner.
+
+### What this unblocks
+
+Nothing blocks increments 1 or 2. Increment 3 no longer needs a hash-migration
+story. Local-service mode on Windows needs no native work before it can be
+built. The one open thread is the hash cost above, which §14 inherits.
