@@ -1,8 +1,11 @@
 # G-Integrator 1.1: identity, sessions and sign-in — a design to build from
 
-**Status: Proposal.** Nothing here is built. It turns Matthew's
+**Status: Partial — the architecture is FROZEN, implementation is under way.**
+Frozen by Matthew on 2026-12-27, after Increment 0's audit (§15). Sections 1 to
+14 are the contract; a change to any of them is a decision to reopen, not an
+implementation detail. It turns Matthew's
 `gBASIC-1.1-Identity-Services-Draft-0.2.docx` into something a session can pick
-up and start on.
+up and start on, and §16 records what has been built.
 
 **The shape of the thing, decided 2026-12-27.** G-Integrator is intended as a
 reusable **identity authority** that can run embedded in an application, as a
@@ -82,11 +85,13 @@ scope: nothing in 1.1 mints a credential another party validates.
 (`stdlib/otp.bas`, RFC 4226 and RFC 6238 vectors, replay refused structurally
 through a required `last_counter`). WebAuthn is deferred — §10.
 
-**2.5 Four libraries.** `oidc` is pure protocol and holds no storage.
-`identity` is the authority: realms, principals, sessions, authorization.
-`identity_store_gsql` is storage behind the driver contract. `accounts` is the
-consumer entry point. An organization deployment loads `identity` and a store
-without `accounts`.
+**2.5 Four libraries, and only two of them face an application.** `oidc` is
+pure protocol, holds no storage, and — since the reconciliation of §10 — is
+**internal to the authority**, not something an application loads.
+`identity` is the authority: realms, principals, sessions, authorization, and
+the external exchange. `identity_store_gsql` is storage behind the driver
+contract. `accounts` is the consumer entry point. An organization deployment
+loads `identity` and a store without `accounts`.
 
 ---
 
@@ -118,9 +123,16 @@ The verbs, by class:
 ' authenticate
 r = id.authenticate(auth, { realm: realm, method: "password",
                             account: email, secret: password, request: req })
-r = id.authenticate(auth, { realm: realm, method: "external", claim: claim,
-                            request: req })
+r = id.authenticate(auth, { realm: realm, method: "external",
+                            claim: reference, request: req })   ' a REFERENCE
 r = id.present_factor(auth, { session: r.session, method: "totp", code: code })
+
+' the external exchange, performed INSIDE the authority (§10)
+b = id.begin_external(auth, { realm: realm, provider: "google",
+                              return_to: "/dashboard" })
+c = id.complete_external(auth, { realm: realm, request: req })
+' c.reference -- single use, what authenticate accepts
+' c.issuer, c.subject, c.email, ... -- informational copies for display
 
 ' validate -- the hot path
 s = id.validate(auth, session_id)     ' a record, or nothing
@@ -393,9 +405,20 @@ has to remember the unit of:
   socket {file}: "/run/g-integrator/authority.sock",
   application: "tedderland-web",
   credential {file}: "/etc/g-integrator/tedderland-web.cred",
-  session: { idle {duration}: "30 minutes", absolute {duration}: "12 hours" }
+  session: { idle {duration}: "30 minutes", absolute {duration}: "12 hours" },
+  providers: {
+    google: { issuer: "https://accounts.google.com",
+              client_id: "…", client_secret {file}: "/etc/g-integrator/google.secret",
+              redirect_uri: "https://tedderland.com/auth/google/return",
+              scopes: ["openid", "email"] }
+  }
 }
 ```
+
+**The `providers:` section is the authority's, not the application's** — see
+§10. An application that reaches a service authority never holds a client
+secret, and in embedded mode the same configuration is read by the same
+process, so one file describes both deployments.
 
 **That spelling is `notation`'s, not a program's** — the type tag follows the
 key, where in source it precedes the value. Measured during increment 0's audit:
@@ -513,51 +536,63 @@ leaves one behind; its absence is the evidence.
 
 ## 10. The flow
 
+**Reconciled 2026-12-27 on Matthew's instruction**, which asked that §10 agree
+with §9b's single-use claim reference and that *verification occur within the
+authority's trust boundary*. Following that through changes where the exchange
+happens, and the change is worth stating plainly because it is a security
+improvement rather than a tidy-up:
+
+> **The application no longer performs the OIDC exchange, and never holds a
+> client secret.** `oidc.provider(...)` is gone from application code. Providers
+> are configured at the **authority** (§9a), and the authority does the
+> discovery, the token exchange, the signature check and every claim
+> validation. An application asks it to begin, and asks it to complete.
+
+In embedded mode this is the same process and changes nothing. In
+local-service mode it is the whole point: otherwise the client secret and the
+twelve validations would live in every application that signs anyone in, and
+"verification inside the trust boundary" would be a sentence rather than a fact.
+
+**Begin.**
+
 ```basic
-load oidc
 load identity as id
 load accounts
 
-google = oidc.provider({
-    issuer:        "https://accounts.google.com",
-    client_id:     env("GOOGLE_CLIENT_ID"),
-    client_secret: env("GOOGLE_CLIENT_SECRET"),
-    redirect_uri:  "https://tedderland.com/auth/google/return",
-    scopes:        ["openid", "email"]
-})
-```
-
-**Begin.** `oidc.begin(provider, auth, options)` writes one transaction through
-the authority and answers where to send the browser, plus the cookie §8
-requires:
-
-```basic
-start = oidc.begin(google, auth, { return_to: "/dashboard" })
-out = webserver.redirect(req, start.location)
-out.cookies = start.cookies          ' the txn binding
+b = id.begin_external(auth, { realm: realm, provider: "google",
+                              return_to: "/dashboard" })
+out = webserver.redirect(req, b.location)
+out.cookies = b.cookies          ' the txn binding of §8
 return out
 ```
 
-The transaction binds, in storage and not in the URL: the PKCE verifier (S256),
-`state`, a fresh `nonce`, the browser binding hash, the exact registered
-`redirect_uri`, the intended operation, the return destination — which must
-already be on the realm's allowlist — and an expiry. It is single use.
+The authority writes one transaction and binds, in its own storage and not in
+the URL: the PKCE verifier (S256), `state`, a fresh `nonce`, the browser
+binding hash, the exact registered `redirect_uri`, the intended operation, the
+return destination — which must already be on the realm's allowlist — and an
+expiry. It is single use.
 
-**Complete.** `oidc.complete(provider, auth, req)` performs every check Draft
-0.2 §8.3 lists and answers a claim, or raises:
+**Complete.**
 
 ```basic
-claim = oidc.complete(google, auth, req)
-' claim.issuer, claim.subject, claim.email, claim.email_verified,
-' claim.attributes, claim.strength
+c = id.complete_external(auth, { realm: realm, request: req })
+' c.reference   -- single-use, short-lived; the ONLY thing authenticate accepts
+' c.issuer, c.subject, c.email, c.email_verified, c.attributes, c.strength
+'               -- informational copies, for the application's own display
 ```
 
-What it refuses, each with its own message and its own test: an unknown or
-consumed `state`; a missing or mismatched browser binding; an expired
-transaction; a `redirect_uri` that is not the registered one; metadata from an
-issuer not configured as trusted; a signature that does not verify; an algorithm
-outside the permitted set (`alg: "none"`, and a public key used as an HMAC
-secret, are the two named cases); a wrong `aud` or `azp`; a missing or
+The authority exchanges the code, validates, writes the verified claim into its
+own storage and answers a **reference**. The other fields are a copy for
+display: nothing an application does with them can affect who it signs in,
+because `authenticate` reads the authoritative claim from storage by reference
+and ignores anything else it is handed.
+
+What `complete_external` refuses, each with its own message and its own test: an
+unknown or consumed `state`; a missing or mismatched browser binding; an
+expired transaction; a `redirect_uri` that is not the registered one; metadata
+from an issuer not configured as trusted; a signature that does not verify; an
+algorithm outside the permitted set (`alg: "none"`, and a public key used as an
+HMAC secret, are the two named cases); a wrong `aud` or `azp`; a missing or
 mismatched `nonce`; an expired or not-yet-valid token; and **an access token
 presented where an ID token belongs**. If trust cannot be established it fails
 closed.
@@ -588,8 +623,6 @@ the realm; the identifier rotated after login and after any privilege change;
 idle and absolute deadlines both enforced; CSRF required on state change.
 **Strength is recorded on the session**, separately from the methods the account
 has enrolled — what was done at this login, not what could have been.
-
----
 
 ## 11. Refusals
 
@@ -627,7 +660,10 @@ JWKS and signing real tokens, checked against an independent client);
 *refusals* (§10's twelve, each beside the working neighbour it differs from);
 *binding* (§8's four cases **and its control**); *replay* (a consumed
 transaction, a second callback, a stale `state`, and a **claim reference
-presented twice**, since §9b makes the reference the credential); *valgrind*. The fixture issuer
+presented twice**, since §9b makes the reference the credential); *boundary*
+(the application-facing path never carries a client secret and never performs a
+validation: a planted secret in the application's reach is the control);
+*valgrind*. The fixture issuer
 must be able to **produce** the attacks — `alg: "none"`, a token signed with the
 public key as an HMAC key, an access token offered as an ID token — or the
 refusals are untested.
@@ -826,9 +862,20 @@ What makes this a decision rather than a defect: `password_verify` reads the
 parameters from the stored hash, so raising the cost later is **additive and
 safe** — old hashes keep verifying, and §5's `credential.version` and
 `cost parameters` columns exist so a credential records what it was made with
-and can be rehashed on next successful sign-in. So the question is only whether
-12 ms is the number to launch with, and it can be deferred without painting
-anything into a corner.
+and can be rehashed on next successful sign-in.
+
+**Ruled by Matthew, 2026-12-27.** The present yescrypt parameters are retained
+for development and testing. **A configurable password-hashing cost is recorded
+as a gBASIC *runtime* enhancement to be addressed before production
+deployment** — it is a platform change, not a library one, since
+`password_hash` takes no cost argument. Before it ships, stronger settings are
+to be **benchmarked on representative hardware under concurrent login load**,
+initially exploring a **100–250 ms verification target**; backward-compatible
+verification is preserved, and a credential is **rehashed automatically after a
+successful authentication** when its recorded parameters are below the current
+setting. §5's `credential.version` and `cost parameters` columns are what make
+that rehash possible, and increment 3 writes them from the first commit so no
+migration is needed later.
 
 ### What this unblocks
 
