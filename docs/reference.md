@@ -11845,6 +11845,7 @@ nothing in their `load` lines gives them away:
 | `gpdf` | zlib |
 | `intake` | libcrypto |
 | `mcp` | libcrypto |
+| `oidc` | libcrypto |
 | `otp` | libcrypto |
 | `soap` | libcrypto |
 | `websocket` | libcrypto |

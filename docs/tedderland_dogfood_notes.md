@@ -307,3 +307,41 @@ excellent: one pass named all six sites with the exact replacement, and the fix
 whatever corpus the 1.0 rename audit counts callers in. Better still, make running
 `gbasic --check` over the known downstream repos a step in RELEASING.md before a
 tag, so this site isn't the first to find out after the release ships.
+
+---
+
+## 2026-12-26 — site v2: three small gaps met while building it on 1.0.0
+
+**1. No builtin names the running interpreter's version.**
+*Doing:* the gBASIC page now shows example output *recorded* at build time, and
+says which interpreter produced it, because a recorded run and an illustration
+must not look alike. *Awkward:* nothing answers "what version am I?".
+`has_builtin` is false for `version`, `gbasic_version`, `interpreter_version`
+and `runtime_version`, and `process.self()` has `interpreter` (a path) but no
+version. The build has to spawn `process.run({ command: process.self().interpreter,
+args: ["--version"] })` and trim the output. *Suggestion:* add `version` (or
+`process.self().version`) giving the same string `--version` prints, plus
+perhaps a structured `{major, minor, patch, revision}`.
+
+**2. No public HTML escape.**
+*Doing:* every generated page escapes front-matter text. *Awkward:* `web._html`
+exists (web.bas:928) but is private, and `has_builtin("html_escape")` is false.
+Every app writes its own: this site, `examples/gbasic_site/site_postgres.bas`,
+and presumably Studio. Five lines each, but five lines that get `'` or `"` wrong
+in one of them is an XSS. *Suggestion:* export `web.html_escape(text)` (or
+`html.escape`), escaping `& < > " '`, and say in the reference which contexts it
+is safe for (text and quoted attributes, not URLs or script).
+
+**3. A body-level "replace this occurrence only" is longhand.**
+*Doing:* giving each `<h2>` in a page body a unique id. `match_all` gives
+`{text, start, length}` per match, which is the right shape. *Awkward:*
+`replace` replaces all occurrences, so rewriting one match means
+`left(s, at) + new + mid(s, at + len(m.text), len(s))`. That's fine once, but
+offsets go stale after the first edit, so the loop re-`find`s each match's text
+instead of using `m.start`. *Suggestion:* `replace(text, pattern, fn)`, where a
+function receives each match record and returns its replacement. That removes
+the offset bookkeeping entirely, and it's how most regex libraries spell it.
+
+**Noticed, not friction:** `delete_tree` now exists (since 0.11.0), so the
+2026-06-27 note that forced the `dist/` clean into `sync.sh` and `dev.sh` can be
+closed. Moving the clean into `build.gbas` is on the site's own list.

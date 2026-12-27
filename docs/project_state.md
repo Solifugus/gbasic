@@ -458,6 +458,12 @@ document list, with a status column, is `docs/README.md`.
   its elements may override, cascading into nested arrays and stopping at a
   record. Version 1 discards comments, deliberately: preserving them is an API
   fork rather than a detail.
+- **an OIDC client's protocol** — `oidc`, the OAuth 2.0 / OpenID Connect
+  client: PKCE (RFC 7636), the authorization request, and ID-token validation
+  judged against OIDC Core §3.1.3.7 and RFC 9700. Every function is pure — the
+  caller passes the metadata, the keys and the instant — because it is
+  internal to G-Integrator's authority, which owns the network and the storage
+  (`docs/identity_1_1_design.md` §10). `tests/run_oidc.sh`
 - **a second factor** — `otp`, one-time passwords (RFC 4226 HOTP, RFC 6238
   TOTP). gBASIC owns the factor rather than delegating it, so it works whether
   the directory is AD, OpenLDAP, a table or nothing. Replay is made structural:
@@ -568,6 +574,15 @@ points at, so it doubles as an integration suite for this repository.
 ## Current Limitations
 
 - tree-walking, non-optimized interpreter
+- **`password_hash` has no cost parameter** — it writes yescrypt at the
+  backend's default (`$y$j9T$`, N=4096, r=32, p=1), measured at 12.0 ms here.
+  A **configurable cost is a runtime enhancement to address before production
+  deployment** (Matthew, 2026-12-27): benchmark stronger settings on
+  representative hardware under concurrent login load, initially exploring a
+  100-250 ms verification target, keeping verification backward compatible and
+  rehashing automatically after a successful authentication. Raising it later
+  is additive, since `password_verify` reads the parameters from the stored
+  hash. See `docs/identity_1_1_design.md` §15
 - pre-1.0: evolving diagnostics and module APIs
 - non-raising `try_*` twins (`try_decode`, `xlsx.try_open`, `process.which`,
   `has_builtin`) predate the frame-scoped error model and remain, now as an
