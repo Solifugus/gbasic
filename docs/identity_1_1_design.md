@@ -543,7 +543,7 @@ happens, and the change is worth stating plainly because it is a security
 improvement rather than a tidy-up:
 
 > **The application no longer performs the OIDC exchange, and never holds a
-> client secret.** `oidc.provider(...)` is gone from application code. Providers
+> client secret.** The `oidc.provider` call an application used to make is gone. Providers
 > are configured at the **authority** (§9a), and the authority does the
 > discovery, the token exchange, the signature check and every claim
 > validation. An application asks it to begin, and asks it to complete.
@@ -972,3 +972,76 @@ a fixture that stops early fails rather than passes; 232 percent-encoding sample
 against `urllib.parse.quote`, NUL bytes and multi-byte UTF-8 among them, because
 gBASIC has no percent encoder and this library carries its own; 20 real
 signatures over a four-key JWKS. Valgrind clean on all three fixtures.
+
+---
+
+## 17. `oidc`: the function reference
+
+**This is the authority's surface, not an application's.** §10 is the reason: an
+application that called any of this would hold the client secret and would be
+where validation happened. It is documented per function all the same, because a
+function that ships, is tested, is correct and is written down nowhere is
+undiscoverable — `tests/run_stdlib_docs.sh` exists to say so.
+
+Every function is pure. Nothing here opens a socket, reads a file, or asks the
+clock: the caller passes the metadata, the keys and the instant.
+
+**The algorithm set and PKCE (RFC 7636)**
+
+| | |
+|---|---|
+| `oidc.algorithms()` | the signature algorithms this build can verify — RS256, RS512, ES256, ES384, ES512. RS384 is absent because `rsa_verify` takes no `sha384` (§16). |
+| `oidc.pkce()` | `{ verifier, challenge, method }` — 32 random bytes as base64url, which is RFC 7636 §4.1's 43 characters. |
+| `oidc.challenge_for(verifier)` | the S256 challenge for a verifier, separated so RFC 7636 Appendix B's own vector can be put through it. |
+
+**The authorization request**
+
+| | |
+|---|---|
+| `oidc.authorization_url(provider, q)` | the URL, percent-encoded per RFC 3986 §2.3. `q` is `{ state, challenge, nonce }`; a `nonce` of `""` is left out, which is how an OAuth provider gets none. |
+
+**The issuer's metadata**
+
+| | |
+|---|---|
+| `oidc.metadata(text, issuer)` | a discovery document judged: every endpoint present, every endpoint `https`, and the `issuer` INSIDE the document equal to the one it was fetched for (OIDC Discovery §4.3). |
+| `oidc.keys_from_jwks(text)` | a JWKS as verifying keys, with `n`/`e` or the uncompressed EC point decoded here. `use: "enc"` keys and `kty`s this build cannot verify are passed over; a set with no usable key is refused. |
+
+**The code exchange** — *the only function that takes a client secret*
+
+| | |
+|---|---|
+| `oidc.token_request(provider, q)` | `{ url, method, headers, body }` for the exchange. `q` is `{ code, verifier }`. |
+| `oidc.token_response(text)` | the answer, judged: a provider's own `error` is reported as its refusal, a missing `access_token` and a type that is not Bearer are refused. |
+
+**The login transaction, and §8's browser binding**
+
+| | |
+|---|---|
+| `oidc.begin(provider, q)` | `{ transaction, location, cookies }`. `q` is `{ at, lifetime, return_to, operation }`. The transaction stores **only the hash** of the binding value; the cookie carries the value. |
+| `oidc.check_callback(txn, c)` | the callback judged against the stored transaction — state, single use, expiry, and the binding **in addition** — answering `{ code, verifier, nonce, redirect_uri, return_to }`. `c` is `{ at, state, code, error, binding }`. |
+| `oidc.consume(txn)` | the transaction marked used, for the authority to write back. Single use is a property of storage, and this library holds none. |
+
+**§9b's claim reference**
+
+| | |
+|---|---|
+| `oidc.claim_reference(q)` | `{ reference, stored }` from `{ claim, at, lifetime }`. The store holds the reference's **hash**, so what the authority keeps is never the credential. |
+| `oidc.reference_hash(reference)` | the store's lookup key for a presented reference. |
+| `oidc.check_claim_reference(stored, presented, at)` | the claim, or a refusal: unknown, not this claim's, already used, expired. |
+
+**The ID token**
+
+| | |
+|---|---|
+| `oidc.validate_id_token(token, expect)` | the claims, or a refusal naming its own reason. `expect` is `{ issuer, audience, nonce, keys, at }` and optionally `{ algorithms, skew }`. The twelve refusals of §10 are each a branch of this function. |
+
+**The two providers 1.1 ships** — metadata only; `client_id`, `client_secret`
+and the registered `redirect_uri` come from §9a's configuration.
+
+| | |
+|---|---|
+| `oidc.google()` | the OIDC provider: issuer, discovery URL, and a login's scopes. |
+| `oidc.github()` | the OAuth provider: no ID token, so the identity comes from an authenticated call to the user endpoint. Scopes are `read:user user:email` and **no repository scope**. |
+| `oidc.identity_from_claims(claims)` | an ID token's claims as the claim record the authority stores. |
+| `oidc.github_identity(user_text, emails_text)` | GitHub's user and emails endpoints as the same record. **The subject is the account id, never the login** — a login can be released and taken by somebody else. |

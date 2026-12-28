@@ -134,6 +134,13 @@ DELIBERATE = {
     # checks, so the record is excused rather than reworded.
     'web._head_options':
         'a real private helper, named in a verbatim record of the suite notes',
+    # docs/tedderland_dogfood_notes.md is a Record of friction found building
+    # tedderland.com, written by those sessions for the gBASIC sessions to
+    # triage, so it names the function it is ASKING FOR. `html_escape` is real
+    # and private in stdlib/web.bas; whether to export it is a 1.1 scope
+    # decision that has not been taken, and the note is the request for it.
+    'web.html_escape':
+        'a private helper the tedderland notes ask to have exported; not decided',
     # intake.archive and intake.purge were allowlisted here for one day, while
     # increment 1 shipped and section 6 did not. Both STRUCK 2026-10-16 when
     # increment 2 landed -- and this tier is what said so, refusing to let an
