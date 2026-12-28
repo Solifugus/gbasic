@@ -11801,6 +11801,10 @@ other one is pure gBASIC over the core and works on any build.
 | `finio_iso20022` | libxml2 |
 | `finio_pain001` | libxml2 |
 | `finio_rates` | libcurl |
+| `identity` | libcurl |
+| `identity_authority` | libcurl |
+| `identity_deployment` | libcurl |
+| `identity_service` | libcurl |
 | `insiders` | libcurl, libsqlite3, libxml2 |
 | `llm` | libcurl |
 | `market` | libcurl |

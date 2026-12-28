@@ -386,12 +386,24 @@ wins:
 
 1. the `config:` option, when given;
 2. `GINTEGRATOR_CONFIG` in the environment;
-3. `identity.gbn` beside the program — `here()` is the directory of the file a
-   call is written in, which is the executable's own directory for a built
-   program;
-4. the platform's configuration directory;
+3. `identity.gbn` beside the program — **`program_file()`, not `here()`**, and
+   that correction was found by building it: `here()` is the directory of the
+   file a call is *written* in, which for a library in `stdlib` is the stdlib
+   directory. `program_file()` answers the program that was run even when a
+   library asks, and for an executable `gbasic --build` made it *is* the
+   executable, which is what this step meant;
+4. the platform's configuration directory — `user_data_dir("g-integrator")`
+   first, then `/etc/g-integrator/identity.gbn`, because a service is a system
+   thing. Packaging that second path is increment 5's; `GINTEGRATOR_CONFIG`
+   covers it until then;
 5. nothing — and then **embedded**, with a store under the application's data
    directory, which is Matthew's default of §4.
+
+`identity_deployment.search(options)` answers that list **as data**, each entry
+with the `source` it would be attributed to, so the suite asserts the order
+rather than inferring it from behaviour and a deployment in the wrong mode can
+be asked where it looked. An authority carries the answer: `auth.source` says
+which of the five it came from.
 
 **The format is `notation`**, gBASIC's own readable typed text
 (`stdlib/notation.bas`: `from_text`, `to_text`, `try_from_text`), rather than
@@ -464,12 +476,23 @@ so a deployment cannot mistake one for the other.
 | operation | what the caller must present | what the authority DERIVES rather than accepts | refused when |
 |---|---|---|---|
 | `validate` | a session id | principal, realm, strength, deadlines, revocation state | the session is unknown, expired or revoked — answered as `nothing`, never as a guess |
-| `authorize` | **session evidence**, the organization, the operation, the resource | **principal and strength**, from that evidence | no organization; evidence that does not validate; the authority cannot answer |
+| `authorize` | **session evidence**, the organization, the operation, the resource | **principal and strength**, from that evidence | a request missing a field is refused; evidence that does not validate, a missing organization and an authority with no decision policy are **denied with a reason** (see below) |
 | `authenticate`, password | realm, account, secret, request | the principal, the strength earned, the rate-limit verdict | rate limit exceeded; realm forbids the method; uniform answer for unknown accounts |
 | `authenticate`, external | **a claim reference**, not a claim | the claim itself, read from its own storage | a reference that is unknown, consumed or expired |
 | `present_factor` | session, method, code | the replay state, atomically | a code already consumed; a session not recently authenticated |
 | administrative — `revoke_sessions`, link/unlink, realm policy | an **administrative grant** on the calling application | everything else | the application has no such grant, whatever it can reach |
 | `capabilities` | nothing | — | never; it is how a caller discovers the rest |
+
+**`authorize` denies; it does not raise.** Corrected 2026-12-27 while
+building increment 2, and stated rather than quietly taken: the table above
+first said "refused when … evidence that does not validate". It answers
+`{ allowed: false, reason, principal: nothing, strength: nothing }` instead. An
+authorization question gets an authorization answer, and the invariant that
+matters — **never `allowed` on evidence that did not validate** — holds either
+way; what a raise would add is a caller who forgot to catch it. A *malformed
+request* (a missing `session`, `organization` or `operation` field) is still
+refused, because that is a programming error rather than an answer. The suite
+asserts both halves in both deployment modes.
 
 **External claims are references, not records.** This is the second hole the
 review found. If `authenticate` took a claim record, an application could
@@ -681,7 +704,14 @@ application process to keep a secret from: what is measurable now is that no
 answer `oidc` gives a caller carries one, with a planted leak as the control, and
 the process-level half lands with increment 2's *modes* tier.
 
-**2. `identity` and `identity_store_gsql`.** `tests/run_identity.sh`. Tiers:
+**2. `identity` and `identity_store_gsql`.** `tests/run_identity.sh`.
+**Steps 1 and 2 built 2026-12-27; see §18.** Step 1 is the authority, its store
+driver and the three jobs §5 and §6 keep apart; step 2 is the local-service
+transport, its configuration and §9d. The *concurrency*, *propagation* and
+*failover* tiers below, and the *trust* tier's application-credential rows, are
+step 3 — they need a worker pool, a killed owner and an application credential
+rather than a transport, and the suite names them as absent rather than letting
+their silence read as coverage. Tiers:
 
 - *interface* — an authority reporting an unknown major is refused by name; a
   capability an application asks for and does not get is refused, not assumed.
@@ -1048,7 +1078,114 @@ and the registered `redirect_uri` come from §9a's configuration.
 
 ---
 
-## 18. `identity`, `identity_authority` and `identity_store_gsql`: the function reference
+## 18. Increment 2: the authority and its transport, built 2026-12-27
+
+Two steps, two commits. Step 1 is the authority, its store driver and the three
+jobs §5 and §6 keep apart. Step 2 is the local-service transport, §9a's
+configuration and §9d. `tests/run_identity.sh` holds both.
+
+**Three libraries became six, and the shape is the argument.** §5 and §6
+together make a single file unable to satisfy §6's *substance*: the surface
+tier forbids the application-facing library from computing a deadline from
+`now()`, while the authority core must. So the driver writes every statement and
+makes no policy; the core holds the policy and the clock; `identity` holds
+neither. Step 2 added three more for the same reason — `identity_local` (the
+socket and the frame), `identity_service` (the same authority in a process of
+its own) and `identity_deployment` (the only file that knows both that a store
+implementation exists and that a transport does). **`identity` loads exactly
+one library and has a single door out of it**, `_call`, so embedded and
+local-service mode differ in nothing it does. Were there a branch per verb,
+"the same answers in both modes" would be a claim about two code paths staying
+in step; there is one path.
+
+**The strongest tier was the cheapest.** §6 rule 2 says a verb must answer a
+plain value because "a value can cross a socket; the others cannot" — and
+`serialize` refuses a database connection **by name**. So that sentence is
+literally what a builtin decides: every verb's answer goes through it, the
+planted control is a verb perturbed to return the store's handle, and the
+service enforces the same rule per request at run time.
+
+### What building it found
+
+1. **A store could be made but never reopened.** `_has_schema` asked
+   `select name from gsql_tables` — a catalog table G-SQL does not have —
+   inside `on error goto next`, and read the refusal as "no schema". Every open
+   therefore tried to create the schema again, and the second open refused with
+   *"there is already a table realm"*: a service restarting against its own
+   database would not start. The probe asks `gsql.tables(db)` now and **does not
+   soften the answer**, because a catch that turns a wrong question into a
+   plausible one is worse than no catch. Found by the *configured* tier, which
+   was the first thing in the suite to open one store twice — every other
+   fixture had made a fresh database.
+
+2. **The authority reached `webclient` without loading it.** The token exchange
+   and the JWKS fetch are made from the core, and it worked only because the
+   application, in embedded mode, had loaded `webclient` itself — the exact
+   arrangement §10 exists to end. Over a socket the service refused with
+   *"library not loaded: webclient"*, faithfully relayed to the client. A
+   library's dependencies are its own; the core loads it now. Found by the
+   *modes* tier on its first run, which is what that tier is for.
+
+3. **`here()` is not "beside the program".** §9a's search order said `here()`
+   for step 3; it is the directory of the file a call is *written* in, which for
+   a library in `stdlib` is the stdlib directory. `program_file()` is the one
+   that answers the program that was run even when a library asks, and for a
+   built executable *is* the executable. §9a is corrected in place.
+
+4. **`authorize` denies rather than raising**, and §9b's table is corrected to
+   say so. The invariant that matters — never `allowed` on evidence that did
+   not validate — holds either way; a raise would add a caller who forgot to
+   catch it.
+
+5. **The capability record was lying about the transport.** `capabilities`
+   reported `transport: "embedded"` unconditionally, so a caller across a socket
+   was told it was in-process — about the one thing §9b's table turns on,
+   whether the calling application is itself a separately authenticated party.
+   The service tells the core how it is published at `start`, because the core
+   cannot see its own socket.
+
+6. **`on error goto next` is frame-scoped, and that is a trap in a transport.**
+   A refusal raised by a helper *called from* a frame that armed it is recorded
+   and stepped over rather than raised. Every risky read here — a socket read, a
+   dispatch, a reply write — therefore sits in a frame of its own that answers
+   `{ ok, … }`, and the refusal is worded outside it. The same shape
+   `notation.try_from_text` uses.
+
+7. **A Unix socket path cannot exceed 107 bytes**, which a temporary directory
+   under a session's scratch tree already does. The suite keeps a short runtime
+   directory under `/tmp`, as `run_gsql_owner` does.
+
+8. **A record literal cannot be a default parameter value.** `function
+   authority( options = {} )` is a syntax error — only literals are admitted and
+   `{}` is not one — so `id.authority()` with no argument arrives as the empty
+   text and is turned into the empty record. Logged in `DOGFOOD.md`.
+
+### What the suite measures, and what it does not
+
+*modes* diffs the same sign-in embedded and over a socket **byte for byte**,
+with the application's access to the database directory taken away at mode 000
+for the socket run — and the same mode 000 against an *embedded* store as that
+check's control, since otherwise nothing shows that mode 000 is what kept the
+application out. The control the whole tier turns on is smaller and more
+important: **each run states its transport on standard error and both are read
+back**, because two embedded runs would also diff clean.
+
+*nofallback* stops the service, then starts an application against a
+configuration naming a socket nobody listens on. The refusal names the socket,
+and **no database exists afterwards** — the one thing a silent fallback could
+not have avoided leaving behind. Its control is the same configuration with the
+service running.
+
+*configured* runs one checksummed binary and program against three
+configurations with no rebuild between them, which is §9a's whole claim; the
+checksums are the control.
+
+**Not measured, and named rather than implied:** §12's *concurrency*,
+*propagation* and *failover* tiers, and the *trust* tier's
+application-credential rows. They need a worker pool, a killed owner and an
+application credential to exist, which is step 3.
+
+## 19. The six identity libraries: the function reference
 
 Three libraries because §5 and §6 together need three jobs kept apart, and a
 single file could satisfy §6's prose while satisfying none of its substance.
@@ -1063,7 +1200,8 @@ and plants a violation of each as the control.
 
 | | |
 |---|---|
-| `identity.authority(options)` | an authority. `{ transport: "embedded", store: … }` is the default (Matthew, 2026-12-27); `"local"` and `"remote"` are refused **by name** until built — never fallen back from (§9d). |
+| `identity.authority([options])` | an authority. With no argument, or with `{ config: … }`, the configuration of §9a decides; naming `transport:` or handing in a `store:` is the programmatic form, which is retained rather than deprecated. Embedded is the default (Matthew, 2026-12-27); `"local"` is configured and **never fallen back to** (§9d), and `"remote"` is refused by name until built. The authority carries `auth.transport`, `auth.interface` and `auth.source`, the last saying which of §9a's five places the configuration came from. |
+| `identity.release(auth)` | let the authority go. Embedded, this closes the store; over a socket it closes the connection and the service carries on serving everybody else. |
 | `identity.interface_version()` | the interface major this library speaks. An authority reporting another is refused rather than guessed at (§3). |
 | `identity.capabilities(auth)` | what this authority can do, so a caller asks rather than assumes. New abilities arrive here (§6 rule 6). |
 | `identity.health(auth)` | whether the authority can answer, for §12's failover tier to have something honest to ask. |
@@ -1089,6 +1227,11 @@ a core rather than an authority — `identity_authority.start(options)`,
 `identity_authority.new_id()`, which mints §6 rule 3's opaque identifier: 32
 random bytes as base64url, 43 characters, carrying nothing a caller could parse.
 
+| | |
+|---|---|
+| `identity_authority.perform(core, verb, arg)` | **one dispatch table, for both transports.** `identity` reaches a verb by name embedded and over a socket alike, and the local service calls this with the verb a request named. There is one table, not an embedded path and a service path that have to be kept in step — which is what makes §12's *modes* tier a measurement rather than a hope. An unknown verb is refused by name (`NO_SUCH_VERB`), because a client built against a later interface has to hear that. |
+| `identity_authority.verbs()` | the verbs `perform` dispatches, so a service can say what it serves and a test can hold the list and the table to each other. |
+
 ### `identity_store_gsql` — the first store driver
 
 The only file in G-Integrator that names a table or writes SQL, and the only one
@@ -1101,7 +1244,7 @@ idle arrives as an argument.
 | `identity_store_gsql.open(path, options)` | the store value, carrying its own `driver()` table — which is how "G-SQL is the first implementation, not the interface" is true of the code and not only of the prose. |
 | `identity_store_gsql.driver()` | the function table the core calls through, so the core never names G-SQL. A second driver is a second library with a `driver()` of its own. |
 | `identity_store_gsql.connect(path, options)` | the connection alone, creating the schema when the database is new. |
-| `identity_store_gsql.close(store)` / `health(store)` | closing, and what can honestly be said about the storage. |
+| `identity_store_gsql.close(handle)` / `health(handle)` | closing, and what can honestly be said about the storage. Like every other driver verb these take the **handle** — the connection — not the store record that carries it. |
 | `put_realm` / `read_realm`, `put_principal` / `read_principal` | realms and principals. |
 | `create_session` / `read_session` / `touch_session` / `revoke_session` / `revoke_principal_sessions` | sessions. `touch_session` is **given** the new idle deadline. |
 | `put_transaction` / `take_transaction` | login transactions. **Taking consumes**: the claim is made by an `UPDATE` whose `WHERE` includes `consumed_at is null`, so of two callers presenting one state exactly one wins, whichever processes they are in. |
@@ -1110,3 +1253,86 @@ idle arrives as an argument.
 | `put_credential` / `read_credential` | credentials, for increment 3. |
 | `append_audit(store, a)` | the audit row's id. Actor, action, subject, outcome — and never a secret. |
 | `identity_store_gsql.interface_version()` | the driver interface major; a core built against another refuses it by name. |
+
+### `identity_local` — the local-service transport
+
+**Both ends in one file**, so the framing cannot drift between them: a length
+prefix written by one function and read by another, in two files, is the
+classic place for a protocol to grow a half-byte disagreement that appears only
+under load. A frame is a 4-byte big-endian length and that many bytes of
+`serialize` output. There is no version byte — `serialize` carries its own (v3),
+and the authority's interface major is answered by `capabilities`, which is the
+first call every client makes.
+
+| | |
+|---|---|
+| `identity_local.connect(options)` | the client's handle, from `{ path, timeout }`, or a raise. It does **not** soften a failure to reach the service into a value: §9d turns on the caller being unable to carry on, and `identity_deployment` words that refusal. |
+| `identity_local.driver()` | the function table `identity` dispatches through — `{ transport, interface, call, close }` — so the application-facing library names neither this transport nor the core. |
+| `identity_local.call(h, verb, arg)` | one request, one reply. A refusal is **re-raised with its own named code** rather than wrapped in a transport error, because §6 rule 7 promises a caller can branch on `error.details.failure` without knowing which transport it is behind. |
+| `identity_local.close(h)` | closes the connection. The service carries on serving everybody else. |
+| `identity_local.listen(options)` | the service's listener, with the socket created **owner-only**; the suite reads the mode back from the filesystem rather than from this line. |
+| `identity_local.peer(c)` | what the service learns about the process at the other end and **how much of it is worth**: `{ pid, uid, gid, identifies, trusted }`. `identifies` is `"uid"` on POSIX and `"pid"` on Windows, where a pid is reusable and so is logged and never trusted as authorization (§9c). |
+| `identity_local.take_request(c)` | one whole request from a watched connection, or `unknown` when the frame has not all arrived. |
+| `identity_local.reply_ok(c, value)` / `reply_error(c, message, source, failure)` | the reply. A refusal crosses as its **words and its code**, since the raise happened in another process. |
+| `identity_local.ceiling()` | the largest frame either end will read. A bad length is refused before anything is read, rather than waited on. |
+| `identity_local.interface_version()` | the transport's interface major. |
+
+### `identity_deployment` — configuration-driven initialization
+
+**The only file that knows both halves**: that a store implementation called
+`identity_store_gsql` exists, and that a transport called `identity_local`
+exists. `identity` is handed a transport record carrying its own `call`,
+exactly as the core is handed a store carrying its own driver — which is why
+this file exists rather than its contents living in `identity`. The
+application-facing boundary must not be the place where deployment modes are
+enumerated, or adding a remote authority would change the boundary.
+
+| | |
+|---|---|
+| `identity_deployment.open(options)` | `{ transport, interface, handle, driver, source }`. Naming `transport:` or handing in a `store:` is the programmatic form and then **no file is read**; asking for both that and `config:` is refused rather than silently resolved in one direction. |
+| `identity_deployment.resolve(options)` | the configuration, as a record, from §9a's search order — the first place that **exists** wins. |
+| `identity_deployment.search(options)` | that order as **data**: each `{ path, source }` in turn, so the suite asserts the order instead of inferring it, and a deployment can be told where it looked. |
+| `identity_deployment.reached(link)` | §9d's refusal, worded outside the frame that armed `on error goto next`: `"identity: the configured local authority at … cannot be reached; this is not a reason to start an embedded one"`. `_local` names no store, so there is no branch there that *could* open one — the refusal is the only thing that path can do. |
+| `identity_deployment.config_keys()` | the settings a configuration may carry. An unknown one is refused **with this list**: a misspelling that silently did nothing is how a deployment ends up in a mode nobody chose. |
+
+A `client_secret` written as a `{file}` reference — §9a's own spelling — is read
+from that file, so the secret lives behind its own permissions and never in the
+configuration text. A `session:` written in durations becomes the core's
+seconds here, once, which is the reason the format is `notation` rather than
+JSON.
+
+### `identity_service` — the authority as a process
+
+The **same** authority, not a second implementation of it: it owns a store,
+starts `identity_authority`, and answers requests by calling `core.perform` —
+the one dispatch table `identity`'s embedded transport calls too. What the
+service adds over the embedded path is exactly three things, and each is a place
+a defect could live: the frame; `serialize`, which decides what may cross; and a
+refusal's words and named code travelling as data rather than as a raise.
+
+| | |
+|---|---|
+| `identity_service.serve(options)` | runs until an orderly stop. `{ config, ready, create, stop_after, quiet }` — `ready` is a file the socket path is written into once listening, so a caller **waits for the fact** rather than sleeping and hoping; `stop_after` is a ceiling so a service a test started can never outlive the test. The ordinary stop is SIGTERM, turned into one event by `watch(process.stopping)`, after which the listener takes its socket path with it. |
+
+**A verb that refuses must not end the service.** One application presenting a
+consumed claim reference is an ordinary refusal; a service that died of it would
+turn every such refusal into an outage for every other application on the
+socket. Each request is answered in a frame of its own. The same holds for a
+reply that **cannot be written**: `serialize` refuses a connection by name, so an
+authority verb that answered with its store's handle costs that one call —
+refused as `NOT_A_VALUE` — rather than the service. §6 rule 2 is enforced here
+by a builtin and paid for by one request.
+
+Run it as a program (`tests/identity/service_main.bas` is the whole of it):
+
+```basic
+load identity_service as svc
+
+program main( args )
+    exit(svc.serve({ config: args[0], ready: args[1] }))
+end program
+```
+
+and `gbasic --build service_main.bas -o g-integratord` makes that an executable
+carrying its own libraries — the deployment §9a describes: the same binary, a
+different configuration, no recompile.

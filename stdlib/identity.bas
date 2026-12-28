@@ -23,18 +23,22 @@
 '      branch without reading prose a different implementation would word
 '      differently.
 '
-' tests/run_identity.sh's `surface` tier reads this source and fails if it
-' names a table, writes SQL, hands back a connection or computes a deadline,
-' with a planted violation of each as the control. The rules are only worth
-' writing down if something checks them.
+' EVERY VERB IS ONE LINE, and that is the point rather than a convenience.
+' There is a single door out of this file -- `_call`, which reaches the
+' transport's own `call` -- so embedded and local-service mode differ in
+' nothing this library does. Were there a branch per verb, "the same answers in
+' both modes" would be a claim about two code paths staying in step. There is
+' one path. `identity_deployment` decides which transport sits behind it, and
+' this file names neither the core, the socket, nor any store.
 '
-' WHAT THIS FILE IS NOT: the authority. In embedded mode the authority runs in
-' this process (`identity_authority`), and in local-service mode it is another
-' process reached over a socket. Only `authority()`'s argument differs -- that
-' is rule 1 doing its job.
+' tests/run_identity.sh's `surface` tier reads this source and fails if it
+' names a table, writes SQL, names a store implementation, loads anything
+' outside its stated allowlist or computes a deadline, with a planted violation
+' of each as the control. The rules are only worth writing down if something
+' checks them.
 library identity
 
-    load identity_authority as core
+    load identity_deployment as deploy
 
     ' The interface major this library speaks. An authority reporting another
     ' is REFUSED BY NAME rather than guessed at, which is what lets a remote
@@ -44,34 +48,37 @@ library identity
     end function
 
     ' ---- obtaining an authority --------------------------------------------
-    ' `{ transport: "embedded", store: ... }` -- embedded is the default, as
-    ' Matthew ruled on 2026-12-27; local-service is the recommended production
-    ' configuration and is configured, never fallen back to (§9d).
-    function authority( options )
+    ' Both forms of §9a, and the programmatic one is not deprecated by the
+    ' other:
+    '
+    '   id.authority()                                 configured: §9a's search
+    '   id.authority({ config: "etc/identity.gbn" })    a named configuration
+    '   id.authority({ transport: "embedded", store: ... })   programmatic
+    '
+    ' Embedded is the default, as Matthew ruled on 2026-12-27; local-service is
+    ' the recommended production deployment and is CONFIGURED, never fallen
+    ' back to (§9d).
+    '
+    ' A record literal cannot be a default parameter value in this runtime
+    ' (only literals are admitted, and `{}` is not one), so the no-argument
+    ' form arrives as the empty text and is turned into the empty record here.
+    ' Anything else that is not a record is still refused.
+    function authority( options = "" )
+        if is_string(options) then
+            if options = "" then
+                options = { }
+            end if
+        end if
         if not is_record(options) then
-            _refuse("OPTIONS", "identity: an authority is obtained from a record of options")
+            _refuse("OPTIONS", "identity: an authority is obtained from a record of options, and this was given " + type(options))
         end if
-        transport = "embedded"
-        if has(options, "transport") then
-            transport = options.transport
-        end if
-        if transport = "embedded" then
-            return _embedded(options)
-        end if
-        if transport = "local" then
-            _refuse("TRANSPORT", "identity: the local-service transport is not in this build yet; it is increment 2 step 2 of docs/identity_1_1_design.md")
-        end if
-        if transport = "remote" then
-            _refuse("TRANSPORT", "identity: the remote transport is designed but not built (§4); it is not 1.1")
-        end if
-        _refuse("TRANSPORT", "identity: there is no transport '" + string(transport) + "'; this build has embedded")
-    end function
-
-    function _embedded( options )
-        c = core.start(options)
-        cap = core.capabilities(c)
+        link = deploy.reached(deploy.open(options))
+        auth = { transport: link.transport, interface: link.interface,
+                 source: link.source, _link: link }
+        cap = _call(auth, "capabilities", nothing)
         _speaks(cap)
-        return { interface: cap.interface, transport: "embedded", _core: c }
+        auth.interface = cap.interface
+        return auth
     end function
 
     ' The version refusal of §3, in one place so every transport gets it.
@@ -82,15 +89,21 @@ library identity
         return nothing
     end function
 
+    ' Let the authority go. In embedded mode this closes the store; over a
+    ' socket it closes the connection and the service carries on serving
+    ' everybody else.
+    function release( auth )
+        _authority(auth)
+        return auth._link.driver.close(auth._link.handle)
+    end function
+
     ' ---- what the authority can do (§6 rule 6) ------------------------------
     function capabilities( auth )
-        _authority(auth)
-        return core.capabilities(auth._core)
+        return _call(auth, "capabilities", nothing)
     end function
 
     function health( auth )
-        _authority(auth)
-        return core.health(auth._core)
+        return _call(auth, "health", nothing)
     end function
 
     ' ---- authenticate -------------------------------------------------------
@@ -98,8 +111,7 @@ library identity
     ' single-use REFERENCE complete_external answered -- never a claim record,
     ' which an application could have assembled (§9b).
     function authenticate( auth, q )
-        _authority(auth)
-        return core.authenticate(auth._core, q)
+        return _call(auth, "authenticate", q)
     end function
 
     ' ---- the external sign-in -----------------------------------------------
@@ -109,13 +121,11 @@ library identity
     ' it (§8); `complete_external` answers a single-use claim REFERENCE, which
     ' is the only thing `authenticate` accepts.
     function begin_external( auth, q )
-        _authority(auth)
-        return core.begin_external(auth._core, q)
+        return _call(auth, "begin_external", q)
     end function
 
     function complete_external( auth, q )
-        _authority(auth)
-        return core.complete_external(auth._core, q)
+        return _call(auth, "complete_external", q)
     end function
 
     ' ---- validate: the hot path ---------------------------------------------
@@ -123,8 +133,7 @@ library identity
     ' unknown, expired, revoked -- are ONE answer on purpose: telling them
     ' apart tells an attacker which identifiers exist.
     function validate( auth, session )
-        _authority(auth)
-        return core.validate(auth._core, session)
+        return _call(auth, "validate", session)
     end function
 
     ' ---- authorize: from evidence, never from a principal -------------------
@@ -133,26 +142,22 @@ library identity
     ' evidence; a caller cannot name them, because in service mode naming them
     ' would be an authorization bypass (§9b).
     function authorize( auth, q )
-        _authority(auth)
-        return core.authorize(auth._core, q)
+        return _call(auth, "authorize", q)
     end function
 
     ' ---- lifecycle -----------------------------------------------------------
     function revoke_session( auth, session )
-        _authority(auth)
-        return core.revoke_session(auth._core, session)
+        return _call(auth, "revoke_session", session)
     end function
 
     function revoke_sessions( auth, q )
-        _authority(auth)
-        return core.revoke_sessions(auth._core, q)
+        return _call(auth, "revoke_sessions", q)
     end function
 
     ' A new identifier over the same login, the old one revoked. Called after a
     ' login and after any privilege change (§10).
     function rotate_session( auth, session )
-        _authority(auth)
-        return core.rotate_session(auth._core, session)
+        return _call(auth, "rotate_session", session)
     end function
 
     ' ---- administration -------------------------------------------------------
@@ -160,21 +165,24 @@ library identity
     ' credential to attach a grant to (§9b); in embedded mode the calling
     ' application IS the process, and `capabilities` says so.
     function register_realm( auth, r )
-        _authority(auth)
-        return core.register_realm(auth._core, r)
+        return _call(auth, "register_realm", r)
     end function
 
     function realm( auth, id )
-        _authority(auth)
-        return core.read_realm(auth._core, id)
+        return _call(auth, "read_realm", id)
     end function
 
-    ' ---- the pieces ------------------------------------------------------------
+    ' ---- the one door ----------------------------------------------------------
+    function _call( auth, verb, arg )
+        _authority(auth)
+        return auth._link.driver.call(auth._link.handle, verb, arg)
+    end function
+
     function _authority( auth )
         if not is_record(auth) then
             _refuse("NO_AUTHORITY", "identity: every verb takes the authority first, and this one was given " + type(auth))
         end if
-        if not has(auth, "_core") then
+        if not has(auth, "_link") then
             _refuse("NO_AUTHORITY", "identity: that is not an authority; see identity.authority")
         end if
         return nothing

@@ -27,6 +27,13 @@
 ' 2026-12-27). The name differs; the contract does not.
 library identity_authority
 
+    ' THE AUTHORITY OWNS THE NETWORK (§10), and this load is where that stops
+    ' being a sentence: the token exchange and the JWKS fetch are made from
+    ' here. Until the `modes` tier ran the same sign-in through a service, the
+    ' core reached `webclient` without loading it and worked only because the
+    ' application in embedded mode had loaded it -- the exact arrangement §10
+    ' exists to end. A library's dependencies are its own.
+    load webclient
     load oidc
 
     ' ---- the authority -----------------------------------------------------
@@ -51,6 +58,8 @@ library identity_authority
         end if
         core = { interface: interface_version(), store: st,
                  providers: _opt_record(options, "providers"),
+                 session: _session_of(options),
+                 transport: _opt_text(options, "transport", "embedded"),
                  decide: nothing, strengths: ["external"] }
         if has(options, "decide") then
             core.decide = options.decide
@@ -62,17 +71,87 @@ library identity_authority
         return 1
     end function
 
+    ' ---- one dispatch table, for both transports ---------------------------
+    ' `identity` reaches a verb BY NAME, embedded and over a socket alike,
+    ' which is what makes §12's `modes` tier a measurement rather than a hope:
+    ' there is one table here, not an embedded path and a service path that
+    ' have to be kept in step. The service (identity_service) calls this with
+    ' the verb a request names; the embedded transport calls it with the verb
+    ' the application's call named. Nothing else differs.
+    '
+    ' AN UNKNOWN VERB IS REFUSED BY NAME rather than ignored: a client built
+    ' against a later interface must hear that, and `capabilities` is how it
+    ' should have asked first (§3).
+    function perform( core, verb, arg )
+        if verb = "capabilities" then
+            return capabilities(core)
+        end if
+        if verb = "health" then
+            return health(core)
+        end if
+        if verb = "validate" then
+            return validate(core, arg)
+        end if
+        if verb = "authenticate" then
+            return authenticate(core, arg)
+        end if
+        if verb = "authorize" then
+            return authorize(core, arg)
+        end if
+        if verb = "begin_external" then
+            return begin_external(core, arg)
+        end if
+        if verb = "complete_external" then
+            return complete_external(core, arg)
+        end if
+        if verb = "rotate_session" then
+            return rotate_session(core, arg)
+        end if
+        if verb = "revoke_session" then
+            return revoke_session(core, arg)
+        end if
+        if verb = "revoke_sessions" then
+            return revoke_sessions(core, arg)
+        end if
+        if verb = "register_realm" then
+            return register_realm(core, arg)
+        end if
+        if verb = "read_realm" then
+            return read_realm(core, arg)
+        end if
+        _refuse("NO_SUCH_VERB", "identity: this authority has no verb '" + string(verb) + "'; ask `capabilities` which it has")
+    end function
+
+    ' The verbs `perform` will dispatch, so a service can say what it serves
+    ' and a test can assert the table and the capability record agree.
+    function verbs()
+        return ["capabilities", "health", "validate", "authenticate", "authorize",
+                "begin_external", "complete_external", "rotate_session",
+                "revoke_session", "revoke_sessions", "register_realm", "read_realm"]
+    end function
+
     ' What this authority can do, so a caller asks rather than assumes (§3).
     ' NEW ABILITIES ARRIVE HERE (§6 rule 6), never as a changed signature.
     function capabilities( core )
         return { interface: core.interface,
-                 transport: "embedded",
+                 ' HOW THIS AUTHORITY IS PUBLISHED, not a guess: the service
+                 ' tells the core at start, because the core cannot see its own
+                 ' socket and a capability record that said "embedded" to a
+                 ' caller across a socket would be lying about the one thing
+                 ' §9b's table turns on -- whether the calling application is
+                 ' itself a separately authenticated party.
+                 transport: core.transport,
                  store: core.store.kind,
                  operations: ["authenticate", "validate", "authorize"],
                  issues_tokens: false,
                  delegates: false,
                  replicates: false,
                  synchronizes: false,
+                 ' §9b asks for an application credential whenever the
+                 ' authority is a service. 1.1 does not have one yet, so the
+                 ' record says false in BOTH modes rather than implying that
+                 ' local-service mode already authenticates its callers: what
+                 ' guards the socket today is its mode and its directory (§9c).
                  application_credential: false,
                  strengths: core.strengths,
                  providers: keys(core.providers) }
@@ -88,8 +167,8 @@ library identity_authority
         _need(r, ["id", "kind"], "realm")
         row = { id: r.id, kind: r.kind,
                 methods: _opt_array(r, "methods"),
-                idle_seconds: _opt_number(r, "idle_seconds", 1800),
-                absolute_seconds: _opt_number(r, "absolute_seconds", 43200),
+                idle_seconds: _opt_number(r, "idle_seconds", core.session.idle_seconds),
+                absolute_seconds: _opt_number(r, "absolute_seconds", core.session.absolute_seconds),
                 returns: _opt_array(r, "returns"),
                 created: now() }
         if row.idle_seconds <= 0 then
@@ -561,6 +640,34 @@ library identity_authority
             end if
         next
         return nothing
+    end function
+
+    ' The deployment's session policy (§9a's `session:` section), which a
+    ' realm that states its own overrides. It is HERE rather than in the
+    ' configuration reader because it is policy, and §5 puts policy in the
+    ' core: the store has no opinion about time and neither has a config file.
+    function _session_of( options )
+        s = { idle_seconds: 1800, absolute_seconds: 43200 }
+        if not has(options, "session") then
+            return s
+        end if
+        given = options.session
+        if not is_record(given) then
+            _refuse("POLICY", "identity: `session` is a record of idle_seconds and absolute_seconds, and this was " + type(given))
+        end if
+        if has(given, "idle_seconds") then
+            s.idle_seconds = given.idle_seconds
+        end if
+        if has(given, "absolute_seconds") then
+            s.absolute_seconds = given.absolute_seconds
+        end if
+        if s.idle_seconds <= 0 then
+            _refuse("POLICY", "identity: the deployment's idle_seconds must be above zero")
+        end if
+        if s.absolute_seconds < s.idle_seconds then
+            _refuse("POLICY", "identity: the deployment's absolute_seconds (" + string(s.absolute_seconds) + ") cannot be below its idle_seconds (" + string(s.idle_seconds) + ")")
+        end if
+        return s
     end function
 
     function _opt_record( r, field )

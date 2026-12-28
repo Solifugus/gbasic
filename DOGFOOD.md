@@ -14837,3 +14837,27 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   non-numeric `code` into `details` with the rest, or to refuse it at the raise
   — refusing is the gBASIC answer, since a silently dropped field is the
   failure mode the language goes out of its way to prevent elsewhere.
+
+## 2026-12-27 — CC — while: writing `identity.authority()`'s no-argument form (G-Integrator 1.1, §9a)
+- **Type:** limitation
+- **Severity:** low
+- **What:** a record literal cannot be a default parameter value, so a verb
+  whose one argument is an options record cannot default to the empty one:
+
+  ```basic
+  function authority( options = {} )     ' syntax error: unexpected `{`
+  ```
+
+  `docs/reference.md` says defaults are literal values, and `{}` reads as one —
+  it is the empty record, with nothing in it to evaluate and nothing a hoist
+  could run. An empty array `[]` is in the same position. The refusal is at
+  parse time and clear, so nothing is silent here; what it costs is the
+  spelling an options-record API wants most, since `f()` and `f({ a: 1 })` are
+  the two calls such a verb exists to take.
+- **Workaround:** `function authority( options = "" )`, with the empty text
+  turned into the empty record in the body and anything else that is not a
+  record still refused by name. It works, but it puts a text in the signature
+  of a verb that takes a record, which is the opposite of what the typed-lock
+  work was for. A fix would be to admit `{}` and `[]` — the two literals with no
+  contents — as defaults, which runs no user code and so does not reopen the
+  reason the rule is there.

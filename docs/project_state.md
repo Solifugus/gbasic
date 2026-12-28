@@ -472,9 +472,15 @@ document list, with a status column, is `docs/README.md`.
   login transactions bound to the initiating browser, single-use claim
   references so an application never handles a credential it could have forged,
   and `identity.authorize` deriving the principal and strength from session evidence
-  rather than accepting either. Embedded is the default; the local-service
-  transport is refused by name until it is built, never fallen back from
-  (`docs/identity_1_1_design.md` §9d). `tests/run_identity.sh`
+  rather than accepting either. Embedded is the default and the local-service
+  transport is configured, never fallen back to: `identity_service` is the same
+  authority in a process of its own, `identity_local` is the socket and the
+  frame, and `identity_deployment` is the one file that knows both that a store
+  implementation exists and that a transport does — `identity` knows neither
+  and loads only the deployment. The configuration is `notation`, so a session
+  policy stays written in durations (`docs/identity_1_1_design.md` §9a), and a
+  configured service that cannot be reached refuses by name with no database
+  left behind (§9d). `tests/run_identity.sh`
 - **a second factor** — `otp`, one-time passwords (RFC 4226 HOTP, RFC 6238
   TOTP). gBASIC owns the factor rather than delegating it, so it works whether
   the directory is AD, OpenLDAP, a table or nothing. Replay is made structural:

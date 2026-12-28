@@ -8,7 +8,7 @@ gBASIC — **Good BASIC** — is a **modern BASIC for business programming**: fa
 plus records, first-class functions, watchers, shared-nothing actors, and typed
 values for dates, durations and money. Around it sits a working platform —
 databases, a hardened web server, spreadsheets, statistics, charts, PDF
-documents, native GUI and an AI stack — and seventy-one pure-gBASIC libraries
+documents, native GUI and an AI stack — and seventy-four pure-gBASIC libraries
 covering double-entry accounting, loan servicing, deposits, credit analytics,
 securities analysis and more. A gBASIC program is meant to be a real
 application, not a demonstration.
@@ -264,7 +264,7 @@ Three of these deserve a sentence more than a table row:
 
 ### The standard library
 
-Seventy-one pure-gBASIC libraries in `stdlib/`. Each bullet says what backs it,
+Seventy-four pure-gBASIC libraries in `stdlib/`. Each bullet says what backs it,
 because they are not at the same maturity and a uniform list would imply they
 are.
 
@@ -437,7 +437,16 @@ are.
   one from the caller is merely redundant in-process and an authorization
   bypass the moment the authority is a service. Its storage is behind a driver
   (`identity_store_gsql` is the first), its policy is in `identity_authority`,
-  and the library an application loads names no table at all.
+  and the library an application loads names no table at all — it loads one
+  thing, `identity_deployment`, and reaches every verb through a single door,
+  so the same program is an embedded authority or a client of
+  `identity_service` over a Unix socket (`identity_local`) according to a
+  configuration file and nothing else. The suite runs the same sign-in both
+  ways and diffs the two transcripts byte for byte, with the application's
+  access to the database directory taken away for the socket run. A configured
+  service that is not running is a refusal naming the socket, never a quiet
+  fall back to a local store: what the suite measures afterwards is that no
+  database exists.
   And `otp`, one-time passwords as a second factor, where the replay guard is
   structural — `otp.check` requires the last counter accepted and returns the one it
   matched, because the argument easiest to forget is the one that must not be

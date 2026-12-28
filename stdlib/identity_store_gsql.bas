@@ -116,10 +116,6 @@ library identity_store_gsql
         create index transaction_by_state on login_transaction (state)
     end sql
 
-    sql _tables on idstore
-        select name from gsql_tables order by name
-    end sql
-
     ' ---- realms ------------------------------------------------------------
     sql _put_realm on idstore
         insert into realm (id, kind, methods, idle_seconds, absolute_seconds, returns, created)
@@ -313,8 +309,10 @@ library identity_store_gsql
     ' its own and warning 2101 is attributed to that one, so the call draws a
     ' false unused-result note (DOGFOOD.md, 2026-12-27). Naming the module
     ' leaves nothing to resolve.
-    function close( store )
-        gsql.close(store)
+    ' Like every other driver verb, this takes the HANDLE -- the connection --
+    ' not the store record that carries it.
+    function close( handle )
+        gsql.close(handle)
         return nothing
     end function
 
@@ -568,17 +566,21 @@ library identity_store_gsql
     end function
 
     ' ---- the pieces ---------------------------------------------------------
+    ' IS THE SCHEMA ALREADY THERE? Asked of G-SQL's own catalog
+    ' (`gsql.tables`), and the answer is NOT softened: a question this cannot
+    ' answer is a real failure the caller must hear.
+    '
+    ' The first draft asked `select name from gsql_tables` -- a table G-SQL does
+    ' not have -- inside `on error goto next`, and read the refusal as "no
+    ' schema". So every open tried to create the schema again, and a store could
+    ' be made but never REOPENED: a service restarting against its own database
+    ' refused to start with "there is already a table realm". A catch that turns
+    ' a wrong question into a plausible answer is worse than no catch, which is
+    ' why there is none here. Found by §12's `configured` tier, which was the
+    ' first thing to open the same store twice.
     function _has_schema( db )
-        on error goto next
-        rows = db.query(_tables)
-        if error then
-            error.clear()
-            on error stop
-            return false
-        end if
-        on error stop
-        for each r in rows
-            if r.name = "session" then
+        for each t in gsql.tables(db)
+            if t.TABLE_NAME = "session" then
                 return true
             end if
         next
