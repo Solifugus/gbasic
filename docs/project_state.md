@@ -480,7 +480,13 @@ document list, with a status column, is `docs/README.md`.
   and loads only the deployment. The configuration is `notation`, so a session
   policy stays written in durations (`docs/identity_1_1_design.md` §9a), and a
   configured service that cannot be reached refuses by name with no database
-  left behind (§9d). `tests/run_identity.sh`
+  left behind (§9d). Under pressure the suite holds four clients against one
+  service as a ratio against the single-client baseline, revokes at one
+  authority and times from outside until a second denies, and `SIGKILL`s the
+  G-SQL owner to assert — in this order — that no revoked session ever
+  validates, that a storage failure is a named STORAGE refusal rather than the
+  absence that would sign everybody out for a disk, that the capability record
+  keeps being answered, and how long recovery takes. `tests/run_identity.sh`
 - **a second factor** — `otp`, one-time passwords (RFC 4226 HOTP, RFC 6238
   TOTP). gBASIC owns the factor rather than delegating it, so it works whether
   the directory is AD, OpenLDAP, a table or nothing. Replay is made structural:

@@ -83,6 +83,52 @@ library identity_authority
     ' against a later interface must hear that, and `capabilities` is how it
     ' should have asked first (§3).
     function perform( core, verb, arg )
+        r = _attempt(core, verb, arg)
+        if r.ok then
+            return r.value
+        end if
+        ' RAISED OUT HERE, outside the frame that armed `on error goto next`:
+        ' a raise inside an armed frame is recorded and stepped over, so a
+        ' refusal written there would be silently swallowed and `perform`
+        ' would answer `nothing` -- which for `validate` is the answer for an
+        ' unknown session. The whole reason this is two functions.
+        error { message: r.message, source: "identity", failure: r.failure }
+    end function
+
+    function _attempt( core, verb, arg )
+        on error goto next
+        v = _dispatch(core, verb, arg)
+        if error then
+            m = error.message
+            f = ""
+            d = error.details
+            if is_record(d) then
+                if has(d, "failure") then
+                    f = d.failure
+                end if
+            end if
+            error.clear()
+            if f != "" then
+                ' Already one of ours: carried unchanged, so a caller's branch
+                ' on `error.details.failure` means the same thing whichever
+                ' side of a socket decided it.
+                return { ok: false, value: nothing, message: m, failure: f }
+            end if
+            ' §6 RULE 2: "never ... a store's own error". A lost G-SQL owner, a
+            ' full disk or a database another machine has taken reaches a
+            ' caller as STORAGE with the storage's own words KEPT in the
+            ' message -- useful to an operator, branchable by a program. What
+            ' it must never become is `nothing`: that is `validate`'s answer
+            ' for an unknown session, and a transient storage failure read as
+            ' "no such session" would sign people out for a disk.
+            return { ok: false, value: nothing,
+                     message: "identity: this authority's storage could not answer (" + m + ")",
+                     failure: "STORAGE" }
+        end if
+        return { ok: true, value: v, message: "", failure: "" }
+    end function
+
+    function _dispatch( core, verb, arg )
         if verb = "capabilities" then
             return capabilities(core)
         end if

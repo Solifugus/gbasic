@@ -705,13 +705,13 @@ answer `oidc` gives a caller carries one, with a planted leak as the control, an
 the process-level half lands with increment 2's *modes* tier.
 
 **2. `identity` and `identity_store_gsql`.** `tests/run_identity.sh`.
-**Steps 1 and 2 built 2026-12-27; see §18.** Step 1 is the authority, its store
+**Built 2026-12-27 in three steps; see §18.** Step 1 is the authority, its store
 driver and the three jobs §5 and §6 keep apart; step 2 is the local-service
-transport, its configuration and §9d. The *concurrency*, *propagation* and
-*failover* tiers below, and the *trust* tier's application-credential rows, are
-step 3 — they need a worker pool, a killed owner and an application credential
-rather than a transport, and the suite names them as absent rather than letting
-their silence read as coverage. Tiers:
+transport, its configuration and §9d; step 3 is pressure — *concurrency*,
+*propagation* and *failover*. What remains uncovered is the *trust* tier's
+**application-credential rows**, which need an application credential to exist
+(§9b); the suite names that absence rather than letting its silence read as
+coverage. Tiers:
 
 - *interface* — an authority reporting an unknown major is refused by name; a
   capability an application asks for and does not get is refused, not assumed.
@@ -1180,10 +1180,73 @@ service running.
 configurations with no rebuild between them, which is §9a's whole claim; the
 checksums are the control.
 
-**Not measured, and named rather than implied:** §12's *concurrency*,
-*propagation* and *failover* tiers, and the *trust* tier's
-application-credential rows. They need a worker pool, a killed owner and an
-application credential to exist, which is step 3.
+### Step 3: pressure
+
+*concurrency* holds four client processes against one service and states the
+result as a **ratio against the single-client baseline**, never an absolute
+figure — `run_profile`'s absolute bound cost a gate on 2026-12-25 and the lesson
+is cheap to apply. The floor is 0.5: four clients must together get at least
+half the throughput one gets, below which the service is serializing badly,
+which is exactly what a `data` handler answering one request per event would do.
+Measured 1.12x. The first run used 250 passes, where process startup dominated a
+0.079-second baseline and nothing about the service was being measured; it is
+2000 now.
+
+*propagation* runs **two authorities over one store**, each on its own socket:
+a session minted at B validates at A (so it is one store and not two), A revokes
+it, and the time until B denies is taken from outside — 0.07 s against a stated
+bound of 10. Its control is a library with the revocation check cut out, through
+which the same revoked session is valid again.
+
+*failover* kills the **G-SQL owner** with `SIGKILL`, found by asking the kernel
+who is listening on the database's own socket rather than by guessing at a
+process name, and asserts §12's four things in §12's order: never a wrong
+answer; a privileged verb denied; a public one still served; recovery measured
+(0.06 s). It then runs 2000 further passes, each asking about a revoked session
+as well as a live one, because a revoked session that validated once in two
+thousand passes is a worse outcome than every pass failing.
+
+**A correction to §12's failover assumptions.** "A privileged request denied
+while the owner is gone" assumed the owner stays gone. It does not: *"the
+request in flight fails with `LOST` and nothing is retried; the next call starts
+a new owner"*, so without arranging otherwise the window is one request and the
+middle two assertions have nothing to be asserted about. The tier therefore
+kills the owner **and makes the directory unreadable**, which is the state a
+real storage outage leaves, asserts the three answers, and restores it to
+measure recovery. Said plainly because it changes what the tier means: this is
+a measurement of a storage outage, not of a crash, since a crash here heals in
+one request.
+
+**And the defect that found:** a lost owner reached the application as G-SQL's
+own error. §6 rule 2 says a verb answers "never … a store's own error", and
+rule 7 promises a named code. Worse, there was a real hazard in the obvious
+alternative: `validate` answering `nothing` on a storage failure is
+indistinguishable from "no such session", so **a disk would sign everybody
+out**. `identity_authority.perform` now maps any failure whose source is not
+this library to `failure: "STORAGE"`, keeping the storage's own words in the
+message — branchable by a program, useful to an operator, and never a verdict.
+
+> **Runtime enhancement, filed beside the password cost of §15 and the
+> `sha384` gap of §16:** a **single-socket worker pool** for a gBASIC service is
+> not possible today. `webserver` has one — `process.start({ listen_fds: [...] })`
+> hands a child the listener under the `LISTEN_FDS` protocol and
+> `webserver.inherited()` adopts it — but `net` has no `inherited()` and
+> `listen_fds:` takes server records, so a `net` listener cannot reach a child.
+> What works instead, and what the suite uses, is **several services over one
+> store, each with its own socket**, which is a real deployment and is what
+> makes the *propagation* tier a cross-process measurement rather than a
+> same-process one. The day `net` gains `inherited()`, `identity_service` gains
+> `workers:` and the concurrency tier's ratio gets something to climb.
+
+**Not measured, and named rather than implied:** the *trust* tier's
+**application-credential rows** — an administrative verb from an application
+with no grant, which can reach the socket and must still be refused. That needs
+an application credential to exist (§9b), and 1.1 has none: `capabilities`
+reports `application_credential: false` in **both** modes rather than implying
+that local-service mode already authenticates its callers. What guards the
+socket today is its mode and its directory (§9c). The other three rows of that
+tier — evidence that does not validate, a forged claim record where a reference
+belongs, and a claim reference used twice — are covered in *flow* and *modes*.
 
 ## 19. The six identity libraries: the function reference
 
@@ -1231,6 +1294,7 @@ random bytes as base64url, 43 characters, carrying nothing a caller could parse.
 |---|---|
 | `identity_authority.perform(core, verb, arg)` | **one dispatch table, for both transports.** `identity` reaches a verb by name embedded and over a socket alike, and the local service calls this with the verb a request named. There is one table, not an embedded path and a service path that have to be kept in step — which is what makes §12's *modes* tier a measurement rather than a hope. An unknown verb is refused by name (`NO_SUCH_VERB`), because a client built against a later interface has to hear that. |
 | `identity_authority.verbs()` | the verbs `perform` dispatches, so a service can say what it serves and a test can hold the list and the table to each other. |
+| — and `perform` maps **any failure whose source is not this library** to `failure: "STORAGE"`, keeping the storage's own words in the message. §6 rule 2 says a verb answers "never … a store's own error"; the hazard in the obvious alternative is worse, since `validate` answering `nothing` on a storage failure is indistinguishable from "no such session" and a disk would sign everybody out. |
 
 ### `identity_store_gsql` — the first store driver
 

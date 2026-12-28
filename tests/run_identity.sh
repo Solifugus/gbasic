@@ -54,13 +54,31 @@
 #              library that asked for it, its directory not world-writable, and
 #              what the platform gave as peer identity recorded rather than
 #              assumed (§9c).
+#   CONCURRENCY four clients against one service, stated as a RATIO against the
+#              single-client baseline with a floor of 0.5 -- never an absolute
+#              figure, which is what run_profile's absolute bound cost a gate
+#              for on 2026-12-25.
+#   PROPAGATION two authorities over ONE store, each on its own socket: revoke
+#              at A and time from OUT HERE until B denies. Control: with the
+#              revocation check cut out, the same session is valid again.
+#   FAILOVER   SIGKILL to the G-SQL owner -- found by asking the kernel who is
+#              listening on the database's socket, not by guessing a process
+#              name -- and §12's four assertions in §12's order: never a wrong
+#              answer, a privileged verb denied, a public one still served,
+#              recovery measured. The owner is KEPT gone (the directory made
+#              unreadable) because G-SQL starts a new one on the next call, so
+#              the window is otherwise one request; that makes this a
+#              measurement of a storage outage rather than of a crash, which is
+#              worth knowing when reading it.
 #   VALGRIND   the store, the core and the crypto under it.
 #
 # STILL NOT HERE, and named so the gap is known rather than assumed covered:
-# §12's concurrency, propagation and failover tiers, which need a worker pool
-# and a killed owner rather than a transport, and the `trust` tier's
-# application-credential rows, which need an application credential to exist
-# (§9b). They are step 3 of this increment.
+# the `trust` tier's application-credential rows -- an administrative verb from
+# an application with no grant, which can reach the socket and must still be
+# refused. That needs an application credential to exist (§9b), and 1.1 has
+# none; `capabilities` reports `application_credential: false` in BOTH modes
+# rather than implying that local-service mode already authenticates its
+# callers. The other three rows of that tier are covered in `flow` and `modes`.
 . "$(dirname "$0")/portable.sh"
 set -uo pipefail
 
@@ -406,6 +424,7 @@ if [ "$rc" -ne 0 ]; then
 elif ! start_service "$run/local.gbn" "$run/ready.txt"; then
     fail "the authority would not start as a service"
 else
+    service_a_pid="$service_pid"
     pass "the authority is serving $(cat "$run/ready.txt")"
     # §12: "in the local-service run the application has NO ACCESS to the
     # database directory at all." Taken away here rather than asserted in
@@ -495,6 +514,247 @@ if [ -S "$sock" ]; then
     fi
 else
     fail "there is no socket at $sock to read a mode from"
+fi
+
+# A SECOND AUTHORITY OVER THE SAME STORE, and an embedded view of it. §12's
+# propagation tier is about two processes disagreeing or not, so there have to
+# be two; `shared.gbn` is the same store reached embedded, which is how a
+# perturbed library gets a look at it without a third service.
+sock_b="$run/authority-b.sock"
+python3 -I tests/identity/make_config.py "$work/prov" "$run/local-b.gbn" \
+    local "$sock_b" "$run/service-db" >/dev/null
+python3 -I tests/identity/make_config.py "$work/prov" "$run/shared.gbn" \
+    embedded "" "$run/service-db" >/dev/null
+
+printf 'TIER concurrency\n'
+# TWO SESSIONS: a live one and a revoked one. Every pass asks about both,
+# because §12 orders the failover assertions "never a wrong answer" FIRST and a
+# tier that only ever asks about a good session cannot discover that pressure
+# turned a revoked one into a valid one.
+rc=0
+timeout -k 5 120 ./gbasic tests/identity/setup_test.bas "$work/prov" "$run/local.gbn" \
+    >"$run/setup.out" 2>&1 || rc=$?
+live=$(sed -n 's/^LIVE //p' "$run/setup.out")
+revoked=$(sed -n 's/^REVOKED //p' "$run/setup.out")
+if [ "$rc" -ne 0 ] || [ -z "$live" ] || [ -z "$revoked" ]; then
+    sed 's/^/    /' "$run/setup.out" | head -6
+    fail "two sessions could not be made over the service's store"
+else
+    pass "a live session and a revoked one, both minted by the authority"
+    # LONG ENOUGH TO MEASURE. At 250 passes the baseline was 0.079s and
+    # process startup dominated it, which is no measurement of a service.
+    passes=2000
+    # THE BASELINE, from outside: one client.
+    t0=$(date +%s.%N)
+    rc=0
+    timeout -k 5 180 ./gbasic tests/identity/pressure_test.bas "$run/local.gbn" \
+        "$live" "$revoked" "$passes" >"$run/press-1.out" 2>&1 || rc=$?
+    t1=$(date +%s.%N)
+    base=$(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.3f", b - a }')
+    if [ "$rc" -ne 0 ]; then
+        sed 's/^/    /' "$run/press-1.out" | head -6
+        fail "the single-client baseline exited $rc"
+    else
+        pass "baseline: $passes passes in ${base}s, p99 $(sed -n 's/^p99_seconds: //p' "$run/press-1.out")s a pass"
+        # FOUR AT ONCE. One process answers them all, so the honest claim is
+        # that concurrency does not COLLAPSE throughput -- a ratio against the
+        # baseline, never an absolute figure, which is the lesson run_profile's
+        # absolute bound cost a gate for on 2026-12-25.
+        workers=4
+        t0=$(date +%s.%N)
+        wpids=""
+        for w in $(seq 1 $workers); do
+            timeout -k 5 300 ./gbasic tests/identity/pressure_test.bas "$run/local.gbn" \
+                "$live" "$revoked" "$passes" >"$run/press-c$w.out" 2>&1 &
+            wpids="$wpids $!"
+        done
+        wrc=0
+        for wp in $wpids; do wait "$wp" || wrc=$?; done
+        t1=$(date +%s.%N)
+        conc=$(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.3f", b - a }')
+        if [ "$wrc" -ne 0 ]; then
+            for w in $(seq 1 $workers); do grep -h FAIL "$run/press-c$w.out" | sed 's/^/    /'; done
+            fail "a client under concurrency exited $wrc"
+        else
+            bad=0
+            for w in $(seq 1 $workers); do
+                [ "$(sed -n 's/^validated: //p' "$run/press-c$w.out")" = "$passes" ] || bad=$((bad + 1))
+            done
+            if [ "$bad" -ne 0 ]; then
+                fail "$bad of $workers clients did not validate every pass"
+            else
+                ratio=$(awk -v b="$base" -v c="$conc" -v w="$workers" \
+                    'BEGIN { if (c <= 0) { print "0"; exit } printf "%.2f", (w * b) / c }')
+                # A FLOOR, stated: four clients must together get at least half
+                # the throughput one gets. Below that the service is
+                # serializing badly -- which is exactly what a `data` handler
+                # that answered one request per event would do.
+                if awk -v r="$ratio" 'BEGIN { exit !(r >= 0.5) }'; then
+                    pass "$workers clients at once: ${conc}s for ${workers}x the work, throughput ${ratio}x the single-client baseline (floor 0.5)"
+                else
+                    fail "concurrency collapsed throughput to ${ratio}x the baseline (floor 0.5): ${base}s for one client, ${conc}s for $workers"
+                fi
+            fi
+        fi
+    fi
+fi
+
+printf 'TIER propagation\n'
+if [ -z "${live:-}" ]; then
+    fail "SKIP: no session to revoke, so propagation was not measured"
+elif ! start_service "$run/local-b.gbn" "$run/ready-b.txt"; then
+    fail "a second authority would not start over the same store"
+else
+    service_b_pid="$service_pid"
+    # `start_service` overwrote the pid it tracks; the first service is still
+    # running and is still the one `stop_service` must end, so put it back.
+    service_pid="${service_a_pid:-}"
+    pass "a second authority is serving $(cat "$run/ready-b.txt") over the SAME store"
+    rc=0
+    timeout -k 5 60 ./gbasic tests/identity/setup_test.bas "$work/prov" "$run/local-b.gbn" \
+        >"$run/setup-b.out" 2>&1 || rc=$?
+    live2=$(sed -n 's/^LIVE //p' "$run/setup-b.out")
+    if [ -z "$live2" ]; then
+        sed 's/^/    /' "$run/setup-b.out" | head -5
+        fail "the second authority could not sign anybody in"
+    else
+        # It is ONE store: a session minted at B is known at A.
+        seen=$(timeout -k 5 60 ./gbasic tests/identity/ask_test.bas "$run/local.gbn" validate "$live2" 2>&1)
+        case "$seen" in
+            VALID*) pass "a session minted at B validates at A, so it is one store and not two" ;;
+            *)      fail "a session minted at B is $seen at A -- the two are not sharing a store" ;;
+        esac
+        # REVOKE AT A, and time from OUT HERE until B denies.
+        t0=$(date +%s.%N)
+        revoked_at=$(timeout -k 5 60 ./gbasic tests/identity/ask_test.bas "$run/local.gbn" revoke "$live2" 2>&1)
+        denied=""
+        for _ in $(seq 1 50); do
+            a=$(timeout -k 5 30 ./gbasic tests/identity/ask_test.bas "$run/local-b.gbn" validate "$live2" 2>&1)
+            case "$a" in
+                DENIED*) denied=yes; break ;;
+            esac
+            sleep 0.1
+        done
+        t1=$(date +%s.%N)
+        took=$(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.2f", b - a }')
+        if [ "$denied" != yes ]; then
+            fail "B still validated a session A revoked ($revoked_at), after ${took}s"
+        elif awk -v t="$took" 'BEGIN { exit !(t <= 10) }'; then
+            pass "revoked at A, denied at B in ${took}s (bound: 10s, which is the suite's own, stated here and nowhere else)"
+        else
+            fail "B took ${took}s to deny what A revoked; the bound this suite states is 10s"
+        fi
+        # THE CONTROL. With the revocation check cut out, the same sequence
+        # must stop working: a library that ignores `revoked_at` keeps
+        # answering, which is how we know the pass above was that check.
+        if plant "$work/norevoke" identity_authority.bas \
+                'if not is_nothing(s.revoked_at) then|if false then' \
+                "revocation check"; then
+            a=$(GBASIC_PATH="$work/norevoke" timeout -k 5 60 ./gbasic \
+                tests/identity/ask_test.bas "$run/shared.gbn" validate "$live2" 2>&1)
+            case "$a" in
+                VALID*) pass "with the revocation check removed, the same revoked session is VALID again -- so the tier measures that check" ;;
+                *)      printf '    %s\n' "$a"; fail "removing the revocation check changed nothing, so propagation proves nothing" ;;
+            esac
+        fi
+    fi
+    kill -TERM "$service_b_pid" 2>/dev/null
+    wait "$service_b_pid" 2>/dev/null
+    if [ -e "$sock_b" ]; then
+        fail "the second authority's socket outlived it"
+    else
+        pass "and it stopped in order, taking its own socket with it"
+    fi
+fi
+
+printf 'TIER failover\n'
+# THE G-SQL OWNER, found by asking the kernel who is listening on the
+# database's own socket rather than by guessing at a process name. §12 asks
+# that this build on G-SQL's lease and lost-owner machinery rather than
+# inventing a second one, and this is that machinery being used.
+owner=""
+if command -v ss >/dev/null 2>&1; then
+    owner=$(ss -xlp 2>/dev/null | grep -F "$run/service-db/" | sed -n 's/.*pid=\([0-9]*\).*/\1/p' | head -1)
+fi
+if [ -z "${live:-}" ]; then
+    fail "SKIP: no session, so failover was not measured"
+elif [ -z "$owner" ]; then
+    pass "SKIP (the G-SQL owner's pid could not be read from \`ss -xlp\`: FAILOVER WAS NOT MEASURED)"
+else
+    pass "the store's G-SQL owner is pid $owner"
+    before=$(timeout -k 5 30 ./gbasic tests/identity/ask_test.bas "$run/local.gbn" capabilities 2>&1)
+    case "$before" in
+        ANSWERED*) pass "  before: capabilities answers ($before)" ;;
+        *) fail "  before: capabilities did not answer ($before)" ;;
+    esac
+    kill -9 "$owner" 2>/dev/null
+    # AND KEPT GONE, deliberately: G-SQL starts a new owner on the next call,
+    # so "while the owner is gone" is otherwise a window of one request and
+    # §12's middle two assertions have nothing to be asserted about. With the
+    # directory unreadable no new owner can start, which is the state a real
+    # storage outage leaves.
+    kept=no
+    if premise_mode_bits; then
+        chmod 000 "$run/service-db" 2>/dev/null && kept=yes
+    fi
+    # 1. NEVER A WRONG ANSWER. This is first in §12's order and first here.
+    v=$(timeout -k 5 60 ./gbasic tests/identity/ask_test.bas "$run/local.gbn" validate "$revoked" 2>&1)
+    case "$v" in
+        VALID*) fail "  a REVOKED session validated while the storage was gone -- the one outcome that must never happen" ;;
+        *)      pass "  a revoked session is not validated with the storage gone ($v)" ;;
+    esac
+    v=$(timeout -k 5 60 ./gbasic tests/identity/ask_test.bas "$run/local.gbn" validate "$live" 2>&1)
+    case "$v" in
+        "REFUSED STORAGE") pass "  and a live session is REFUSED by name, not denied: a storage failure read as \`nothing\` would sign people out for a disk" ;;
+        DENIED*)           fail "  a live session came back DENIED with the storage gone, which is indistinguishable from 'no such session'" ;;
+        VALID*)            [ "$kept" = yes ] && fail "  a validate answered although the storage was unreachable" || pass "  (the owner restarted before the question arrived; the directory could not be shut)" ;;
+        *)                 fail "  a live session answered '$v' with the storage gone" ;;
+    esac
+    # 2. A PRIVILEGED REQUEST DENIED, 3. A PUBLIC ONE STILL SERVED.
+    if [ "$kept" = yes ]; then
+        a=$(timeout -k 5 60 ./gbasic tests/identity/ask_test.bas "$run/local.gbn" administer "another-realm" 2>&1)
+        case "$a" in
+            REFUSED*) pass "  an administrative verb is refused while the storage is gone ($a)" ;;
+            *)        fail "  an administrative verb answered '$a' with no storage" ;;
+        esac
+        a=$(timeout -k 5 30 ./gbasic tests/identity/ask_test.bas "$run/local.gbn" capabilities 2>&1)
+        case "$a" in
+            ANSWERED*) pass "  while capabilities, the row refused NEVER, still answers ($a)" ;;
+            *)         fail "  capabilities stopped answering with the storage gone ($a); it needs none" ;;
+        esac
+        chmod 700 "$run/service-db" 2>/dev/null
+    else
+        pass "  SKIP (chmod does not govern reads here: the denied-while-gone rows were NOT measured)"
+    fi
+    # 4. RECOVERY, TIMED FROM OUT HERE.
+    t0=$(date +%s.%N)
+    back=""
+    for _ in $(seq 1 60); do
+        a=$(timeout -k 5 30 ./gbasic tests/identity/ask_test.bas "$run/local.gbn" validate "$live" 2>&1)
+        case "$a" in
+            VALID*) back=yes; break ;;
+        esac
+        sleep 0.2
+    done
+    t1=$(date +%s.%N)
+    took=$(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.2f", b - a }')
+    if [ "$back" = yes ]; then
+        pass "  recovered in ${took}s: a new owner started on the next call, and the same session validates again"
+    else
+        fail "  the authority never recovered after ${took}s"
+    fi
+    # AND THE WHOLE RUN AGAIN UNDER PRESSURE, so the invariant is held over
+    # many passes rather than one: a revoked session that validated once in
+    # 2000 passes ends the fixture at once.
+    rc=0
+    timeout -k 5 180 ./gbasic tests/identity/pressure_test.bas "$run/local.gbn" \
+        "$live" "$revoked" 2000 survive >"$run/press-after.out" 2>&1 || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        pass "  and 2000 further passes after recovery: $(sed -n 's/^validated: //p' "$run/press-after.out") validated, $(sed -n 's/^storage_refusals: //p' "$run/press-after.out") storage refusals, no revoked session ever validated"
+    else
+        grep FAIL "$run/press-after.out" | sed 's/^/    /' | head -4
+        fail "  the pressure run after recovery exited $rc"
+    fi
 fi
 
 printf 'TIER configured\n'
