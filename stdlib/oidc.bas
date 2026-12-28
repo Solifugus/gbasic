@@ -27,8 +27,19 @@ library oidc
     ' oversight: a verifier that consults the header's `alg` and then trusts it
     ' is the algorithm-confusion bug, so the permitted set is the CALLER's and
     ' the header is only ever checked against it.
+    ' RS384 IS ABSENT ON PURPOSE, and it was the oracle tier that said so: this
+    ' runtime's `rsa_verify` takes sha256, sha512 and sha1, so a verifier
+    ' advertising RS384 would refuse a correctly signed RS384 token with a
+    ' message about its own argument rather than about the token. A verifier
+    ' accepts exactly what it can verify. (Filed as a runtime enhancement in
+    ' docs/identity_1_1_design.md §15; the day rsa_verify takes sha384, this
+    ' list gains a member and the oracle's RS384 case changes side.)
+    '
+    ' ES256/384/512 need no digest argument: `ecdsa_verify` fixes the hash from
+    ' the curve -- SHA-256 for p256, SHA-384 for p384, SHA-512 for p521 -- and
+    ' JWA makes exactly the same pairing, so the two agree by construction.
     function algorithms()
-        return ["RS256", "RS384", "RS512", "ES256", "ES384", "ES512"]
+        return ["RS256", "RS512", "ES256", "ES384", "ES512"]
     end function
 
     ' ---- PKCE (RFC 7636) ---------------------------------------------------
@@ -225,23 +236,52 @@ library oidc
     end function
 
     function _verify(key, alg, signing_input, sig)
-        digest = "sha256"
-        if ends_with(alg, "384") then
-            digest = "sha384"
-        end if
-        if ends_with(alg, "512") then
-            digest = "sha512"
-        end if
         if starts_with(alg, "RS") then
             if not has(key, "n") then
-                error "oidc: an RS key needs n and e"
+                error "oidc: the key for '" + alg + "' is not an RSA key; it has no modulus"
+            end if
+            digest = "sha256"
+            if ends_with(alg, "512") then
+                digest = "sha512"
             end if
             return rsa_verify({ n: key.n, e: key.e }, signing_input, sig, digest)
         end if
         if starts_with(alg, "ES") then
-            return ecdsa_verify(key, signing_input, sig, digest)
+            if not has(key, "curve") then
+                error "oidc: the key for '" + alg + "' is not an EC key; it names no curve"
+            end if
+            ' JWA §3.4 pairs each ES algorithm with ONE curve, so a P-256 key
+            ' offered for ES512 is a mismatch and not a longer hash: refuse it
+            ' here rather than let the curve quietly choose the digest.
+            want = _curve_for(alg)
+            if key.curve != want then
+                error "oidc: '" + alg + "' is signed on " + want + ", and this key is on " + key.curve
+            end if
+            ' A JWS ECDSA signature is r and s CONCATENATED at the curve's fixed
+            ' width (RFC 7515 §3.3), not the DER sequence OpenSSL hands out.
+            n = byte_count(sig)
+            if mod(n, 2) != 0 then
+                error "oidc: an ECDSA signature is r and s of equal width, and this one is " + n + " bytes"
+            end if
+            half = n / 2
+            return ecdsa_verify(key, signing_input,
+                                { r: byte_slice(sig, 0, half),
+                                  s: byte_slice(sig, half, half) })
         end if
         error "oidc: no verifier for algorithm '" + alg + "'"
+    end function
+
+    function _curve_for(alg)
+        if alg = "ES256" then
+            return "p256"
+        end if
+        if alg = "ES384" then
+            return "p384"
+        end if
+        if alg = "ES512" then
+            return "p521"
+        end if
+        error "oidc: no curve for algorithm '" + alg + "'"
     end function
 
     function _audience_ok(claims, audience)
@@ -298,6 +338,418 @@ library oidc
             end if
         next
         return nothing
+    end function
+
+
+    ' ---- the issuer's own metadata ----------------------------------------
+    ' The discovery document, judged. The caller fetched it (the network is the
+    ' authority's); what matters here is that the document is not taken on its
+    ' own word: a document is only ever read for an issuer the authority already
+    ' configured as trusted, and the `issuer` INSIDE it must be that issuer, or
+    ' a provider could hand us somebody else's endpoints (OIDC Discovery §4.3).
+    function metadata( text, issuer )
+        d = _json(text, "discovery document")
+        for each f in ["issuer", "authorization_endpoint", "token_endpoint", "jwks_uri"]
+            if not has(d, f) then
+                error "oidc: the discovery document has no " + f
+            end if
+        next
+        if not byte_equal(d.issuer, issuer) then
+            error "oidc: the discovery document says its issuer is '" + d.issuer + "', not the '" + issuer + "' it was fetched for"
+        end if
+        for each f in ["authorization_endpoint", "token_endpoint", "jwks_uri"]
+            if not starts_with(lower(d[f]), "https://") then
+                error "oidc: the " + f + " is not https: '" + d[f] + "'"
+            end if
+        next
+        m = { issuer: d.issuer,
+              authorization_endpoint: d.authorization_endpoint,
+              token_endpoint: d.token_endpoint,
+              jwks_uri: d.jwks_uri }
+        if has(d, "userinfo_endpoint") then
+            m.userinfo_endpoint = d.userinfo_endpoint
+        end if
+        return m
+    end function
+
+    ' A JWKS read into verifying keys, with n and e DECODED here so that
+    ' validate_id_token never does base64 on a key -- the decode's refusal
+    ' belongs where the document is read, not where a token is judged.
+    function keys_from_jwks( text )
+        d = _json(text, "JWKS")
+        if not has(d, "keys") then
+            error "oidc: the JWKS has no keys"
+        end if
+        if not is_array(d.keys) then
+            error "oidc: the JWKS's keys is not an array"
+        end if
+        out = []
+        for each k in d.keys
+            if is_record(k) then
+                if _signing_key(k) then
+                    vk = _jwk(k)
+                    if has(k, "kid") then
+                        vk.kid = k.kid
+                    end if
+                    append(out, vk)
+                end if
+            end if
+        next
+        if len(out) = 0 then
+            error "oidc: the JWKS has no signing key this verifier can use"
+        end if
+        return out
+    end function
+
+    ' An RSA key is its modulus and exponent; an EC key is the curve and the
+    ' UNCOMPRESSED point, which is what `ecdsa_verify` takes -- 0x04 then X then
+    ' Y (SEC 1 §2.3.3). Both are decoded here, where the document is read.
+    function _jwk( k )
+        if k.kty = "RSA" then
+            vk = { n: base64url_decode(k.n), e: base64url_decode(k.e), alg: "RS256" }
+            if has(k, "alg") then
+                vk.alg = k.alg
+            end if
+            return vk
+        end if
+        curve = _curve_named(k.crv)
+        point = chr(4) + base64url_decode(k.x) + base64url_decode(k.y)
+        vk = { curve: curve, public: point, alg: _alg_for_curve(curve) }
+        if has(k, "alg") then
+            vk.alg = k.alg
+        end if
+        return vk
+    end function
+
+    function _curve_named( crv )
+        if crv = "P-256" then
+            return "p256"
+        end if
+        if crv = "P-384" then
+            return "p384"
+        end if
+        if crv = "P-521" then
+            return "p521"
+        end if
+        error "oidc: curve '" + crv + "' is not one this verifier knows"
+    end function
+
+    function _alg_for_curve( curve )
+        if curve = "p256" then
+            return "ES256"
+        end if
+        if curve = "p384" then
+            return "ES384"
+        end if
+        return "ES512"
+    end function
+
+    ' Which entries of a JWKS are verifying keys at all. `use: "enc"` is an
+    ' encryption key and verifying with it is a category error; a `kty` this
+    ' build has no verifier for is passed over rather than refused, because a
+    ' provider publishing one alongside a usable key is not an error.
+    function _signing_key( k )
+        if not has(k, "kty") then
+            return false
+        end if
+        if has(k, "use") then
+            if k.use != "sig" then
+                return false
+            end if
+        end if
+        if k.kty = "RSA" then
+            return has(k, "n") and has(k, "e")
+        end if
+        if k.kty = "EC" then
+            if not has(k, "crv") then
+                return false
+            end if
+            if is_nothing(find(["P-256", "P-384", "P-521"], k.crv)) then
+                return false
+            end if
+            return has(k, "x") and has(k, "y")
+        end if
+        return false
+    end function
+
+    ' ---- the code exchange -------------------------------------------------
+    ' THE ONLY FUNCTION HERE THAT TAKES A CLIENT SECRET, and the reason §10
+    ' puts this library inside the authority: an application that called it
+    ' would hold the secret. tests/run_oidc.sh's boundary tier asserts that no
+    ' other function names one.
+    function token_request( p, q )
+        _need(p, ["token_endpoint", "client_id", "redirect_uri"], "provider")
+        _need(q, ["code", "verifier"], "request")
+        body = ["grant_type=authorization_code",
+                "code=" + _percent(q.code),
+                "redirect_uri=" + _percent(p.redirect_uri),
+                "client_id=" + _percent(p.client_id),
+                "code_verifier=" + _percent(q.verifier)]
+        if has(p, "client_secret") then
+            if p.client_secret != "" then
+                append(body, "client_secret=" + _percent(p.client_secret))
+            end if
+        end if
+        return { url: p.token_endpoint, method: "POST",
+                 headers: { "Content-Type": "application/x-www-form-urlencoded",
+                            "Accept": "application/json" },
+                 body: join(body, "&") }
+    end function
+
+    ' The exchange's answer. An `error` here is the provider's own refusal and
+    ' is reported as such rather than as a missing field.
+    function token_response( text )
+        d = _json(text, "token response")
+        if has(d, "error") then
+            m = string(d.error)
+            if has(d, "error_description") then
+                m = m + ": " + string(d.error_description)
+            end if
+            error "oidc: the token endpoint refused the exchange: " + m
+        end if
+        if not has(d, "access_token") then
+            error "oidc: the token response carries no access_token"
+        end if
+        if has(d, "token_type") then
+            if lower(d.token_type) != "bearer" then
+                error "oidc: the token response is of type '" + d.token_type + "', not Bearer"
+            end if
+        end if
+        r = { access_token: d.access_token, id_token: "" }
+        if has(d, "id_token") then
+            r.id_token = d.id_token
+        end if
+        if has(d, "refresh_token") then
+            r.refresh_token = d.refresh_token
+        end if
+        if has(d, "expires_in") then
+            r.expires_in = d.expires_in
+        end if
+        return r
+    end function
+
+    ' ---- the login transaction, and its browser binding (§8) ---------------
+    ' Answers what the authority STORES, where it sends the browser, and the
+    ' cookie that binds the two. The transaction keeps only the HASH of the
+    ' binding value, so a reader of the authority's storage cannot complete a
+    ' login -- the same discipline a password verifier has.
+    function begin( p, q )
+        _need(p, ["authorization_endpoint", "client_id", "redirect_uri"], "provider")
+        _need(q, ["at"], "request")
+        life = 600
+        if has(q, "lifetime") then
+            life = q.lifetime
+        end if
+        pk = pkce()
+        state = base64url_encode(random_bytes(32))
+        binding = base64url_encode(random_bytes(32))
+        ' A nonce belongs to an ID token. GitHub is OAuth and issues none, so
+        ' asking for one there would be asking for a field nothing can bind.
+        nonce = ""
+        if _opt(p, "flow", "oidc") = "oidc" then
+            nonce = base64url_encode(random_bytes(32))
+        end if
+        txn = { state: state, nonce: nonce, verifier: pk.verifier,
+                binding: _hash(binding),
+                redirect_uri: p.redirect_uri,
+                provider: _opt(p, "name", ""),
+                return_to: _opt(q, "return_to", ""),
+                operation: _opt(q, "operation", "authenticate"),
+                expires: to_epoch(q.at) + life,
+                consumed: false }
+        loc = authorization_url(p, { state: state, challenge: pk.challenge, nonce: nonce })
+        ' SameSite=Lax, not Strict: the callback is a top-level navigation from
+        ' the provider and Strict drops the cookie on it (§8). A decision with
+        ' a reason, which is why the suite asserts the attribute.
+        cookie = { name: "txn", value: binding, path: "/", http_only: true,
+                   secure: true, same_site: "Lax", max_age: life }
+        return { transaction: txn, location: loc, cookies: [cookie] }
+    end function
+
+    ' The callback, judged against the stored transaction. `c` carries what the
+    ' request had -- { state, code, error, binding, at } -- where `binding` is
+    ' the txn cookie's value, or "" when the browser sent none.
+    '
+    ' THE ORDER IS DELIBERATE: the state names the transaction, so a callback
+    ' whose state does not match is refused before anything about this
+    ' transaction is revealed; the binding is checked IN ADDITION, never
+    ' instead (§8), which is what the suite's control measures by removing it.
+    function check_callback( txn, c )
+        _need(txn, ["state", "binding", "expires", "consumed"], "transaction")
+        _need(c, ["at"], "callback")
+        if has(c, "error") then
+            if c.error != "" then
+                error "oidc: the provider refused the authorization: " + string(c.error)
+            end if
+        end if
+        if not has(c, "state") then
+            error "oidc: the callback carries no state"
+        end if
+        if not byte_equal(c.state, txn.state) then
+            error "oidc: the callback's state is not this transaction's"
+        end if
+        if txn.consumed then
+            error "oidc: this login transaction has already been completed"
+        end if
+        if to_epoch(c.at) >= txn.expires then
+            error "oidc: this login transaction expired at " + string(from_epoch(txn.expires))
+        end if
+        if _opt(c, "binding", "") = "" then
+            error "oidc: the callback carries no txn cookie; this browser did not begin this login"
+        end if
+        if not byte_equal(_hash(c.binding), txn.binding) then
+            error "oidc: the txn cookie is another browser's; this browser did not begin this login"
+        end if
+        if not has(c, "code") then
+            error "oidc: the callback carries no authorization code"
+        end if
+        return { code: c.code, verifier: txn.verifier, nonce: txn.nonce,
+                 redirect_uri: txn.redirect_uri, return_to: txn.return_to }
+    end function
+
+    ' Single use is a property of the STORED transaction, so marking it is a
+    ' value the authority writes back -- this library holds nothing.
+    function consume( txn )
+        t = txn
+        t.consumed = true
+        return t
+    end function
+
+    ' ---- the claim reference (§9b) -----------------------------------------
+    ' A verified external claim is handed to an application as a REFERENCE, not
+    ' as a record: a record could be assembled by the application, and then the
+    ' validation above would be decoration. The authority stores the claim
+    ' under the reference's HASH and answers the reference once.
+    function claim_reference( q )
+        _need(q, ["claim", "at"], "request")
+        life = 120
+        if has(q, "lifetime") then
+            life = q.lifetime
+        end if
+        r = base64url_encode(random_bytes(32))
+        return { reference: r,
+                 stored: { hash: _hash(r), claim: q.claim,
+                           expires: to_epoch(q.at) + life, consumed: false } }
+    end function
+
+    ' The store's key for a presented reference. The authority looks a claim up
+    ' by this, so what it holds is never the credential itself.
+    function reference_hash( r )
+        return _hash(r)
+    end function
+
+    function check_claim_reference( stored, presented, at )
+        if is_nothing(stored) then
+            error "oidc: no claim is held under that reference"
+        end if
+        _need(stored, ["hash", "claim", "expires", "consumed"], "stored claim")
+        if not byte_equal(_hash(presented), stored.hash) then
+            error "oidc: that is not the reference this claim was issued under"
+        end if
+        if stored.consumed then
+            error "oidc: that claim reference has already been used"
+        end if
+        if to_epoch(at) >= stored.expires then
+            error "oidc: that claim reference expired at " + string(from_epoch(stored.expires))
+        end if
+        return stored.claim
+    end function
+
+    ' ---- the two providers 1.1 ships ---------------------------------------
+    ' Metadata only: no secret, no endpoint an authority has not configured.
+    ' Everything else about a provider -- client_id, client_secret, the exact
+    ' registered redirect_uri -- comes from the authority's configuration (§9a).
+    function google()
+        return { name: "google", flow: "oidc",
+                 issuer: "https://accounts.google.com",
+                 discovery: "https://accounts.google.com/.well-known/openid-configuration",
+                 scopes: ["openid", "email", "profile"] }
+    end function
+
+    ' GitHub is OAuth 2.0 and issues no ID token, so there is nothing to
+    ' validate a signature on: the identity comes from an authenticated call to
+    ' the user endpoint, made by the AUTHORITY with the access token. The scopes
+    ' are a login's and no more -- no repository scope (§10).
+    function github()
+        return { name: "github", flow: "oauth",
+                 issuer: "https://github.com",
+                 authorization_endpoint: "https://github.com/login/oauth/authorize",
+                 token_endpoint: "https://github.com/login/oauth/access_token",
+                 userinfo_endpoint: "https://api.github.com/user",
+                 emails_endpoint: "https://api.github.com/user/emails",
+                 scopes: ["read:user", "user:email"] }
+    end function
+
+    ' An ID token's claims as the claim record the authority stores.
+    function identity_from_claims( claims )
+        _need(claims, ["iss", "sub"], "claims")
+        return { issuer: claims.iss,
+                 subject: string(claims.sub),
+                 email: _opt(claims, "email", ""),
+                 email_verified: _opt(claims, "email_verified", false),
+                 attributes: { name: _opt(claims, "name", ""),
+                               picture: _opt(claims, "picture", "") } }
+    end function
+
+    ' GitHub's user endpoint, and its emails endpoint when the scope allowed
+    ' one. THE ACCOUNT ID IS THE IDENTITY, never the login: a login can be
+    ' changed and the old one taken by somebody else, so an account bound by
+    ' login would hand that person the first account.
+    function github_identity( user_text, emails_text )
+        u = _json(user_text, "GitHub user")
+        if not has(u, "id") then
+            error "oidc: GitHub's user endpoint answered no id"
+        end if
+        email = _opt(u, "email", "")
+        verified = false
+        if emails_text != "" then
+            es = _json(emails_text, "GitHub emails")
+            if is_array(es) then
+                for each one in es
+                    if is_record(one) then
+                        if _opt(one, "primary", false) then
+                            if _opt(one, "verified", false) then
+                                email = _opt(one, "email", email)
+                                verified = true
+                            end if
+                        end if
+                    end if
+                next
+            end if
+        end if
+        return { issuer: "https://github.com",
+                 subject: string(u.id),
+                 email: email,
+                 email_verified: verified,
+                 attributes: { login: _opt(u, "login", ""),
+                               name: _opt(u, "name", "") } }
+    end function
+
+    ' ---- more pieces -------------------------------------------------------
+
+    function _json( text, what )
+        r = try_decode(text)
+        if not r.ok then
+            error "oidc: the " + what + " is not JSON: " + r.message
+        end if
+        return r.value
+    end function
+
+    function _hash( s )
+        return base64url_encode(sha256(s))
+    end function
+
+    function _opt( r, field, instead )
+        if not is_record(r) then
+            return instead
+        end if
+        if not has(r, field) then
+            return instead
+        end if
+        if is_nothing(r[field]) then
+            return instead
+        end if
+        return r[field]
     end function
 
 end library

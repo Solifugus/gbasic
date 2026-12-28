@@ -473,9 +473,9 @@ so a deployment cannot mistake one for the other.
 
 **External claims are references, not records.** This is the second hole the
 review found. If `authenticate` took a claim record, an application could
-assemble one and sign anyone in — the validation in `oidc.complete` would be
-decoration. So `oidc.complete` writes the verified claim **into the authority**
-and returns a single-use, short-lived **claim reference**; `authenticate`
+assemble one and sign anyone in — the validation would be
+decoration. So `complete_external` writes the verified claim **into the
+authority** and returns a single-use, short-lived **claim reference**; `authenticate`
 accepts only the reference and reads the claim from storage. An application
 never handles a credential-equivalent it could have forged.
 
@@ -667,6 +667,19 @@ validation: a planted secret in the application's reach is the control);
 must be able to **produce** the attacks — `alg: "none"`, a token signed with the
 public key as an HMAC key, an access token offered as an ID token — or the
 refusals are untested.
+
+**Built 2026-12-27; see §16.** One deviation, stated rather than quietly taken:
+the oracle's issuer **writes its documents and tokens to disk instead of serving
+them over a socket**. Fetching the discovery document, the JWKS and the token
+endpoint is the authority's (§10) and arrives with increment 2; a loopback
+server here would have measured `webclient` rather than this library, which
+judges what it is handed and nothing else. What the tier was for is unchanged —
+the documents and all twenty signatures come from an implementation this project
+did not write, and an independent client reaches its own verdict on every one.
+Likewise the *boundary* tier's application-facing half, which needs an
+application process to keep a secret from: what is measurable now is that no
+answer `oidc` gives a caller carries one, with a planted leak as the control, and
+the process-level half lands with increment 2's *modes* tier.
 
 **2. `identity` and `identity_store_gsql`.** `tests/run_identity.sh`. Tiers:
 
@@ -882,3 +895,80 @@ migration is needed later.
 Nothing blocks increments 1 or 2. Increment 3 no longer needs a hash-migration
 story. Local-service mode on Windows needs no native work before it can be
 built. The one open thread is the hash cost above, which §14 inherits.
+
+---
+
+## 16. Increment 1: `oidc`, built 2026-12-27
+
+`stdlib/oidc.bas`, `tests/run_oidc.sh`, `tests/oidc/`. Every function is pure:
+the caller passes the metadata, the keys and the instant. That is not a style
+preference — it is what lets the specification's own vectors be the oracle, and
+it is what keeps the network and the storage on the authority's side of §10.
+
+**What it does.** PKCE (S256), the authorization request, the discovery document
+and the JWKS read into verifying keys, ID-token validation, the code exchange's
+request and response, the login transaction with §8's browser binding, §9b's
+single-use claim reference, and the Google and GitHub adapters.
+
+**What the suite found, which is the part worth keeping.**
+
+**1. The library advertised two algorithms this runtime cannot verify.** The
+first draft's `algorithms()` offered RS384 and ES384, and the oracle tier — a
+correctly signed RS384 token from an implementation that was not ours — refused
+it with `rsa_verify: expects the hash as "sha256", "sha512" or "sha1"`. That is
+a refusal, so nothing was *unsafe*; what was wrong is that the verifier was
+answering for its own argument instead of for the token, and a published
+algorithm list was not true of the build it shipped in. **A verifier accepts
+exactly what it can verify**, so RS384 came out of the list, and the oracle now
+holds that case to `is not permitted here` — the same refusal `alg: "none"` gets.
+PyJWT, which has SHA-384, accepts the token; the difference is recorded in the
+case rather than smoothed over.
+
+> **Runtime enhancement, filed beside the password cost of §15:** `rsa_verify`
+> takes `sha256`, `sha512` and `sha1`, while `sha384` exists as a digest builtin.
+> The day it takes `sha384`, `oidc.algorithms()` gains RS384 and the oracle's
+> RS384 case changes side. Neither is urgent: no major provider signs ID tokens
+> with RS384.
+
+**2. The ECDSA branch had never been run, and did not match the builtin.** It
+called `ecdsa_verify(key, input, sig, digest)` — four arguments, a raw signature
+— where the builtin takes `ecdsa_verify(key, message, { r, s })` and **fixes the
+hash from the curve**: SHA-256 for p256, SHA-384 for p384, SHA-512 for p521.
+JWA §3.4 makes exactly the same pairing, so the two agree by construction once
+the signature is split: a JWS ECDSA signature is `r` and `s` concatenated at the
+curve's fixed width (RFC 7515 §3.3), not OpenSSL's DER sequence. ES256, ES384
+and ES512 are verified now, against tokens the fixture signs on all three
+curves. The branch existed and was wrong in a way only an EC token could show,
+which is the argument for the oracle in one sentence.
+
+**3. We are stricter than PyJWT in four places, each measured and printed.** A
+`nonce` that is not the request's (OIDC Core §3.1.3.7's binding, which a JWT
+library has no notion of); several audiences with no `azp` (OIDC Core §2); the
+RS384 case above; and — the one that was a surprise — **PyJWT accepts `ES256`
+verified with a P-384 key**, taking the digest from the `alg` and the curve from
+the key, where JWA §3.4 defines ES256 over P-256 and nothing else. The suite
+prints all four with their reasons: a disagreement nobody can see is one nobody
+will remember.
+
+**4. The transaction keeps the binding's hash, never its value.** §8 asks only
+that the cookie hash to the stored value; making that the *only* stored form is
+the same discipline a password verifier has, and it means a reader of the
+authority's storage cannot complete a login. The claim reference of §9b is held
+the same way: the store's key is `sha256` of the reference, so what the authority
+holds is never the credential itself.
+
+**5. The controls are the tiers.** §8 says so outright, and the suite does it by
+perturbing a *copy* of the library rather than by any switch in it — §9a forbids
+a setting that disables a trust property. With the two binding checks cut out,
+cases 2 and 3 must start **completing**, and the state and single-use refusals
+must stay exactly where they were, or the binding and the state checks are
+entangled. With the client secret planted into the authorization URL, the
+boundary assertion must **find** it. Both perturbations assert that the copy
+actually differs from the original first, because a `sed` that matched nothing
+is a green control that measured nothing.
+
+**Numbers.** 17 + 31 + 49 checks across the three fixtures, each with a floor so
+a fixture that stops early fails rather than passes; 232 percent-encoding samples
+against `urllib.parse.quote`, NUL bytes and multi-byte UTF-8 among them, because
+gBASIC has no percent encoder and this library carries its own; 20 real
+signatures over a four-key JWKS. Valgrind clean on all three fixtures.
