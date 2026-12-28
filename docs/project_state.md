@@ -464,6 +464,17 @@ document list, with a status column, is `docs/README.md`.
   caller passes the metadata, the keys and the instant — because it is
   internal to G-Integrator's authority, which owns the network and the storage
   (`docs/identity_1_1_design.md` §10). `tests/run_oidc.sh`
+- **an identity authority** — `identity`, with `identity_authority` (the core:
+  policy and the clock) and `identity_store_gsql` (the first store driver, and
+  the only file that names a table or writes SQL). G-Integrator 1.1, increment
+  2: opaque revocable sessions with idle and absolute deadlines the authority
+  supplies, principals linked one-to-one to an external account per realm,
+  login transactions bound to the initiating browser, single-use claim
+  references so an application never handles a credential it could have forged,
+  and `identity.authorize` deriving the principal and strength from session evidence
+  rather than accepting either. Embedded is the default; the local-service
+  transport is refused by name until it is built, never fallen back from
+  (`docs/identity_1_1_design.md` §9d). `tests/run_identity.sh`
 - **a second factor** — `otp`, one-time passwords (RFC 4226 HOTP, RFC 6238
   TOTP). gBASIC owns the factor rather than delegating it, so it works whether
   the directory is AD, OpenLDAP, a table or nothing. Replay is made structural:

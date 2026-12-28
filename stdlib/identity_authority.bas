@@ -1,0 +1,622 @@
+' SPDX-License-Identifier: Apache-2.0
+' Copyright 2026 Matthew C. Tedder. See LICENSE and LICENSING.md.
+'
+' identity_authority -- the authority core (docs/identity_1_1_design.md §3, §5).
+'
+' THIS IS NOT THE APPLICATION'S LIBRARY. `identity` is; this is what `identity`
+' reaches in embedded mode and what the local service runs. The division is
+' §5's: policy lives here -- what a session's deadlines are, what strength an
+' authentication earned, whether a return destination is allowed -- and the
+' store driver only persists. The core therefore has the CLOCK (§6 rule 4:
+' deadlines are absolute instants supplied by the authority, never durations a
+' caller adds to its own clock) and the store has no opinion about time.
+'
+' WHAT THE CORE DERIVES RATHER THAN ACCEPTS is the security property of §9b,
+' and it is the reason `authorize` takes session evidence instead of a
+' principal. In embedded mode taking a principal from the caller is merely
+' redundant; the moment the authority is a service it is an authorization
+' bypass, because any application that can reach the socket could name any
+' principal it liked. Nothing an application asserts about who it is acting for
+' is trusted here. Only what this library validated.
+'
+' NAMED CODES: §6 rule 7 asks that refusals carry codes a caller can branch on
+' without reading prose. They arrive as `error.details.failure` rather than
+' `error.details.code`, which is the spelling the rest of the tree uses,
+' because a gBASIC library CANNOT produce the latter: a text `code` on a
+' structured raise is intercepted and silently dropped (DOGFOOD.md,
+' 2026-12-27). The name differs; the contract does not.
+library identity_authority
+
+    load oidc
+
+    ' ---- the authority -----------------------------------------------------
+    ' `options` is { store, providers, decide, interface_wanted }. The store is
+    ' a value carrying its own driver (§5), so nothing below names G-SQL.
+    function start( options )
+        if not is_record(options) then
+            _refuse("OPTIONS", "identity: an authority is started from a record of options")
+        end if
+        if not has(options, "store") then
+            _refuse("NO_STORE", "identity: an authority needs a store; see identity_store_gsql.open")
+        end if
+        st = options.store
+        if not is_record(st) then
+            _refuse("NO_STORE", "identity: `store` is a store value, and this one is " + type(st))
+        end if
+        if not has(st, "driver") then
+            _refuse("NO_STORE", "identity: `store` carries no driver table; it is not a store")
+        end if
+        if st.interface != interface_version() then
+            _refuse("STORE_INTERFACE", "identity: this store speaks driver interface " + string(st.interface) + "; this core knows " + string(interface_version()))
+        end if
+        core = { interface: interface_version(), store: st,
+                 providers: _opt_record(options, "providers"),
+                 decide: nothing, strengths: ["external"] }
+        if has(options, "decide") then
+            core.decide = options.decide
+        end if
+        return core
+    end function
+
+    function interface_version()
+        return 1
+    end function
+
+    ' What this authority can do, so a caller asks rather than assumes (§3).
+    ' NEW ABILITIES ARRIVE HERE (§6 rule 6), never as a changed signature.
+    function capabilities( core )
+        return { interface: core.interface,
+                 transport: "embedded",
+                 store: core.store.kind,
+                 operations: ["authenticate", "validate", "authorize"],
+                 issues_tokens: false,
+                 delegates: false,
+                 replicates: false,
+                 synchronizes: false,
+                 application_credential: false,
+                 strengths: core.strengths,
+                 providers: keys(core.providers) }
+    end function
+
+    function health( core )
+        h = core.store.driver.health(core.store.handle)
+        return { ok: h.ok, reason: h.reason, store: core.store.kind }
+    end function
+
+    ' ---- realms, which are administrative ----------------------------------
+    function register_realm( core, r )
+        _need(r, ["id", "kind"], "realm")
+        row = { id: r.id, kind: r.kind,
+                methods: _opt_array(r, "methods"),
+                idle_seconds: _opt_number(r, "idle_seconds", 1800),
+                absolute_seconds: _opt_number(r, "absolute_seconds", 43200),
+                returns: _opt_array(r, "returns"),
+                created: now() }
+        if row.idle_seconds <= 0 then
+            _refuse("POLICY", "identity: a realm's idle_seconds must be above zero")
+        end if
+        if row.absolute_seconds < row.idle_seconds then
+            _refuse("POLICY", "identity: a realm's absolute_seconds (" + string(row.absolute_seconds) + ") cannot be below its idle_seconds (" + string(row.idle_seconds) + ")")
+        end if
+        ignored = core.store.driver.put_realm(core.store.handle, row)
+        return r.id
+    end function
+
+    function read_realm( core, id )
+        return core.store.driver.read_realm(core.store.handle, id)
+    end function
+
+    ' ---- validate: the hot path --------------------------------------------
+    ' Answers a record or `nothing`. NEVER A GUESS and never a reason: an
+    ' unknown, expired or revoked session are one answer to a caller, because
+    ' telling them apart tells an attacker which ids exist (§9b's table).
+    function validate( core, session_id )
+        if not is_string(session_id) then
+            return nothing
+        end if
+        if session_id = "" then
+            return nothing
+        end if
+        s = core.store.driver.read_session(core.store.handle, session_id)
+        if is_nothing(s) then
+            return nothing
+        end if
+        if not is_nothing(s.revoked_at) then
+            return nothing
+        end if
+        at = now()
+        if to_epoch(at) >= to_epoch(s.absolute_deadline) then
+            return nothing
+        end if
+        if to_epoch(at) >= to_epoch(s.idle_deadline) then
+            return nothing
+        end if
+        ' Still good, so the idle deadline moves -- and the NEW deadline is
+        ' computed here, from this authority's clock and the realm's policy.
+        realm = core.store.driver.read_realm(core.store.handle, s.realm)
+        idle = 1800
+        if not is_nothing(realm) then
+            idle = realm.idle_seconds
+        end if
+        ' NOT CLAMPED TO THE ABSOLUTE DEADLINE, deliberately. The absolute one
+        ' is checked above, before this, so it already governs; clamping would
+        ' add nothing but would make the two deadlines indistinguishable from
+        ' outside, and tests/run_identity.sh's lifecycle tier has to be able to
+        ' tell which of them ended a session.
+        moved = from_epoch(to_epoch(at) + idle)
+        touched = core.store.driver.touch_session(core.store.handle, session_id, at, moved)
+        return { principal: s.principal, realm: s.realm, strength: s.strength,
+                 idle_deadline: moved, absolute_deadline: s.absolute_deadline,
+                 created: s.created, device: s.device }
+    end function
+
+    ' ---- authenticate ------------------------------------------------------
+    ' 1.1's methods: `external`, which takes a CLAIM REFERENCE and never a
+    ' claim (§9b). `password` and the factors are increment 3's.
+    function authenticate( core, q )
+        _need(q, ["realm", "method"], "request")
+        realm = core.store.driver.read_realm(core.store.handle, q.realm)
+        if is_nothing(realm) then
+            _refuse("NO_REALM", "identity: there is no realm '" + string(q.realm) + "' at this authority")
+        end if
+        if not _method_allowed(realm, q.method) then
+            _refuse("METHOD", "identity: realm '" + realm.id + "' does not allow the method '" + string(q.method) + "'; it allows " + join(realm.methods, ", "))
+        end if
+        if q.method = "external" then
+            return _authenticate_external(core, q, realm)
+        end if
+        _refuse("METHOD", "identity: this authority does not implement the method '" + string(q.method) + "'; it implements " + join(realm.methods, ", "))
+    end function
+
+    function _authenticate_external( core, q, realm )
+        if not has(q, "claim") then
+            _refuse("NO_REFERENCE", "identity: an external authentication takes `claim`, the single-use reference complete_external answered")
+        end if
+        ' A RECORD HERE IS A FORGERY ATTEMPT, or an honest mistake that would
+        ' become one: if a claim record were accepted, any caller could
+        ' assemble one and sign anybody in, and every validation would be
+        ' decoration (§9b).
+        if not is_string(q.claim) then
+            _refuse("CLAIM_NOT_A_REFERENCE", "identity: `claim` is a reference, not a claim; a " + type(q.claim) + " here would let a caller name its own identity")
+        end if
+        hash = oidc.reference_hash(q.claim)
+        taken = core.store.driver.take_claim(core.store.handle, hash, now())
+        if is_nothing(taken) then
+            _refuse("NO_CLAIM", "identity: no claim is held under that reference, or it has already been used")
+        end if
+        if to_epoch(now()) >= to_epoch(taken.expires) then
+            _refuse("CLAIM_EXPIRED", "identity: that claim reference expired at " + string(taken.expires))
+        end if
+        if taken.realm != realm.id then
+            _refuse("CLAIM_REALM", "identity: that claim was verified for another realm")
+        end if
+        principal = _principal_for(core, realm, taken)
+        session = _new_session(core, realm, principal, taken.strength, _text(q, "device"))
+        audited = core.store.driver.append_audit(core.store.handle,
+            { actor: principal, action: "authenticate.external", subject: principal,
+              outcome: "ok", at: now(), detail: taken.issuer })
+        return { ok: true, session: session.id, principal: principal,
+                 realm: realm.id, strength: taken.strength,
+                 idle_deadline: session.idle_deadline,
+                 absolute_deadline: session.absolute_deadline }
+    end function
+
+    ' An external account maps to ONE principal per realm, which is what
+    ' linked_identity's uniqueness is for (§5): without it one Google account
+    ' quietly becomes two people.
+    function _principal_for( core, realm, claim )
+        found = core.store.driver.find_linked_identity(core.store.handle, realm.id, claim.issuer, claim.subject)
+        if not is_nothing(found) then
+            return found
+        end if
+        id = new_id()
+        ignored = core.store.driver.put_principal(core.store.handle,
+            { id: id, realm: realm.id, kind: "user", state: "active", created: now() })
+        ignored = core.store.driver.link_identity(core.store.handle,
+            { realm: realm.id, issuer: claim.issuer, subject: claim.subject,
+              principal: id, namespace: _namespace_of(claim.issuer), linked_at: now() })
+        return id
+    end function
+
+    ' ---- sessions ----------------------------------------------------------
+    function _new_session( core, realm, principal, strength, device )
+        at = now()
+        s = { id: new_id(), principal: principal, realm: realm.id,
+              created: at, last_seen: at,
+              idle_deadline: from_epoch(to_epoch(at) + realm.idle_seconds),
+              absolute_deadline: from_epoch(to_epoch(at) + realm.absolute_seconds),
+              strength: strength, device: device }
+        made = core.store.driver.create_session(core.store.handle, s)
+        return s
+    end function
+
+    ' ROTATION IS A NEW IDENTIFIER OVER THE SAME LOGIN, not a new login: the
+    ' absolute deadline is the original's, so rotating cannot extend a session
+    ' past the limit its realm set. The old id is revoked in the same breath,
+    ' which is what makes a stolen pre-login identifier worthless (§10).
+    function rotate_session( core, session_id )
+        s = core.store.driver.read_session(core.store.handle, session_id)
+        if is_nothing(s) then
+            _refuse("NO_SESSION", "identity: there is no such session to rotate")
+        end if
+        if not is_nothing(s.revoked_at) then
+            _refuse("NO_SESSION", "identity: that session is revoked and cannot be rotated")
+        end if
+        realm = core.store.driver.read_realm(core.store.handle, s.realm)
+        at = now()
+        idle = from_epoch(to_epoch(at) + realm.idle_seconds)
+        fresh = { id: new_id(), principal: s.principal, realm: s.realm,
+                  created: s.created, last_seen: at,
+                  idle_deadline: idle, absolute_deadline: s.absolute_deadline,
+                  strength: s.strength, device: s.device }
+        made = core.store.driver.create_session(core.store.handle, fresh)
+        gone = core.store.driver.revoke_session(core.store.handle, session_id, at)
+        return fresh.id
+    end function
+
+    function revoke_session( core, session_id )
+        n = core.store.driver.revoke_session(core.store.handle, session_id, now())
+        return n
+    end function
+
+    function revoke_sessions( core, q )
+        _need(q, ["realm", "principal"], "request")
+        n = core.store.driver.revoke_principal_sessions(core.store.handle, q.realm, q.principal, now())
+        ignored = core.store.driver.append_audit(core.store.handle,
+            { actor: "", action: "revoke_sessions", subject: q.principal,
+              outcome: "ok", at: now(), detail: string(n) })
+        return n
+    end function
+
+    ' ---- authorize ---------------------------------------------------------
+    ' TAKES EVIDENCE, DERIVES THE PRINCIPAL (§9b). The decision itself is the
+    ' deployment's -- 1.1 has no grant schema, so an authority with no decision
+    ' policy configured DENIES, which is the only safe default. Increment 4
+    ' brings scoped access and the tables for it.
+    function authorize( core, q )
+        _need(q, ["session", "organization", "operation"], "request")
+        s = validate(core, q.session)
+        if is_nothing(s) then
+            return { allowed: false, reason: "no valid session",
+                     principal: nothing, strength: nothing }
+        end if
+        if _text(q, "organization") = "" then
+            return { allowed: false, reason: "no organization",
+                     principal: s.principal, strength: s.strength }
+        end if
+        if is_nothing(core.decide) then
+            return { allowed: false, reason: "no decision policy is configured at this authority",
+                     principal: s.principal, strength: s.strength }
+        end if
+        ' The policy is handed what the AUTHORITY derived, never what the
+        ' caller claimed: a caller-supplied principal never reaches it.
+        decide = core.decide
+        d = decide({ principal: s.principal, realm: s.realm, strength: s.strength,
+                     organization: q.organization, operation: q.operation,
+                     resource: _text(q, "resource") })
+        allowed = false
+        reason = ""
+        if is_record(d) then
+            allowed = _flag(d, "allowed")
+            reason = _text(d, "reason")
+        end if
+        return { allowed: allowed, reason: reason,
+                 principal: s.principal, strength: s.strength }
+    end function
+
+    ' ---- the external sign-in, performed INSIDE the authority (§10) --------
+    ' The application no longer does the exchange and never holds a client
+    ' secret; that is the whole point of the reconciliation Matthew asked for.
+    ' In embedded mode it changes nothing, and in local-service mode it is why
+    ' the twelve validations of §10 live in one process instead of in every
+    ' application that signs anybody in.
+
+    function begin_external( core, q )
+        _need(q, ["realm", "provider"], "request")
+        realm = core.store.driver.read_realm(core.store.handle, q.realm)
+        if is_nothing(realm) then
+            _refuse("NO_REALM", "identity: there is no realm '" + string(q.realm) + "' at this authority")
+        end if
+        p = _provider(core, q.provider)
+        return_to = _text(q, "return_to")
+        ' AN OPEN REDIRECT IS A LOGIN DEFECT: the destination is checked against
+        ' the realm's allowlist here, before a browser is ever sent anywhere,
+        ' and never against anything the request carried.
+        if return_to != "" then
+            if is_nothing(find(realm.returns, return_to)) then
+                _refuse("RETURN_TO", "identity: '" + return_to + "' is not a return destination realm '" + realm.id + "' allows; it allows " + join(realm.returns, ", "))
+            end if
+        end if
+        life = 600
+        b = oidc.begin(p, { at: now(), lifetime: life, return_to: return_to,
+                            operation: "authenticate" })
+        t = b.transaction
+        made = core.store.driver.put_transaction(core.store.handle,
+            { id: new_id(), realm: realm.id, provider: q.provider,
+              verifier: t.verifier, state: t.state, nonce: t.nonce,
+              binding: t.binding, redirect_uri: t.redirect_uri,
+              return_to: t.return_to, operation: t.operation,
+              expires: from_epoch(t.expires) })
+        return { location: b.location, cookies: b.cookies, state: t.state }
+    end function
+
+    ' `q` is { realm, request } as §3 writes it, or { realm, callback } with
+    ' the four fields read out, which is how a test drives it with no server.
+    function complete_external( core, q )
+        _need(q, ["realm"], "request")
+        realm = core.store.driver.read_realm(core.store.handle, q.realm)
+        if is_nothing(realm) then
+            _refuse("NO_REALM", "identity: there is no realm '" + string(q.realm) + "' at this authority")
+        end if
+        c = _callback_of(q)
+        if _text(c, "state") = "" then
+            _refuse("NO_STATE", "identity: that callback carries no state, so it names no login transaction")
+        end if
+        ' THE STORE DECIDES SINGLE USE, not a check here: take_transaction is an
+        ' UPDATE whose WHERE clause includes `consumed_at is null`, so of two
+        ' callbacks presenting the same state exactly one wins and the other is
+        ' answered nothing -- whichever processes they arrive in.
+        row = core.store.driver.take_transaction(core.store.handle, c.state, now())
+        if is_nothing(row) then
+            _refuse("NO_TRANSACTION", "identity: that login transaction is unknown or has already been completed")
+        end if
+        if row.realm != realm.id then
+            _refuse("TRANSACTION_REALM", "identity: that login transaction belongs to another realm")
+        end if
+        ' `consumed: false` because THIS call is the one that consumed it: the
+        ' row's own flag is now set, and passing it on would refuse the winner.
+        txn = { state: row.state, binding: row.binding, expires: to_epoch(row.expires),
+                consumed: false, verifier: row.verifier, nonce: row.nonce,
+                redirect_uri: row.redirect_uri, return_to: row.return_to }
+        ready = oidc.check_callback(txn, { at: now(), state: c.state,
+                                           code: _text(c, "code"),
+                                           error: _text(c, "error"),
+                                           binding: _text(c, "binding") })
+        p = _provider(core, row.provider)
+        answer = _exchange(p, ready)
+        if _opt_text(p, "flow", "oidc") = "oauth" then
+            claim = _claim_from_oauth(p, answer)
+        else
+            claim = _claim_from_id_token(p, answer, ready.nonce)
+        end if
+        ' §9b: the application is handed a REFERENCE. The other fields it gets
+        ' back are informational copies -- nothing it does with them can affect
+        ' who gets signed in, because authenticate reads the claim from storage
+        ' by reference and ignores everything else it is handed.
+        made = oidc.claim_reference({ claim: claim, at: now(), lifetime: 120 })
+        stored = made.stored
+        kept = core.store.driver.put_claim(core.store.handle,
+            { hash: stored.hash, realm: realm.id, issuer: claim.issuer,
+              subject: claim.subject, email: claim.email,
+              email_verified: claim.email_verified,
+              attributes: claim.attributes, strength: "external",
+              expires: from_epoch(stored.expires) })
+        return { reference: made.reference, issuer: claim.issuer,
+                 subject: claim.subject, email: claim.email,
+                 email_verified: claim.email_verified,
+                 attributes: claim.attributes, strength: "external",
+                 return_to: row.return_to }
+    end function
+
+    function _callback_of( q )
+        if has(q, "callback") then
+            if is_record(q.callback) then
+                return q.callback
+            end if
+        end if
+        if not has(q, "request") then
+            _refuse("OPTIONS", "identity: complete_external takes `request`, the callback request, or `callback` with its four fields")
+        end if
+        req = q.request
+        out = { state: "", code: "", error: "", binding: "" }
+        if is_record(req) then
+            if has(req, "query") then
+                out.state = _text(req.query, "state")
+                out.code = _text(req.query, "code")
+                out.error = _text(req.query, "error")
+            end if
+            if has(req, "cookies") then
+                out.binding = _text(req.cookies, "txn")
+            end if
+        end if
+        return out
+    end function
+
+    ' THE ONE PLACE A CLIENT SECRET IS USED, and it is inside the authority.
+    function _exchange( p, ready )
+        r = oidc.token_request(p, { code: ready.code, verifier: ready.verifier })
+        res = webclient.request({ method: "POST", url: r.url,
+                                  headers: r.headers, body: r.body })
+        if res.status != 200 then
+            _refuse("EXCHANGE", "identity: the token endpoint answered " + string(res.status) + " to the code exchange")
+        end if
+        return oidc.token_response(res.body)
+    end function
+
+    function _claim_from_id_token( p, answer, nonce )
+        if answer.id_token = "" then
+            _refuse("NO_ID_TOKEN", "identity: provider '" + _opt_text(p, "name", "?") + "' returned no id_token, and its flow is oidc")
+        end if
+        ks = _keys_of(p)
+        claims = oidc.validate_id_token(answer.id_token,
+            { issuer: p.issuer, audience: p.client_id, nonce: nonce,
+              keys: ks, at: now() })
+        return oidc.identity_from_claims(claims)
+    end function
+
+    ' GitHub is OAuth and issues no ID token, so the identity comes from an
+    ' authenticated call to the user endpoint -- made HERE, with the access
+    ' token, never by the application.
+    function _claim_from_oauth( p, answer )
+        if not has(p, "userinfo_endpoint") then
+            _refuse("NO_USERINFO", "identity: an oauth provider needs a userinfo_endpoint to read an identity from")
+        end if
+        h = { "Authorization": "Bearer " + answer.access_token,
+              "Accept": "application/json",
+              "User-Agent": "g-integrator" }
+        res = webclient.request({ method: "GET", url: p.userinfo_endpoint, headers: h })
+        if res.status != 200 then
+            _refuse("USERINFO", "identity: the user endpoint answered " + string(res.status))
+        end if
+        emails = ""
+        if has(p, "emails_endpoint") then
+            e = webclient.request({ method: "GET", url: p.emails_endpoint, headers: h })
+            if e.status = 200 then
+                emails = e.body
+            end if
+        end if
+        return oidc.github_identity(res.body, emails)
+    end function
+
+    ' A provider is the AUTHORITY'S configuration (§9a), never an application's
+    ' argument, and this is where that is enforced: a provider name that was
+    ' not configured is refused by name rather than assembled from the request.
+    function _provider( core, name )
+        if not has(core.providers, name) then
+            _refuse("NO_PROVIDER", "identity: no provider '" + string(name) + "' is configured at this authority; it has " + join(keys(core.providers), ", "))
+        end if
+        p = core.providers[name]
+        for each f in ["client_id", "redirect_uri"]
+            if not has(p, f) then
+                _refuse("PROVIDER", "identity: provider '" + string(name) + "' is configured without " + f)
+            end if
+        next
+        if not has(p, "authorization_endpoint") then
+            _refuse("PROVIDER", "identity: provider '" + string(name) + "' has no authorization_endpoint, and this build does not fetch discovery documents yet")
+        end if
+        q = p
+        q.name = name
+        return q
+    end function
+
+    ' The verifying keys, decoded by `oidc` where the document is read. A
+    ' provider configured with neither keys nor a JWKS is refused rather than
+    ' trusted: a verifier with no key cannot verify anything, and failing
+    ' closed is the only safe answer (§9d's spirit).
+    function _keys_of( p )
+        if has(p, "keys") then
+            if is_array(p.keys) then
+                return p.keys
+            end if
+        end if
+        if has(p, "jwks") then
+            return oidc.keys_from_jwks(p.jwks)
+        end if
+        if has(p, "jwks_uri") then
+            res = webclient.get(p.jwks_uri)
+            if res.status != 200 then
+                _refuse("JWKS", "identity: the JWKS at " + p.jwks_uri + " answered " + string(res.status))
+            end if
+            return oidc.keys_from_jwks(res.body)
+        end if
+        _refuse("NO_KEYS", "identity: provider '" + _opt_text(p, "name", "?") + "' is configured with no keys and no jwks; nothing could verify its tokens")
+    end function
+
+    function _opt_text( r, field, instead )
+        t = _text(r, field)
+        if t = "" then
+            return instead
+        end if
+        return t
+    end function
+
+    ' ---- identifiers -------------------------------------------------------
+    ' OPAQUE TEXT OF A STATED SHAPE (§6 rule 3): 32 random bytes as base64url,
+    ' 43 characters, carrying nothing a caller could parse. An id minted by a
+    ' remote authority must be indistinguishable from this one, which is why
+    ' nothing about a realm, a principal or a time goes into it.
+    function new_id()
+        return base64url_encode(random_bytes(32))
+    end function
+
+    ' ---- the pieces --------------------------------------------------------
+    function _method_allowed( realm, method )
+        if len(realm.methods) = 0 then
+            return false
+        end if
+        return not is_nothing(find(realm.methods, method))
+    end function
+
+    function _namespace_of( issuer )
+        if contains(issuer, "google") then
+            return "google"
+        end if
+        if contains(issuer, "github") then
+            return "github"
+        end if
+        return issuer
+    end function
+
+    function _refuse( failure, message )
+        error { message: message, source: "identity", failure: failure }
+    end function
+
+    function _need( r, fields, what )
+        if not is_record(r) then
+            _refuse("OPTIONS", "identity: `" + what + "` is a record, and this one is " + type(r))
+        end if
+        for each f in fields
+            if not has(r, f) then
+                _refuse("OPTIONS", "identity: `" + what + "` needs " + f + "; it takes " + join(fields, ", "))
+            end if
+        next
+        return nothing
+    end function
+
+    function _opt_record( r, field )
+        if not has(r, field) then
+            return {}
+        end if
+        if not is_record(r[field]) then
+            return {}
+        end if
+        return r[field]
+    end function
+
+    function _opt_array( r, field )
+        if not has(r, field) then
+            return []
+        end if
+        if not is_array(r[field]) then
+            return []
+        end if
+        return r[field]
+    end function
+
+    function _opt_number( r, field, instead )
+        if not has(r, field) then
+            return instead
+        end if
+        if not is_number(r[field]) then
+            return instead
+        end if
+        return r[field]
+    end function
+
+    function _text( r, field )
+        if not has(r, field) then
+            return ""
+        end if
+        if is_nothing(r[field]) then
+            return ""
+        end if
+        if is_unknown(r[field]) then
+            return ""
+        end if
+        if not is_string(r[field]) then
+            return string(r[field])
+        end if
+        return r[field]
+    end function
+
+    function _flag( r, field )
+        if not has(r, field) then
+            return false
+        end if
+        if r[field] = true then
+            return true
+        end if
+        return false
+    end function
+
+end library

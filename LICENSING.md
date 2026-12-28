@@ -17,7 +17,7 @@ Copyright 2026 Matthew C. Tedder.
 **Write gBASIC programs, embed the interpreter, build a product on any of it,
 ship it closed-source — nothing here restricts you.** That covers the language,
 the `gbasic` binary, every C module compiled into it — including the whole xlsx
-engine — and all 68 standard libraries.
+engine — and all 71 standard libraries.
 
 There is no copyleft library in this tree, no commercial license to buy, and no
 part of the standard library that reaches into your program's licensing.
@@ -33,7 +33,7 @@ Everything gBASIC wrote, which is everything but two vendored things (OpenSSH's
   (the ZIP container, formula evaluator and recalculation engine),
   `src/modules/xml.c`, `src/modules/smtp.c`, `src/modules/ldap.c` and
   `src/modules/rowmodel.c`
-- All 68 standard libraries in `stdlib/`:
+- All 71 standard libraries in `stdlib/`:
 
   `accounting` `acctexport` `agent` `ari_advisor` `ari` `ari_discover` `automation`
   `chart` `consolidate` `credit` `crypto` `dates` `dbframe`
@@ -41,7 +41,8 @@ Everything gBASIC wrote, which is everything but two vendored things (OpenSSH's
   `finance` `finio_all` `finio_bai2` `finio` `finio_camt` `finio_iso20022`
   `finio_nacha` `finio_ofx` `finio_pain001` `finio_rates` `finio_registry`
   `finio_watch` `forensics` `frame` `fundamentals` `gpdf` `gpdf_metrics`
-  `grid` `gsql_shell` `insiders` `insight` `intake` `lending`
+  `grid` `gsql_shell` `identity` `identity_authority` `identity_store_gsql`
+  `insiders` `insight` `intake` `lending`
   `llm` `mail`
   `market` `matrix` `mcp` `mdna` `nlq` `notation` `ocr` `oidc` `otp` `ownership`
   `pdf` `persist` `reasoning` `retrieval` `rules` `schedule` `scoring` `screener` `soap`

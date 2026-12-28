@@ -1045,3 +1045,68 @@ and the registered `redirect_uri` come from §9a's configuration.
 | `oidc.github()` | the OAuth provider: no ID token, so the identity comes from an authenticated call to the user endpoint. Scopes are `read:user user:email` and **no repository scope**. |
 | `oidc.identity_from_claims(claims)` | an ID token's claims as the claim record the authority stores. |
 | `oidc.github_identity(user_text, emails_text)` | GitHub's user and emails endpoints as the same record. **The subject is the account id, never the login** — a login can be released and taken by somebody else. |
+
+---
+
+## 18. `identity`, `identity_authority` and `identity_store_gsql`: the function reference
+
+Three libraries because §5 and §6 together need three jobs kept apart, and a
+single file could satisfy §6's prose while satisfying none of its substance.
+Only the first is loaded by an application.
+
+### `identity` — the application-facing API
+
+Every verb takes the authority first and answers a plain value (§6 rules 1 and
+2). The file names no table, writes no SQL, reaches no module of its own, and
+never reads the clock; `tests/run_identity.sh`'s `surface` tier reads the source
+and plants a violation of each as the control.
+
+| | |
+|---|---|
+| `identity.authority(options)` | an authority. `{ transport: "embedded", store: … }` is the default (Matthew, 2026-12-27); `"local"` and `"remote"` are refused **by name** until built — never fallen back from (§9d). |
+| `identity.interface_version()` | the interface major this library speaks. An authority reporting another is refused rather than guessed at (§3). |
+| `identity.capabilities(auth)` | what this authority can do, so a caller asks rather than assumes. New abilities arrive here (§6 rule 6). |
+| `identity.health(auth)` | whether the authority can answer, for §12's failover tier to have something honest to ask. |
+| `identity.begin_external(auth, q)` | `{ location, cookies, state }` — where to send the browser and the cookie that binds the transaction to it (§8). |
+| `identity.complete_external(auth, q)` | the single-use **claim reference**, plus informational copies for display. The exchange and every validation happen inside the authority (§10). |
+| `identity.authenticate(auth, q)` | a session. `{ realm, method: "external", claim: reference }` — a claim *record* here is refused, because accepting one would let a caller name its own identity (§9b). |
+| `identity.validate(auth, session)` | a record, or `nothing`. Unknown, expired and revoked are one answer: telling them apart tells an attacker which identifiers exist. |
+| `identity.authorize(auth, q)` | `{ allowed, reason, principal, strength }` from **session evidence**. The principal and strength are derived, never accepted. |
+| `identity.rotate_session(auth, session)` | a new identifier over the same login, the old one revoked, the absolute deadline unmoved. |
+| `identity.revoke_session(auth, session)` | how many sessions that revoked — 1, or 0 if it was already revoked. |
+| `identity.revoke_sessions(auth, q)` | how many of a principal's sessions were revoked. |
+| `identity.register_realm(auth, r)` | the realm's id. Administrative; separately granted once there is an application credential to attach a grant to (§9b). |
+| `identity.realm(auth, id)` | a realm's record, or `nothing`. |
+
+### `identity_authority` — the core
+
+Policy and the clock. Not an application's library: `identity` reaches it in
+embedded mode and the local service runs it. Its verbs mirror the above, taking
+a core rather than an authority — `identity_authority.start(options)`,
+`capabilities`, `health`, `register_realm`, `read_realm`, `validate`,
+`authenticate`, `authorize`, `begin_external`, `complete_external`,
+`rotate_session`, `revoke_session`, `revoke_sessions`, `interface_version` — plus
+`identity_authority.new_id()`, which mints §6 rule 3's opaque identifier: 32
+random bytes as base64url, 43 characters, carrying nothing a caller could parse.
+
+### `identity_store_gsql` — the first store driver
+
+The only file in G-Integrator that names a table or writes SQL, and the only one
+whose statements are `sql` blocks against a `database idstore()` role so the
+path can be the deployment's. It makes no policy: when a session next falls
+idle arrives as an argument.
+
+| | |
+|---|---|
+| `identity_store_gsql.open(path, options)` | the store value, carrying its own `driver()` table — which is how "G-SQL is the first implementation, not the interface" is true of the code and not only of the prose. |
+| `identity_store_gsql.driver()` | the function table the core calls through, so the core never names G-SQL. A second driver is a second library with a `driver()` of its own. |
+| `identity_store_gsql.connect(path, options)` | the connection alone, creating the schema when the database is new. |
+| `identity_store_gsql.close(store)` / `health(store)` | closing, and what can honestly be said about the storage. |
+| `put_realm` / `read_realm`, `put_principal` / `read_principal` | realms and principals. |
+| `create_session` / `read_session` / `touch_session` / `revoke_session` / `revoke_principal_sessions` | sessions. `touch_session` is **given** the new idle deadline. |
+| `put_transaction` / `take_transaction` | login transactions. **Taking consumes**: the claim is made by an `UPDATE` whose `WHERE` includes `consumed_at is null`, so of two callers presenting one state exactly one wins, whichever processes they are in. |
+| `put_claim` / `take_claim` | verified external claims, consumed the same way and keyed by the reference's **hash**, so what the authority holds is never the credential. |
+| `find_linked_identity` / `link_identity` / `unlink_identity` | the one-to-one binding of an external account to a principal per realm. |
+| `put_credential` / `read_credential` | credentials, for increment 3. |
+| `append_audit(store, a)` | the audit row's id. Actor, action, subject, outcome — and never a secret. |
+| `identity_store_gsql.interface_version()` | the driver interface major; a core built against another refuses it by name. |

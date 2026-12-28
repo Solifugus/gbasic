@@ -14771,3 +14771,69 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   launcher set `GBASIC_LINE_BUFFERED=1`. A `flush()` builtin, or line-buffering a
   `print` the runtime knows is an announcement, would both do; neither is proposed
   on the eve of a release.
+
+## 2026-12-27 — CC — while: writing stdlib/identity_store_gsql.bas (G-Integrator 1.1, increment 2)
+- **Type:** bug
+- **Severity:** low
+- **What:** warning 2101 ("the result of 'close' is discarded") fires on a
+  HANDLE METHOD call inside a library that happens to define a function of the
+  same name — and the call it fires on is not the one it names. In a library
+  declaring `function close(store)`, the body's `store.close()` reaches the
+  G-SQL connection's own `close` verb, correctly: a probe printed the library's
+  own line exactly once, so there is no recursion and the dispatch is right.
+  But the unused-result warning is attributed as though the library's function
+  had been called and its result dropped. The same `db.close()` in a program is
+  silent, and so is the same call in a library that does not define `close`, so
+  the trigger is the name collision alone.
+
+  ```basic
+  library shadow
+      load gsql
+      function close( store )
+          store.close()      ' reaches the HANDLE's close; warns 2101 anyway
+          return nothing
+      end function
+  end library
+  ```
+
+  It is a false positive in the warning's name resolution rather than a wrong
+  call, which is why the severity is low — but it is the kind that teaches a
+  reader to distrust 2101, and 2101 is load-bearing in a language where a
+  function that updates a value returns a copy.
+- **Workaround:** call the module verb by its qualified name — `gsql.close(store)`
+  — which cannot be mistaken for the library's own function. Driver verbs that
+  shadow a handle verb's name are written that way throughout.
+
+## 2026-12-27 — CC — while: giving G-Integrator's refusals named codes (§6 rule 7)
+- **Type:** bug
+- **Severity:** medium
+- **What:** a **text** `code` on a structured raise is silently dropped. It
+  does not become `error.code`, and — unlike every other field — it does not
+  land in `error.details` either, so it is gone with no diagnostic. A numeric
+  one is honored, and `source`, which sits beside it in the same sentence of
+  `docs/reference.md` ("`code` and `source` are honored if present"), accepts
+  text happily. Measured side by side:
+
+  ```basic
+  error { message: "m", code: 1234, source: "identity" }
+  '   -> error.code = 1234,  error.details = {}
+  error { message: "m", code: "NO_SUCH_CLAIM", source: "identity" }
+  '   -> error.code = 2000,  error.details = {},  error.source = "identity"
+  ```
+
+  It matters because the tree's own convention for a NAMED code is
+  `error.details.code` — G-SQL raises that way and `docs/reference.md`
+  documents it — but G-SQL is native C and sets `details` directly. A gBASIC
+  library cannot put a `code` field into `details` at all, because the name is
+  intercepted on the way in and then discarded. So the one spelling a caller
+  would expect is the one spelling a library cannot produce, and the author
+  gets no warning that the field they wrote has vanished.
+
+  The reference's sentence is also what makes it invisible: it says `code` is
+  honored, not that it is honored *when it is a number*.
+- **Workaround:** G-Integrator's refusals carry their named code as
+  `error.details.failure` and say so in docs/identity_1_1_design.md §6, since
+  `details.code` is unreachable from gBASIC. A fix would be either to put a
+  non-numeric `code` into `details` with the rest, or to refuse it at the raise
+  — refusing is the gBASIC answer, since a silently dropped field is the
+  failure mode the language goes out of its way to prevent elsewhere.
