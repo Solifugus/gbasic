@@ -238,6 +238,7 @@ plant() {   # dir, file, sed-expression, what
     cp stdlib/identity.bas stdlib/identity_authority.bas \
        stdlib/identity_store_gsql.bas stdlib/identity_deployment.bas \
        stdlib/identity_local.bas stdlib/identity_service.bas \
+       stdlib/accounts.bas stdlib/otp.bas \
        stdlib/oidc.bas stdlib/notation.bas "$dir/"
     sed -i "s|$expr|" "$dir/$file"
     if cmp -s "stdlib/$file" "$dir/$file"; then
@@ -395,6 +396,85 @@ if run_fixture "the whole external sign-in" 55 "$work/flow.out" \
         tests/identity/flow_test.bas "$work/prov" "$work/flow-db"; then
     grep -E '^  ok   (a forged|the SAME|one external|the absolute|evidence)' "$work/flow.out" \
         | sed 's/^/  /' | head -6
+fi
+
+printf 'TIER accounts\n'
+rc=0
+timeout -k 5 300 ./gbasic tests/identity/accounts_test.bas "$run/accounts-db" \
+    >"$run/accounts.out" 2>&1 || rc=$?
+sed -n 's/^  \(ok\|FAIL\)  /    \1  /p' "$run/accounts.out" >/dev/null
+checks=$(sed -n 's/^checks: //p' "$run/accounts.out")
+failed=$(sed -n 's/^failed: //p' "$run/accounts.out")
+if [ "$rc" -ne 0 ] || [ "${failed:-1}" != "0" ]; then
+    grep -E "^ *FAIL" "$run/accounts.out" | sed 's/^/    /' | head -8
+    fail "registration and password sign-in (exit $rc, $failed failed)"
+elif [ "${checks:-0}" -lt 30 ]; then
+    # A FLOOR, because a fixture that stops early prints `failed: 0` too.
+    fail "the accounts fixture made only ${checks:-0} checks; it makes at least 30"
+else
+    pass "registration, password sign-in, the uniform answer and §15's rehash: $checks checks"
+    grep -E "THE UNIFORM ANSWER|SAME BYTES|REHASHED|NOT reset|NOT rewritten" "$run/accounts.out" \
+        | sed 's/^ *//; s/^/    /'
+fi
+
+printf 'TIER ratelimit\n'
+rc=0
+timeout -k 5 300 ./gbasic tests/identity/ratelimit_test.bas "$run/ratelimit-db" \
+    >"$run/ratelimit.out" 2>&1 || rc=$?
+checks=$(sed -n 's/^checks: //p' "$run/ratelimit.out")
+failed=$(sed -n 's/^failed: //p' "$run/ratelimit.out")
+if [ "$rc" -ne 0 ] || [ "${failed:-1}" != "0" ]; then
+    grep -E "^ *FAIL" "$run/ratelimit.out" | sed 's/^/    /' | head -8
+    fail "per-attempt rate limiting (exit $rc, $failed failed)"
+elif [ "${checks:-0}" -lt 10 ]; then
+    fail "the rate-limit fixture made only ${checks:-0} checks; it makes at least 10"
+else
+    pass "per-attempt rate limiting, both ceilings: $checks checks"
+    grep -E "CORRECT password is refused|NO rows|signs in again|another source" "$run/ratelimit.out" \
+        | sed 's/^ *//; s/^/    /'
+fi
+
+# ---------------------------------------------------------------- uniform
+# §11 asks that an unknown account and a wrong password be indistinguishable.
+# The `accounts` tier compares the two ANSWERS as bytes; this one compares the
+# two TIMINGS, because an answer that takes a tenth of the time is an account
+# oracle whatever it says. Stated as a RATIO with a band, never as a figure:
+# the absolute cost is the machine's and a bound on it has no defence against
+# load (run_profile's instance of that lesson cost a gate on 2026-12-25).
+printf 'TIER uniform\n'
+ratio_of() {   # path, db
+    rm -rf "$2"
+    GBASIC_PATH="$1" timeout -k 5 300 ./gbasic tests/identity/timing_test.bas "$2" 15 \
+        >"$run/timing-$(basename "$2").out" 2>&1 || return 1
+    sed -n 's/^ratio //p' "$run/timing-$(basename "$2").out"
+}
+real_ratio=$(ratio_of stdlib "$run/timing-db")
+if [ -z "$real_ratio" ]; then
+    sed 's/^/    /' "$run/timing-timing-db.out" | head -6
+    fail "the timing fixture did not report a ratio"
+else
+    if awk -v r="$real_ratio" 'BEGIN { exit !(r > 0.5 && r < 2.0) }'; then
+        pass "an unknown account costs the same as a wrong password: ratio $real_ratio (band 0.5-2.0)"
+    else
+        fail "an unknown account and a wrong password differ in TIME: ratio $real_ratio, outside 0.5-2.0"
+    fi
+    # THE CONTROL, and the reason the line above is evidence rather than a
+    # number: with the decoy verification cut out of the core, an unknown
+    # account is answered without hashing anything at all, and the same
+    # measurement must then fall OUT of the band. Measured at 0.009 on
+    # 2026-12-29 -- the unknown account answered 108 times faster, which is an
+    # account-enumeration oracle readable with a stopwatch.
+    if plant "$work/nodecoy" identity_authority.bas \
+        'credential = _decoy(core)|return accounts.denied()' "decoy"; then
+        bare=$(ratio_of "$work/nodecoy" "$run/timing-nodecoy-db")
+        if [ -z "$bare" ]; then
+            fail "the decoy control did not report a ratio"
+        elif awk -v r="$bare" 'BEGIN { exit !(r > 0.5 && r < 2.0) }'; then
+            fail "with the decoy REMOVED the ratio was still $bare, so this tier is not measuring the decoy"
+        else
+            pass "  and with the decoy cut out it is $bare, outside the band -- so the band is the decoy's doing"
+        fi
+    fi
 fi
 
 printf 'TIER lifecycle\n'

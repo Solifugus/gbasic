@@ -65,7 +65,8 @@ library identity_service
         quiet = _flag(options, "quiet", false)
         st = store.open(cfg.store, { create: _flag(options, "create", true) })
         c = core.start({ store: st, providers: cfg.providers,
-                         session: cfg.session, transport: "local" })
+                         session: cfg.session, accounts: cfg.accounts,
+                         transport: "local" })
         served = 0
         refused = 0
         stopping = false

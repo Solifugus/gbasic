@@ -54,6 +54,7 @@ library identity_store_gsql
             cost text,
             created datetime,
             last_used datetime,
+            last_counter integer,
             primary key (principal, kind)
         );
         create table linked_identity (
@@ -112,7 +113,17 @@ library identity_store_gsql
             at datetime,
             detail text
         );
+        create table attempt (
+            id text primary key,
+            realm text,
+            account text,
+            source text,
+            at datetime,
+            ok integer
+        );
         create index session_of_principal on session (realm, principal);
+        create index attempt_by_account on attempt (realm, account);
+        create index attempt_by_source on attempt (realm, source);
         create index transaction_by_state on login_transaction (state)
     end sql
 
@@ -230,13 +241,46 @@ library identity_store_gsql
 
     ' ---- credentials -------------------------------------------------------
     sql _put_credential on idstore
-        insert into credential (principal, kind, verifier, version, cost, created, last_used)
-        values (:principal, :kind, :verifier, :version, :cost, :created, null)
+        insert into credential (principal, kind, verifier, version, cost, created, last_used, last_counter)
+        values (:principal, :kind, :verifier, :version, :cost, :created, null, :last_counter)
     end sql
 
     sql _read_credential on idstore
-        select principal, kind, verifier, version, cost, created, last_used
+        select principal, kind, verifier, version, cost, created, last_used, last_counter
         from credential where principal = :principal and kind = :kind
+    end sql
+
+    ' §15's automatic upgrade: the verifier and what it was made with, together,
+    ' after a SUCCESSFUL verification. `last_counter` is deliberately untouched
+    ' -- a password rehash must not reset a second factor's replay state.
+    sql _rehash_credential on idstore
+        update credential set verifier = :verifier, version = :version,
+                              cost = :cost, last_used = :last_used
+        where principal = :principal and kind = :kind
+    end sql
+
+    sql _touch_credential on idstore
+        update credential set last_used = :last_used
+        where principal = :principal and kind = :kind
+    end sql
+
+    ' ---- attempts (§12 increment 3: per-attempt rate limiting) -------------
+    ' The ROWS, counted by the core against a policy. Two reads rather than one
+    ' with an `or`, because the two ceilings are different numbers and a single
+    ' statement would make them one.
+    sql _record_attempt on idstore
+        insert into attempt (id, realm, account, source, at, ok)
+        values (:id, :realm, :account, :source, :at, :ok)
+    end sql
+
+    sql _attempts_by_account on idstore
+        select at, ok from attempt
+        where realm = :realm and account = :account and at > :since
+    end sql
+
+    sql _attempts_by_source on idstore
+        select at, ok from attempt
+        where realm = :realm and source = :source and at > :since
     end sql
 
     ' ---- audit -------------------------------------------------------------
@@ -278,6 +322,11 @@ library identity_store_gsql
                  find_linked_identity: find_linked_identity,
                  link_identity: link_identity, unlink_identity: unlink_identity,
                  put_credential: put_credential, read_credential: read_credential,
+                 rehash_credential: rehash_credential,
+                 touch_credential: touch_credential,
+                 record_attempt: record_attempt,
+                 attempts_by_account: attempts_by_account,
+                 attempts_by_source: attempts_by_source,
                  append_audit: append_audit }
     end function
 
@@ -537,8 +586,69 @@ library identity_store_gsql
         version = c.version
         cost = _text(c, "cost")
         created = c.created
+        last_counter = 0
+        if has(c, "last_counter") then
+            if is_number(c.last_counter) then
+                last_counter = c.last_counter
+            end if
+        end if
         store.exec(_put_credential)
         return nothing
+    end function
+
+    ' The rehash of §15, and a plain `last_used` touch for a verification that
+    ' needed none. Both answer their row count, so a caller can tell a write
+    ' that happened from one that found nothing to write.
+    function rehash_credential( store, c )
+        principal = c.principal
+        kind = c.kind
+        verifier = c.verifier
+        version = c.version
+        cost = _text(c, "cost")
+        last_used = c.last_used
+        r = store.exec(_rehash_credential)
+        return r.rows_affected
+    end function
+
+    function touch_credential( store, principal, kind, last_used )
+        r = store.exec(_touch_credential)
+        return r.rows_affected
+    end function
+
+    ' ---- attempts ------------------------------------------------------------
+    ' `ok` is stored as 1 or 0 and read back the same way: a boolean column
+    ' would be a nicer promise than this driver can keep across stores.
+    function record_attempt( store, a )
+        id = a.id
+        realm = a.realm
+        account = a.account
+        source = _text(a, "source")
+        at = a.at
+        ok = 0
+        if a.ok then
+            ok = 1
+        end if
+        store.exec(_record_attempt)
+        return nothing
+    end function
+
+    function attempts_by_account( store, realm, account, since )
+        return _attempts(store.query(_attempts_by_account))
+    end function
+
+    function attempts_by_source( store, realm, source, since )
+        return _attempts(store.query(_attempts_by_source))
+    end function
+
+    ' The core counts over `at` as EPOCH SECONDS, because a rate window is
+    ' arithmetic and `accounts` reads no clock; the column is a datetime so the
+    ' rows stay legible to an operator reading the table by hand.
+    function _attempts( rows )
+        out = []
+        for each row in rows
+            append(out, { at: to_epoch(row.at), ok: row.ok = 1 })
+        next
+        return out
     end function
 
     function read_credential( store, principal, kind )

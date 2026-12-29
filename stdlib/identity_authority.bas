@@ -35,6 +35,11 @@ library identity_authority
     ' exists to end. A library's dependencies are its own.
     load webclient
     load oidc
+    ' The POLICY of a local credential, kept out of here for the reason §7
+    ' keeps `oidc` out of an application: a rate window, a password rule and a
+    ' replay verdict are decisions, and decisions are testable against stated
+    ' inputs only while nothing in them reads a clock or a store.
+    load accounts
 
     ' ---- the authority -----------------------------------------------------
     ' `options` is { store, providers, decide, interface_wanted }. The store is
@@ -60,7 +65,13 @@ library identity_authority
                  providers: _opt_record(options, "providers"),
                  session: _session_of(options),
                  transport: _opt_text(options, "transport", "embedded"),
-                 decide: nothing, strengths: ["external"] }
+                 ' ONE HASH AT START, not one per request: what this build's
+                 ' password parameters are, and the decoy an unknown account is
+                 ' answered against so the uniform answer of §11 is uniform in
+                 ' time as well as in words.
+                 baseline: accounts.baseline(),
+                 accounts: accounts.policy(_opt_record(options, "accounts")),
+                 decide: nothing, strengths: ["external", "password"] }
         if has(options, "decide") then
             core.decide = options.decide
         end if
@@ -159,6 +170,9 @@ library identity_authority
         if verb = "revoke_sessions" then
             return revoke_sessions(core, arg)
         end if
+        if verb = "register_account" then
+            return register_account(core, arg)
+        end if
         if verb = "register_realm" then
             return register_realm(core, arg)
         end if
@@ -173,7 +187,8 @@ library identity_authority
     function verbs()
         return ["capabilities", "health", "validate", "authenticate", "authorize",
                 "begin_external", "complete_external", "rotate_session",
-                "revoke_session", "revoke_sessions", "register_realm", "read_realm"]
+                "revoke_session", "revoke_sessions", "register_account",
+                "register_realm", "read_realm"]
     end function
 
     ' What this authority can do, so a caller asks rather than assumes (§3).
@@ -290,7 +305,163 @@ library identity_authority
         if q.method = "external" then
             return _authenticate_external(core, q, realm)
         end if
+        if q.method = "password" then
+            return _authenticate_password(core, q, realm)
+        end if
         _refuse("METHOD", "identity: this authority does not implement the method '" + string(q.method) + "'; it implements " + join(realm.methods, ", "))
+    end function
+
+    ' ---- authenticate, password (§12 increment 3) ---------------------------
+    ' THE ASYMMETRY WITH `external` IS DELIBERATE, and it is the whole of §11's
+    ' uniformity requirement. An external authentication that fails is a replay
+    ' or a forgery -- a programming error on the caller's part -- and is
+    ' REFUSED by name. A password that fails is an ANSWER, given to a person
+    ' who may simply have mistyped, and every way it can fail returns the SAME
+    ' value: `accounts.denied()`, built in one place so two branches cannot
+    ' drift into telling an attacker which accounts exist. A missing FIELD is
+    ' still refused, because that is the caller's mistake and not an answer.
+    function _authenticate_password( core, q, realm )
+        _need(q, ["account", "secret"], "password authentication")
+        p = core.accounts
+        at = now()
+        seconds = to_epoch(at)
+        account = accounts.normalize_account(q.account)
+        source = _text(q, "source")
+        since = from_epoch(seconds - p.attempt_window)
+
+        ' TWO CEILINGS, asked separately, because one of them alone is a denial
+        ' of service: keyed on the account, anybody who knows an address can
+        ' lock its owner out; keyed on the source, one office address locks out
+        ' colleagues. A throttled attempt is NOT recorded -- counting it would
+        ' let a locked-out account extend its own window forever.
+        tried = core.store.driver.attempts_by_account(core.store.handle, realm.id, account, since)
+        verdict = accounts.rate_verdict(tried, seconds, p.attempt_ceiling, p.attempt_window)
+        if verdict.allowed and source != "" then
+            from_there = core.store.driver.attempts_by_source(core.store.handle, realm.id, source, since)
+            verdict = accounts.rate_verdict(from_there, seconds, p.source_ceiling, p.attempt_window)
+        end if
+        if not verdict.allowed then
+            ignored = _audit(core, "authenticate.password", account, "throttled", realm.id)
+            return accounts.throttled(verdict.retry_after)
+        end if
+
+        ' A LOCAL ACCOUNT IS A LINKED IDENTITY whose issuer is this authority.
+        ' Not a new table: `linked_identity` is already unique on
+        ' (realm, issuer, subject) (§5), which is the very constraint that has
+        ' to hold here -- two principals for one account name is the same
+        ' defect as two for one Google account.
+        principal = core.store.driver.find_linked_identity(core.store.handle, realm.id, local_issuer(), account)
+        credential = nothing
+        if not is_nothing(principal) then
+            credential = core.store.driver.read_credential(core.store.handle, principal, "password")
+        end if
+        if is_nothing(credential) then
+            ' SPEND THE TIME ANYWAY. Returning here without hashing makes an
+            ' unknown account measurably faster to refuse than a known one, and
+            ' a uniform answer that takes a different length of time is not
+            ' uniform. The result is thrown away on purpose.
+            credential = _decoy(core)
+        end if
+        got = accounts.verify_password(q.secret, credential, core.baseline.cost)
+        if not got.ok then
+            ignored = _record_attempt(core, realm, account, source, at, false)
+            ignored = _audit(core, "authenticate.password", account, "denied", realm.id)
+            return accounts.denied()
+        end if
+        if is_nothing(principal) then
+            ' The decoy matched, which cannot happen for a password a person
+            ' typed and would be a catastrophe if it were ever answered `ok`.
+            ignored = _record_attempt(core, realm, account, source, at, false)
+            return accounts.denied()
+        end if
+
+        ignored = _record_attempt(core, realm, account, source, at, true)
+        ' §15's automatic rehash, after a SUCCESSFUL verification and never
+        ' after a failure: the password is in hand exactly here, and rehashing
+        ' on failure would let an attacker time the difference.
+        if got.rehash then
+            made = accounts.new_verifier(q.secret)
+            ignored = core.store.driver.rehash_credential(core.store.handle,
+                { principal: principal, kind: "password", verifier: made.verifier,
+                  version: made.version, cost: made.cost, last_used: at })
+        else
+            ignored = core.store.driver.touch_credential(core.store.handle, principal, "password", at)
+        end if
+        session = _new_session(core, realm, principal, "password", _text(q, "device"))
+        ignored = _audit(core, "authenticate.password", principal, "ok", realm.id)
+        return { ok: true, session: session.id, principal: principal,
+                 realm: realm.id, strength: "password",
+                 idle_deadline: session.idle_deadline,
+                 absolute_deadline: session.absolute_deadline }
+    end function
+
+    ' ---- registration --------------------------------------------------------
+    ' Administrative in the §9b sense -- it creates a principal -- and refused
+    ' rather than denied, because a caller registering an account is the
+    ' application itself and not somebody guessing. The ONE thing it must not
+    ' leak is whether an account already exists, so a taken account is refused
+    ' with the same words whatever the reason, and the suite holds them to it.
+    function register_account( core, q )
+        _need(q, ["realm", "account", "secret"], "registration")
+        realm = core.store.driver.read_realm(core.store.handle, q.realm)
+        if is_nothing(realm) then
+            _refuse("NO_REALM", "identity: there is no realm '" + string(q.realm) + "' at this authority")
+        end if
+        if not _method_allowed(realm, "password") then
+            _refuse("METHOD", "identity: realm '" + realm.id + "' does not allow local accounts; it allows " + join(realm.methods, ", "))
+        end if
+        account = accounts.normalize_account(q.account)
+        problem = accounts.password_problem(q.secret, core.accounts)
+        if problem != "" then
+            _refuse("PASSWORD", "identity: " + problem)
+        end if
+        found = core.store.driver.find_linked_identity(core.store.handle, realm.id, local_issuer(), account)
+        if not is_nothing(found) then
+            _refuse("ACCOUNT_TAKEN", "identity: that account cannot be registered in realm '" + realm.id + "'")
+        end if
+        at = now()
+        id = new_id()
+        ignored = core.store.driver.put_principal(core.store.handle,
+            { id: id, realm: realm.id, kind: "user", state: "active", created: at })
+        ignored = core.store.driver.link_identity(core.store.handle,
+            { realm: realm.id, issuer: local_issuer(), subject: account,
+              principal: id, namespace: "local", linked_at: at })
+        made = accounts.new_verifier(q.secret)
+        ignored = core.store.driver.put_credential(core.store.handle,
+            { principal: id, kind: "password", verifier: made.verifier,
+              version: made.version, cost: made.cost, created: at,
+              last_counter: 0 })
+        ignored = _audit(core, "register_account", id, "ok", realm.id)
+        return { ok: true, principal: id, realm: realm.id, account: account }
+    end function
+
+    ' The verifier an unknown account is answered against. A function of its
+    ' own so the suite's `uniform` tier can cut exactly this out of a copy and
+    ' show that the timing band is its doing (tests/run_identity.sh).
+    function _decoy( core )
+        return { verifier: core.baseline.decoy, version: interface_version(),
+                 cost: core.baseline.cost }
+    end function
+
+    ' The issuer a local account is linked under. A function rather than a
+    ' literal in four places, since the value is what makes a local account and
+    ' an external one tell apart in one table.
+    function local_issuer()
+        return "local"
+    end function
+
+    function _record_attempt( core, realm, account, source, at, ok )
+        return core.store.driver.record_attempt(core.store.handle,
+            { id: new_id(), realm: realm.id, account: account, source: source,
+              at: at, ok: ok })
+    end function
+
+    ' AND NEVER A SECRET (§5): what is written is who, what, about whom and how
+    ' it went. `detail` carries the realm, which is not one.
+    function _audit( core, action, subject, outcome, detail )
+        return core.store.driver.append_audit(core.store.handle,
+            { actor: subject, action: action, subject: subject,
+              outcome: outcome, at: now(), detail: detail })
     end function
 
     function _authenticate_external( core, q, realm )

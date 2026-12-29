@@ -160,6 +160,16 @@ library identity
         return _call(auth, "rotate_session", session)
     end function
 
+    ' ---- local accounts ---------------------------------------------------
+    ' Registration happens INSIDE the authority: the application never sees a
+    ' verifier, never chooses a cost and never decides whether an account name
+    ' is already taken, because each of those is a decision the authority has to
+    ' be the only one making (§7). An application that hashed its own password
+    ' would be the place the rate limit lived.
+    function register_account( auth, q )
+        return _call(auth, "register_account", q)
+    end function
+
     ' ---- administration -------------------------------------------------------
     ' Administrative verbs are separately granted once there is an application
     ' credential to attach a grant to (§9b); in embedded mode the calling

@@ -11844,6 +11844,7 @@ nothing in their `load` lines gives them away:
 <!--LIBNEEDS:calls-->
 | library | loads anywhere, but its functions need |
 | --- | --- |
+| `accounts` | libxcrypt |
 | `acctexport` | libcrypto |
 | `crypto` | libcrypto |
 | `gpdf` | zlib |

@@ -39,7 +39,7 @@ library identity_deployment
     ' is how a deployment ends up in a mode nobody chose.
     function config_keys()
         return ["transport", "socket", "store", "application", "credential",
-                "session", "providers"]
+                "session", "accounts", "providers"]
     end function
 
     ' ---- obtaining a transport ---------------------------------------------
@@ -89,7 +89,7 @@ library identity_deployment
         return { transport: "embedded", socket: nothing,
                  store: _default_store("g-integrator"),
                  application: "g-integrator", credential: nothing,
-                 session: _default_session(), providers: {},
+                 session: _default_session(), accounts: {}, providers: {},
                  source: "no configuration file; the default is embedded" }
     end function
 
@@ -167,6 +167,7 @@ library identity_deployment
                 application: application,
                 credential: nothing,
                 session: _session_of(raw, path),
+                accounts: _accounts_of(raw, path),
                 providers: _providers_of(raw, path),
                 source: source + " (" + path + ")" }
         if has(raw, "socket") then
@@ -205,6 +206,31 @@ library identity_deployment
             s.absolute_seconds = _seconds(sec.absolute, path, "session.absolute")
         end if
         return s
+    end function
+
+    ' §12 increment 3's policy, read the way `session` is read: a plain number
+    ' is seconds and a `{duration}` is converted, so a deployment can write
+    ' `attempt_window {duration}: "15 minutes"` and mean it. WHICH FIELDS EXIST
+    ' is `accounts`' own business -- this only converts the two that are times
+    ' and hands the record over, so a field added there needs no change here.
+    function _accounts_of( raw, path )
+        if not has(raw, "accounts") then
+            return { }
+        end if
+        sec = raw.accounts
+        if not is_record(sec) then
+            _refuse("CONFIG_OPTION", "identity: " + path + "'s `accounts` must be a record of policy fields; see accounts.defaults")
+        end if
+        out = { }
+        for each k in keys(sec)
+            v = sec[k]
+            if k = "attempt_window" or k = "recent_authentication" then
+                out[k] = _seconds(v, path, "accounts." + k)
+            else
+                out[k] = v
+            end if
+        next
+        return out
     end function
 
     function _seconds( v, path, what )
@@ -262,7 +288,7 @@ library identity_deployment
             st = store.open(cfg.store, { create: true })
         end if
         started = { store: st, providers: cfg.providers,
-                    session: cfg.session }
+                    session: cfg.session, accounts: cfg.accounts }
         if has(options, "providers") then
             started.providers = options.providers
         end if
@@ -271,6 +297,9 @@ library identity_deployment
         end if
         if has(options, "session") then
             started.session = options.session
+        end if
+        if has(options, "accounts") then
+            started.accounts = options.accounts
         end if
         c = core.start(started)
         return { transport: "embedded", interface: core.interface_version(),
@@ -336,6 +365,7 @@ library identity_deployment
                  application: _opt_text(options, "application", "g-integrator"),
                  credential: _opt(options, "credential"),
                  session: _default_session(),
+                 accounts: { },
                  providers: {},
                  source: "the options this call was given" }
     end function

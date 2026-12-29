@@ -8,7 +8,7 @@ gBASIC — **Good BASIC** — is a **modern BASIC for business programming**: fa
 plus records, first-class functions, watchers, shared-nothing actors, and typed
 values for dates, durations and money. Around it sits a working platform —
 databases, a hardened web server, spreadsheets, statistics, charts, PDF
-documents, native GUI and an AI stack — and seventy-four pure-gBASIC libraries
+documents, native GUI and an AI stack — and seventy-five pure-gBASIC libraries
 covering double-entry accounting, loan servicing, deposits, credit analytics,
 securities analysis and more. A gBASIC program is meant to be a real
 application, not a demonstration.
@@ -264,7 +264,7 @@ Three of these deserve a sentence more than a table row:
 
 ### The standard library
 
-Seventy-four pure-gBASIC libraries in `stdlib/`. Each bullet says what backs it,
+Seventy-five pure-gBASIC libraries in `stdlib/`. Each bullet says what backs it,
 because they are not at the same maturity and a uniform list would imply they
 are.
 
@@ -441,7 +441,13 @@ are.
   thing, `identity_deployment`, and reaches every verb through a single door,
   so the same program is an embedded authority or a client of
   `identity_service` over a Unix socket (`identity_local`) according to a
-  configuration file and nothing else. The suite runs the same sign-in both
+  configuration file and nothing else. Local credentials are `accounts`,
+  which sits inside the authority as `oidc` does: registration, password
+  verification, per-attempt rate limiting on two ceilings — one per account,
+  one per source, because either alone is a way to lock somebody out — and one
+  uniform answer for a wrong password and an unknown account, which the suite
+  compares as bytes AND as time, since an answer that comes back a hundred
+  times faster is an account oracle whatever it says. The suite runs the same sign-in both
   ways and diffs the two transcripts byte for byte, with the application's
   access to the database directory taken away for the socket run. A configured
   service that is not running is a refusal naming the socket, never a quiet

@@ -1295,9 +1295,9 @@ socket today is its mode and its directory (§9c). The other three rows of that
 tier — evidence that does not validate, a forged claim record where a reference
 belongs, and a claim reference used twice — are covered in *flow* and *modes*.
 
-## 19. The six identity libraries: the function reference
+## 19. The seven identity libraries: the function reference
 
-Three libraries because §5 and §6 together need three jobs kept apart, and a
+Seven libraries because §5, §6 and §9a together need the jobs kept apart, and a
 single file could satisfy §6's prose while satisfying none of its substance.
 Only the first is loaded by an application.
 
@@ -1323,6 +1323,7 @@ and plants a violation of each as the control.
 | `identity.rotate_session(auth, session)` | a new identifier over the same login, the old one revoked, the absolute deadline unmoved. |
 | `identity.revoke_session(auth, session)` | how many sessions that revoked — 1, or 0 if it was already revoked. |
 | `identity.revoke_sessions(auth, q)` | how many of a principal's sessions were revoked. |
+| `identity.register_account(auth, q)` | `{ ok, principal, realm, account }` for `{ realm, account, secret }`. Registration happens **inside** the authority: the application never sees a verifier, never chooses a cost and never decides whether a name is taken, because an application that hashed its own password would be the place the rate limit lived (§7). A taken account is refused with words that do not say so. |
 | `identity.register_realm(auth, r)` | the realm's id. Administrative; separately granted once there is an application credential to attach a grant to (§9b). |
 | `identity.realm(auth, id)` | a realm's record, or `nothing`. |
 
@@ -1333,9 +1334,15 @@ embedded mode and the local service runs it. Its verbs mirror the above, taking
 a core rather than an authority — `identity_authority.start(options)`,
 `capabilities`, `health`, `register_realm`, `read_realm`, `validate`,
 `authenticate`, `authorize`, `begin_external`, `complete_external`,
-`rotate_session`, `revoke_session`, `revoke_sessions`, `interface_version` — plus
+`rotate_session`, `revoke_session`, `revoke_sessions`, `register_account`,
+`interface_version` — plus
 `identity_authority.new_id()`, which mints §6 rule 3's opaque identifier: 32
-random bytes as base64url, 43 characters, carrying nothing a caller could parse.
+random bytes as base64url, 43 characters, carrying nothing a caller could parse,
+and `identity_authority.local_issuer()`, the issuer a **local account** is
+linked under. That value is in the database rather than only in the code: a
+local account is a `linked_identity` row whose issuer is this authority, which
+is how one account name stays one principal without a second table — the
+uniqueness §5 already asks for is the one needed here.
 
 | | |
 |---|---|
@@ -1361,7 +1368,11 @@ idle arrives as an argument.
 | `put_transaction` / `take_transaction` | login transactions. **Taking consumes**: the claim is made by an `UPDATE` whose `WHERE` includes `consumed_at is null`, so of two callers presenting one state exactly one wins, whichever processes they are in. |
 | `put_claim` / `take_claim` | verified external claims, consumed the same way and keyed by the reference's **hash**, so what the authority holds is never the credential. |
 | `find_linked_identity` / `link_identity` / `unlink_identity` | the one-to-one binding of an external account to a principal per realm. |
-| `put_credential` / `read_credential` | credentials, for increment 3. |
+| `put_credential` / `read_credential` | credentials. `read_credential` answers the row, `version`, `cost` and `last_counter` included. |
+| `rehash_credential(store, c)` | §15's automatic upgrade, after a **successful** verification: the verifier and the parameters it was made with, together, answering its row count. `last_counter` is deliberately untouched — a password rehash must not reset a second factor's replay state. |
+| `touch_credential(store, principal, kind, last_used)` | the `last_used` stamp alone, for a verification that needed no rehash. |
+| `record_attempt(store, a)` | one sign-in attempt: realm, account, source, instant, outcome. A **throttled** attempt is deliberately not recorded by the core, or a refusal would extend the window that caused it and an account, once locked, would stay locked for as long as anybody kept knocking. |
+| `attempts_by_account` / `attempts_by_source` | the attempts inside a window, as `{ at, ok }` with `at` in epoch seconds, for `accounts.rate_verdict` to count. Two reads rather than one with an `or`, because the two ceilings are different numbers and a single statement would make them one. |
 | `append_audit(store, a)` | the audit row's id. Actor, action, subject, outcome — and never a secret. |
 | `identity_store_gsql.interface_version()` | the driver interface major; a core built against another refuses it by name. |
 
@@ -1447,3 +1458,95 @@ end program
 and `gbasic --build service_main.bas -o g-integratord` makes that an executable
 carrying its own libraries — the deployment §9a describes: the same binary, a
 different configuration, no recompile.
+
+### `accounts` — local credentials and factors
+
+**Where `oidc` sits, and for the same reason.** An application that verified its
+own password would hold the verifier and would be the place the rate limit
+lived, which is the arrangement §7 exists to prevent — so `identity` does not
+load this file and cannot; the core does. Every function here is pure, with the
+one exception the work cannot avoid and which is named rather than hidden:
+`new_verifier` and `baseline` draw randomness, because a verifier anybody could
+predict is not one. Nothing reads a clock or a store, so a verdict is testable
+against a stated instant rather than against whatever the machine thought the
+time was — and the replay state is **decided** here and **persisted** by the
+core, because only the core can make that write conditional.
+
+| | |
+|---|---|
+| `accounts.defaults()` | the policy, in one place so the document and the code cannot disagree: `minimum_length`, `maximum_length`, `attempt_window`, `attempt_ceiling`, `source_ceiling`, `recent_authentication`, `recovery_codes`, `recovery_length`, `totp_digits`, `totp_step`, `totp_window`. |
+| `accounts.policy([options])` | those defaults with a deployment's overrides merged in, refusing a field it does not define by name and listing the ones it does. `unknown` and `nothing` both mean "said nothing", because a caller reaching an absent field gets the first and one passing no options at all gets the second. |
+| `accounts.normalize_account(account)` | one spelling of an address, folded and trimmed. Two spellings must be **one** account or an attacker registers the other one; the interior is left alone, because a local part is the provider's business and this is not an address parser. |
+| `accounts.password_problem(secret, policy)` | a sentence, or the empty text. An answer rather than a raise: whether a password is acceptable is something the core tells a person, and a raise would make every caller catch to say it. |
+| `accounts.new_verifier(secret)` | `{ verifier, version, cost }`. `version` and `cost` are written **from the first commit**, which §15 asks for by name: the day the runtime takes a cost argument, a credential already records what it was made with and can be rehashed with no migration. |
+| `accounts.cost_of(hash)` | the parameter field the backend embedded, read from the hash **itself** rather than from a table, so it is this build's answer about this credential — which is the comparison the rehash turns on. |
+| `accounts.baseline()` | `{ decoy, cost }` from **one** hash, made once when an authority starts. The decoy is the point: without it an unknown account is answered without hashing anything while a known one costs 12 ms, so §11's uniform answer is uniform in words and enumerates accounts by the clock. Measured at 108× on 2026-12-29 with the decoy cut out. |
+| `accounts.verify_password(secret, credential, now_cost)` | `{ ok, rehash }`. A stored hash this build cannot read answers `ok: false` rather than raising, because a raise would be an answer that differs from a wrong password. The rehash flag is set only on **success**, when the password is in hand; rehashing on failure would let an attacker time the difference. |
+| `accounts.denied()` | the **one** value every way a sign-in can fail to identify somebody answers with. Two branches that each built their own refusal are two branches that drift, so the suite compares the unknown-account answer and the wrong-password answer byte for byte. |
+| `accounts.throttled(retry_after)` | the rate-limit answer, deliberately **different** from `denied()`: it says nothing about whether the account exists — an attacker learns only that this name has been tried often, which they knew, having tried it — and a person who has forgotten their password needs to be told to wait rather than told again that it is wrong. |
+| `accounts.rate_verdict(attempts, at, ceiling, window)` | `{ allowed, counted, retry_after }` over rows the core read. Only **failures** count: somebody signing in correctly forty times in a minute is a busy person, and counting successes would let one make the next one wait. `retry_after` runs until the **oldest** counted failure leaves the window, not a fixed sleep — a fixed one lets an attacker spend the ceiling, wait it out and spend it again, forever. |
+| `accounts.random_hex(n)` | n random bytes as hex, for the decoy's own unguessable password and for recovery codes. |
+| `accounts.interface_version()` | the interface major, as §3 versions everything else. |
+
+**Two ceilings, because one is a denial of service.** Keyed on the account
+alone, anybody who knows an address can lock its owner out by failing against
+it; keyed on the source alone, one shared office address locks out colleagues.
+The core asks twice — once for this account, once for this source — and
+`rate_verdict` is told which ceiling to apply, which is why the two are separate
+reads and separate numbers rather than one clever statement.
+
+---
+
+## 20. Increment 3, step 1: local credentials, built 2026-12-29
+
+Registration, password sign-in, the uniform answer and per-attempt rate
+limiting. TOTP enrollment with atomically persisted replay state, recovery
+codes and recent-authentication are steps 2 and 3; the `credential` table
+carries `last_counter` from this commit so neither needs a migration.
+
+**A local account is a linked identity whose issuer is this authority.** Not a
+new table: `linked_identity` is already unique on (realm, issuer, subject) (§5),
+and that is exactly the constraint a local account needs — two principals for
+one account name is the same defect as two for one Google account, and §5 says
+so about the external case already. The issuer is `identity_authority.local_issuer()`
+rather than a literal in four places, because the value is in the database and
+an operator reading those rows has to be able to recognise it.
+
+**The asymmetry with `external` is deliberate, and it is the whole of §11's
+uniformity requirement.** An external authentication that fails is a replay or a
+forgery — the caller's error — and is refused by name. A password that fails is
+an **answer**, given to somebody who may simply have mistyped, and every way it
+can fail returns `accounts.denied()`: built in one place so two branches cannot
+drift into telling an attacker which accounts exist. A missing *field* is still
+refused, because that is a programming error rather than an answer.
+
+**What the suite measures, and the control that makes it evidence.** The
+`accounts` tier compares the unknown-account answer and the wrong-password
+answer **as bytes** — `serialize`'s bytes, which is what the local transport
+actually sends, so it compares what a caller can see rather than one field
+somebody remembered to check. That is necessary and not sufficient: two answers
+that read alike but take different lengths of time are not the same answer. So
+the `uniform` tier states the two **timings** as a ratio with a band of 0.5 to
+2.0 — never an absolute figure, since the cost is the machine's and a bound on
+it has no defence under load — and runs the same measurement against a copy of
+the core with the decoy verification cut out, which must fall **outside** the
+band. It does: **1.01 real, 0.0106 perturbed** on 2026-12-29. Without the decoy
+an unknown account is answered 108 times faster than a known one, which is an
+account-enumeration oracle readable with a stopwatch.
+
+**A throttled attempt is not recorded**, and the `ratelimit` tier's recovery is
+what proves it. Were it recorded, every refusal would extend the window that
+caused it, and an account, once locked, would stay locked for as long as anybody
+kept knocking — a denial of service anyone could mount against any address they
+knew. The tier therefore runs a two-second window, throttles the account, fails
+twice more while throttled, asserts those added **no rows**, waits the window
+out and signs in again. It also asserts the thing a check of the refusal alone
+would miss: while throttled, **the correct password is refused too**. A limit
+that let the right password through would stop nobody, the right password being
+what an attacker is looking for.
+
+**And one thing the clock could not witness.** A check that the non-rehash path
+still wrote `last_used` was written against two sign-ins and failed: this
+runtime's clock stops at seconds by design, so both recorded the same instant
+and the check was asserting the resolution of the clock rather than the write.
+The witness is the attempt log instead, which counts rather than times.
