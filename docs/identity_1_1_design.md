@@ -1238,6 +1238,53 @@ message — branchable by a program, useful to an operator, and never a verdict.
 > same-process one. The day `net` gains `inherited()`, `identity_service` gains
 > `workers:` and the concurrency tier's ratio gets something to climb.
 
+### What the gate found that the suite alone did not
+
+Increment 2's suite passed on its own for three days and **failed in the gate**,
+on 2026-12-28, in both lanes. Two failures with one cause between them, and both
+are about the measurement rather than the authority.
+
+`tests/run_identity.sh` carried `# GATE-LANE: serial` with **no reason after the
+`--`**, and `run_all.sh` says what it does with that: *"Anything but `serial` or
+`exclusive` — including a marker with no reason — is reported and treated as
+parallel, because a malformed marker must not quietly put a suite in a lane
+nobody intended."* So the suite ran in the parallel lane, where its idle-expiry
+tier took 8 seconds instead of 3 and the *modes* tier lost a race it wins alone.
+The marker now carries its reason, which is a real one: *concurrency* states
+four clients as a ratio against **its own** single-client baseline, and
+*propagation* and *failover* time a revocation and a recovery from outside
+against stated bounds. Under parallel load each of those measures the machine.
+
+The race it lost is the second failure and the substantial one. §12 asks that in
+the local-service run the application have **no access to the database directory
+at all**, and the tier took that access away with `chmod 000`. But the
+application and the service **run as the same uid**, so a mode bit cannot tell
+them apart: mode 000 took the directory from the *service* too. Its already-open
+files kept working — which is why it passed when run alone — but a commit that
+needs a **new** file in that directory fails, and under load one did:
+
+```
+sql _put_realm: the commit failed: the engine answered IO, and nothing was
+written [STORAGE]
+```
+
+A denial that must apply to one process is a **mount, not a mode**. The
+application now runs under `bwrap --dev-bind / / --perms 0000 --tmpfs <store>`,
+so the directory is unreachable inside its namespace and untouched outside it;
+the service never sees the denial, and nothing depends on which files G-SQL
+happened to have created by then. The premise is probed rather than assumed —
+whether a sandbox can really deny a read here, with the file checked to have
+survived outside, since a denial that emptied the directory would measure
+something else — and where it cannot, the row says what was not measured.
+
+Measured side by side while fixing it: G-SQL answers an unreachable directory
+`NO_OWNER` ("the engine answered IO") under the mount and under `chmod 000`
+alike, and `NOT_FOUND` when a database is merely absent. Which exposed a third
+thing, smaller and worth writing down: this tier's control grepped its output
+for `Permission denied`, **a phrase G-SQL never prints**, and printed its
+fallback word `refused` while reading like evidence. It names the refusal's own
+code now. A green line proves the check ran, not that it measured anything.
+
 **Not measured, and named rather than implied:** the *trust* tier's
 **application-credential rows** — an administrative verb from an application
 with no grant, which can reach the socket and must still be refused. That needs

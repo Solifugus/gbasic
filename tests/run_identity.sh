@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GATE-LANE: serial
+# GATE-LANE: serial -- the concurrency tier states four clients as a RATIO against its own single-client baseline, and propagation and failover time a revocation and a recovery from out here against stated bounds; under parallel load every one of those measures the machine instead. Measured: run in the parallel lane by accident on 2026-12-28 (this marker carried no reason, so run_all.sh read it as parallel), idle expiry took 8s where it takes 3s and the modes tier lost a race it wins alone.
 # `identity`, `identity_authority` and `identity_store_gsql` -- G-Integrator's
 # authority (docs/identity_1_1_design.md §3-§7, increment 2).
 #
@@ -153,6 +153,41 @@ start_service() {   # config, ready-file
     service_pid=""
     return 1
 }
+# §12 asks that in the local-service run the application have NO ACCESS to the
+# database directory at all. The application and the service run as the SAME
+# uid here, so a mode bit cannot tell them apart: `chmod 000` on the store,
+# which is how this tier did it until 2026-12-28, takes the directory away from
+# the SERVICE too. Its already-open files keep working, which is why it passed
+# when run alone -- but the moment a commit needs a NEW file in that directory
+# the service fails, and under the gate's parallel load on 2026-12-28 it did:
+# "the engine answered IO, and nothing was written". The denial has to apply to
+# ONE PROCESS, so it is a mount and not a mode: the application runs with a
+# mode-000 tmpfs over the store directory, which the service, outside that
+# namespace, never sees. The store on disk is untouched, so nothing in here
+# depends on which files G-SQL happened to have created by then.
+sandbox_denying() {   # directory, then the command and its arguments
+    local dir="$1"; shift
+    bwrap --dev-bind / / --perms 0000 --tmpfs "$dir" "$@"
+}
+
+# The premise is the DOER's: whether a sandbox can really deny a read here, not
+# whether bwrap is installed. The probe also checks the file survived outside,
+# since a denial that emptied the directory would measure something else.
+premise_sandbox() {
+    if [ -z "${_premise_sandbox:-}" ]; then
+        _premise_sandbox=no
+        if command -v bwrap >/dev/null 2>&1; then
+            _sandbox_probe="$(mktemp -d /tmp/gbid-probe.XXXXXX)"
+            printf 'x' > "$_sandbox_probe/f"
+            if ! sandbox_denying "$_sandbox_probe" /bin/cat "$_sandbox_probe/f" >/dev/null 2>&1; then
+                [ "$(cat "$_sandbox_probe/f")" = x ] && _premise_sandbox=yes
+            fi
+            rm -rf "$_sandbox_probe"
+        fi
+    fi
+    [ "$_premise_sandbox" = yes ]
+}
+
 status=0
 pass() { printf '  ok   %s\n' "$1"; }
 fail() { printf '  FAIL %s\n' "$1"; status=1; }
@@ -431,40 +466,47 @@ else
     # prose, with the control immediately below: the same configuration run
     # EMBEDDED against an unreadable store must fail, or this proves nothing.
     shut=no
-    if premise_mode_bits; then
-        chmod 000 "$run/service-db" 2>/dev/null
-        if ls "$run/service-db" >/dev/null 2>&1; then
-            chmod 700 "$run/service-db" 2>/dev/null
-            fail "the store directory stayed readable at mode 000, so the application's lack of access is not measured"
-        else
-            shut=yes
-        fi
+    if premise_sandbox; then
+        shut=yes
     else
-        pass "SKIP (chmod does not govern reads here: the application's lack of access to the store was NOT measured)"
+        pass "SKIP (no sandbox can deny one process a directory here: the application's lack of access to the store was NOT measured)"
     fi
     rc=0
-    timeout -k 5 120 ./gbasic tests/identity/modes_test.bas "$work/prov" "$run/local.gbn" \
-        >"$run/modes-local.out" 2>"$run/modes-local.err" || rc=$?
-    [ "$shut" = yes ] && chmod 700 "$run/service-db" 2>/dev/null
+    if [ "$shut" = yes ]; then
+        sandbox_denying "$run/service-db" \
+            timeout -k 5 120 ./gbasic tests/identity/modes_test.bas "$work/prov" "$run/local.gbn" \
+            >"$run/modes-local.out" 2>"$run/modes-local.err" || rc=$?
+    else
+        timeout -k 5 120 ./gbasic tests/identity/modes_test.bas "$work/prov" "$run/local.gbn" \
+            >"$run/modes-local.out" 2>"$run/modes-local.err" || rc=$?
+    fi
     if [ "$rc" -ne 0 ]; then
         sed 's/^/    /' "$run/modes-local.err" | head -6
         sed 's/^/    /' "$run/service.log" | head -6
         fail "the local-service run of the modes fixture exited $rc"
     else
         if [ "$shut" = yes ]; then
-            pass "it signed a person in with the database directory at mode 000, which it could not open"
+            pass "it signed a person in with the store directory taken away from it entirely, which it could not open"
             # THE CONTROL FOR THAT, and the reason the line above is evidence:
-            # the same fixture against the EMBEDDED configuration, whose store
-            # the application must open itself, has to fail the same way.
-            chmod 000 "$run/embedded-db" 2>/dev/null
+            # the same fixture under the SAME denial against the EMBEDDED
+            # configuration, whose store the application must open itself, has
+            # to fail. Were the mount not what kept the other one out, this
+            # would sign a person in too.
             crc=0
-            timeout -k 5 60 ./gbasic tests/identity/modes_test.bas "$work/prov" \
+            sandbox_denying "$run/embedded-db" \
+                timeout -k 5 60 ./gbasic tests/identity/modes_test.bas "$work/prov" \
                 "$run/embedded.gbn" >"$run/modes-control.out" 2>&1 || crc=$?
-            chmod 700 "$run/embedded-db" 2>/dev/null
             if [ "$crc" -eq 0 ]; then
-                fail "an EMBEDDED application opened a store at mode 000, so mode 000 is not what kept the other one out"
+                fail "an EMBEDDED application opened a store it had no access to, so the denial is not what kept the other one out"
             else
-                pass "and embedded against the same mode 000 fails, as it must: $(grep -o 'Permission denied' "$run/modes-control.out" | head -1 || echo 'refused')"
+                # Named by its own code rather than by a sentence: the grep
+                # here looked for 'Permission denied' until 2026-12-28 and NEVER
+                # matched, so this row printed its fallback word and read like
+                # evidence. G-SQL answers an unreachable directory NO_OWNER
+                # ("the engine answered IO"), which is also how it answers mode
+                # 000 -- measured side by side -- and is distinct from the
+                # NOT_FOUND an absent database gets.
+                pass "and embedded under the same denial fails, as it must: $(grep -o '\[[A-Z_]*\]' "$run/modes-control.out" | head -1 || echo 'refused')"
             fi
         fi
         # THE CONTROL THE WHOLE TIER TURNS ON. Two embedded runs would also
