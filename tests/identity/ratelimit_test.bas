@@ -104,7 +104,9 @@ function wrong( auth, account, source )
 end function
 
 function counted( db, account )
-    return len(store.attempts_by_account(db.handle, "site", account,
+    ' BY METHOD, as the core asks it: a factor's attempts and a password's are
+    ' counted against different ceilings and so are different rows.
+    return len(store.attempts_by_account(db.handle, "site", account, "password",
                                          from_epoch(to_epoch(now()) - 900)))
 end function
 

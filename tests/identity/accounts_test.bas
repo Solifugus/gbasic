@@ -139,7 +139,7 @@ program main( args )
     ' millisecond apart record the same instant and a `last_used` comparison
     ' would be asserting the resolution of the clock rather than the write.
     spent = len(store.attempts_by_account(db.handle, "site", "person@example.com",
-                                          from_epoch(to_epoch(now()) - 900)))
+                                          "password", from_epoch(to_epoch(now()) - 900)))
     again = id.authenticate(auth, { realm: "site", method: "password",
                                     account: "person@example.com",
                                     secret: "a good long password" })
@@ -148,7 +148,7 @@ program main( args )
              settled.verifier, after.verifier)
     G = same(G, "  though the sign-in itself happened, as the attempt log shows",
              len(store.attempts_by_account(db.handle, "site", "person@example.com",
-                                           from_epoch(to_epoch(now()) - 900))), spent + 1)
+                                           "password", from_epoch(to_epoch(now()) - 900))), spent + 1)
     G = same(G, "  and a successful verification records last_used",
              is_unknown(settled.last_used), false)
     ignored = store.close(db.handle)

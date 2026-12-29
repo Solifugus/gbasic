@@ -71,7 +71,13 @@ library identity_authority
                  ' time as well as in words.
                  baseline: accounts.baseline(),
                  accounts: accounts.policy(_opt_record(options, "accounts")),
-                 decide: nothing, strengths: ["external", "password"] }
+                 decide: nothing,
+                 ' IN ORDER, weakest first: what was done AT THIS LOGIN, which
+                 ' is what §10 records on the session. A session that presented
+                 ' a second factor reads `totp`, and one that only ever gave a
+                 ' password reads `password`, however many factors the account
+                 ' has enrolled.
+                 strengths: ["external", "password", "totp"] }
         if has(options, "decide") then
             core.decide = options.decide
         end if
@@ -173,6 +179,15 @@ library identity_authority
         if verb = "register_account" then
             return register_account(core, arg)
         end if
+        if verb = "enroll_factor" then
+            return enroll_factor(core, arg)
+        end if
+        if verb = "confirm_factor" then
+            return confirm_factor(core, arg)
+        end if
+        if verb = "present_factor" then
+            return present_factor(core, arg)
+        end if
         if verb = "register_realm" then
             return register_realm(core, arg)
         end if
@@ -188,6 +203,7 @@ library identity_authority
         return ["capabilities", "health", "validate", "authenticate", "authorize",
                 "begin_external", "complete_external", "rotate_session",
                 "revoke_session", "revoke_sessions", "register_account",
+                "enroll_factor", "confirm_factor", "present_factor",
                 "register_realm", "read_realm"]
     end function
 
@@ -215,6 +231,10 @@ library identity_authority
                  ' guards the socket today is its mode and its directory (§9c).
                  application_credential: false,
                  strengths: core.strengths,
+                 ' WHICH FACTORS, asked rather than assumed (§3). WebAuthn is
+                 ' absent and says so by not being here: §13 makes it a CBOR
+                 ' decoder's increment and not a tier of this one.
+                 factors: ["totp"],
                  providers: keys(core.providers) }
     end function
 
@@ -334,7 +354,7 @@ library identity_authority
         ' lock its owner out; keyed on the source, one office address locks out
         ' colleagues. A throttled attempt is NOT recorded -- counting it would
         ' let a locked-out account extend its own window forever.
-        tried = core.store.driver.attempts_by_account(core.store.handle, realm.id, account, since)
+        tried = core.store.driver.attempts_by_account(core.store.handle, realm.id, account, "password", since)
         verdict = accounts.rate_verdict(tried, seconds, p.attempt_ceiling, p.attempt_window)
         if verdict.allowed and source != "" then
             from_there = core.store.driver.attempts_by_source(core.store.handle, realm.id, source, since)
@@ -364,18 +384,18 @@ library identity_authority
         end if
         got = accounts.verify_password(q.secret, credential, core.baseline.cost)
         if not got.ok then
-            ignored = _record_attempt(core, realm, account, source, at, false)
+            ignored = _record_attempt(core, realm.id, account, "password", source, at, false)
             ignored = _audit(core, "authenticate.password", account, "denied", realm.id)
             return accounts.denied()
         end if
         if is_nothing(principal) then
             ' The decoy matched, which cannot happen for a password a person
             ' typed and would be a catastrophe if it were ever answered `ok`.
-            ignored = _record_attempt(core, realm, account, source, at, false)
+            ignored = _record_attempt(core, realm.id, account, "password", source, at, false)
             return accounts.denied()
         end if
 
-        ignored = _record_attempt(core, realm, account, source, at, true)
+        ignored = _record_attempt(core, realm.id, account, "password", source, at, true)
         ' §15's automatic rehash, after a SUCCESSFUL verification and never
         ' after a failure: the password is in hand exactly here, and rehashing
         ' on failure would let an attacker time the difference.
@@ -450,10 +470,13 @@ library identity_authority
         return "local"
     end function
 
-    function _record_attempt( core, realm, account, source, at, ok )
+    ' THE METHOD IS PART OF THE KEY, because a password ceiling and a factor
+    ' ceiling are different numbers over different work and a shared row would
+    ' make either able to lock the other out.
+    function _record_attempt( core, realm, account, method, source, at, ok )
         return core.store.driver.record_attempt(core.store.handle,
-            { id: new_id(), realm: realm.id, account: account, source: source,
-              at: at, ok: ok })
+            { id: new_id(), realm: realm, account: account, method: method,
+              source: source, at: at, ok: ok })
     end function
 
     ' AND NEVER A SECRET (§5): what is written is who, what, about whom and how
@@ -462,6 +485,217 @@ library identity_authority
         return core.store.driver.append_audit(core.store.handle,
             { actor: subject, action: action, subject: subject,
               outcome: outcome, at: now(), detail: detail })
+    end function
+
+    ' ---- the second factor (§2.4, §12 increment 3 step 2) --------------------
+    ' ENROLLMENT IS TWO CALLS, and that is a security property rather than a
+    ' preference about flows: `enroll_factor` hands out a secret, and
+    ' `confirm_factor` takes a code made with it before the factor is live. A
+    ' factor that became live the moment it was handed out would lock a person
+    ' out of their own account every time they failed to finish -- a mistyped
+    ' secret, a closed tab, a phone that could not scan -- and the only way back
+    ' would be the recovery path the factor exists to protect.
+    '
+    ' The pending secret is a credential of its own KIND, so an enrollment in
+    ' flight never touches a live factor: somebody holding a stolen session
+    ' cannot disable the factor by starting an enrollment, and a person who has
+    ' one and wants another keeps the old one until the new one is proved.
+    function enroll_factor( core, q )
+        _need(q, ["session", "method"], "enrollment")
+        _factor_method(q)
+        held = _factor_session(core, q.session, "enroll a factor")
+        ' THE LABEL IS THE REALM AND THE ACCOUNT, because that is what a person
+        ' reads in their authenticator app beside five other entries. A
+        ' principal identifier there would be correct and useless.
+        made = accounts.new_totp(held.realm, held.account, core.accounts)
+        gone = core.store.driver.delete_credential(core.store.handle, held.principal, _pending_kind())
+        ignored = core.store.driver.put_credential(core.store.handle,
+            { principal: held.principal, kind: _pending_kind(),
+              verifier: made.secret, version: interface_version(),
+              cost: "", created: held.at, last_counter: 0 })
+        ignored = _audit(core, "enroll_factor", held.principal, "pending", held.realm)
+        ' THE SECRET CROSSES THIS BOUNDARY EXACTLY ONCE, here, because the
+        ' person has to be able to put it into their app -- and never again:
+        ' there is no verb that reads an enrolled factor's secret back.
+        return { ok: true, method: "totp", pending: true,
+                 secret: made.secret, uri: made.uri, digits: made.digits,
+                 period: made.period, algorithm: made.algorithm }
+    end function
+
+    ' The code that proves the app holds the secret. The matched counter is
+    ' stored WITH the factor, so the code that confirmed an enrollment cannot
+    ' afterwards be presented -- which is the replay rule applying to its own
+    ' first use rather than starting a step late.
+    function confirm_factor( core, q )
+        _need(q, ["session", "method", "code"], "confirmation")
+        _factor_method(q)
+        held = _factor_session(core, q.session, "confirm a factor")
+        pending = core.store.driver.read_credential(core.store.handle, held.principal, _pending_kind())
+        if is_nothing(pending) then
+            _refuse("NO_ENROLLMENT", "identity: no factor enrollment is in flight for this principal; call enroll_factor first")
+        end if
+        ' COUNTED AGAINST THE SAME CEILING as a presentation: an enrollment is
+        ' not a quieter place to guess six digits in.
+        verdict = _factor_rate(core, held, _text(q, "source"))
+        if not verdict.allowed then
+            ignored = _audit(core, "confirm_factor", held.principal, "throttled", held.realm)
+            return accounts.throttled(verdict.retry_after)
+        end if
+        got = accounts.check_code(pending.verifier, q.code, 0, to_epoch(held.at), core.accounts)
+        if not got.ok then
+            ignored = _record_attempt(core, held.realm, held.account, "totp", _text(q, "source"), held.at, false)
+            ignored = _audit(core, "confirm_factor", held.principal, "denied", held.realm)
+            return accounts.bad_code()
+        end if
+        ' REPLACED IN ONE STATEMENT where a factor is already there, and
+        ' inserted where none is: whatever was there, what is there afterwards
+        ' is the secret just proved, at the counter that proved it. Deleting and
+        ' then inserting would be two writes with a window between them, and a
+        ' storage failure in that window would take somebody's second factor
+        ' away while telling them it had been replaced.
+        row = { principal: held.principal, kind: _factor_kind(),
+                verifier: pending.verifier, version: interface_version(),
+                cost: "", created: held.at, last_counter: got.counter }
+        swapped = core.store.driver.replace_credential(core.store.handle, row)
+        if swapped != 1 then
+            ignored = core.store.driver.put_credential(core.store.handle, row)
+        end if
+        gone = core.store.driver.delete_credential(core.store.handle, held.principal, _pending_kind())
+        ignored = _record_attempt(core, held.realm, held.account, "totp", _text(q, "source"), held.at, true)
+        ignored = _audit(core, "confirm_factor", held.principal, "ok", held.realm)
+        return { ok: true, method: "totp", enrolled: true, pending: false }
+    end function
+
+    ' THE PRESENTATION, and §12's control is the write at the end of it: two
+    ' concurrent presentations of the same code, one of which must lose.
+    '
+    ' A code that is simply wrong is an ANSWER; a code that was already spent is
+    ' REFUSED by name (§3's table), because a correct code presented twice is a
+    ' replay and the application has something to do about it. Both of those are
+    ' decided from the counter `accounts` answers -- and the second is decided
+    ' AGAIN by the store, since between this process reading `last_counter` and
+    ' writing it another process may have spent the same code.
+    function present_factor( core, q )
+        _need(q, ["session", "method", "code"], "factor presentation")
+        _factor_method(q)
+        held = _factor_session(core, q.session, "present a factor")
+        cred = core.store.driver.read_credential(core.store.handle, held.principal, _factor_kind())
+        if is_nothing(cred) then
+            _refuse("NO_FACTOR", "identity: this principal has no 'totp' factor; enroll_factor and confirm_factor come first")
+        end if
+        source = _text(q, "source")
+        ' A SIX-DIGIT CODE IS GUESSABLE WITHOUT THIS. `otp` names a missing
+        ' lockout as one of the three defects it exists to prevent, and this is
+        ' where the lockout is: the window and the source ceiling are the
+        ' password path's, the per-account ceiling is the factor's own, because
+        ' five wrong codes mean something that ten wrong passwords do not.
+        verdict = _factor_rate(core, held, source)
+        if not verdict.allowed then
+            ignored = _audit(core, "present_factor", held.principal, "throttled", held.realm)
+            return accounts.throttled(verdict.retry_after)
+        end if
+        last = 0
+        if is_number(cred.last_counter) then
+            last = cred.last_counter
+        end if
+        got = accounts.check_code(cred.verifier, q.code, last, to_epoch(held.at), core.accounts)
+        if got.code = "replayed" then
+            ignored = _record_attempt(core, held.realm, held.account, "totp", source, held.at, false)
+            ignored = _audit(core, "present_factor", held.principal, "replayed", held.realm)
+            _refuse("REPLAYED", "identity: that code has already been used; wait for the next one")
+        end if
+        if not got.ok then
+            ignored = _record_attempt(core, held.realm, held.account, "totp", source, held.at, false)
+            ignored = _audit(core, "present_factor", held.principal, "denied", held.realm)
+            return accounts.bad_code()
+        end if
+        ' THE WRITE THAT DECIDES IT, and the row count is the decision: the
+        ' store advances the counter only while it is still behind this one, so
+        ' of two presentations of one code exactly one is answered `ok`. Reading
+        ' and then writing would leave a window between them that the second
+        ' process fits through -- which is a defect no single-process test can
+        ' see, and is what the suite's `replay` tier exists to measure.
+        won = core.store.driver.advance_counter(core.store.handle, held.principal,
+                                                _factor_kind(), got.counter, held.at)
+        if won != 1 then
+            ignored = _record_attempt(core, held.realm, held.account, "totp", source, held.at, false)
+            ignored = _audit(core, "present_factor", held.principal, "replayed", held.realm)
+            _refuse("REPLAYED", "identity: that code was presented twice at once and this is the presentation that lost; wait for the next one")
+        end if
+        ignored = _record_attempt(core, held.realm, held.account, "totp", source, held.at, true)
+        ' §10's rule, which a second factor is exactly a case of: the identifier
+        ' rotates after any privilege change. The caller replaces its cookie
+        ' here as it does after a login, and a copy of the pre-factor identifier
+        ' taken off a network is worth nothing.
+        fresh = _rotate_to(core, q.session, held, "totp")
+        ignored = _audit(core, "present_factor", held.principal, "ok", held.realm)
+        return { ok: true, session: fresh.id, principal: held.principal,
+                 realm: held.realm, strength: "totp",
+                 idle_deadline: fresh.idle_deadline,
+                 absolute_deadline: fresh.absolute_deadline }
+    end function
+
+    ' 1.1's factor is TOTP (§2.4; WebAuthn is §13 and needs a CBOR decoder that
+    ' does not exist anywhere in this tree). Refused by NAME so a caller built
+    ' against a later interface hears which factor it asked for.
+    function _factor_method( q )
+        if q.method != "totp" then
+            _refuse("METHOD", "identity: this authority's factor is 'totp', and this asked for '" + string(q.method) + "'; ask `capabilities` which factors it has")
+        end if
+        return nothing
+    end function
+
+    function _factor_kind()
+        return "totp"
+    end function
+
+    ' A pending enrollment is a kind of its own rather than a state column, so
+    ' the live factor and the one being set up cannot be the same row.
+    function _pending_kind()
+        return "totp_pending"
+    end function
+
+    ' The session a factor call acts on, with the refusals every factor call
+    ' shares made in ONE place: an unknown, expired or revoked session, and a
+    ' login too old to count as recent (§3's table). REFUSED rather than denied,
+    ' because a caller presenting a factor already has a session in hand -- a
+    ' failure here is a stale cookie or its own error, and telling that apart
+    ' from a wrong code is what lets an application send the person back to the
+    ' login page instead of asking for the code again.
+    function _factor_session( core, session_id, what )
+        s = validate(core, session_id)
+        if is_nothing(s) then
+            _refuse("NO_SESSION", "identity: that session is unknown, expired or revoked, so there is nothing to " + what + " for")
+        end if
+        at = now()
+        if not accounts.recently_authenticated(to_epoch(s.created), to_epoch(at), core.accounts) then
+            _refuse("NOT_RECENT", "identity: this login is more than " + string(core.accounts.recent_authentication) + " seconds old; authenticate again to " + what)
+        end if
+        ' The account NAME, for the app's label and for the rate-limit key, so a
+        ' factor's attempts are counted beside the password attempts for the
+        ' same person rather than under an identifier nothing else uses.
+        account = core.store.driver.linked_account(core.store.handle, s.realm,
+                                                   local_issuer(), s.principal)
+        if is_nothing(account) then
+            account = s.principal
+        end if
+        return { principal: s.principal, realm: s.realm, strength: s.strength,
+                 created: s.created, absolute_deadline: s.absolute_deadline,
+                 device: s.device, account: account, at: at }
+    end function
+
+    function _factor_rate( core, held, source )
+        p = core.accounts
+        seconds = to_epoch(held.at)
+        since = from_epoch(seconds - p.attempt_window)
+        tried = core.store.driver.attempts_by_account(core.store.handle, held.realm,
+                                                      held.account, "totp", since)
+        verdict = accounts.rate_verdict(tried, seconds, p.factor_ceiling, p.attempt_window)
+        if verdict.allowed and source != "" then
+            from_there = core.store.driver.attempts_by_source(core.store.handle, held.realm, source, since)
+            verdict = accounts.rate_verdict(from_there, seconds, p.source_ceiling, p.attempt_window)
+        end if
+        return verdict
     end function
 
     function _authenticate_external( core, q, realm )
@@ -538,16 +772,27 @@ library identity_authority
         if not is_nothing(s.revoked_at) then
             _refuse("NO_SESSION", "identity: that session is revoked and cannot be rotated")
         end if
+        return _rotate_to(core, session_id, s, s.strength).id
+    end function
+
+    ' The rotation itself, taking the session it is replacing and the strength
+    ' the new one carries -- `rotate_session` keeps the old strength, and
+    ' `present_factor` raises it, which is the only difference between them.
+    ' `created` and the absolute deadline are the ORIGINAL's in both: rotating
+    ' cannot extend a login past the limit its realm set, and the age this
+    ' authority calls "recently authenticated" is the login's, not the
+    ' identifier's.
+    function _rotate_to( core, session_id, s, strength )
         realm = core.store.driver.read_realm(core.store.handle, s.realm)
         at = now()
-        idle = from_epoch(to_epoch(at) + realm.idle_seconds)
         fresh = { id: new_id(), principal: s.principal, realm: s.realm,
                   created: s.created, last_seen: at,
-                  idle_deadline: idle, absolute_deadline: s.absolute_deadline,
-                  strength: s.strength, device: s.device }
+                  idle_deadline: from_epoch(to_epoch(at) + realm.idle_seconds),
+                  absolute_deadline: s.absolute_deadline,
+                  strength: strength, device: s.device }
         made = core.store.driver.create_session(core.store.handle, fresh)
         gone = core.store.driver.revoke_session(core.store.handle, session_id, at)
-        return fresh.id
+        return fresh
     end function
 
     function revoke_session( core, session_id )

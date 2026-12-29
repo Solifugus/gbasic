@@ -14,6 +14,7 @@
 ' violations as the control.
 load identity as id
 load identity_store_gsql as store
+load otp
 load webclient
 
 program main( args )
@@ -50,6 +51,22 @@ program main( args )
     G = crosses(G, "authorize", id.authorize(auth, { session: a.session,
                                                      organization: "acme",
                                                      operation: "report.read" }))
+    ' THE FACTOR VERBS' ANSWERS CROSS TOO, which is worth asserting for exactly
+    ' one of them: `enroll_factor` answers a SECRET, and the shape of an answer
+    ' carrying one is where a cursor or a handle would most easily be slipped in.
+    ' The enrollment is confirmed with the PREVIOUS step's code so the current
+    ' one is still unspent and this tier need not wait out a period.
+    e = id.enroll_factor(auth, { session: a.session, method: "totp" })
+    G = crosses(G, "enroll_factor", e)
+    G = crosses(G, "confirm_factor",
+                id.confirm_factor(auth, { session: a.session, method: "totp",
+                                          code: code_at(e, -1) }))
+    shown = id.present_factor(auth, { session: a.session, method: "totp",
+                                      code: code_at(e, 0) })
+    G = crosses(G, "present_factor", shown)
+    ' A presentation rotates the session (§10), so what follows uses the
+    ' identifier it answered rather than the one it revoked.
+    a.session = shown.session
     G = crosses(G, "rotate_session", id.rotate_session(auth, a.session))
     G = crosses(G, "revoke_sessions", id.revoke_sessions(auth, { realm: "site", principal: a.principal }))
     G = crosses(G, "revoke_session", id.revoke_session(auth, a.session))
@@ -87,6 +104,13 @@ program main( args )
         exit(1)
     end if
 end program
+
+' A code as an authenticator app would make one: from the secret, under the
+' parameters the enrollment stated, `shift` whole steps from this instant.
+function code_at( e, shift )
+    o = { digits: e.digits, period: e.period, algorithm: e.algorithm }
+    return otp.totp(e.secret, to_epoch(now()) + (shift * e.period), o)
+end function
 
 function crosses( G, what, answer )
     g = G

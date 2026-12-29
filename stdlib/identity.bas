@@ -170,6 +170,25 @@ library identity
         return _call(auth, "register_account", q)
     end function
 
+    ' ---- the second factor ------------------------------------------------
+    ' TWO CALLS TO ENROLL, because a factor that went live the moment its secret
+    ' was handed out would lock out everybody who failed to finish; and the
+    ' secret the first call answers is the only time it crosses this boundary.
+    function enroll_factor( auth, q )
+        return _call(auth, "enroll_factor", q)
+    end function
+
+    function confirm_factor( auth, q )
+        return _call(auth, "confirm_factor", q)
+    end function
+
+    ' Answers a NEW session identifier, as `authenticate` does: §10 rotates the
+    ' identifier after any privilege change, and presenting a second factor is
+    ' one. A caller that kept the old one would hold a revoked session.
+    function present_factor( auth, q )
+        return _call(auth, "present_factor", q)
+    end function
+
     ' ---- administration -------------------------------------------------------
     ' Administrative verbs are separately granted once there is an application
     ' credential to attach a grant to (§9b); in embedded mode the calling

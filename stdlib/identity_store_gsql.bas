@@ -117,6 +117,7 @@ library identity_store_gsql
             id text primary key,
             realm text,
             account text,
+            method text,
             source text,
             at datetime,
             ok integer
@@ -234,6 +235,15 @@ library identity_store_gsql
         where realm = :realm and issuer = :issuer and subject = :subject
     end sql
 
+    ' The other direction: the account NAME a principal is known by under one
+    ' issuer. Asked when a factor needs a label a person will recognise and a
+    ' rate-limit key the password path already uses -- the same row read the
+    ' way round the question comes.
+    sql _linked_account on idstore
+        select subject from linked_identity
+        where realm = :realm and issuer = :issuer and principal = :principal
+    end sql
+
     sql _unlink_identity on idstore
         delete from linked_identity
         where realm = :realm and issuer = :issuer and subject = :subject
@@ -264,20 +274,57 @@ library identity_store_gsql
         where principal = :principal and kind = :kind
     end sql
 
+    ' THE ATOMIC REPLAY WRITE (§12 increment 3 step 2), and the reason the
+    ' replay state is DECIDED in `accounts` and PERSISTED here: `last_counter <
+    ' :counter` is in the WHERE, so of two processes presenting the same code at
+    ' the same instant -- both of which read the same `last_counter` and both of
+    ' which are arithmetically right -- exactly ONE changes a row. The other
+    ' sees `rows_affected` 0 and is refused as the replay it is. A caller that
+    ' wrote the counter unconditionally would let both in, which is the whole
+    ' failure a second factor exists to prevent.
+    sql _advance_counter on idstore
+        update credential set last_counter = :counter, last_used = :last_used
+        where principal = :principal and kind = :kind
+          and last_counter < :counter
+    end sql
+
+    ' A FACTOR REPLACED IN ONE STATEMENT, so re-enrolling never leaves a
+    ' principal with no factor at all: deleting the live row and inserting the
+    ' new one would be two writes with a window between them, and a storage
+    ' failure in that window would take a person's second factor away while
+    ' telling them it had been replaced.
+    sql _replace_credential on idstore
+        update credential set verifier = :verifier, version = :version,
+                              cost = :cost, created = :created,
+                              last_counter = :last_counter
+        where principal = :principal and kind = :kind
+    end sql
+
+    sql _delete_credential on idstore
+        delete from credential where principal = :principal and kind = :kind
+    end sql
+
     ' ---- attempts (§12 increment 3: per-attempt rate limiting) -------------
     ' The ROWS, counted by the core against a policy. Two reads rather than one
     ' with an `or`, because the two ceilings are different numbers and a single
     ' statement would make them one.
     sql _record_attempt on idstore
-        insert into attempt (id, realm, account, source, at, ok)
-        values (:id, :realm, :account, :source, :at, :ok)
+        insert into attempt (id, realm, account, method, source, at, ok)
+        values (:id, :realm, :account, :method, :source, :at, :ok)
     end sql
 
+    ' BY METHOD, because a password ceiling and a factor ceiling are different
+    ' numbers over different work: three wrong codes are not three wrong
+    ' passwords, and counting them together would let either lock the other out.
     sql _attempts_by_account on idstore
         select at, ok from attempt
-        where realm = :realm and account = :account and at > :since
+        where realm = :realm and account = :account
+          and method = :method and at > :since
     end sql
 
+    ' AND NOT BY METHOD, deliberately. The source ceiling asks whether this
+    ' address is misbehaving, and an address spending half its budget on
+    ' passwords and half on codes is misbehaving by the same amount.
     sql _attempts_by_source on idstore
         select at, ok from attempt
         where realm = :realm and source = :source and at > :since
@@ -320,10 +367,14 @@ library identity_store_gsql
                  put_transaction: put_transaction, take_transaction: take_transaction,
                  put_claim: put_claim, take_claim: take_claim,
                  find_linked_identity: find_linked_identity,
+                 linked_account: linked_account,
                  link_identity: link_identity, unlink_identity: unlink_identity,
                  put_credential: put_credential, read_credential: read_credential,
                  rehash_credential: rehash_credential,
                  touch_credential: touch_credential,
+                 advance_counter: advance_counter,
+                 replace_credential: replace_credential,
+                 delete_credential: delete_credential,
                  record_attempt: record_attempt,
                  attempts_by_account: attempts_by_account,
                  attempts_by_source: attempts_by_source,
@@ -562,6 +613,14 @@ library identity_store_gsql
         return rows[0].principal
     end function
 
+    function linked_account( store, realm, issuer, principal )
+        rows = store.query(_linked_account)
+        if len(rows) = 0 then
+            return nothing
+        end if
+        return rows[0].subject
+    end function
+
     function link_identity( store, l )
         realm = l.realm
         issuer = l.issuer
@@ -615,6 +674,40 @@ library identity_store_gsql
         return r.rows_affected
     end function
 
+    ' Answers 1 when this presentation was the one that moved the counter and 0
+    ' when another already had. The CALLER MUST READ IT: the row count is the
+    ' whole of the atomicity, and a caller that ignored it would have written
+    ' the slower idiom -- read, compare, write -- with a window between the read
+    ' and the write that two processes fit through.
+    function advance_counter( store, principal, kind, counter, last_used )
+        r = store.exec(_advance_counter)
+        return r.rows_affected
+    end function
+
+    ' Answers 1 when a credential of that kind was there to replace and 0 when
+    ' there was none, so a caller can insert instead without having asked first.
+    function replace_credential( store, c )
+        principal = c.principal
+        kind = c.kind
+        verifier = c.verifier
+        version = c.version
+        cost = _text(c, "cost")
+        created = c.created
+        last_counter = 0
+        if has(c, "last_counter") then
+            if is_number(c.last_counter) then
+                last_counter = c.last_counter
+            end if
+        end if
+        r = store.exec(_replace_credential)
+        return r.rows_affected
+    end function
+
+    function delete_credential( store, principal, kind )
+        r = store.exec(_delete_credential)
+        return r.rows_affected
+    end function
+
     ' ---- attempts ------------------------------------------------------------
     ' `ok` is stored as 1 or 0 and read back the same way: a boolean column
     ' would be a nicer promise than this driver can keep across stores.
@@ -622,6 +715,7 @@ library identity_store_gsql
         id = a.id
         realm = a.realm
         account = a.account
+        method = _text(a, "method")
         source = _text(a, "source")
         at = a.at
         ok = 0
@@ -632,7 +726,7 @@ library identity_store_gsql
         return nothing
     end function
 
-    function attempts_by_account( store, realm, account, since )
+    function attempts_by_account( store, realm, account, method, since )
         return _attempts(store.query(_attempts_by_account))
     end function
 

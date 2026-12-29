@@ -30,6 +30,28 @@
 #              the browser binding, the exchange, validation, the claim
 #              reference, authenticate, validate, rotate, revoke, authorize --
 #              and every single-use thing used twice.
+#   ACCOUNTS   registration, password sign-in and §15's automatic rehash, with
+#              the uniform answer of §11 compared as serialize's BYTES, since a
+#              check reading one field would pass while another differed.
+#   RATELIMIT  both ceilings -- one per account, one per source, because either
+#              alone locks somebody out -- the CORRECT password refused while
+#              throttled, and a window waited out to show a throttled attempt
+#              adds no rows.
+#   UNIFORM    the same two answers compared as TIME, stated as a ratio in a
+#              band, with the decoy verification cut out of a copy of the core
+#              as the control.
+#   FACTORS    TOTP enrollment in TWO calls (a factor that went live when its
+#              secret was handed out would lock out everybody who failed to
+#              finish), the code that confirmed an enrollment refused as a
+#              replay, the session identifier rotated on the privilege change,
+#              a live factor undisturbed by an enrollment in flight, and the
+#              lockout that makes six digits enough.
+#   REPLAY     §12's control for step 2: TWO PROCESSES, one store, ONE code
+#              their parent computed, released together by a gate file --
+#              exactly one must win. The sequential refusal in `factors` stays
+#              green against read-compare-write; this does not. Control: with
+#              `last_counter < :counter` cut out of the store's UPDATE, both
+#              win.
 #   LIFECYCLE  idle and absolute expiry, the waiting done inside and the TIMING
 #              done out here, since gBASIC's clock has second resolution. The
 #              two deadlines are told apart rather than measured together.
@@ -474,6 +496,94 @@ else
         else
             pass "  and with the decoy cut out it is $bare, outside the band -- so the band is the decoy's doing"
         fi
+    fi
+fi
+
+printf 'TIER factors\n'
+rc=0
+timeout -k 5 300 ./gbasic tests/identity/factors_test.bas "$run/factors-db" \
+    >"$run/factors.out" 2>&1 || rc=$?
+checks=$(sed -n 's/^checks: //p' "$run/factors.out")
+failed=$(sed -n 's/^failed: //p' "$run/factors.out")
+if [ "$rc" -ne 0 ] || [ "${failed:-1}" != "0" ]; then
+    grep -E "^ *FAIL" "$run/factors.out" | sed 's/^/    /' | head -8
+    sed 's/^/    /' "$run/factors.out" | grep -E 'runtime error' | head -3
+    fail "TOTP enrollment and presentation (exit $rc, $failed failed)"
+elif [ "${checks:-0}" -lt 45 ]; then
+    fail "the factors fixture made only ${checks:-0} checks; it makes at least 45"
+else
+    pass "TOTP enrollment, presentation and the replay refusal: $checks checks"
+    grep -E "CANNOT THEN BE PRESENTED|IDENTIFIER CHANGED|OLD FACTOR STILL WORKS|THROTTLED|CORRECT CODE IS REFUSED" \
+        "$run/factors.out" | sed 's/^ *//; s/^/    /'
+fi
+
+# ---------------------------------------------------------------- replay
+# §12's own control for increment 3 step 2: "two concurrent presentations of the
+# same TOTP code, one of which must lose." The fixture above refuses a code
+# presented twice IN SEQUENCE, which the stored counter decides -- and that
+# check stays green against the defect this tier exists to catch, which is the
+# idiom read-compare-write. Correct in one process; in two, a whole presentation
+# of the same code fits between the read and the write.
+#
+# So: two processes, one store, ONE code their parent computed, released
+# together by a gate file. Everything expensive happens before the gate, so what
+# follows it is the presentation alone.
+printf 'TIER replay\n'
+race() {   # libraries, db, tag -- prints the two answers
+    local path="$1" db="$2" tag="$3"
+    local st="$run/replay-$tag.json" gate="$run/replay-$tag.gate"
+    local pa pb
+    rm -rf "$db" "$st" "$gate" "$run/replay-$tag-a.txt" "$run/replay-$tag-b.txt"
+    GBASIC_PATH="$path" timeout -k 5 120 ./gbasic tests/identity/replay_test.bas \
+        setup "$db" "$st" >"$run/replay-$tag-setup.out" 2>&1 || return 1
+    GBASIC_PATH="$path" timeout -k 5 120 ./gbasic tests/identity/replay_test.bas \
+        present "$db" "$st" a "$gate" "$run/replay-$tag-a.txt" \
+        >"$run/replay-$tag-a.log" 2>&1 &
+    pa=$!
+    GBASIC_PATH="$path" timeout -k 5 120 ./gbasic tests/identity/replay_test.bas \
+        present "$db" "$st" b "$gate" "$run/replay-$tag-b.txt" \
+        >"$run/replay-$tag-b.log" 2>&1 &
+    pb=$!
+    sleep 2
+    : > "$gate"
+    wait "$pa"
+    wait "$pb"
+    printf '%s %s\n' "$(cat "$run/replay-$tag-a.txt" 2>/dev/null)" \
+                     "$(cat "$run/replay-$tag-b.txt" 2>/dev/null)"
+}
+got=$(race stdlib "$run/replay-db" real)
+case "$got" in
+    "ok REPLAYED"|"REPLAYED ok")
+        pass "two processes presented ONE code at once and exactly one won: $got"
+        # AND THE COUNTER MOVED ONCE. Two winners would be caught above; a
+        # counter left where it was would mean the winner was answered `ok`
+        # without the write that earns it.
+        timeout -k 5 60 env GBASIC_PATH=stdlib ./gbasic tests/identity/replay_test.bas \
+            counter "$run/replay-db" "$run/replay-real.json" >"$run/replay-counter.out" 2>&1
+        stored=$(sed -n 's/^counter: //p' "$run/replay-counter.out")
+        wanted=$(sed -n 's/^wanted: //p' "$run/replay-counter.out")
+        if [ -n "$stored" ] && [ "$stored" = "$wanted" ]; then
+            pass "  and the stored counter is the code's own, so the win was the write: $stored"
+        else
+            fail "the counter after the race is [$stored], and the code's own is [$wanted]"
+        fi
+        ;;
+    *)
+        sed 's/^/    /' "$run/replay-real-a.log" "$run/replay-real-b.log" 2>/dev/null | head -8
+        fail "two concurrent presentations of one code answered [$got]; exactly one must win"
+        ;;
+esac
+# THE CONTROL, and the reason the line above is evidence rather than a race that
+# happened to go that way: with `last_counter < :counter` cut out of the store's
+# UPDATE, both processes write and BOTH are answered ok -- a code usable twice,
+# by two people, which is the whole failure a second factor exists to prevent.
+if plant "$work/nolock" identity_store_gsql.bas \
+    'and last_counter < :counter|and last_counter >= 0' "conditional counter write"; then
+    bare=$(race "$work/nolock" "$run/replay-nolock-db" nolock)
+    if [ "$bare" = "ok ok" ]; then
+        pass "  and with the condition cut out of that UPDATE BOTH won ($bare) -- so the condition is what decides it"
+    else
+        fail "with the condition removed the same race answered [$bare]; this tier is not measuring that write"
     fi
 fi
 

@@ -1324,6 +1324,9 @@ and plants a violation of each as the control.
 | `identity.revoke_session(auth, session)` | how many sessions that revoked — 1, or 0 if it was already revoked. |
 | `identity.revoke_sessions(auth, q)` | how many of a principal's sessions were revoked. |
 | `identity.register_account(auth, q)` | `{ ok, principal, realm, account }` for `{ realm, account, secret }`. Registration happens **inside** the authority: the application never sees a verifier, never chooses a cost and never decides whether a name is taken, because an application that hashed its own password would be the place the rate limit lived (§7). A taken account is refused with words that do not say so. |
+| `identity.enroll_factor(auth, q)` | `{ ok, method, pending, secret, uri, digits, period, algorithm }` for `{ session, method: "totp" }`. **Enrollment is two calls**, and that is a security property rather than a preference about flows: a factor that went live the moment its secret was handed out would lock a person out of their own account every time they failed to finish — a mistyped secret, a closed tab, a phone that could not scan — and the only way back would be the recovery path the factor exists to protect. The secret crosses this boundary exactly **once**, here, because the person has to put it into their app; no verb reads an enrolled factor's secret back. |
+| `identity.confirm_factor(auth, q)` | `{ ok, method, enrolled, pending }` for `{ session, method, code }`. A wrong code is an **answer**, as a wrong password is. The matched counter is stored *with* the factor, so the code that confirmed an enrollment cannot afterwards be presented — the replay rule applying to its own first use rather than starting a step late. |
+| `identity.present_factor(auth, q)` | a session, in `authenticate`'s own shape, at strength `"totp"` — and the identifier is a **new** one, because §10 rotates it after any privilege change and gaining a second factor is one. A spent code is refused `REPLAYED`; a wrong code is an answer; a session not recently authenticated is refused `NOT_RECENT` (§3's table). |
 | `identity.register_realm(auth, r)` | the realm's id. Administrative; separately granted once there is an application credential to attach a grant to (§9b). |
 | `identity.realm(auth, id)` | a realm's record, or `nothing`. |
 
@@ -1335,7 +1338,7 @@ a core rather than an authority — `identity_authority.start(options)`,
 `capabilities`, `health`, `register_realm`, `read_realm`, `validate`,
 `authenticate`, `authorize`, `begin_external`, `complete_external`,
 `rotate_session`, `revoke_session`, `revoke_sessions`, `register_account`,
-`interface_version` — plus
+`enroll_factor`, `confirm_factor`, `present_factor`, `interface_version` — plus
 `identity_authority.new_id()`, which mints §6 rule 3's opaque identifier: 32
 random bytes as base64url, 43 characters, carrying nothing a caller could parse,
 and `identity_authority.local_issuer()`, the issuer a **local account** is
@@ -1371,8 +1374,12 @@ idle arrives as an argument.
 | `put_credential` / `read_credential` | credentials. `read_credential` answers the row, `version`, `cost` and `last_counter` included. |
 | `rehash_credential(store, c)` | §15's automatic upgrade, after a **successful** verification: the verifier and the parameters it was made with, together, answering its row count. `last_counter` is deliberately untouched — a password rehash must not reset a second factor's replay state. |
 | `touch_credential(store, principal, kind, last_used)` | the `last_used` stamp alone, for a verification that needed no rehash. |
-| `record_attempt(store, a)` | one sign-in attempt: realm, account, source, instant, outcome. A **throttled** attempt is deliberately not recorded by the core, or a refusal would extend the window that caused it and an account, once locked, would stay locked for as long as anybody kept knocking. |
-| `attempts_by_account` / `attempts_by_source` | the attempts inside a window, as `{ at, ok }` with `at` in epoch seconds, for `accounts.rate_verdict` to count. Two reads rather than one with an `or`, because the two ceilings are different numbers and a single statement would make them one. |
+| `advance_counter(store, principal, kind, counter, last_used)` | **the atomic replay write**, answering 1 when this presentation was the one that moved the counter and 0 when another already had. `last_counter < :counter` is in the `WHERE`, so of two processes presenting the same code at the same instant — both of which read the same counter and both of which are arithmetically right — exactly one changes a row. The caller must read the count: the row count *is* the atomicity. |
+| `replace_credential(store, c)` | a credential of that kind replaced **in one statement**, answering 1 when there was one to replace and 0 when there was none, so a caller can insert instead without having asked first. Deleting and then inserting would be two writes with a window between them, and a storage failure in that window would take somebody's second factor away while telling them it had been replaced. |
+| `delete_credential(store, principal, kind)` | a credential removed, answering its row count. A pending enrollment is a credential of its own kind, so this is how one is cleared and how re-enrolling replaces a live factor. |
+| `linked_account(store, realm, issuer, principal)` | `find_linked_identity` the other way round: the account **name** a principal is known by under one issuer, for a factor's label and for the rate-limit key the password path already uses. |
+| `record_attempt(store, a)` | one sign-in attempt: realm, account, **method**, source, instant, outcome. A **throttled** attempt is deliberately not recorded by the core, or a refusal would extend the window that caused it and an account, once locked, would stay locked for as long as anybody kept knocking. |
+| `attempts_by_account(store, realm, account, method, since)` / `attempts_by_source(store, realm, source, since)` | the attempts inside a window, as `{ at, ok }` with `at` in epoch seconds, for `accounts.rate_verdict` to count. Two reads rather than one with an `or`, because the two ceilings are different numbers and a single statement would make them one. The account read is **by method** and the source read deliberately is not: three wrong codes are not three wrong passwords and counting them together would let either lock the other out, while an address spending half its budget on passwords and half on codes is misbehaving by the same amount. |
 | `append_audit(store, a)` | the audit row's id. Actor, action, subject, outcome — and never a secret. |
 | `identity_store_gsql.interface_version()` | the driver interface major; a core built against another refuses it by name. |
 
@@ -1474,7 +1481,7 @@ core, because only the core can make that write conditional.
 
 | | |
 |---|---|
-| `accounts.defaults()` | the policy, in one place so the document and the code cannot disagree: `minimum_length`, `maximum_length`, `attempt_window`, `attempt_ceiling`, `source_ceiling`, `recent_authentication`, `recovery_codes`, `recovery_length`, `totp_digits`, `totp_step`, `totp_window`. |
+| `accounts.defaults()` | the policy, in one place so the document and the code cannot disagree: `minimum_length`, `maximum_length`, `attempt_window`, `attempt_ceiling`, `source_ceiling`, `factor_ceiling`, `recent_authentication`, `recovery_codes`, `recovery_length`, `totp_digits`, `totp_step`, `totp_window`. |
 | `accounts.policy([options])` | those defaults with a deployment's overrides merged in, refusing a field it does not define by name and listing the ones it does. `unknown` and `nothing` both mean "said nothing", because a caller reaching an absent field gets the first and one passing no options at all gets the second. |
 | `accounts.normalize_account(account)` | one spelling of an address, folded and trimmed. Two spellings must be **one** account or an attacker registers the other one; the interior is left alone, because a local part is the provider's business and this is not an address parser. |
 | `accounts.password_problem(secret, policy)` | a sentence, or the empty text. An answer rather than a raise: whether a password is acceptable is something the core tells a person, and a raise would make every caller catch to say it. |
@@ -1485,6 +1492,11 @@ core, because only the core can make that write conditional.
 | `accounts.denied()` | the **one** value every way a sign-in can fail to identify somebody answers with. Two branches that each built their own refusal are two branches that drift, so the suite compares the unknown-account answer and the wrong-password answer byte for byte. |
 | `accounts.throttled(retry_after)` | the rate-limit answer, deliberately **different** from `denied()`: it says nothing about whether the account exists — an attacker learns only that this name has been tried often, which they knew, having tried it — and a person who has forgotten their password needs to be told to wait rather than told again that it is wrong. |
 | `accounts.rate_verdict(attempts, at, ceiling, window)` | `{ allowed, counted, retry_after }` over rows the core read. Only **failures** count: somebody signing in correctly forty times in a minute is a busy person, and counting successes would let one make the next one wait. `retry_after` runs until the **oldest** counted failure leaves the window, not a fixed sleep — a fixed one lets an attacker spend the ceiling, wait it out and spend it again, forever. |
+| `accounts.totp_options(policy)` | the policy as `otp`'s own options — `{ digits, period, skew, algorithm }`. `otp` owns the arithmetic and the replay verdict; what lives here is the policy it is asked under, so a code typed at one authority is read the same way by every process serving the same store. A factor whose period differed between two processes would accept a code at one and refuse it at the other, which reads as a clock fault and is not one. |
+| `accounts.new_totp(issuer, account, policy)` | `{ secret, uri, digits, period, algorithm }` — a new shared secret and the `otpauth://` URI an authenticator app scans. The second of this library's two named exceptions to purity: a secret a caller could predict is not one. |
+| `accounts.check_code(secret, typed, last_counter, at, policy)` | `otp.check`'s own `{ ok, counter, code }` under that policy. `last_counter` is passed through rather than defaulted, for `otp`'s stated reason — the argument easiest to forget is the one replay turns on — and the counter it answers is what the core must then persist **conditionally**. |
+| `accounts.bad_code()` | the answer for a code that is simply wrong. An **answer**, because the person holding the session has already identified themselves, so there is nothing here to enumerate and somebody who mistyped six digits needs to be told so rather than to catch a refusal. A code already spent is refused by name instead (§3's table), a correct code presented twice being a replay and not a typing mistake. |
+| `accounts.recently_authenticated(login_at, at, policy)` | whether a login is recent enough to enroll or present a factor (§3's table, §12). Measured from the **login**, not from the last request, which is why rotation carries `created` forward: a session that stays busy is not thereby recently authenticated. |
 | `accounts.random_hex(n)` | n random bytes as hex, for the decoy's own unguessable password and for recovery codes. |
 | `accounts.interface_version()` | the interface major, as §3 versions everything else. |
 
@@ -1550,3 +1562,118 @@ still wrote `last_used` was written against two sign-ins and failed: this
 runtime's clock stops at seconds by design, so both recorded the same instant
 and the check was asserting the resolution of the clock rather than the write.
 The witness is the attempt log instead, which counts rather than times.
+
+---
+
+## 21. Increment 3, step 2: the second factor, built 2026-12-29
+
+TOTP enrollment, presentation, and the replay state persisted atomically.
+Recovery codes, notify-and-revoke and the rest of §12's step 3 are next; nothing
+here needs a migration for them, the `credential` table having carried
+`last_counter` since step 1.
+
+**Enrollment is two calls, and that is a security property rather than a
+preference about flows.** `enroll_factor` hands out a secret and a URI;
+`confirm_factor` takes a code made with it, and only then is the factor live. A
+factor that went live the moment its secret was handed out would lock a person
+out of their own account every time they failed to finish — a mistyped secret, a
+closed tab, a phone that could not scan — and the only way back would be the
+recovery path the factor exists to protect. The pending secret is a credential
+of its own **kind**, so an enrollment in flight never touches a live factor:
+somebody holding a stolen session cannot take the factor away by starting an
+enrollment, and a person who has one and wants another keeps the old one until
+the new one is proved. The suite asserts both halves — a pending enrollment
+cannot be presented, and while one is pending the old factor still works.
+
+**The counter is written with the factor, from the code that proved it.** So the
+code that confirmed an enrollment cannot afterwards be presented, which is the
+replay rule applying to its own first use rather than starting a step late.
+Whatever watched a person set the factor up saw that code.
+
+**A presentation rotates the session.** §10 rotates the identifier after any
+privilege change, and gaining a second factor is one — so `present_factor`
+answers a session in `authenticate`'s own shape, at strength `"totp"`, and the
+previous identifier stops validating. `created` and the absolute deadline are
+the original login's in the new row: a factor cannot extend a login past the
+limit its realm set, and "recently authenticated" is a question about the login
+rather than about the identifier, which is why rotation carries `created`
+forward.
+
+### The control §12 asks for, and why a one-process check is not it
+
+§12's own words: *two concurrent presentations of the same TOTP code, one of
+which must lose.* Presenting a code twice **in sequence** is refused by the
+counter the first presentation stored — and a fixture that only did that stays
+green against the defect this exists to catch, which is the idiom *read the
+counter, compare, write it back*. That idiom is correct in one process and wrong
+in two: between the read and the write, a whole presentation of the same code
+fits.
+
+So the write is conditional, and the condition is in the `WHERE`:
+
+```sql
+update credential set last_counter = :counter, last_used = :last_used
+where principal = :principal and kind = :kind and last_counter < :counter
+```
+
+`rows_affected` is then the decision. Of two processes that read the same
+counter and are both arithmetically right, exactly one changes a row; the other
+is refused as the replay it is. **The row count is the atomicity**, which is why
+the core reads it and would otherwise have had to write the slower, wrong idiom.
+
+The `replay` tier is two processes against one store, released together by a
+gate file, both presenting **one code their parent computed** — the same six
+digits, not two codes that happen to agree — with everything expensive done
+before the gate so that what follows it is the presentation alone. Measured
+2026-12-29: `REPLAYED ok`, and the stored counter is the presented code's own,
+so the win was the write. **The control:** with `last_counter < :counter` cut
+out of that `UPDATE`, the same race answers `ok ok` — a code usable twice, by two
+people, which is the whole failure a second factor exists to prevent.
+
+### The lockout, which is what makes six digits enough
+
+Three candidate codes out of a million per attempt is nothing against unlimited
+attempts, and `otp.bas` names a missing lockout as one of the three defects it
+exists to prevent. The factor's per-account ceiling is its **own**
+(`factor_ceiling`, 5 by default) because five wrong codes mean something ten
+wrong passwords do not, and the attempt rows carry the **method** they were
+attempts at so neither can lock the other out. The source ceiling deliberately
+does not filter by method: an address spending half its budget on passwords and
+half on codes is misbehaving by the same amount. The throttle is read **before**
+the code, so a correct code presented while throttled is refused too — a limit
+that let the right code through would stop nobody, the right code being what is
+being guessed.
+
+### What is deliberately still not here
+
+**A TOTP secret is stored in the clear.** §5's table says what it owes:
+*encrypted at rest, which is itself a key, with its own rotation.* That is a
+key-management decision and not a line of code — where the key lives, how it
+rolls, what happens to enrolled factors when it is lost — and writing it into
+this increment would have been choosing it quietly. The column, the verifier
+shape and the per-credential `version` are ready for it; the decision is
+Matthew's and is named here rather than left to be discovered by somebody
+reading the table.
+
+**Re-enrolling replaces the live row in one statement.** `replace_credential`
+answers whether there was a row to replace, so the core updates where a factor
+exists and inserts where none does. The obvious shape — delete, then insert — is
+two writes with a window between them, and a storage failure inside that window
+would take somebody's second factor away while telling them it had been
+replaced. The pending row is cleared afterwards, where a leftover is harmless
+and the next enrollment removes it anyway.
+
+**WebAuthn is §13's**, still, and says so by `capabilities` not listing it:
+verification needs a CBOR decoder that does not exist anywhere in this tree, and
+that is a suite of its own rather than a tier of this one.
+
+### What building it found
+
+A driver signature changing broke two fixtures of step 1 — `attempts_by_account`
+gained its `method`, and the `accounts` and `ratelimit` tiers both went red at
+once. That is the arrangement working: the attempt rows are read by the fixtures
+*through the driver*, because an application cannot reach the store (§7), so a
+change to what the core asks of storage is visible to the suite rather than only
+to the core.
+
+---

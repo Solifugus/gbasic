@@ -16,8 +16,9 @@
 ' prevent. `identity` never loads this file; the core does.
 '
 ' EVERY FUNCTION HERE IS PURE, with the one exception the work cannot avoid and
-' which is named rather than hidden: `new_verifier` and `new_recovery_codes`
-' draw randomness, because a verifier that a caller could predict is not one.
+' which is named rather than hidden: `new_verifier` and `new_totp` draw
+' randomness, because a verifier or a shared secret that a caller could predict
+' is not one.
 ' Nothing here reads the clock, opens a store or sends anything -- an instant
 ' and the rows arrive as arguments. That is what lets the suite judge a verdict
 ' against a stated moment instead of against whatever the machine thought the
@@ -47,6 +48,7 @@ library accounts
                  attempt_window: 900,
                  attempt_ceiling: 10,
                  source_ceiling: 50,
+                 factor_ceiling: 5,
                  recent_authentication: 300,
                  recovery_codes: 10,
                  recovery_length: 10,
@@ -200,6 +202,71 @@ library accounts
             return { ok: false, matched: false }
         end if
         return { ok: true, matched: matched }
+    end function
+
+    ' ---- the second factor (§2.4, §12 increment 3 step 2) ---------------------
+    ' `otp` owns the arithmetic and the replay VERDICT; what lives here is the
+    ' POLICY under which it is asked -- so a code typed at one authority is read
+    ' the same way by every process serving the same store. A factor whose
+    ' period differed between two processes would accept a code at one and
+    ' refuse it at the other, which reads as a clock fault and is not one.
+    function totp_options( p )
+        return { digits: p.totp_digits, period: p.totp_step,
+                 skew: p.totp_window, algorithm: "sha1" }
+    end function
+
+    ' A new shared secret, and the URI an authenticator app scans as a QR code.
+    ' DRAWS RANDOMNESS, which is the second of this library's two named
+    ' exceptions to purity: a secret a caller could predict is not one.
+    '
+    ' `issuer` and `account` are what the person reads in their app, so they are
+    ' the authority's name and the account name rather than identifiers.
+    function new_totp( issuer, account, p )
+        spec = { issuer: issuer, account: account, secret: otp.secret(20) }
+        o = totp_options(p)
+        for each k in keys(o)
+            spec[k] = o[k]
+        next
+        return { secret: spec.secret, uri: otp.uri(spec),
+                 digits: o.digits, period: o.period, algorithm: o.algorithm }
+    end function
+
+    ' The verdict on a presented code: `{ ok, counter, code }`, otp's own.
+    ' `last_counter` is passed through rather than defaulted, for otp.bas's
+    ' stated reason -- the argument easiest to forget is the one replay turns
+    ' on -- and the counter it answers is what the core must then persist
+    ' CONDITIONALLY. A counter stored unconditionally is a code that can be
+    ' presented twice, which is why this library decides and does not write.
+    function check_code( secret, typed, last_counter, at, p )
+        return otp.check(secret, typed, last_counter, at, totp_options(p))
+    end function
+
+    ' A code that is simply wrong is an ANSWER, as a wrong password is: the
+    ' person holding the session has already identified themselves, so there is
+    ' nothing here for an attacker to enumerate, and somebody who mistyped six
+    ' digits needs to be told so rather than to catch a refusal. A code that was
+    ' ALREADY SPENT is refused by name instead (§3's table), because a correct
+    ' code presented twice is a replay and not a typing mistake.
+    function bad_code()
+        return { ok: false, session: nothing, principal: nothing,
+                 strength: nothing, reason: "that code is not right" }
+    end function
+
+    ' ---- recent authentication ------------------------------------------------
+    ' §3's table refuses `present_factor` on a session that was not recently
+    ' authenticated, and §12 asks the same before a factor CHANGES. Both are this
+    ' one question, asked of the login's own age: a session that has been alive
+    ' for a week is a cookie somebody may have taken, and presenting a factor or
+    ' enrolling one is exactly where that matters.
+    '
+    ' Measured from the LOGIN, not from the last request, which is why rotation
+    ' carries `created` forward: a session that stays busy is not thereby
+    ' recently authenticated.
+    function recently_authenticated( login_at, at, p )
+        if not is_number(login_at) or not is_number(at) then
+            return false
+        end if
+        return (at - login_at) <= p.recent_authentication
     end function
 
     ' ---- the uniform answer -----------------------------------------------------
