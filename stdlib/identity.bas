@@ -217,6 +217,47 @@ library identity
         return _call(auth, "rotate_keys", nothing)
     end function
 
+    ' ---- organizations, membership and scoped access -----------------------
+    ' A TENANT, WHO BELONGS TO IT, AND WHAT THEY MAY DO THERE. Membership is a
+    ' SEPARATE lookup from identity, which is the invariant §1 keeps: signing in
+    ' establishes who somebody is, and belonging to a tenant is a second
+    ' question with its own row -- so `add_member` refuses a principal this
+    ' authority does not already know rather than creating one.
+    function register_organization( auth, o )
+        return _call(auth, "register_organization", o)
+    end function
+
+    function organization( auth, q )
+        return _call(auth, "read_organization", q)
+    end function
+
+    function add_member( auth, q )
+        return _call(auth, "add_member", q)
+    end function
+
+    function remove_member( auth, q )
+        return _call(auth, "remove_member", q)
+    end function
+
+    function members( auth, q )
+        return _call(auth, "members", q)
+    end function
+
+    ' A grant is per (tenant, principal, operation), with an optional resource:
+    ' no resource means every resource of that operation. `authorize` answers
+    ' from these, and default-deny means an operation nobody granted is refused.
+    function grant_access( auth, q )
+        return _call(auth, "grant_access", q)
+    end function
+
+    function revoke_access( auth, q )
+        return _call(auth, "revoke_access", q)
+    end function
+
+    function grants( auth, q )
+        return _call(auth, "grants", q)
+    end function
+
     ' ---- administration -------------------------------------------------------
     ' Administrative verbs are separately granted once there is an application
     ' credential to attach a grant to (§9b); in embedded mode the calling

@@ -230,6 +230,30 @@ library identity_authority
         if verb = "notices" then
             return notices(core, arg)
         end if
+        if verb = "register_organization" then
+            return register_organization(core, arg)
+        end if
+        if verb = "read_organization" then
+            return read_organization(core, arg)
+        end if
+        if verb = "add_member" then
+            return add_member(core, arg)
+        end if
+        if verb = "remove_member" then
+            return remove_member(core, arg)
+        end if
+        if verb = "members" then
+            return members(core, arg)
+        end if
+        if verb = "grant_access" then
+            return grant_access(core, arg)
+        end if
+        if verb = "revoke_access" then
+            return revoke_access(core, arg)
+        end if
+        if verb = "grants" then
+            return grants(core, arg)
+        end if
         if verb = "register_realm" then
             return register_realm(core, arg)
         end if
@@ -247,7 +271,9 @@ library identity_authority
                 "revoke_session", "revoke_sessions", "register_account",
                 "enroll_factor", "confirm_factor", "present_factor",
                 "generate_recovery_codes", "rotate_keys", "notices",
-                "register_realm", "read_realm"]
+                "register_organization", "read_organization", "add_member",
+                "remove_member", "members", "grant_access", "revoke_access",
+                "grants", "register_realm", "read_realm"]
     end function
 
     ' What this authority can do, so a caller asks rather than assumes (§3).
@@ -278,6 +304,10 @@ library identity_authority
                  ' absent and says so by not being here: §13 makes it a CBOR
                  ' decoder's increment and not a tier of this one.
                  factors: ["totp", "recovery"],
+                 ' SCOPED ACCESS, from the authority's own tables (increment 4):
+                 ' an organization, a membership and a grant per operation. A
+                 ' configured `decide` may narrow that and never widen it.
+                 scoped_access: true,
                  ' WHETHER A FACTOR'S SECRET IS ENCRYPTED AT REST, and under
                  ' which provider. Asked rather than assumed, because §5 makes
                  ' it a requirement and a deployment has to be able to CHECK
@@ -1244,24 +1274,200 @@ library identity_authority
             return { allowed: false, reason: "no organization",
                      principal: s.principal, strength: s.strength }
         end if
-        if is_nothing(core.decide) then
-            return { allowed: false, reason: "no decision policy is configured at this authority",
+        ' THE TENANT MUST BE THERE AND BE LIVE. A suspended organization denies
+        ' everything inside it, which is the one lever an operator has that does
+        ' not involve finding every grant.
+        org = core.store.driver.read_organization(core.store.handle, s.realm, string(q.organization))
+        if is_nothing(org) then
+            return { allowed: false, reason: "no such organization in this realm",
                      principal: s.principal, strength: s.strength }
         end if
-        ' The policy is handed what the AUTHORITY derived, never what the
-        ' caller claimed: a caller-supplied principal never reaches it.
-        decide = core.decide
-        d = decide({ principal: s.principal, realm: s.realm, strength: s.strength,
-                     organization: q.organization, operation: q.operation,
-                     resource: _text(q, "resource") })
-        allowed = false
-        reason = ""
-        if is_record(d) then
-            allowed = _flag(d, "allowed")
-            reason = _text(d, "reason")
+        if org.state != "active" then
+            return { allowed: false, reason: "that organization is " + string(org.state),
+                     principal: s.principal, strength: s.strength }
         end if
-        return { allowed: allowed, reason: reason,
-                 principal: s.principal, strength: s.strength }
+        ' MEMBERSHIP IS ASKED SEPARATELY FROM IDENTITY (§1, the invariant this
+        ' design treats as a test rather than a sentence): signing in says who
+        ' somebody is, and belonging to a tenant is a second question with its
+        ' own row. A principal who signed in perfectly and belongs to nothing is
+        ' denied here, and NOTHING about this path creates the membership it
+        ' did not find.
+        m = core.store.driver.read_membership(core.store.handle, s.realm,
+                                              org.id, s.principal)
+        if is_nothing(m) then
+            return { allowed: false, reason: "not a member of that organization",
+                     principal: s.principal, strength: s.strength }
+        end if
+        ' AND THEN WHAT THEY HOLD THERE. Default deny: an operation nobody
+        ' granted is refused, which is why an authority with no grants at all
+        ' allows nothing rather than everything.
+        held = core.store.driver.grants_for(core.store.handle, s.realm, org.id, s.principal)
+        if not _granted(held, string(q.operation), _text(q, "resource")) then
+            return { allowed: false, reason: "no grant for that operation",
+                     principal: s.principal, strength: s.strength, role: m.role }
+        end if
+        ' A CONFIGURED POLICY MAY NARROW AND NEVER WIDEN. It runs last, on a
+        ' request the grants already allowed, and its `allowed: false` is final
+        ' -- so adding a policy to a deployment can only ever take access away.
+        ' A policy that could widen would make the grant table advisory, and the
+        ' table is what an operator reads to answer "who can do this".
+        if not is_nothing(core.decide) then
+            ' The policy is handed what the AUTHORITY derived, never what the
+            ' caller claimed: a caller-supplied principal never reaches it.
+            decide = core.decide
+            d = decide({ principal: s.principal, realm: s.realm, strength: s.strength,
+                         organization: org.id, operation: q.operation,
+                         role: m.role, resource: _text(q, "resource") })
+            if not _flag(d, "allowed") then
+                reason = ""
+                if is_record(d) then
+                    reason = _text(d, "reason")
+                end if
+                if reason = "" then
+                    reason = "the deployment's policy refused"
+                end if
+                return { allowed: false, reason: reason,
+                         principal: s.principal, strength: s.strength, role: m.role }
+            end if
+        end if
+        return { allowed: true, reason: "", principal: s.principal,
+                 strength: s.strength, role: m.role }
+    end function
+
+    ' DOES ANY GRANT COVER THIS? An empty `resource` on a grant means every
+    ' resource of that operation; a named one means only that one. The rule is
+    ' here, in gBASIC, rather than in the WHERE of a statement, because it is
+    ' policy and a reader has to be able to find it.
+    function _granted( held, operation, resource )
+        for each g in held
+            if g.operation = operation then
+                if g.resource = "" then
+                    return true
+                end if
+                if g.resource = resource then
+                    return true
+                end if
+            end if
+        next
+        return false
+    end function
+
+    ' ---- organizations, membership and grants (increment 4) ----------------
+    ' ADMINISTRATIVE, every one of them: they decide who may do what, so once
+    ' there is an application credential to attach a grant to they are granted
+    ' separately (§9b).
+    '
+    ' AN ORGANIZATION LIVES IN AN ORGANIZATION REALM. A consumer principal is
+    ' not a tenantless organizational principal (§1): it is a principal in a
+    ' consumer realm, a different realm kind with its own identifier space, so a
+    ' tenant in a consumer realm is refused rather than created.
+    function register_organization( core, o )
+        _need(o, ["realm", "id"], "organization")
+        realm = core.store.driver.read_realm(core.store.handle, o.realm)
+        if is_nothing(realm) then
+            _refuse("NO_REALM", "identity: there is no realm '" + string(o.realm) + "' at this authority")
+        end if
+        if realm.kind != "organization" then
+            _refuse("REALM_KIND", "identity: realm '" + realm.id + "' is a '" + string(realm.kind) + "' realm; a tenant belongs to an `organization` realm, and a consumer principal is not a tenantless organizational one")
+        end if
+        if not is_nothing(core.store.driver.read_organization(core.store.handle, realm.id, string(o.id))) then
+            _refuse("ORGANIZATION_TAKEN", "identity: realm '" + realm.id + "' already holds an organization '" + string(o.id) + "'")
+        end if
+        at = now()
+        ignored = core.store.driver.put_organization(core.store.handle,
+            { realm: realm.id, id: string(o.id), name: _text(o, "name"),
+              state: "active", created: at })
+        ignored = _audit(core, "register_organization", string(o.id), "ok", realm.id)
+        return { ok: true, realm: realm.id, organization: string(o.id) }
+    end function
+
+    function read_organization( core, q )
+        _need(q, ["realm", "organization"], "request")
+        return core.store.driver.read_organization(core.store.handle,
+                                                   q.realm, string(q.organization))
+    end function
+
+    ' THE PRINCIPAL MUST ALREADY EXIST, which is §1's invariant in one line: an
+    ' unrecognised identity arriving on an organization route cannot create a
+    ' membership, and cannot quietly register an account on the way. Membership
+    ' is a lookup from an identity this authority already knows to a tenant, and
+    ' this verb refuses to be the place those two steps collapse.
+    function add_member( core, q )
+        _need(q, ["realm", "organization", "principal"], "membership")
+        org = _organization_of(core, q)
+        who = core.store.driver.read_principal(core.store.handle, string(q.principal))
+        if is_nothing(who) then
+            _refuse("NO_PRINCIPAL", "identity: there is no principal '" + string(q.principal) + "' at this authority; membership is a lookup from an identity that already exists, never a way to create one")
+        end if
+        if who.realm != org.realm then
+            _refuse("WRONG_REALM", "identity: principal '" + string(q.principal) + "' belongs to realm '" + string(who.realm) + "' and this organization is in '" + org.realm + "'")
+        end if
+        n = core.store.driver.add_member(core.store.handle,
+            { realm: org.realm, organization: org.id, principal: string(q.principal),
+              role: _text(q, "role"), added_at: now() })
+        ignored = _audit(core, "add_member", string(q.principal), "ok", org.id)
+        return { ok: true, organization: org.id, principal: string(q.principal),
+                 role: _text(q, "role") }
+    end function
+
+    function remove_member( core, q )
+        _need(q, ["realm", "organization", "principal"], "membership")
+        org = _organization_of(core, q)
+        n = core.store.driver.remove_member(core.store.handle, org.realm, org.id,
+                                            string(q.principal), now())
+        ignored = _audit(core, "remove_member", string(q.principal), string(n), org.id)
+        return { ok: true, removed: n }
+    end function
+
+    function members( core, q )
+        _need(q, ["realm", "organization"], "request")
+        org = _organization_of(core, q)
+        return core.store.driver.members_of(core.store.handle, org.realm, org.id)
+    end function
+
+    ' A GRANT GOES TO A MEMBER. Granting to somebody who does not belong would
+    ' make membership decorative, and `authorize` asks for both anyway -- so the
+    ' refusal happens here, where it can be read, rather than as a denial later
+    ' that looks like a missing grant.
+    function grant_access( core, q )
+        _need(q, ["realm", "organization", "principal", "operation"], "grant")
+        org = _organization_of(core, q)
+        if is_nothing(core.store.driver.read_membership(core.store.handle, org.realm, org.id, string(q.principal))) then
+            _refuse("NOT_A_MEMBER", "identity: principal '" + string(q.principal) + "' is not a member of '" + org.id + "'; a grant goes to a member, so add them first")
+        end if
+        id = core.store.driver.put_grant(core.store.handle,
+            { id: new_id(), realm: org.realm, organization: org.id,
+              principal: string(q.principal), operation: string(q.operation),
+              resource: _text(q, "resource"), granted_at: now() })
+        ignored = _audit(core, "grant_access", string(q.principal), string(q.operation), org.id)
+        return { ok: true, grant: id, organization: org.id,
+                 principal: string(q.principal), operation: string(q.operation),
+                 resource: _text(q, "resource") }
+    end function
+
+    function revoke_access( core, q )
+        _need(q, ["realm", "organization", "principal", "operation"], "grant")
+        org = _organization_of(core, q)
+        n = core.store.driver.revoke_grant(core.store.handle, org.realm, org.id,
+                                           string(q.principal), string(q.operation), now())
+        ignored = _audit(core, "revoke_access", string(q.principal), string(n), org.id)
+        return { ok: true, revoked: n }
+    end function
+
+    function grants( core, q )
+        _need(q, ["realm", "organization", "principal"], "request")
+        org = _organization_of(core, q)
+        return core.store.driver.grants_for(core.store.handle, org.realm, org.id,
+                                            string(q.principal))
+    end function
+
+    function _organization_of( core, q )
+        org = core.store.driver.read_organization(core.store.handle,
+                                                  q.realm, string(q.organization))
+        if is_nothing(org) then
+            _refuse("NO_ORGANIZATION", "identity: there is no organization '" + string(q.organization) + "' in realm '" + string(q.realm) + "'")
+        end if
+        return org
     end function
 
     ' ---- the external sign-in, performed INSIDE the authority (§10) --------

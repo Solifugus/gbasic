@@ -163,8 +163,12 @@ program main( args )
                              operation: "report.read", resource: "r-1" })
     G = same(G, "the principal comes back DERIVED", d.principal, a.principal)
     G = same(G, "  with the strength the session was established at", d.strength, "external")
-    G = same(G, "  and no decision policy means DENY", d.allowed, false)
-    G = same(G, "  saying so", d.reason, "no decision policy is configured at this authority")
+    ' DEFAULT DENY, and since increment 4 it is the GRANT TABLE that says so:
+    ' this principal signed in perfectly and belongs to no organization, which
+    ' is §1's invariant -- identity is not membership, and nothing on this path
+    ' creates the membership it did not find.
+    G = same(G, "  and belonging to nothing means DENY", d.allowed, false)
+    G = same(G, "  saying which of the two questions failed", d.reason, "no such organization in this realm")
     bad = id.authorize(auth, { session: "not-a-session", organization: "acme",
                                operation: "report.read" })
     G = same(G, "evidence that does not validate is denied", bad.allowed, false)

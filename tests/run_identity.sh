@@ -737,6 +737,55 @@ else
     fail "no key file was made at $key_file"
 fi
 
+# ---------------------------------------------------------------- organization
+# THE NATIVE ORGANIZATION PROOF (§12 increment 4, Draft 0.2 §13.1): a tenant, a
+# local user, a native service and scoped access, with NO Google, NO GitHub and
+# NO GCorp anywhere in the run. The fixture asserts that no provider is even
+# configured, since a fixture that merely declined to use one would prove
+# nothing.
+printf 'TIER organization\n'
+rc=0
+timeout -k 5 300 ./gbasic tests/identity/organization_test.bas "$run/org-db" \
+    >"$run/org.out" 2>&1 || rc=$?
+checks=$(sed -n 's/^checks: //p' "$run/org.out")
+failed=$(sed -n 's/^failed: //p' "$run/org.out")
+if [ "$rc" -ne 0 ] || [ "${failed:-1}" != "0" ]; then
+    grep -E "^ *FAIL" "$run/org.out" | sed 's/^/    /' | head -8
+    grep -E 'runtime error' "$run/org.out" | sed 's/^/    /' | head -3
+    fail "the native organization proof (exit $rc, $failed failed)"
+elif [ "${checks:-0}" -lt 28 ]; then
+    fail "the organization fixture made only ${checks:-0} checks; it makes at least 28"
+else
+    pass "a tenant, local people, a native service and scoped access: $checks checks"
+    grep -E "TENANT CANNOT LIVE IN A CONSUMER REALM|does not know cannot be made|ONCE GRANTED|AND NOT ANOTHER ONE|removed from the tenant|not even available" \
+        "$run/org.out" | sed 's/^ *//; s/^/    /'
+fi
+# THE CONTROL, and the reason the tier is evidence rather than a green fixture:
+# §1's invariant is that identity is not membership, so a principal who belongs
+# to nothing -- or who was removed from the tenant -- must be denied on that
+# ground alone, whatever grants they hold. The perturbation PLANTS a membership
+# where the lookup found none, so the grants decide by themselves and the
+# fixture must then fail ON THAT CHECK.
+#
+# The first attempt at this control simply cut the denial out, and the perturbed
+# run died of a runtime error instead -- `m` was then `nothing` and the next line
+# read a field off it. That proved the check EXISTS, not that it decides, and a
+# control that cannot tell those apart is the thing this suite exists not to do.
+if plant "$work/nomember" identity_authority.bas \
+    'if is_nothing(m) then|m = { role: "planted", added_at: now() }\n        if false then' \
+    "membership check"; then
+    rm -rf "$run/org-nomember-db" "$run/org-nomember-db-keys"
+    GBASIC_PATH="$work/nomember" timeout -k 5 300 ./gbasic \
+        tests/identity/organization_test.bas "$run/org-nomember-db" \
+        >"$run/org-nomember.out" 2>&1
+    if grep -qE '^ *FAIL +removed from the tenant' "$run/org-nomember.out"; then
+        pass "  and with a membership PLANTED where the lookup found none, the proof fails on exactly that check"
+    else
+        grep -E '^ *FAIL|runtime error' "$run/org-nomember.out" | sed 's/^/    /' | head -4
+        fail "the membership control did not fail on the removal check, so the tier is measuring grants and calling it membership"
+    fi
+fi
+
 printf 'TIER lifecycle\n'
 # TIMED FROM OUT HERE. The fixture reports what it saw; the wall clock is bash's.
 for mode in idle absolute; do

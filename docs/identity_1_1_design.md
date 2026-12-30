@@ -1335,7 +1335,7 @@ and plants a violation of each as the control.
 | `identity.complete_external(auth, q)` | the single-use **claim reference**, plus informational copies for display. The exchange and every validation happen inside the authority (§10). |
 | `identity.authenticate(auth, q)` | a session. `{ realm, method: "external", claim: reference }` — a claim *record* here is refused, because accepting one would let a caller name its own identity (§9b). |
 | `identity.validate(auth, session)` | a record, or `nothing`. Unknown, expired and revoked are one answer: telling them apart tells an attacker which identifiers exist. The record carries `factor_at` — when a factor was last **proved** on this login, or absent — and `restricted`, which is `true` for a session that presented a recovery code and has not yet proved a factor. **A restricted session is not signed in**: it may finish recovering and nothing else (§22), and the web seam must not hand it to a handler. |
-| `identity.authorize(auth, q)` | `{ allowed, reason, principal, strength }` from **session evidence**. The principal and strength are derived, never accepted. |
+| `identity.authorize(auth, q)` | `{ allowed, reason, principal, strength, role }` from **session evidence**. The principal and strength are derived, never accepted. Since increment 4 the decision comes from the authority's own tables, in this order: the session validates, the session is not **restricted** (§22), the organization exists and is `active`, the principal is a **member** of it, and some unrevoked **grant** covers the operation and resource. Default deny throughout — an authority holding no grants allows nothing. A configured `decide` policy runs **last and may only narrow**: it sees a request the grants already allowed, and its refusal is final, so adding a policy can only ever take access away. A policy that could widen would make the grant table advisory, and that table is what an operator reads to answer "who can do this". |
 | `identity.rotate_session(auth, session)` | a new identifier over the same login, the old one revoked, the absolute deadline unmoved. |
 | `identity.revoke_session(auth, session)` | how many sessions that revoked — 1, or 0 if it was already revoked. |
 | `identity.revoke_sessions(auth, q)` | how many of a principal's sessions were revoked. |
@@ -1369,6 +1369,12 @@ request parameter, a claim check and a policy field, not an architectural
 change.
 | `identity.notices(auth, q)` | what the authority recorded about a principal — a recovery code used, and whatever else it comes to record. **The division of responsibility is explicit** (Matthew, 2026-12-29): the authority records *that* it happened, durably, and hands the same thing back from the call that caused it; **actual delivery, retry and delivery status are the consuming application's**, outside G-Integrator. No mail service is built into it, and none is planned: the authority knows a recovery code was used and only the application knows the address, the channel, and whether the person has to be told twice. |
 | `identity.rotate_keys(auth)` | `{ ok, version, resealed, versions }` — a new current key version, and everything the old one protects re-sealed under it. The only verb about keys an application can reach: a key itself never crosses this boundary in either direction, so backup and restore are the provider's and an operator's. |
+| `identity.register_organization(auth, o)` | a tenant, in an **organization** realm. A consumer realm is refused by name: a consumer principal is not a tenantless organizational principal (§1), it is a principal in a different realm kind with its own identifier space, and the one change this design refuses outright is letting those two collapse. |
+| `identity.organization(auth, q)` | a tenant's record, or `nothing`. A tenant that is not `active` denies everything inside it, which is the one lever an operator has that does not involve finding every grant. |
+| `identity.add_member(auth, q)` | membership, which is a **separate lookup from identity** (§1): signing in establishes who somebody is, and belonging to a tenant is a second question with its own row. A principal this authority does not already know is **refused**, as is one from another realm — so an unrecognized identity arriving on an organization route cannot create a membership and cannot quietly register an account on the way. A member removed and added again is the same membership. |
+| `identity.remove_member(auth, q)` / `identity.members(auth, q)` | how many memberships that ended, and who belongs now. Removing a member denies everything inside the tenant at once, because `authorize` asks for membership before it asks about grants. |
+| `identity.grant_access(auth, q)` | a grant of one **operation** to one member, with an optional `resource`: no resource means every resource of that operation, and a named one means only that. Granting to somebody who does not belong is refused here rather than denied later, where it would read as a missing grant. |
+| `identity.revoke_access(auth, q)` / `identity.grants(auth, q)` | how many grants that revoked, and what a principal holds in a tenant now. Revoked rather than deleted, so a grant that was once held is still answerable for. |
 | `identity.register_realm(auth, r)` | the realm's id. Administrative; separately granted once there is an application credential to attach a grant to (§9b). |
 | `identity.realm(auth, id)` | a realm's record, or `nothing`. |
 
@@ -1381,7 +1387,9 @@ a core rather than an authority — `identity_authority.start(options)`,
 `authenticate`, `authorize`, `begin_external`, `complete_external`,
 `rotate_session`, `revoke_session`, `revoke_sessions`, `register_account`,
 `enroll_factor`, `confirm_factor`, `present_factor`,
-`generate_recovery_codes`, `notices`, `rotate_keys`, `interface_version` — plus
+`generate_recovery_codes`, `notices`, `rotate_keys`, `register_organization`,
+`read_organization`, `add_member`, `remove_member`, `members`, `grant_access`,
+`revoke_access`, `grants`, `interface_version` — plus
 `identity_authority.new_id()`, which mints §6 rule 3's opaque identifier: 32
 random bytes as base64url, 43 characters, carrying nothing a caller could parse,
 and `identity_authority.local_issuer()`, the issuer a **local account** is
@@ -1414,6 +1422,9 @@ idle arrives as an argument.
 | `put_transaction` / `take_transaction` | login transactions. **Taking consumes**: the claim is made by an `UPDATE` whose `WHERE` includes `consumed_at is null`, so of two callers presenting one state exactly one wins, whichever processes they are in. |
 | `put_claim` / `take_claim` | verified external claims, consumed the same way and keyed by the reference's **hash**, so what the authority holds is never the credential. |
 | `find_linked_identity` / `link_identity` / `unlink_identity` | the one-to-one binding of an external account to a principal per realm. |
+| `put_organization` / `read_organization` | tenants, keyed `(realm, id)`. |
+| `add_member` / `read_membership` / `remove_member` / `members_of` | membership, ended by a `removed_at` stamp rather than a delete. `add_member` **restores** a membership that was ended rather than inserting a second one, since somebody removed and added again is the same membership and a second insert would be refused by the primary key for the wrong reason. |
+| `put_grant` / `grants_for` / `revoke_grant` | grants, read unrevoked. The **resource rule** is deliberately not in the `WHERE`: an empty resource meaning "every resource of that operation" is policy, and policy in a statement is policy nobody reads, so the core matches it. |
 | `put_credential` / `read_credential` | credentials. `read_credential` answers the row, `version`, `cost` and `last_counter` included. |
 | `rehash_credential(store, c)` | §15's automatic upgrade, after a **successful** verification: the verifier and the parameters it was made with, together, answering its row count. `last_counter` is deliberately untouched — a password rehash must not reset a second factor's replay state. |
 | `touch_credential(store, principal, kind, last_used)` | the `last_used` stamp alone, for a verification that needed no rehash. |

@@ -151,7 +151,49 @@ library identity_store_gsql
             at datetime,
             detail text
         );
+        -- THE ORGANIZATIONAL HALF (increment 4). A tenant, who belongs to it,
+        -- and what each of them may do there. `access_grant` and not `grant`,
+        -- which is SQL's own word.
+        --
+        -- MEMBERSHIP IS A SEPARATE LOOKUP FROM IDENTITY, which is section 1's
+        -- invariant: signing in establishes who somebody is, and belonging to a
+        -- tenant is a second question with its own row. Nothing collapses the
+        -- two, so an unrecognised identity arriving on an organization route
+        -- cannot create a membership.
+        create table organization (
+            realm text,
+            id text,
+            name text,
+            state text,
+            created datetime,
+            primary key (realm, id)
+        );
+        create table membership (
+            realm text,
+            organization text,
+            principal text,
+            role text,
+            added_at datetime,
+            removed_at datetime,
+            primary key (realm, organization, principal)
+        );
+        -- A GRANT IS PER (TENANT, PRINCIPAL, OPERATION), with an optional
+        -- resource: an empty resource is every resource of that operation, and
+        -- a named one is only that. Revoked rather than deleted, so a grant
+        -- that was once held is still answerable for.
+        create table access_grant (
+            id text primary key,
+            realm text,
+            organization text,
+            principal text,
+            operation text,
+            resource text,
+            granted_at datetime,
+            revoked_at datetime
+        );
         create index session_of_principal on session (realm, principal);
+        create index member_of_org on membership (realm, organization);
+        create index grant_of_principal on access_grant (realm, organization, principal);
         create index recovery_of_principal on recovery_code (realm, principal);
         create index notice_of_principal on notice (realm, principal);
         create index attempt_by_account on attempt (realm, account);
@@ -431,6 +473,71 @@ library identity_store_gsql
         where realm = :realm and source = :source and at > :since
     end sql
 
+    ' ---- organizations, membership and grants (increment 4) ----------------
+    sql _put_organization on idstore
+        insert into organization (realm, id, name, state, created)
+        values (:realm, :id, :name, :state, :created)
+    end sql
+
+    sql _read_organization on idstore
+        select realm, id, name, state, created from organization
+        where realm = :realm and id = :id
+    end sql
+
+    sql _put_membership on idstore
+        insert into membership (realm, organization, principal, role, added_at, removed_at)
+        values (:realm, :organization, :principal, :role, :added_at, null)
+    end sql
+
+    ' A MEMBERSHIP COMES BACK rather than being inserted twice: somebody removed
+    ' from a tenant and added again is the same membership, and a second insert
+    ' would be refused by the primary key for the wrong reason.
+    sql _restore_membership on idstore
+        update membership set role = :role, added_at = :added_at, removed_at = null
+        where realm = :realm and organization = :organization and principal = :principal
+    end sql
+
+    sql _read_membership on idstore
+        select role, added_at from membership
+        where realm = :realm and organization = :organization
+          and principal = :principal and removed_at is null
+    end sql
+
+    sql _remove_membership on idstore
+        update membership set removed_at = :removed_at
+        where realm = :realm and organization = :organization
+          and principal = :principal and removed_at is null
+    end sql
+
+    sql _members_of on idstore
+        select principal, role, added_at from membership
+        where realm = :realm and organization = :organization and removed_at is null
+    end sql
+
+    sql _put_grant on idstore
+        insert into access_grant (id, realm, organization, principal, operation,
+                                  resource, granted_at, revoked_at)
+        values (:id, :realm, :organization, :principal, :operation,
+                :resource, :granted_at, null)
+    end sql
+
+    ' WHAT THIS PRINCIPAL HOLDS IN THIS TENANT, unrevoked. The resource is
+    ' matched by the CORE and not here: an empty resource means every resource
+    ' of that operation, which is a policy rule rather than a row filter, and
+    ' putting it in the WHERE would hide the rule in SQL nobody reads.
+    sql _grants_for on idstore
+        select id, operation, resource, granted_at from access_grant
+        where realm = :realm and organization = :organization
+          and principal = :principal and revoked_at is null
+    end sql
+
+    sql _revoke_grant on idstore
+        update access_grant set revoked_at = :revoked_at
+        where realm = :realm and organization = :organization
+          and principal = :principal and operation = :operation
+          and revoked_at is null
+    end sql
+
     ' ---- audit -------------------------------------------------------------
     sql _append_audit on idstore
         insert into audit (id, actor, action, subject, outcome, at, detail)
@@ -488,6 +595,12 @@ library identity_store_gsql
                  record_attempt: record_attempt,
                  attempts_by_account: attempts_by_account,
                  attempts_by_source: attempts_by_source,
+                 put_organization: put_organization,
+                 read_organization: read_organization,
+                 add_member: add_member, read_membership: read_membership,
+                 remove_member: remove_member, members_of: members_of,
+                 put_grant: put_grant, grants_for: grants_for,
+                 revoke_grant: revoke_grant,
                  append_audit: append_audit }
     end function
 
@@ -976,6 +1089,93 @@ library identity_store_gsql
             return nothing
         end if
         return rows[0]
+    end function
+
+    ' ---- organizations, membership and grants --------------------------------
+    function put_organization( store, o )
+        realm = o.realm
+        id = o.id
+        name = _text(o, "name")
+        state = o.state
+        created = o.created
+        store.exec(_put_organization)
+        return o.id
+    end function
+
+    function read_organization( store, realm, id )
+        rows = store.query(_read_organization)
+        if len(rows) = 0 then
+            return nothing
+        end if
+        row = rows[0]
+        return { realm: row.realm, id: row.id, name: _absent(row.name),
+                 state: row.state, created: row.created }
+    end function
+
+    ' Answers 1 either way -- a membership restored and a membership created are
+    ' both "this principal belongs to this tenant now", and a caller that had to
+    ' tell them apart would be reading the primary key as a history.
+    function add_member( store, m )
+        realm = m.realm
+        organization = m.organization
+        principal = m.principal
+        role = _text(m, "role")
+        added_at = m.added_at
+        back = store.exec(_restore_membership)
+        if back.rows_affected = 1 then
+            return 1
+        end if
+        store.exec(_put_membership)
+        return 1
+    end function
+
+    function read_membership( store, realm, organization, principal )
+        rows = store.query(_read_membership)
+        if len(rows) = 0 then
+            return nothing
+        end if
+        return { role: _absent(rows[0].role), added_at: rows[0].added_at }
+    end function
+
+    function remove_member( store, realm, organization, principal, removed_at )
+        r = store.exec(_remove_membership)
+        return r.rows_affected
+    end function
+
+    function members_of( store, realm, organization )
+        out = []
+        for each row in store.query(_members_of)
+            append(out, { principal: row.principal, role: _absent(row.role),
+                          added_at: row.added_at })
+        next
+        return out
+    end function
+
+    function put_grant( store, g )
+        id = g.id
+        realm = g.realm
+        organization = g.organization
+        principal = g.principal
+        operation = g.operation
+        resource = _text(g, "resource")
+        granted_at = g.granted_at
+        store.exec(_put_grant)
+        return g.id
+    end function
+
+    function grants_for( store, realm, organization, principal )
+        out = []
+        for each row in store.query(_grants_for)
+            append(out, { id: row.id, operation: row.operation,
+                          resource: _text(row, "resource"),
+                          granted_at: row.granted_at })
+        next
+        return out
+    end function
+
+    function revoke_grant( store, realm, organization, principal, operation, revoked_at )
+        r = store.exec(_revoke_grant)
+        return r.rows_affected
     end function
 
     ' ---- audit -----------------------------------------------------------------
