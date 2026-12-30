@@ -23,7 +23,9 @@ program main( args )
                           keys: keys_at(args[0]),
                           accounts: { minimum_length: 8, attempt_ceiling: 1000,
                                       recovery_ceiling: 20, factor_ceiling: 20,
-                                      totp_step: 2 } })
+                                      ' A short period needs a wide skew; see
+                                      ' tests/identity/keys_test.bas for why.
+                                      totp_step: 2, totp_window: 5 } })
     ignored = id.register_realm(auth, { id: "site", kind: "consumer",
                                         methods: ["password"], idle_seconds: 1800,
                                         absolute_seconds: 43200, returns: ["/"] })
@@ -32,7 +34,13 @@ program main( args )
     db = store.open(args[0], { create: false })
 
     print "-- TEN CODES, SHOWN ONCE --"
-    made = id.generate_recovery_codes(auth, { session: one.session })
+    ' EVEN THE FIRST SET takes the password, presented here: gating only a
+    ' replacement would leave the first one ungated, and this check passed while
+    ' the password was being ignored until that was closed.
+    G = refused(G, "a first set is refused without the account's password", auth,
+                { session: one.session }, "OPTIONS", "generate")
+    made = id.generate_recovery_codes(auth, { session: one.session,
+                                              secret: "a good long password" })
     G = same(G, "it answers ok", made.ok, true)
     G = same(G, "  with ten codes, which is the default Matthew set", made.count, 10)
     G = same(G, "  and ten of them really arrived", len(made.codes), 10)
@@ -127,45 +135,68 @@ program main( args )
 
     print ""
     print "-- REGENERATION INVALIDATES THE PREVIOUS SET --"
-    ' The session that recovered carries the proof, which is what lets it do
-    ' this: §12 asks for fresh proof of the factor OR the recovery procedure
-    ' completed, and this is the second of those.
-    again = id.generate_recovery_codes(auth, { session: used.session })
-    G = same(G, "a second set is generated", again.ok, true)
+    ' NOT FROM THE SESSION THAT RECOVERED (Matthew, 2026-12-30): a restricted
+    ' session is ineligible whether or not a factor exists, so minting a set
+    ' takes a fresh sign-in -- and, there being no factor on this account, the
+    ' account's own password presented HERE rather than a session that happens
+    ' to be young.
+    G = refused(G, "the session that recovered may NOT mint a set, factor or no factor", auth,
+                { session: used.session, secret: "a good long password" },
+                "NEEDS_FACTOR_PROOF", "generate")
+    back_in = sign_up_existing(auth, "person@example.com")
+    G = refused(G, "  and a fresh login alone is not enough either, with no factor to prove", auth,
+                { session: back_in }, "OPTIONS", "generate")
+    G = refused(G, "  nor is the wrong password", auth,
+                { session: back_in, secret: "not the password" }, "REAUTH", "generate")
+    again = id.generate_recovery_codes(auth, { session: back_in,
+                                               secret: "a good long password" })
+    G = same(G, "WITH THE PASSWORD PRESENTED NOW, a second set is generated", again.ok, true)
     ' TEN, not nine: the spent row goes with the set it belonged to. What was
     ' done with it is recorded in the audit and the notice, which is where that
     ' question is answered from; a retired verifier is not a record of anything.
     G = same(G, "  and the whole previous set was cleared, spent row included",
              again.replaced, 10)
     G = same(G, "  ten rows again", len(store.unspent_recovery_codes(db.handle, "site", one.principal)), 10)
-    stale = id.present_factor(auth, { session: used.session, method: "recovery",
+    stale = id.present_factor(auth, { session: back_in, method: "recovery",
                                       code: made.codes[1] })
     G = same(G, "AN UNSPENT CODE FROM THE OLD SET NO LONGER WORKS", stale.ok, false)
-    fresh_used = id.present_factor(auth, { session: used.session, method: "recovery",
+    fresh_used = id.present_factor(auth, { session: back_in, method: "recovery",
                                           code: again.codes[0] })
     G = same(G, "  while the new set does", fresh_used.ok, true)
 
     print ""
     print "-- WHO MAY GENERATE A SET (§12) --"
     plain = sign_up_existing(auth, "second@example.com")
-    first = id.generate_recovery_codes(auth, { session: plain })
-    G = same(G, "a first set needs only a recent login, there being nothing to bypass yet",
+    first = id.generate_recovery_codes(auth, { session: plain,
+                                               secret: "a good long password" })
+    G = same(G, "a first set takes the account's own password, presented now",
              first.ok, true)
-    ' WITH NO FACTOR ENROLLED there is nothing to prove and nothing being
-    ' bypassed -- the password is the only gate either way -- so a recent login
-    ' still governs. This is the carve-out, and it is the one case the stricter
-    ' rule would make impossible rather than merely strict.
+    G = refused(G, "  and is refused with the wrong one", auth,
+                { session: plain, secret: "not the password" }, "REAUTH", "generate")
     plain2 = sign_up_existing(auth, "second@example.com")
-    nothing_yet = id.generate_recovery_codes(auth, { session: plain2 })
+    nothing_yet = id.generate_recovery_codes(auth, { session: plain2,
+                                                     secret: "a good long password" })
     G = same(G, "  and so does replacing one while no factor exists to bypass",
              nothing_yet.ok, true)
+    ' AND A PRINCIPAL WITH NO LOCAL PASSWORD AT ALL -- an external-only sign-in
+    ' -- is REFUSED rather than waved through on the session's age (approved
+    ' 2026-12-30). The state is made through the DRIVER, because an application
+    ' cannot reach the store (§7) and this is a principal the core has no verb
+    ' to create: a session taken first, then its credential removed.
+    outsider = sign_up(auth, "outside@example.com")
+    gone = store.delete_credential(db.handle, outsider.principal, "password")
+    G = same(G, "a principal's local credential can be taken away", gone, 1)
+    G = refused(G, "  and then it has NOTHING to re-authenticate against", auth,
+                { session: outsider.session, secret: "a good long password" },
+                "NO_PRIMARY_CREDENTIAL", "generate")
 
     print ""
     print "-- ONCE A FACTOR EXISTS, THE SET IS THE FACTOR'S BUSINESS --"
     e = id.enroll_factor(auth, { session: plain2, method: "totp" })
     done = id.confirm_factor(auth, { session: plain2, method: "totp",
                                      code: code_at(e, 0) })
-    G = same(G, "the second account enrolls a factor", done.enrolled, true)
+    G = same(G, "the second account enrolls a factor", done.ok, true)
+    G = same(G, "  the factor is live", done.enrolled, true)
     G = same(G, "  and confirming answers the session to use next", done.session, plain2)
     locked = sign_up_existing(auth, "second@example.com")
     G = refused(G, "NOW a fresh password login cannot replace the set", auth,
@@ -189,7 +220,8 @@ program main( args )
                 { session: recovered.session }, "NEEDS_FACTOR_PROOF", "generate")
     swapped = id.confirm_factor(auth, { session: recovered.session, method: "totp",
                                         code: code_at(e2, 0) })
-    G = same(G, "    the new factor is confirmed", swapped.enrolled, true)
+    G = same(G, "    the new factor is confirmed", swapped.ok, true)
+    G = same(G, "      and live", swapped.enrolled, true)
     G = differs(G, "    under a different secret", e2.secret, e.secret)
     ' AND CONFIRMING LIFTS THE RESTRICTION, because confirming is what
     ' completing recovery means -- the code just checked is a presentation of
@@ -210,7 +242,8 @@ program main( args )
                              keys: keys_at(args[0]),
                              accounts: { minimum_length: 8, recovery_ceiling: 3 } })
     three = sign_up(limited, "third@example.com")
-    mine = id.generate_recovery_codes(limited, { session: three.session })
+    mine = id.generate_recovery_codes(limited, { session: three.session,
+                                                 secret: "a good long password" })
     misses = 0
     for i = 1 to 3
         m = id.present_factor(limited, { session: three.session, method: "recovery",

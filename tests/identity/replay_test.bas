@@ -63,7 +63,8 @@ program main( args )
             ' TEN CODES, AND THE CHILDREN GET ONE OF THEM. The codes exist in
             ' the clear exactly once, in this answer, so the parent is the only
             ' place that can hand one to both children.
-            made = id.generate_recovery_codes(auth, { session: a.session })
+            made = id.generate_recovery_codes(auth, { session: a.session,
+                                                      secret: "a good long password" })
             state = { method: "recovery", code: made.codes[0],
                       counter: 0, principal: r.principal,
                       a: a.session, b: b.session }

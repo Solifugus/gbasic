@@ -859,9 +859,12 @@ library identity_authority
         unspent = core.store.driver.unspent_recovery_codes(core.store.handle,
                                                            held.realm, held.principal)
         factor = core.store.driver.read_credential(core.store.handle, held.principal, _factor_kind())
-        if len(unspent) > 0 or not is_nothing(factor) then
-            _may_regenerate(core, held, factor)
-        end if
+        ' ASKED FOR EVERY SET, including the first. Gating only a REPLACEMENT
+        ' left a first set ungated -- and the fixture's check that a first set
+        ' takes the password passed while the password was being ignored, which
+        ' is a green check measuring nothing. `_may_regenerate` decides; there is
+        ' no path around it.
+        _may_regenerate(core, held, factor, q)
         gone = core.store.driver.clear_recovery_codes(core.store.handle,
                                                       held.realm, held.principal)
         codes = accounts.new_recovery_codes(core.accounts)
@@ -1021,13 +1024,46 @@ library identity_authority
     ' set. That is the one case the stricter rule would make impossible rather
     ' than merely strict: a deployment with codes and no factor could otherwise
     ' never replace a set again.
-    function _may_regenerate( core, held, factor )
-        if is_nothing(factor) then
-            return nothing
-        end if
-        _may_change_factor(core, held, "generate new recovery codes")
+    function _may_regenerate( core, held, factor, q )
+        ' A RESTRICTED SESSION IS INELIGIBLE EITHER WAY (Matthew, 2026-12-30),
+        ' factor or no factor: a session that presented a recovery code may
+        ' finish recovering and nothing else, and minting a fresh set is not
+        ' finishing.
         if _restricted(held.strength) then
             _refuse("NEEDS_FACTOR_PROOF", "identity: a recovery code is not proof enough to replace the whole recovery set; confirm or present the factor first, so that one stolen code cannot be turned into ten")
+        end if
+        if not is_nothing(factor) then
+            _may_change_factor(core, held, "generate new recovery codes")
+            return nothing
+        end if
+        ' WITH NO FACTOR ENROLLED there is no factor to prove -- and a recent
+        ' session is NOT enough (Matthew, 2026-12-30). The account's primary
+        ' credential is re-presented HERE, now, explicitly: holding a session is
+        ' what an attacker who stole one already has, so a verb that mints ten
+        ' bypasses must cost them something they do not.
+        credential = core.store.driver.read_credential(core.store.handle, held.principal, "password")
+        if is_nothing(credential) then
+            ' Nothing this authority can re-authenticate against: the primary
+            ' method is the provider's, and the authority cannot verify a
+            ' provider credential inline. Refused rather than waved through on
+            ' the session's age, which is the thing being ruled out.
+            _refuse("NO_PRIMARY_CREDENTIAL", "identity: this account has no local password and no factor enrolled, so there is nothing here to re-authenticate against; enroll a factor first, and recovery codes then protect it")
+        end if
+        _need(q, ["session", "secret"], "recovery codes")
+        ' RATE LIMITED UNDER THE PASSWORD'S OWN CEILING, because a verb that
+        ' checks a password without a limit is a password oracle for anybody
+        ' holding a session -- and it is counted as a password attempt, since
+        ' that is what it is.
+        p = core.accounts
+        verdict = _factor_rate(core, held, _text(q, "source"), "password", p.attempt_ceiling)
+        if not verdict.allowed then
+            _refuse("THROTTLED", "identity: too many attempts; try again in " + string(verdict.retry_after) + " seconds")
+        end if
+        got = accounts.verify_password(q.secret, credential, core.baseline.cost)
+        ignored = _record_attempt(core, held.realm, held.account, "password", _text(q, "source"), held.at, got.ok)
+        if not got.ok then
+            ignored = _audit(core, "generate_recovery_codes", held.principal, "reauth_failed", held.realm)
+            _refuse("REAUTH", "identity: that password is not right; generating recovery codes for an account with no factor takes the account's own password, presented now")
         end if
         return nothing
     end function

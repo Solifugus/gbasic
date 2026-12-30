@@ -698,7 +698,13 @@ if [ -f "$key_file" ]; then
         pass "  and no key file is inside the database directory"
     fi
     # INDEPENDENT VERIFICATION OF THE DACL, on the platform where the DACL is
-    # the protection and the mode is not (Matthew, 2026-12-29). PowerShell is
+    # the protection and the mode is not (Matthew, 2026-12-29).
+    #
+    # RUN ON WINDOWS 2026-12-30 (the win11 VM, gBASIC 0.12.0, which postdates the
+    # runtime's DACL work): the provider wrote its key file and Get-Acl answered
+    # `OWNERONLY 1 rule(s)` -- inheritance blocked, one rule, the owner's --
+    # while `permissions` on that same file answered 0666, which is exactly the
+    # defect the platform branch exists to avoid. PowerShell is
     # the SUITE's dependency and never the library's -- `identity_keys_local`
     # names no external program -- and the point is that the protection is
     # checked by something other than the code that applied it. Gated on the

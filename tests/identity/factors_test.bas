@@ -22,7 +22,10 @@ program main( args )
                           store: store.open(args[0], { create: true }),
                           keys: keys_at(args[0]),
                           accounts: { minimum_length: 8, attempt_ceiling: 1000,
-                                      factor_ceiling: 20, totp_step: 2 } })
+                                      factor_ceiling: 20,
+                                      ' A short period needs a wide skew; see
+                                      ' tests/identity/keys_test.bas for why.
+                                      totp_step: 2, totp_window: 5 } })
     ignored = id.register_realm(auth, { id: "site", kind: "consumer",
                                         methods: ["password"], idle_seconds: 1800,
                                         absolute_seconds: 43200, returns: ["/"] })
@@ -91,6 +94,7 @@ program main( args )
     done = id.confirm_factor(auth, { session: one.session, method: "totp",
                                      code: code_of(e, 0) })
     G = same(G, "the right code confirms the enrollment", done.ok, true)
+    G = same(G, "  and the session to use next comes back with it", done.session, one.session)
     G = same(G, "  and the factor is enrolled", done.enrolled, true)
     G = same(G, "  with nothing left pending", done.pending, false)
 
@@ -188,7 +192,7 @@ program main( args )
                              store: store.open(args[0], { create: false }),
                              keys: keys_at(args[0]),
                              accounts: { minimum_length: 8, factor_ceiling: 3,
-                                         totp_step: 2 } })
+                                         totp_step: 2, totp_window: 5 } })
     ce = id.enroll_factor(limited, { session: three.session, method: "totp" })
     cdone = id.confirm_factor(limited, { session: three.session, method: "totp",
                                          code: code_of(ce, 0) })

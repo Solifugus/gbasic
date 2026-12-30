@@ -27,7 +27,23 @@ program main( args )
                           store: store.open(db_path, { create: true }),
                           keys: kp.open(key_dir, { create: true }),
                           accounts: { minimum_length: 8, factor_ceiling: 50,
-                                      totp_step: 2 } })
+                                      ' A SHORT PERIOD NEEDS A WIDE SKEW, and that
+                                      ' pairing is the whole of why this is here.
+                                      ' The period is 2s so the fixture can reach
+                                      ' the NEXT counter without waiting out a
+                                      ' real 30s step -- but then the default
+                                      ' skew of 1 leaves only +/-2s between
+                                      ' computing a code and the authority
+                                      ' checking it, which is a race against the
+                                      ' machine. It lost it in lane 2 of the gate
+                                      ' on 2026-12-30 (compiled, under parallel
+                                      ' load): the code fell outside the window,
+                                      ' confirm answered `bad_code` and the
+                                      ' fixture read `.enrolled` off a denial.
+                                      ' A 30s period would have no margin problem
+                                      ' and no way to reach the next counter;
+                                      ' widening the skew keeps both.
+                                      totp_step: 2, totp_window: 5 } })
     ignored = id.register_realm(auth, { id: "site", kind: "consumer",
                                         methods: ["password"], idle_seconds: 1800,
                                         absolute_seconds: 43200, returns: ["/"] })
@@ -61,7 +77,10 @@ program main( args )
     e = id.enroll_factor(auth, { session: one.session, method: "totp" })
     done = id.confirm_factor(auth, { session: one.session, method: "totp",
                                      code: code_at(e, -1) })
-    G = same(G, "a factor is enrolled", done.enrolled, true)
+    ' `ok` FIRST: reading `.enrolled` off a denial is an "unknown record field"
+    ' runtime error, which says nothing about why the confirm was refused.
+    G = same(G, "the confirmation is accepted", done.ok, true)
+    G = same(G, "  and a factor is enrolled", done.enrolled, true)
     peek = store.open(db_path, { create: false })
     row = store.read_credential(peek.handle, one.principal, "totp")
     G = same(G, "  its secret stored sealed", accounts.is_sealed(row.verifier), true)
