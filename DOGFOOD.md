@@ -56,6 +56,7 @@ live list is:
 | — | ~~**A `gosub` inside an `if`, `while` or `for` returns past the whole statement**: `if c then` / `gosub s` / `print "a"` / `end if` / `print "b"` prints only `b` after `s` returns, and a `gosub` in a `while` body ends the loop. The return point is kept by the function body's loop, which sees the compound statement as one statement, so `return` resumes after it. Classic BASIC resumes at the line after the `gosub`. No error, no warning.~~ **FIXED 2026-11-23** (Matthew: a `gosub` comes back to the next statement, wherever it is): the gosub statement runs its subroutine over the body's own loop calls and is done at its bare `return`, so a goto, an absorbed raise, `return value`, a nested gosub and running off the body's end behave as before, and a `break` in the subroutine is still refused rather than breaking the loop around the gosub. Held by `examples/gosub_and_for_counter_test.bas` in `tests/run_examples.sh`, and compiled by `tests/jit/flow.bas`. | 2026-11-22 entry |
 | — | ~~**`print f()` where `f` calls `exit(n)` prints `nothing`** before the program ends with status n: the call's value, once the program has stopped, is the `nothing` a stopped call answers, and the `print` that called it printed it. G48 had stopped the statements after an exit, not the one that called it.~~ **FIXED 2026-11-23**: a `print` whose value was evaluated as the program stopped prints nothing. Held by `tests/exit_shapes/printcall.bas` in `tests/run_core.sh`. | 2026-11-23 entry (print) |
 | — | ~~**Assigning a `for` counter inside the body does not change the next pass**: `for i = 1 to 10` / `i = i + 3` / `print i` prints 4 to 13 (ten passes), where classic BASIC prints 4, 8, 12. The count is kept apart from the variable and written to it at each test. Nothing says so either way in the reference; the interpreter's own comment claimed the BASIC behaviour.~~ **FIXED 2026-11-23** (Matthew: moving the counter ahead or back is a feature): each step starts from the variable, so `i = i + 3` prints 4, 8, 12; an exact counter stays exact (a finer decimal widens its scale), and a counter the body made text is refused at the step, naming it. Held by `examples/gosub_and_for_counter_test.bas` in `tests/run_examples.sh`. | 2026-11-22 entry (for) |
+| 10 | **A program cannot read a file's access-control list**, so a library whose protection IS the ACL cannot verify it. `permissions` answers a POSIX mode — and on Windows synthesises that mode from the read-only attribute alone (`0666`, or `0444` when set), while `chmod` there can express only the owner write bit and warns (2114) saying so. The runtime DOES apply a protected owner-only DACL at creation (`src/platform_win32.c`, `owner_only_attributes`, behind `temp_file`/`temp_dir`), so a key file written through `temp_file` + `atomic_replace` is owner-only on Windows; what is missing is the question, not the mechanism. The consequence for `identity_keys_local`: on POSIX it re-checks the mode on every read and refuses an exposed key file, and on Windows it cannot, so **a key file whose permissions changed after it was written goes unnoticed there**. Wanted as a 1.1 filesystem/runtime enhancement: native ACL inspection — enough to answer "is this file's ACL protected, and does it grant anyone but me" — and with it the re-verification of an existing key file, which is the half the creation-time DACL does not cover. | 2026-12-29 entry |
 | 9 | **Two exact decimals that differ only past a double's 17 digits share an index key**: G-SQL keys a decimal by its nearest double, so a UNIQUE index refuses `0.100000000000000001` beside `0.100000000000000002`, and `ORDER BY` through that index ties them. Answers through an index are still right (the condition is checked on every row). By design, since gBASIC compares a decimal and a double as doubles, which no byte order can follow exactly (`docs/exact_decimal_design.md` §6). **Kept for 1.0 (Matthew, 2026-12-08)**, after the alternative was costed: a tie-break suffix on a decimal's key would make every number seek a scan of the keys sharing its double, UNIQUE a comparison by gBASIC's `=` within that group, a rebuild of every number index at open, and GROUP BY, DISTINCT, joins and partitions (about 20 sites that use key bytes as a value's identity) group by exact value, separating a decimal from its nearest double; two to three days, a format change. Only reached past 17 significant digits. | 2026-11-08 entry |
 | — | ~~**`gpdf.save(d, path)` as a statement draws warning 2101**, "the result of 'save' is discarded; a gBASIC function cannot change its caller, so an update returns the new value...": `save` returns the bytes it wrote, so the warning fires on the ordinary call and explains a mistake that was not made. Any library function returning something informational does the same.~~ **FIXED 2026-11-09** (Matthew): `gpdf.save` returns `nothing`; the size is `file_size(path)`, exactly, and a failed write raises. The warning stays as it was, right for a dropped update. Held by `tests/run_gpdf.sh`, whose demos now save as a statement and print `file_size`. | 2026-11-09 entry |
 | — | ~~**`xml.parse` drops an entity reference in silence**: `<!DOCTYPE a [<!ENTITY y 'Y'>]><a>&y;</a>` parses as an empty `<a>`, no error. Safe against XXE, but silent data loss; an error naming the DTD, or a `refuse_dtd` option, was asked for (Transward M31).~~ **FIXED 2026-11-09** (Matthew: give proper errors): a DTD entity in text is still never expanded, and the parse now raises naming it and its line ("xml: line 1 uses the entity &y; in text, which the document's DTD declares, ..."), as do `parse_file`, `xml.read` and `xml.subtree`. In an attribute libxml2 expands it, so nothing was lost there. Held by `examples/xml_refusals_test.bas` in `tests/run_examples.sh`. | 2026-11-08 entry |
@@ -14861,3 +14862,32 @@ fumble"), so each mistake below is a finding about where a newcomer trips.
   work was for. A fix would be to admit `{}` and `[]` — the two literals with no
   contents — as defaults, which runs no user code and so does not reopen the
   reason the rule is there.
+
+## 2026-12-29 — CC — while: sealing TOTP secrets at rest (G-Integrator 1.1, increment 3 step 3, §22)
+- **Type:** missing-feature
+- **Severity:** medium
+- **What:** a key provider's whole protection is the file's permissions, and
+  gBASIC cannot ask what they are in the terms the platform keeps them in. On
+  POSIX `permissions(f).mode` is the real mode and the check works. On Windows
+  it is **synthesised from one attribute** — `0666`, or `0444` when the
+  read-only flag is set — so a mode check refuses every correctly protected key
+  file, and `chmod` expresses only the owner write bit there and warns (2114)
+  saying so, which would be a warning per key write about something the
+  platform cannot do.
+
+  The mechanism is not missing — `temp_file` creates with a protected
+  owner-only DACL (`src/platform_win32.c`, `owner_only_attributes`, added
+  2026-10-17 after a shared `%TEMP%` left a secret readable by INTERACTIVE,
+  SERVICE and BATCH while `permissions` reported `0666`) and `atomic_replace`
+  re-links that same file — so a key file written that way IS owner-only on
+  Windows. **The question is missing.** Nothing in the API reads an ACL back.
+- **Workaround:** `identity_keys_local.protection(handle)` answers which
+  mechanism is in force (`mode` or `dacl`) and **whether it checked it**, and
+  the mode is set and re-checked only where a mode is the control. The suite
+  verifies the DACL independently with PowerShell `Get-Acl`
+  (`tests/identity/key_acl.ps1`), which is the suite's dependency and never the
+  library's. What is left uncovered is named rather than implied: on Windows a
+  key file whose permissions change AFTER it is written goes unnoticed, because
+  re-checking is the thing that cannot be expressed. Wanted in 1.1: native ACL
+  inspection — "is this ACL protected, and does it grant anyone but me" — which
+  would close both halves at once.

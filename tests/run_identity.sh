@@ -649,11 +649,11 @@ if [ "$rc" -ne 0 ] || [ "${failed:-1}" != "0" ]; then
     grep -E "^ *FAIL" "$run/recovery.out" | sed 's/^/    /' | head -8
     grep -E 'runtime error' "$run/recovery.out" | sed 's/^/    /' | head -3
     fail "recovery codes (exit $rc, $failed failed)"
-elif [ "${checks:-0}" -lt 38 ]; then
-    fail "the recovery fixture made only ${checks:-0} checks; it makes at least 38"
+elif [ "${checks:-0}" -lt 50 ]; then
+    fail "the recovery fixture made only ${checks:-0} checks; it makes at least 50"
 else
     pass "ten codes, hashed, shown once, spent once: $checks checks"
-    grep -E "EVERY OTHER SESSION|OLD SET NO LONGER|REPLACING ONE NEEDS PROOF|THEN THE FACTOR CAN BE REPLACED|A REAL CODE IS REFUSED" \
+    grep -E "EVERY OTHER SESSION|OLD SET NO LONGER|AUTHORIZE DENIES IT|RESTRICTION IS LIFTED|NOTHING FOR A RESTRICTED ONE|STILL MAY NOT BE REPLACED|A REAL CODE IS REFUSED" \
         "$run/recovery.out" | sed 's/^ *//; s/^/    /'
 fi
 
@@ -674,8 +674,8 @@ if [ "$rc" -ne 0 ] || [ "${failed:-1}" != "0" ]; then
     grep -E "^ *FAIL" "$run/keys.out" | sed 's/^/    /' | head -8
     grep -E 'runtime error' "$run/keys.out" | sed 's/^/    /' | head -3
     fail "keys at rest (exit $rc, $failed failed)"
-elif [ "${checks:-0}" -lt 18 ]; then
-    fail "the keys fixture made only ${checks:-0} checks; it makes at least 18"
+elif [ "${checks:-0}" -lt 22 ]; then
+    fail "the keys fixture made only ${checks:-0} checks; it makes at least 22"
 else
     pass "sealed secrets, rotation, backup and the refusals: $checks checks"
     grep -E "REFUSES TO START|RIGHT BACKUP RESTORED|STILL WORKS|owner-only|database backup" \
@@ -697,6 +697,36 @@ if [ -f "$key_file" ]; then
     else
         pass "  and no key file is inside the database directory"
     fi
+    # INDEPENDENT VERIFICATION OF THE DACL, on the platform where the DACL is
+    # the protection and the mode is not (Matthew, 2026-12-29). PowerShell is
+    # the SUITE's dependency and never the library's -- `identity_keys_local`
+    # names no external program -- and the point is that the protection is
+    # checked by something other than the code that applied it. Gated on the
+    # PLATFORM and not merely on a `pwsh` being installed: PowerShell on Linux
+    # has no DACLs to report, so asking it here would measure its absence.
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*|Windows*)
+            if command -v powershell.exe >/dev/null 2>&1; then
+                powershell.exe -NoProfile -ExecutionPolicy Bypass \
+                    -File tests/identity/key_acl.ps1 "$key_file" >"$run/key-acl.out" 2>&1
+                acl_rc=$?
+                acl_out="$(cat "$run/key-acl.out")"
+                if [ "$acl_rc" -eq 0 ]; then
+                    pass "  and Get-Acl agrees the DACL is protected and owner-only: $acl_out"
+                else
+                    fail "the key file's DACL is not owner-only: $acl_out"
+                fi
+            else
+                fail "on Windows the key file's protection IS the DACL and there is no powershell.exe here to read it: IT WAS NOT MEASURED"
+            fi
+            ;;
+        *)
+            # NOT A SKIP OF SOMETHING OPTIONAL: on this platform the mode above
+            # IS the protection, and the DACL is Windows's half. Said rather
+            # than left silent, as `socketmode` says what the platform gave it.
+            pass "  (the DACL half is Windows's; on this platform the mode above is the control, and NO ACL WAS INSPECTED)"
+            ;;
+    esac
 else
     fail "no key file was made at $key_file"
 fi

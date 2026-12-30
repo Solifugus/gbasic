@@ -44,6 +44,17 @@ program main( args )
     G = same(G, "  and NOT inside the database directory, so a database backup cannot carry it",
              starts_with(key_file, db_path + "/"), false)
 
+    ' WHICH MECHANISM IS IN FORCE, asked of the authority rather than assumed:
+    ' the mode on POSIX, a protected owner-only DACL on Windows, where
+    ' `permissions` synthesises a mode from one attribute and `chmod` can
+    ' express only the owner write bit. A deployment has to be able to see which
+    ' of the two it is relying on.
+    G = same(G, "the authority names the protection it is relying on",
+             id.capabilities(auth).key_protection, expected_protection())
+    G = same(G, "  and the provider says whether it CHECKED it, rather than implying it did",
+             kp.open(key_dir, { create: false }).driver.protection({ path: key_dir, file: key_file }).checked,
+             platform() != "windows")
+
     print ""
     print "-- A FACTOR, SEALED --"
     one = sign_up(auth, "person@example.com")
@@ -155,6 +166,15 @@ program main( args )
         exit(1)
     end if
 end program
+
+' The mechanism this platform's key file is protected by. A fixture that said
+' `mode` unconditionally would be asserting it is not on Windows.
+function expected_protection()
+    if platform() = "windows" then
+        return "dacl"
+    end if
+    return "mode"
+end function
 
 function export_of( dir )
     p = kp.open(dir, { create: false })

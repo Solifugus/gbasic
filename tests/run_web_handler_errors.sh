@@ -166,7 +166,19 @@ timeout 120 ./gbasic --line-buffered tests/web_handler_errors/crash_pool.bas \
 srv=$!
 port="$(wait_port "$log" crash_pool)"
 
-[ "$(curl -s -m 5 "http://127.0.0.1:$port/ok")" = "fine" ] \
+# THE SAME DEFECT CLASS, found by load-testing this suite after the gate failure
+# above: the port is listening before the worker pool is, and this was the one
+# check here that did not wait for the fact -- the respawn check below already
+# retries 50 times. At 22 busy processes on this machine it failed 3 of 3 runs.
+ok_ready=""
+for _ in $(seq 1 50); do
+    if [ "$(curl -s -m 5 "http://127.0.0.1:$port/ok" 2>/dev/null || printf '')" = "fine" ]; then
+        ok_ready=yes
+        break
+    fi
+    sleep 0.2
+done
+[ -n "$ok_ready" ] \
     || fail "crash_pool (/ok did not answer before the crash)"
 
 # Crash MORE workers than the pool has. Killing one proves nothing -- the
@@ -229,6 +241,17 @@ dep_port="$(wait_port "$dep_log" departed)"
 dep_code="$(curl -s -m 20 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$dep_port/?q=one" || true)"
 # ... and the listener must still be there afterwards, which is the whole claim.
 dep_second="$(curl -s -m 20 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$dep_port/?q=two" || true)"
+# WAIT FOR THE FACT, don't race the kill. The handler answers through a worker,
+# so its `answered` line arrives after the request did -- that lateness IS what
+# this tier is about -- and killing the server at a fixed point and then looking
+# for the line measures the machine's spare capacity. Under the gate's parallel
+# load on 2026-12-29 (lane 2, GBASIC_COMPILE=all) the margin went and the tier
+# reported "the handler never appended its answer"; the same suite passed 8 of 8
+# alone. Bounded, so a server that really never answers still fails.
+for _ in $(seq 1 100); do
+    grep -q '^answered ' "$dep_log" && break
+    sleep 0.1
+done
 kill "$dep_srv" 2>/dev/null || true
 wait "$dep_srv" 2>/dev/null || true
 if [ "$dep_code" != "504" ]; then

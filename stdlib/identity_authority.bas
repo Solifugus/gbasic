@@ -284,6 +284,7 @@ library identity_authority
                  ' that its authority has a key rather than trust that it does.
                  secrets_encrypted: not is_nothing(core.keys),
                  key_provider: _key_provider(core),
+                 key_protection: _key_protection(core),
                  providers: keys(core.providers) }
     end function
 
@@ -361,7 +362,16 @@ library identity_authority
                  ' application reads it to know whether it must ask for a factor
                  ' again before a privileged step; this authority reads it
                  ' before letting a factor be replaced (§12).
-                 factor_at: s.factor_at }
+                 factor_at: s.factor_at,
+                 ' AND WHETHER THIS SESSION MAY DO ANYTHING BUT FINISH
+                 ' RECOVERING (Matthew, 2026-12-29). A recovery code is a
+                 ' bypass of the second factor, so accepting one cannot be the
+                 ' same thing as having passed it: the session may complete
+                 ' recovery -- enroll a factor, confirm it, take a new set of
+                 ' codes -- and `authorize` denies it everything else until a
+                 ' factor is proved. An application must route a restricted
+                 ' session to its recovery page rather than to the site.
+                 restricted: _restricted(s.strength) }
     end function
 
     ' ---- authenticate ------------------------------------------------------
@@ -640,8 +650,20 @@ library identity_authority
         end if
         gone = core.store.driver.delete_credential(core.store.handle, held.principal, _pending_kind())
         ignored = _record_attempt(core, held.realm, held.account, "totp", _text(q, "source"), held.at, true)
+        ' AND THE RESTRICTION LIFTS HERE. Confirming is what completing recovery
+        ' MEANS: the code just checked is a presentation of the new factor, so
+        ' this is the normal authentication requirement being restored rather
+        ' than waived. §10 rotates the identifier after any privilege change and
+        ' lifting a restriction is one, so the answer carries the session to use
+        ' next -- the same one when nothing was restricted, a new one when it
+        ' was, which is why `session` is always in the answer.
+        onward = q.session
+        if _restricted(held.strength) then
+            onward = _rotate_to(core, q.session, held, "totp", held.at).id
+        end if
         ignored = _audit(core, "confirm_factor", held.principal, "ok", held.realm)
-        return { ok: true, method: "totp", enrolled: true, pending: false }
+        return { ok: true, method: "totp", enrolled: true, pending: false,
+                 session: onward, restricted: false }
     end function
 
     ' THE PRESENTATION, and §12's control is the write at the end of it: two
@@ -748,6 +770,16 @@ library identity_authority
         return nothing
     end function
 
+    ' THE RESTRICTION, DERIVED AND NOT STORED. A session carries strength
+    ' `recovery` only from a recovery presentation, and only a proof of the
+    ' factor moves it off -- so the fact lives on the session where §10 puts it
+    ' (what was done at this login) and the POLICY reading of that fact lives
+    ' here, in one place, rather than as a second column that could disagree
+    ' with the first.
+    function _restricted( strength )
+        return strength = "recovery"
+    end function
+
     function _key_provider( core )
         if is_nothing(core.keys) then
             return nothing
@@ -828,7 +860,7 @@ library identity_authority
                                                            held.realm, held.principal)
         factor = core.store.driver.read_credential(core.store.handle, held.principal, _factor_kind())
         if len(unspent) > 0 or not is_nothing(factor) then
-            _may_change_factor(core, held, "generate new recovery codes")
+            _may_regenerate(core, held, factor)
         end if
         gone = core.store.driver.clear_recovery_codes(core.store.handle,
                                                       held.realm, held.principal)
@@ -969,6 +1001,42 @@ library identity_authority
             _refuse("NO_KEYS", "identity: this authority has no key provider, and a factor's secret is sealed before it reaches storage; configure `keys` (see identity_keys_local.open) -- a secret stored in the clear is not an option this authority offers")
         end if
         return core.keys
+    end function
+
+    ' WHICH MECHANISM PROTECTS THE KEY FILE on this platform -- `mode` on
+    ' POSIX, `dacl` on Windows. Reported so a deployment can see which of the
+    ' two it is relying on rather than assume the one it knows.
+    ' REGENERATING THE WHOLE SET NEEDS THE FACTOR ITSELF -- a confirmation or a
+    ' presentation, and NOT a recovery code (Matthew, 2026-12-29). The
+    ' asymmetry with replacing a factor is the point of both rules: recovery
+    ' exists so that a lost factor CAN be replaced, so a recovery proof is good
+    ' for exactly that -- but minting ten fresh bypasses out of the one just
+    ' spent is not recovering. It is an attacker with a single stolen code
+    ' turning it into a permanent way in, and locking the owner out of their own
+    ' account on the way past.
+    '
+    ' WHERE NO FACTOR IS ENROLLED there is nothing to prove and nothing being
+    ' bypassed -- the codes are not a way around a factor, the password is the
+    ' only gate either way -- so a recent login governs, as it does for a first
+    ' set. That is the one case the stricter rule would make impossible rather
+    ' than merely strict: a deployment with codes and no factor could otherwise
+    ' never replace a set again.
+    function _may_regenerate( core, held, factor )
+        if is_nothing(factor) then
+            return nothing
+        end if
+        _may_change_factor(core, held, "generate new recovery codes")
+        if _restricted(held.strength) then
+            _refuse("NEEDS_FACTOR_PROOF", "identity: a recovery code is not proof enough to replace the whole recovery set; confirm or present the factor first, so that one stolen code cannot be turned into ten")
+        end if
+        return nothing
+    end function
+
+    function _key_protection( core )
+        if is_nothing(core.keys) then
+            return nothing
+        end if
+        return core.keys.driver.protection(core.keys.handle).mechanism
     end function
 
     function _seal( core, principal, kind, secret )
@@ -1126,6 +1194,15 @@ library identity_authority
         if is_nothing(s) then
             return { allowed: false, reason: "no valid session",
                      principal: nothing, strength: nothing }
+        end if
+        ' DENIED WHILE RECOVERING, before the organization is looked at and
+        ' before any decision policy is consulted, so a deployment's own policy
+        ' cannot accidentally allow what a recovery code was never proof of. The
+        ' reason names the way out, which is to finish recovering.
+        if _restricted(s.strength) then
+            return { allowed: false,
+                     reason: "this session is restricted to completing account recovery; present the factor it enrolls, or confirm a new one, before asking for anything else",
+                     principal: s.principal, strength: s.strength }
         end if
         if _text(q, "organization") = "" then
             return { allowed: false, reason: "no organization",

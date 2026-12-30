@@ -73,7 +73,8 @@ library identity_keys_local
         return { kind: "local", interface: interface_version(),
                  current: current, key_of: key_of, versions: versions,
                  rotate: rotate, export_keys: export_keys,
-                 import_keys: import_keys, close: close }
+                 import_keys: import_keys, protection: protection,
+                 close: close }
     end function
 
     ' The key to seal WITH: `{ version, key }`, the key 32 raw bytes for
@@ -162,6 +163,42 @@ library identity_keys_local
         return nothing
     end function
 
+    ' WHAT PROTECTS THE KEY FILE ON THIS PLATFORM, and what this library can
+    ' CHECK about it -- which are not the same question, and saying so is the
+    ' point of this function existing at all.
+    '
+    ' POSIX: the MODE, 0600 in a 0700 directory, read from the filesystem on
+    ' every read. A key file others can read is refused rather than used.
+    '
+    ' WINDOWS: a protected OWNER-ONLY DACL, applied AT CREATION by the runtime
+    ' (`temp_file` goes through src/platform_win32.c's `owner_only_attributes`,
+    ' and `atomic_replace` re-links that same file), so there is no moment at
+    ' which the key file exists under the parent folder's inherited ACL -- which
+    ' is the window a `chmod` afterwards would leave. That mechanism exists
+    ' because of exactly this hazard, measured on Windows 2026-10-17: with
+    ' %TEMP% pointed at a shared folder, a temp file holding a secret was
+    ' readable and modifiable by INTERACTIVE, SERVICE and BATCH while
+    ' `permissions` reported 0666.
+    '
+    ' AND THAT LAST CLAUSE IS WHY THE MODE IS NOT CHECKED THERE. Windows
+    ' synthesises `mode` from the read-only attribute alone -- 0666, or 0444
+    ' when it is set -- so a mode check would refuse every correctly protected
+    ' key file on the platform; and `chmod` expresses only the owner write bit
+    ' there and warns (2114) saying so, which would be a warning per key write
+    ' about something the platform cannot do. Nothing in gBASIC's API reads an
+    ' ACL back, so this library NAMES WHAT IT CANNOT VERIFY rather than implying
+    ' it verified it -- the same honesty `socketmode` keeps about peer identity
+    ' on Windows, where a pid is what the platform gives and is logged and never
+    ' trusted.
+    function protection( handle )
+        if platform() = "windows" then
+            return { mechanism: "dacl", checked: false,
+                     note: "an owner-only DACL applied at creation, blocking inheritance from the parent folder; gBASIC cannot read an ACL back, so it is not re-checked on each read" }
+        end if
+        return { mechanism: "mode", checked: true,
+                 note: "0600 in a 0700 directory, read from the filesystem on every read" }
+    end function
+
     ' ---- the file ------------------------------------------------------------
     function _key_file( path )
         return join_path(path, "keys.json")
@@ -195,8 +232,20 @@ library identity_keys_local
         if not exists({file}path) then
             ignored = make_dir(path, { parents: true })
         end if
-        ignored = chmod({file}path, "0700")
+        ignored = _harden(path, "0700")
         return nothing
+    end function
+
+    ' The mode is set where a mode is the control and LEFT ALONE where it is
+    ' not: on Windows `chmod` can express only the owner write bit and warns
+    ' (2114) saying so, so calling it would trade a warning per key write for
+    ' nothing, while the protection there is the DACL the runtime applies at
+    ' creation (see `protection`).
+    function _harden( path, mode )
+        if platform() = "windows" then
+            return nothing
+        end if
+        return chmod({file}path, mode)
     end function
 
     ' WRITTEN THROUGH A TEMPORARY FILE IN THE SAME DIRECTORY, so a key file is
@@ -206,11 +255,16 @@ library identity_keys_local
     ' degrading to copy+delete, which is why the temporary is made HERE.
     function _write( handle, held )
         _ensure_dir(handle.path)
+        ' THE TEMPORARY IS MADE IN THE KEY DIRECTORY, and that placement is the
+        ' Windows protection as well as the same-filesystem requirement:
+        ' `temp_file` creates with an owner-only DACL there, and the replace
+        ' re-links that same file, so the key file is never visible under the
+        ' folder's inherited ACL.
         temp = temp_file({ in: handle.path })
         ignored = write(temp, json_encode(held))
-        ignored = chmod(temp, "0600")
+        ignored = _harden(temp, "0600")
         ignored = atomic_replace(temp, {file}handle.file)
-        ignored = chmod({file}handle.file, "0600")
+        ignored = _harden(handle.file, "0600")
         return nothing
     end function
 
@@ -223,9 +277,11 @@ library identity_keys_local
         if not exists({file}handle.file) then
             _refuse("NO_KEYS", "identity_keys_local: the key file at " + handle.file + " is gone; it is not regenerated, because a new key would leave every enrolled factor unreadable while looking like a working start")
         end if
-        p = permissions({file}handle.file)
-        if not _owner_only(p.mode) then
-            _refuse("KEYS_EXPOSED", "identity_keys_local: the key file at " + handle.file + " has mode " + string(p.mode) + "; a key other accounts can read is assumed read, so it is refused rather than used -- rotate it, and set 0600")
+        if protection(handle).checked then
+            p = permissions({file}handle.file)
+            if not _owner_only(p.mode) then
+                _refuse("KEYS_EXPOSED", "identity_keys_local: the key file at " + handle.file + " has mode " + string(p.mode) + "; a key other accounts can read is assumed read, so it is refused rather than used -- rotate it, and set 0600")
+            end if
         end if
         return _parse(read({file}handle.file), handle.file)
     end function

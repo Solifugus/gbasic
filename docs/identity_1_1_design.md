@@ -636,10 +636,26 @@ end server
 
 function signed_in( req )
     s = id.validate(authority, req.cookies["sid"])
-    if s = nothing then return nothing      ' a 401
+    if is_nothing(s) then
+        return nothing                      ' a 401
+    end if
+    ' A RESTRICTED SESSION IS NOT SIGNED IN (§22). One that presented a recovery
+    ' code may finish recovering and nothing else, so the seam must not hand it
+    ' to a handler -- `authorize` denies it too, but a handler that never asks
+    ' would otherwise never hear.
+    if s.restricted then
+        return nothing
+    end if
     return s.principal
 end function
 ```
+
+**These three lines are measured, not merely written here.** gBASIC has no
+closures and no library-level state, so an authority cannot be captured inside a
+`check(req)` function and there is no middleware object to ship — which means
+the part that has to be right is this predicate, and
+`tests/identity/recovery_test.bas` holds the same body to it: a principal for an
+ordinary session, `nothing` for a restricted one.
 
 Secure, HttpOnly, host-only cookie; `SameSite` chosen per flow and stated at
 the realm; the identifier rotated after login and after any privilege change;
@@ -1318,17 +1334,17 @@ and plants a violation of each as the control.
 | `identity.begin_external(auth, q)` | `{ location, cookies, state }` — where to send the browser and the cookie that binds the transaction to it (§8). |
 | `identity.complete_external(auth, q)` | the single-use **claim reference**, plus informational copies for display. The exchange and every validation happen inside the authority (§10). |
 | `identity.authenticate(auth, q)` | a session. `{ realm, method: "external", claim: reference }` — a claim *record* here is refused, because accepting one would let a caller name its own identity (§9b). |
-| `identity.validate(auth, session)` | a record, or `nothing`. Unknown, expired and revoked are one answer: telling them apart tells an attacker which identifiers exist. |
+| `identity.validate(auth, session)` | a record, or `nothing`. Unknown, expired and revoked are one answer: telling them apart tells an attacker which identifiers exist. The record carries `factor_at` — when a factor was last **proved** on this login, or absent — and `restricted`, which is `true` for a session that presented a recovery code and has not yet proved a factor. **A restricted session is not signed in**: it may finish recovering and nothing else (§22), and the web seam must not hand it to a handler. |
 | `identity.authorize(auth, q)` | `{ allowed, reason, principal, strength }` from **session evidence**. The principal and strength are derived, never accepted. |
 | `identity.rotate_session(auth, session)` | a new identifier over the same login, the old one revoked, the absolute deadline unmoved. |
 | `identity.revoke_session(auth, session)` | how many sessions that revoked — 1, or 0 if it was already revoked. |
 | `identity.revoke_sessions(auth, q)` | how many of a principal's sessions were revoked. |
 | `identity.register_account(auth, q)` | `{ ok, principal, realm, account }` for `{ realm, account, secret }`. Registration happens **inside** the authority: the application never sees a verifier, never chooses a cost and never decides whether a name is taken, because an application that hashed its own password would be the place the rate limit lived (§7). A taken account is refused with words that do not say so. |
 | `identity.enroll_factor(auth, q)` | `{ ok, method, pending, secret, uri, digits, period, algorithm }` for `{ session, method: "totp" }`. **Enrollment is two calls**, and that is a security property rather than a preference about flows: a factor that went live the moment its secret was handed out would lock a person out of their own account every time they failed to finish — a mistyped secret, a closed tab, a phone that could not scan — and the only way back would be the recovery path the factor exists to protect. The secret crosses this boundary exactly **once**, here, because the person has to put it into their app; no verb reads an enrolled factor's secret back. |
-| `identity.confirm_factor(auth, q)` | `{ ok, method, enrolled, pending }` for `{ session, method, code }`. A wrong code is an **answer**, as a wrong password is. The matched counter is stored *with* the factor, so the code that confirmed an enrollment cannot afterwards be presented — the replay rule applying to its own first use rather than starting a step late. |
+| `identity.confirm_factor(auth, q)` | `{ ok, method, enrolled, pending, session, restricted }` for `{ session, method, code }`. A wrong code is an **answer**, as a wrong password is. The matched counter is stored *with* the factor, so the code that confirmed an enrollment cannot afterwards be presented — the replay rule applying to its own first use rather than starting a step late. **`session` is always in the answer**: the same identifier when nothing was restricted, and a new one when confirming lifted a restriction, since §10 rotates after any privilege change and lifting one is a privilege change. |
 | `identity.present_factor(auth, q)` | a session, in `authenticate`'s own shape, at strength `"totp"` — and the identifier is a **new** one, because §10 rotates it after any privilege change and gaining a second factor is one. A spent code is refused `REPLAYED`; a wrong code is an answer; a session not recently authenticated is refused `NOT_RECENT` (§3's table). |
-| `identity.generate_recovery_codes(auth, q)` | `{ ok, codes, count, replaced }` — ten independently generated 128-bit codes, in this answer and nowhere else. Each is hashed on its own, as a password is, because a stolen recovery list bypasses the whole factor. Generating a set when one exists **invalidates the previous one**, and doing either while a factor is enrolled needs fresh proof of that factor. |
-| `identity.notices(auth, q)` | what the authority recorded about a principal — a recovery code used, and whatever else it comes to record. The authority has no mailer, so a notice is a durable row plus a value handed back; delivering it is the application's, which is the only side that knows an address. |
+| `identity.generate_recovery_codes(auth, q)` | `{ ok, codes, count, replaced }` — ten independently generated 128-bit codes, in this answer and nowhere else. Each is hashed on its own, as a password is, because a stolen recovery list bypasses the whole factor. Generating a set when one exists **invalidates the previous one**, and where a factor is enrolled it needs a **factor confirmation or presentation** — never a recovery code (Matthew, 2026-12-29), so one stolen code cannot be turned into ten. Where no factor is enrolled there is nothing being bypassed and a recent login governs, as it does for a first set. |
+| `identity.notices(auth, q)` | what the authority recorded about a principal — a recovery code used, and whatever else it comes to record. **The division of responsibility is explicit** (Matthew, 2026-12-29): the authority records *that* it happened, durably, and hands the same thing back from the call that caused it; **actual delivery, retry and delivery status are the consuming application's**, outside G-Integrator. No mail service is built into it, and none is planned: the authority knows a recovery code was used and only the application knows the address, the channel, and whether the person has to be told twice. |
 | `identity.rotate_keys(auth)` | `{ ok, version, resealed, versions }` — a new current key version, and everything the old one protects re-sealed under it. The only verb about keys an application can reach: a key itself never crosses this boundary in either direction, so backup and restore are the provider's and an operator's. |
 | `identity.register_realm(auth, r)` | the realm's id. Administrative; separately granted once there is an application credential to attach a grant to (§9b). |
 | `identity.realm(auth, id)` | a realm's record, or `nothing`. |
@@ -1552,6 +1568,7 @@ next provider earns its place, and this one does not pretend otherwise.
 | `rotate(handle)` | a new current version, **the old ones kept**, answering the new number. Rotation is two halves and this is only the first; the second is re-sealing what the old key protects, which the authority does. An old key must stay until nothing needs it, or rotation would be deletion. |
 | `export_keys(handle)` | the backup. What comes back **is** the key material, every version of it, so it is handled as the secret it is. The authority exposes this through no verb; an operator calls it, or copies the file, which is the same bytes. |
 | `import_keys(handle, bundle, options)` | the restore, refusing to write over a key file that is already there unless told `{ replace: true }`, because restoring onto live keys is how a restore destroys what it was meant to protect. The bundle is validated before anything is written. |
+| `protection(handle)` | `{ mechanism, checked, note }` — **which mechanism protects the key file on this platform, and whether this library can check it**, which are not the same question. `mode` and `checked: true` on POSIX, where the mode is read from the filesystem on every read. `dacl` and **`checked: false`** on Windows, where the protection is a protected owner-only DACL applied at creation and nothing in gBASIC's API reads an ACL back. The authority reports the mechanism through `capabilities.key_protection`, so a deployment can see which of the two it is relying on. |
 | `close(handle)` | nothing is held open; the verb exists because the driver contract has one and a provider that *did* hold something must be reachable the same way. |
 
 **The handle is the path, and every read goes to the file.** Two authorities over

@@ -75,6 +75,33 @@ program main( args )
     G = same(G, "  the count of them reported", used.sessions_revoked >= 2, true)
     G = same(G, "  and a notice handed back for the application to deliver",
              used.notify.kind, "recovery_code_used")
+    print ""
+    print "-- AND IT IS RESTRICTED TO FINISHING RECOVERY (Matthew, 2026-12-29) --"
+    ' A recovery code is a BYPASS of the second factor, so accepting one cannot
+    ' be the same thing as having passed it.
+    live = id.validate(auth, used.session)
+    G = same(G, "the session says so", live.restricted, true)
+    G = same(G, "  and the one it replaced did not", is_nothing(id.validate(auth, used.session)), false)
+    decided = id.authorize(auth, { session: used.session, organization: "acme",
+                                   operation: "report.read" })
+    G = same(G, "AUTHORIZE DENIES IT", decided.allowed, false)
+    ' Denied for the RESTRICTION and not for the missing decision policy, which
+    ' is what the order of the two checks is for: a deployment's own policy must
+    ' not be in a position to allow it.
+    G = same(G, "  naming the restriction and not the absent policy",
+             contains(decided.reason, "recovery"), true)
+    G = same(G, "  while still deriving who it is, so a recovery page can greet them",
+             decided.principal, one.principal)
+    ' AND THE PATTERN AN APPLICATION COPIES, measured here rather than only
+    ' written in §10. gBASIC has no closures and no library-level state, so an
+    ' authority cannot be captured inside a `check(req)` function and there is no
+    ' middleware object to ship -- what can be held to account is the PREDICATE,
+    ' which is "validate, then refuse a restricted session before answering a
+    ' principal". §10 carries the same body.
+    G = same(G, "the documented web check answers a principal for an ordinary session",
+             web_check(auth, two.session), two.principal)
+    G = same(G, "  AND NOTHING FOR A RESTRICTED ONE, which is a 401 at the seam",
+             is_nothing(web_check(auth, used.session)), true)
     told = id.notices(auth, { realm: "site", principal: one.principal })
     G = same(G, "  which is ALSO recorded, so it survives a caller that drops it",
              len(told), 1)
@@ -124,30 +151,57 @@ program main( args )
     first = id.generate_recovery_codes(auth, { session: plain })
     G = same(G, "a first set needs only a recent login, there being nothing to bypass yet",
              first.ok, true)
+    ' WITH NO FACTOR ENROLLED there is nothing to prove and nothing being
+    ' bypassed -- the password is the only gate either way -- so a recent login
+    ' still governs. This is the carve-out, and it is the one case the stricter
+    ' rule would make impossible rather than merely strict.
     plain2 = sign_up_existing(auth, "second@example.com")
-    G = refused(G, "BUT REPLACING ONE NEEDS PROOF, and a password login is not it", auth,
-                { session: plain2 }, "NEEDS_FACTOR_PROOF", "generate")
-    G = same(G, "  while the set it refused to replace is untouched",
-             len(store.unspent_recovery_codes(db.handle, "site", two.principal)), 10)
+    nothing_yet = id.generate_recovery_codes(auth, { session: plain2 })
+    G = same(G, "  and so does replacing one while no factor exists to bypass",
+             nothing_yet.ok, true)
 
     print ""
-    print "-- RECOVERY IS A WAY TO REPLACE THE FACTOR (§12's second arm) --"
+    print "-- ONCE A FACTOR EXISTS, THE SET IS THE FACTOR'S BUSINESS --"
     e = id.enroll_factor(auth, { session: plain2, method: "totp" })
     done = id.confirm_factor(auth, { session: plain2, method: "totp",
                                      code: code_at(e, 0) })
     G = same(G, "the second account enrolls a factor", done.enrolled, true)
+    G = same(G, "  and confirming answers the session to use next", done.session, plain2)
     locked = sign_up_existing(auth, "second@example.com")
-    G = refused(G, "a fresh password login cannot replace it", auth,
+    G = refused(G, "NOW a fresh password login cannot replace the set", auth,
+                { session: locked }, "NEEDS_FACTOR_PROOF", "generate")
+    G = same(G, "  and the set it refused to replace is untouched",
+             len(store.unspent_recovery_codes(db.handle, "site", two.principal)), 10)
+    G = refused(G, "  nor replace the factor", auth,
                 { session: locked, method: "totp" }, "NEEDS_FACTOR_PROOF", "enroll")
+
+    print ""
+    print "-- RECOVERY IS A WAY TO REPLACE THE FACTOR (§12's second arm) --"
     recovered = id.present_factor(auth, { session: locked, method: "recovery",
-                                          code: first.codes[0] })
-    G = same(G, "  a recovery code is accepted instead", recovered.ok, true)
+                                          code: nothing_yet.codes[0] })
+    G = same(G, "a recovery code is accepted instead", recovered.ok, true)
     e2 = id.enroll_factor(auth, { session: recovered.session, method: "totp" })
     G = same(G, "  AND THEN THE FACTOR CAN BE REPLACED", e2.pending, true)
+    ' BUT NOT THE WHOLE RECOVERY SET (Matthew, 2026-12-29): minting ten fresh
+    ' bypasses out of the one just spent is not recovering. One stolen code must
+    ' not become ten.
+    G = refused(G, "  WHILE THE RECOVERY SET STILL MAY NOT BE REPLACED, one code not being ten", auth,
+                { session: recovered.session }, "NEEDS_FACTOR_PROOF", "generate")
     swapped = id.confirm_factor(auth, { session: recovered.session, method: "totp",
                                         code: code_at(e2, 0) })
-    G = same(G, "    and confirmed", swapped.enrolled, true)
+    G = same(G, "    the new factor is confirmed", swapped.enrolled, true)
     G = differs(G, "    under a different secret", e2.secret, e.secret)
+    ' AND CONFIRMING LIFTS THE RESTRICTION, because confirming is what
+    ' completing recovery means -- the code just checked is a presentation of
+    ' the new factor. §10 rotates the identifier on the privilege change.
+    G = differs(G, "    AND THE RESTRICTION IS LIFTED, with a new identifier (§10)",
+                swapped.session, recovered.session)
+    G = same(G, "      the old identifier gone", is_nothing(id.validate(auth, recovered.session)), true)
+    now_live = id.validate(auth, swapped.session)
+    G = same(G, "      the new one unrestricted", now_live.restricted, false)
+    G = same(G, "      at strength `totp`", now_live.strength, "totp")
+    G = same(G, "      AND NOW the whole set may be replaced",
+             id.generate_recovery_codes(auth, { session: swapped.session }).ok, true)
 
     print ""
     print "-- THE LOCKOUT (a recovery code is a password that skips a factor) --"
@@ -182,6 +236,23 @@ program main( args )
         exit(1)
     end if
 end program
+
+' §10's own `signed_in`, which is the code an application copies into the web
+' layer's `check` seam. The authority is passed in because gBASIC has no
+' closures: how it reaches the function is the application's arrangement, and
+' the part that must be right either way is these three lines.
+function web_check( auth, session )
+    s = id.validate(auth, session)
+    if is_nothing(s) then
+        return nothing
+    end if
+    ' A RESTRICTED SESSION IS NOT SIGNED IN: it may finish recovering and
+    ' nothing else, so the middleware must not hand it to a handler.
+    if s.restricted then
+        return nothing
+    end if
+    return s.principal
+end function
 
 function keys_at( db )
     return kp.open(db + "-keys", { create: true })

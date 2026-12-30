@@ -121,6 +121,7 @@ spawn_bare_name|resolves a bare function **name**
 nul_string_literal|is refused in a string literal
 deep_value_teardown|segfaults when it is RELEASED
 decimal_key_collision|share an index key
+no_acl_inspection|cannot read a file's access-control list
 "
 
 # Bullets that no program can decide, each with the reason. This list is the
@@ -284,6 +285,29 @@ probe_spawn_bare_name() {
 }
 
 
+
+probe_no_acl_inspection() {
+    # Red when gBASIC can answer what a file's ACL holds. The claim is about an
+    # ABSENCE, which cannot be probed by name alone -- a future builtin could be
+    # called anything -- so this asks the two questions that do not depend on
+    # the name it gets: the field set `permissions` answers, which is where an
+    # ACL answer would most naturally appear, and the three spellings a builtin
+    # for it would most likely take.
+    #
+    # THE FIELD SET IS THE LOAD-BEARING HALF. A new field here fails this probe
+    # whatever it is called, which is the point: the day `permissions` grows one,
+    # somebody has to come and look at whether it closed this bullet.
+    printf 'program main( args )\n  f = temp_file({})\n  ignored = write(f, "x")\n  ignored = chmod(f, "0600")\n  p = permissions(f)\n  print join(sort(keys(p)), ",")\n  print string(has_builtin("file_acl")) + "," + string(has_builtin("acl")) + "," + string(has_builtin("permissions_acl"))\n  ignored = delete(f)\nend program\n' > "$WORK/acl.bas"
+    acl_out=$(run "$WORK/acl.bas" | tr '\n' ' ')
+    documented="executable,group,group_name,mode,owner,owner_name,readable,writable false,false,false "
+    if [ "$acl_out" = "$documented" ]; then
+        ok "a file's ACL is unreadable from gBASIC (permissions answers a mode and its eight fields, and no acl builtin exists)"
+    else
+        printf '     %s\n' "$acl_out"
+        printf '     wanted: %s\n' "$documented"
+        fixed "permissions grew a field or an acl builtin appeared -- ACL inspection may now exist"
+    fi
+}
 
 probe_decimal_key_collision() {
     # Red when a UNIQUE index takes two decimals that differ past 17 digits
