@@ -27,7 +27,15 @@ program main( args )
     if len(args) > 2 then
         arg = args[2]
     end if
-    r = ask(auth, verb, arg)
+    application = ""
+    secret = ""
+    if len(args) > 3 then
+        application = args[3]
+    end if
+    if len(args) > 4 then
+        secret = args[4]
+    end if
+    r = ask(auth, verb, arg, application, secret)
     if not r.ok then
         print "REFUSED " + r.failure
         exit(0)
@@ -57,7 +65,7 @@ function obtain( config )
     return auth
 end function
 
-function ask( auth, verb, arg )
+function ask( auth, verb, arg, application, secret )
     on error goto next
     if verb = "validate" then
         v = id.validate(auth, arg)
@@ -66,8 +74,12 @@ function ask( auth, verb, arg )
         v = id.revoke_session(auth, arg)
     end if
     if verb = "administer" then
+        ' THE CREDENTIAL COMES FROM THE CALLER (§9b): registering a realm is
+        ' administrative, so over the socket it takes the calling application's
+        ' identity as well as its arguments.
         v = id.register_realm(auth, { id: arg, kind: "consumer",
-                                      methods: ["external"] })
+                                      methods: ["external"], realm: arg,
+                                      application: application, secret: secret })
     end if
     if error then
         f = ""

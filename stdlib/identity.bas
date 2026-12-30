@@ -258,6 +258,35 @@ library identity
         return _call(auth, "grants", q)
     end function
 
+    ' ---- applications, and what they may administer (§9b) ------------------
+    ' REACHABILITY IS NOT AUTHORITY. An application that can open the socket can
+    ' still only do an administrative thing if its own identity carries that
+    ' grant, so over the local transport every administrative call takes
+    ' `application` and `secret` beside its own arguments. Embedded, the calling
+    ' application IS the process and none is needed -- `capabilities` says which
+    ' of those is in force rather than leaving it to be assumed.
+    function register_application( auth, q )
+        return _call(auth, "register_application", q)
+    end function
+
+    ' A new secret over the same identity, so the grants it holds survive the
+    ' rotation: rotating a credential must not mean re-granting everything.
+    function rotate_application_secret( auth, q )
+        return _call(auth, "rotate_application_secret", q)
+    end function
+
+    function grant_admin( auth, q )
+        return _call(auth, "grant_admin", q)
+    end function
+
+    function revoke_admin( auth, q )
+        return _call(auth, "revoke_admin", q)
+    end function
+
+    function admin_grants( auth, q )
+        return _call(auth, "admin_grants", q)
+    end function
+
     ' ---- administration -------------------------------------------------------
     ' Administrative verbs are separately granted once there is an application
     ' credential to attach a grant to (§9b); in embedded mode the calling

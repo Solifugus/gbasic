@@ -178,7 +178,89 @@ library identity_authority
         return { ok: true, value: v, message: "", failure: "" }
     end function
 
+    ' WHICH VERBS ARE ADMINISTRATIVE (§9b), as a LIST IN ONE PLACE rather than a
+    ' check repeated in each of them. A verb that decides who may do what, or
+    ' that acts on somebody other than the caller, is administrative: realm and
+    ' tenant policy, membership, grants, another principal's sessions, the keys,
+    ' and the applications themselves.
+    '
+    ' `validate`, `authorize`, `authenticate` and the factor verbs are NOT here:
+    ' they act on the session they were handed, which is the caller's own
+    ' evidence, and making them administrative would mean an application needed a
+    ' grant to let somebody log in.
+    function administrative()
+        return ["register_realm", "register_organization", "add_member",
+                "remove_member", "grant_access", "revoke_access",
+                "revoke_sessions", "register_application",
+                "rotate_application_secret", "grant_admin", "revoke_admin",
+                "admin_grants", "rotate_keys", "notices"]
+    end function
+
+    ' REACHABILITY IS NOT AUTHORITY (§9b). An application that can open the
+    ' socket can still only do an administrative thing if its own application
+    ' identity carries that grant -- so over the local transport the credential
+    ' is presented WITH the operation and the grant is read before the verb runs.
+    '
+    ' EMBEDDED IS DIFFERENT, and the capability record says so rather than
+    ' leaving it to be assumed: there the calling application IS the process, it
+    ' already holds the store, and a credential it presented to itself would
+    ' protect nothing. §9b states that; this is where it is true.
+    '
+    ' PRESENTED WITH THE OPERATION, not at connect. §9b words it "at connect",
+    ' and the transport's own header says the credential is transport-INDEPENDENT:
+    ' a per-connection identity is state the embedded transport has nowhere to
+    ' keep, and an administrative call is rare enough to afford one verification.
+    ' The security property is the one §9b asks for -- an administrative grant on
+    ' an authenticated application identity -- and the mechanism is stated here
+    ' rather than left to be discovered.
+    function _may_administer( core, verb, arg )
+        if core.transport = "embedded" then
+            return nothing
+        end if
+        if not is_record(arg) then
+            _refuse("NO_APPLICATION", "identity: '" + verb + "' is administrative, and over this transport it takes the calling application's `application` and `secret` (§9b)")
+        end if
+        _need(arg, ["application", "secret"], "an administrative request")
+        realm_id = _text(arg, "realm")
+        if realm_id = "" then
+            _refuse("OPTIONS", "identity: an administrative request names the `realm` its grant is in")
+        end if
+        who = string(arg.application)
+        cred = core.store.driver.read_credential(core.store.handle, who, "application")
+        if is_nothing(cred) then
+            _refuse("NO_APPLICATION", "identity: there is no application credential for '" + who + "'; it is enrolled by `register_application` and presented with every administrative call")
+        end if
+        ' SHORT-LIVED, AND THE DEADLINE IS ENFORCED (Draft 0.2 §8.1): an expired
+        ' application credential is refused BY NAME, so a deployment that stopped
+        ' rotating hears about it rather than carrying on with a credential that
+        ' was meant to have been replaced.
+        if not is_unknown(cred.expires) and not is_nothing(cred.expires) then
+            if to_epoch(now()) >= to_epoch(cred.expires) then
+                _refuse("CREDENTIAL_EXPIRED", "identity: the application credential for '" + who + "' expired at " + string(cred.expires) + "; rotate it with `rotate_application_secret`")
+            end if
+        end if
+        got = accounts.verify_password(string(arg.secret), cred, core.baseline.cost)
+        if not got.ok then
+            ignored = _audit(core, "administer." + verb, who, "credential_refused", realm_id)
+            _refuse("NO_APPLICATION", "identity: that application credential is not right")
+        end if
+        held = core.store.driver.admin_grants_for(core.store.handle, realm_id, who)
+        for each g in held
+            if g.operation = verb then
+                return nothing
+            end if
+        next
+        ignored = _audit(core, "administer." + verb, who, "ungranted", realm_id)
+        _refuse("NO_GRANT", "identity: application '" + who + "' has no administrative grant for '" + verb + "' in realm '" + realm_id + "'; reaching the socket is not authority (§9b)")
+    end function
+
     function _dispatch( core, verb, arg )
+        ' THE GATE, ONCE, BEFORE ANY ADMINISTRATIVE VERB RUNS. Here rather than
+        ' inside each of them: a verb added to `administrative()` is gated by
+        ' being on the list, and one that forgot its own check cannot exist.
+        if not is_nothing(find(administrative(), verb)) then
+            ignored = _may_administer(core, verb, arg)
+        end if
         if verb = "capabilities" then
             return capabilities(core)
         end if
@@ -230,6 +312,21 @@ library identity_authority
         if verb = "notices" then
             return notices(core, arg)
         end if
+        if verb = "register_application" then
+            return register_application(core, arg)
+        end if
+        if verb = "rotate_application_secret" then
+            return rotate_application_secret(core, arg)
+        end if
+        if verb = "grant_admin" then
+            return grant_admin(core, arg)
+        end if
+        if verb = "revoke_admin" then
+            return revoke_admin(core, arg)
+        end if
+        if verb = "admin_grants" then
+            return admin_grants(core, arg)
+        end if
         if verb = "register_organization" then
             return register_organization(core, arg)
         end if
@@ -271,6 +368,8 @@ library identity_authority
                 "revoke_session", "revoke_sessions", "register_account",
                 "enroll_factor", "confirm_factor", "present_factor",
                 "generate_recovery_codes", "rotate_keys", "notices",
+                "register_application", "rotate_application_secret",
+                "grant_admin", "revoke_admin", "admin_grants",
                 "register_organization", "read_organization", "add_member",
                 "remove_member", "members", "grant_access", "revoke_access",
                 "grants", "register_realm", "read_realm"]
@@ -293,12 +392,13 @@ library identity_authority
                  delegates: false,
                  replicates: false,
                  synchronizes: false,
-                 ' §9b asks for an application credential whenever the
-                 ' authority is a service. 1.1 does not have one yet, so the
-                 ' record says false in BOTH modes rather than implying that
-                 ' local-service mode already authenticates its callers: what
-                 ' guards the socket today is its mode and its directory (§9c).
-                 application_credential: false,
+                 ' §9b asks for an application credential whenever the authority
+                 ' is a service, and since increment 4 step 2 there is one. TRUE
+                 ' EXACTLY WHERE IT IS REQUIRED: over a socket an administrative
+                 ' verb takes the calling application's credential and its grant;
+                 ' embedded, the calling application IS the process and a
+                 ' credential it presented to itself would protect nothing.
+                 application_credential: core.transport != "embedded",
                  strengths: core.strengths,
                  ' WHICH FACTORS, asked rather than assumed (§3). WebAuthn is
                  ' absent and says so by not being here: §13 makes it a CBOR
@@ -1350,6 +1450,99 @@ library identity_authority
             end if
         next
         return false
+    end function
+
+    ' ---- applications (§9b, increment 4 step 2) ----------------------------
+    ' AN APPLICATION IS A PRINCIPAL, of kind `application`, with a credential
+    ' this authority issued. Not a person, not a tenant member by default, and
+    ' not a session: it authenticates per administrative call and holds
+    ' administrative grants of its own.
+    '
+    ' THE SECRET CROSSES THIS BOUNDARY ONCE, here, because the application has to
+    ' be configured with it -- and never again. What is stored is a verifier,
+    ' hashed as a password is, because nothing ever needs the secret back.
+    function register_application( core, q )
+        _need(q, ["name"], "application")
+        ' AN APPLICATION IS THE AUTHORITY'S, NOT A REALM'S. It administers
+        ' realms; it is not a member of one, and tying it to a single realm made
+        ' the first one impossible to enroll -- the application that creates a
+        ' realm cannot be required to already live in it. Its grants name the
+        ' realms they act on, one row each, which is where that belongs.
+        at = now()
+        id = new_id()
+        secret = accounts.random_hex(32)
+        made = accounts.new_verifier(secret)
+        ignored = core.store.driver.put_principal(core.store.handle,
+            { id: id, realm: _authority_realm(), kind: "application",
+              state: "active", created: at })
+        ignored = core.store.driver.put_credential(core.store.handle,
+            { principal: id, kind: "application", verifier: made.verifier,
+              version: made.version, cost: made.cost, created: at,
+              last_counter: 0, expires: _credential_deadline(core, at) })
+        ignored = _audit(core, "register_application", id, "ok", _authority_realm())
+        return { ok: true, application: id, name: string(q.name), secret: secret,
+                 expires: _credential_deadline(core, at) }
+    end function
+
+    ' ROTATION IS A NEW SECRET OVER THE SAME IDENTITY, so the grants an
+    ' application holds survive it: rotating a credential must not be the same
+    ' thing as re-granting everything it could do.
+    function rotate_application_secret( core, q )
+        _need(q, ["application"], "application")
+        who = string(q.application)
+        cred = core.store.driver.read_credential(core.store.handle, who, "application")
+        if is_nothing(cred) then
+            _refuse("NO_APPLICATION", "identity: there is no application credential for '" + who + "'")
+        end if
+        at = now()
+        secret = accounts.random_hex(32)
+        made = accounts.new_verifier(secret)
+        ignored = core.store.driver.replace_credential(core.store.handle,
+            { principal: who, kind: "application", verifier: made.verifier,
+              version: made.version, cost: made.cost, created: at,
+              last_counter: 0, expires: _credential_deadline(core, at) })
+        ignored = _audit(core, "rotate_application_secret", who, "ok", _authority_realm())
+        return { ok: true, application: who, secret: secret,
+                 expires: _credential_deadline(core, at) }
+    end function
+
+    function grant_admin( core, q )
+        _need(q, ["realm", "application", "operation"], "grant")
+        if is_nothing(find(administrative(), string(q.operation))) then
+            _refuse("NO_SUCH_VERB", "identity: '" + string(q.operation) + "' is not an administrative verb; they are " + join(administrative(), ", "))
+        end if
+        id = core.store.driver.put_admin_grant(core.store.handle,
+            { id: new_id(), realm: string(q.realm), application: string(q.application),
+              operation: string(q.operation), granted_at: now() })
+        ignored = _audit(core, "grant_admin", string(q.application), string(q.operation), string(q.realm))
+        return { ok: true, grant: id, application: string(q.application),
+                 operation: string(q.operation) }
+    end function
+
+    function revoke_admin( core, q )
+        _need(q, ["realm", "application", "operation"], "grant")
+        n = core.store.driver.revoke_admin_grant(core.store.handle, string(q.realm),
+                                                 string(q.application),
+                                                 string(q.operation), now())
+        ignored = _audit(core, "revoke_admin", string(q.application), string(n), string(q.realm))
+        return { ok: true, revoked: n }
+    end function
+
+    function admin_grants( core, q )
+        _need(q, ["realm", "application"], "request")
+        return core.store.driver.admin_grants_for(core.store.handle, string(q.realm),
+                                                  string(q.application))
+    end function
+
+    ' The realm an application's own principal row carries: the authority
+    ' itself, not a tenant realm and not a consumer one. Named rather than left
+    ' as a bare empty string in two places.
+    function _authority_realm()
+        return ""
+    end function
+
+    function _credential_deadline( core, at )
+        return from_epoch(to_epoch(at) + core.accounts.application_credential_seconds)
     end function
 
     ' ---- organizations, membership and grants (increment 4) ----------------

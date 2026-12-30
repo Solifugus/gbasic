@@ -56,6 +56,7 @@ library identity_store_gsql
             last_used datetime,
             last_counter integer,
             key_version integer,
+            expires datetime,
             primary key (principal, kind)
         );
         create table linked_identity (
@@ -191,7 +192,23 @@ library identity_store_gsql
             granted_at datetime,
             revoked_at datetime
         );
+        -- AN ADMINISTRATIVE GRANT IS NOT A TENANT GRANT, and it gets a table of
+        -- its own rather than an access_grant row with an empty organization.
+        -- The two scopes are different things: a tenant grant answers "may this
+        -- person do this inside Acme", an administrative grant answers "may this
+        -- APPLICATION do this to the realm". Overloading one table on an empty
+        -- string is how a tenant question comes to be answered by a realm-wide
+        -- row one day.
+        create table admin_grant (
+            id text primary key,
+            realm text,
+            application text,
+            operation text,
+            granted_at datetime,
+            revoked_at datetime
+        );
         create index session_of_principal on session (realm, principal);
+        create index admin_of_application on admin_grant (realm, application);
         create index member_of_org on membership (realm, organization);
         create index grant_of_principal on access_grant (realm, organization, principal);
         create index recovery_of_principal on recovery_code (realm, principal);
@@ -327,14 +344,14 @@ library identity_store_gsql
     ' ---- credentials -------------------------------------------------------
     sql _put_credential on idstore
         insert into credential (principal, kind, verifier, version, cost, created,
-                                last_used, last_counter, key_version)
+                                last_used, last_counter, key_version, expires)
         values (:principal, :kind, :verifier, :version, :cost, :created,
-                null, :last_counter, :key_version)
+                null, :last_counter, :key_version, :expires)
     end sql
 
     sql _read_credential on idstore
         select principal, kind, verifier, version, cost, created, last_used,
-               last_counter, key_version
+               last_counter, key_version, expires
         from credential where principal = :principal and kind = :kind
     end sql
 
@@ -375,7 +392,7 @@ library identity_store_gsql
         update credential set verifier = :verifier, version = :version,
                               cost = :cost, created = :created,
                               last_counter = :last_counter,
-                              key_version = :key_version
+                              key_version = :key_version, expires = :expires
         where principal = :principal and kind = :kind
     end sql
 
@@ -538,6 +555,23 @@ library identity_store_gsql
           and revoked_at is null
     end sql
 
+    ' ---- administrative grants (§9b, increment 4 step 2) -------------------
+    sql _put_admin_grant on idstore
+        insert into admin_grant (id, realm, application, operation, granted_at, revoked_at)
+        values (:id, :realm, :application, :operation, :granted_at, null)
+    end sql
+
+    sql _admin_grants_for on idstore
+        select id, operation, granted_at from admin_grant
+        where realm = :realm and application = :application and revoked_at is null
+    end sql
+
+    sql _revoke_admin_grant on idstore
+        update admin_grant set revoked_at = :revoked_at
+        where realm = :realm and application = :application
+          and operation = :operation and revoked_at is null
+    end sql
+
     ' ---- audit -------------------------------------------------------------
     sql _append_audit on idstore
         insert into audit (id, actor, action, subject, outcome, at, detail)
@@ -595,6 +629,9 @@ library identity_store_gsql
                  record_attempt: record_attempt,
                  attempts_by_account: attempts_by_account,
                  attempts_by_source: attempts_by_source,
+                 put_admin_grant: put_admin_grant,
+                 admin_grants_for: admin_grants_for,
+                 revoke_admin_grant: revoke_admin_grant,
                  put_organization: put_organization,
                  read_organization: read_organization,
                  add_member: add_member, read_membership: read_membership,
@@ -885,6 +922,7 @@ library identity_store_gsql
             end if
         end if
         key_version = _key_version_of(c)
+        expires = _opt_instant(c, "expires")
         store.exec(_put_credential)
         return nothing
     end function
@@ -934,6 +972,7 @@ library identity_store_gsql
             end if
         end if
         key_version = _key_version_of(c)
+        expires = _opt_instant(c, "expires")
         r = store.exec(_replace_credential)
         return r.rows_affected
     end function
@@ -1089,6 +1128,44 @@ library identity_store_gsql
             return nothing
         end if
         return rows[0]
+    end function
+
+    ' ---- administrative grants -----------------------------------------------
+    function put_admin_grant( store, g )
+        id = g.id
+        realm = g.realm
+        application = g.application
+        operation = g.operation
+        granted_at = g.granted_at
+        store.exec(_put_admin_grant)
+        return g.id
+    end function
+
+    function admin_grants_for( store, realm, application )
+        out = []
+        for each row in store.query(_admin_grants_for)
+            append(out, { id: row.id, operation: row.operation,
+                          granted_at: row.granted_at })
+        next
+        return out
+    end function
+
+    function revoke_admin_grant( store, realm, application, operation, revoked_at )
+        r = store.exec(_revoke_admin_grant)
+        return r.rows_affected
+    end function
+
+    ' An optional instant: absent, `nothing` and `unknown` all mean "no deadline
+    ' on this credential", which is what a password has and what an application
+    ' credential must not (§8.1).
+    function _opt_instant( r, field )
+        if not has(r, field) then
+            return nothing
+        end if
+        if is_unknown(r[field]) then
+            return nothing
+        end if
+        return r[field]
     end function
 
     ' ---- organizations, membership and grants --------------------------------

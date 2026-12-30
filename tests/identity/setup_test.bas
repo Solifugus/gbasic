@@ -16,7 +16,7 @@ load webclient
 program main( args )
     cfg = json_decode(read(join_path(args[0], "provider.json")))
     auth = id.authority({ config: args[1] })
-    ignored = ensure_realm(auth)
+    ignored = ensure_realm(auth, args[2], args[3])
     print "LIVE " + sign_in(auth, cfg)
     s = sign_in(auth, cfg)
     n = id.revoke_session(auth, s)
@@ -28,11 +28,13 @@ program main( args )
     ignored2 = id.release(auth)
 end program
 
-function ensure_realm( auth )
+function ensure_realm( auth, application, secret )
     on error goto next
     r = id.register_realm(auth, { id: "site", kind: "consumer",
                                   methods: ["external"],
-                                  returns: ["/dashboard"] })
+                                  returns: ["/dashboard"],
+                                  realm: "site",
+                                  application: application, secret: secret })
     if error then
         error.clear()
         return "already there"

@@ -110,13 +110,23 @@
 #              worth knowing when reading it.
 #   VALGRIND   the store, the core and the crypto under it.
 #
-# STILL NOT HERE, and named so the gap is known rather than assumed covered:
-# the `trust` tier's application-credential rows -- an administrative verb from
-# an application with no grant, which can reach the socket and must still be
-# refused. That needs an application credential to exist (§9b), and 1.1 has
-# none; `capabilities` reports `application_credential: false` in BOTH modes
-# rather than implying that local-service mode already authenticates its
-# callers. The other three rows of that tier are covered in `flow` and `modes`.
+#   TRUST      §9b's application-credential rows, UNCOVERED FROM INCREMENT 2
+#              UNTIL INCREMENT 4 STEP 2 and named as such in this header the
+#              whole time, because there was no application identity to attach a
+#              grant to. There is one now: an administrative verb from an
+#              application that CAN reach the socket -- it is talking over it --
+#              is refused without a credential, with the wrong credential, with
+#              an expired one, and with a right credential but no grant; and it
+#              works with the grant, and is refused again once that is revoked.
+#              The control is that ordinary work needs none, since a gate that
+#              made everything administrative would pass every row above and
+#              break every application.
+#
+# AND THE OPERATOR'S BOOTSTRAP IS PART OF IT: the first application cannot be
+# enrolled over the socket, which would need a credential that does not exist
+# yet, so it is enrolled EMBEDDED by whoever owns the store -- which is who an
+# operator is. Every local-mode administrative call in this suite goes through
+# that credential and its grant from the `modes` tier onward.
 . "$(dirname "$0")/portable.sh"
 set -uo pipefail
 
@@ -840,8 +850,11 @@ printf '{\n  transport: "local",\n  socket {file}: "%s"\n  application: "oops"\n
 
 printf 'TIER modes\n'
 rc=0
+# The embedded run needs no application credential -- there the calling
+# application IS the process (§9b) -- but it is PASSED the same arguments so the
+# two transcripts stay byte-identical. Embedded ignores them entirely.
 timeout -k 5 120 ./gbasic tests/identity/modes_test.bas "$work/prov" "$run/embedded.gbn" \
-    >"$run/modes-embedded.out" 2>"$run/modes-embedded.err" || rc=$?
+    none none >"$run/modes-embedded.out" 2>"$run/modes-embedded.err" || rc=$?
 if [ "$rc" -ne 0 ]; then
     sed 's/^/    /' "$run/modes-embedded.err" | head -6
     fail "the embedded run of the modes fixture exited $rc"
@@ -850,6 +863,23 @@ elif ! start_service "$run/local.gbn" "$run/ready.txt"; then
 else
     service_a_pid="$service_pid"
     pass "the authority is serving $(cat "$run/ready.txt")"
+    # THE OPERATOR'S BOOTSTRAP (§9b, increment 4 step 2). Administrative verbs
+    # over the socket now need an administrative grant on the calling
+    # application, and the first application cannot be enrolled over the socket
+    # -- that would need a credential that does not exist yet. So it is enrolled
+    # EMBEDDED, by whoever owns the store, which is who an operator is. Every
+    # local-mode administrative call in this suite goes through the credential
+    # and the grant from here on, which is §9b exercised rather than described.
+    timeout -k 5 60 ./gbasic tests/identity/bootstrap_test.bas "$run/service-db" \
+        site another-realm >"$run/bootstrap.out" 2>&1
+    app_id=$(sed -n 's/^APPLICATION //p' "$run/bootstrap.out")
+    app_secret=$(sed -n 's/^SECRET //p' "$run/bootstrap.out")
+    if [ -z "$app_id" ] || [ -z "$app_secret" ]; then
+        sed 's/^/    /' "$run/bootstrap.out" | head -6
+        fail "the operator bootstrap enrolled no application, so no local administrative call can be made"
+    else
+        pass "  and an application is enrolled for the administrative calls (§9b)"
+    fi
     # §12: "in the local-service run the application has NO ACCESS to the
     # database directory at all." Taken away here rather than asserted in
     # prose, with the control immediately below: the same configuration run
@@ -864,9 +894,11 @@ else
     if [ "$shut" = yes ]; then
         sandbox_denying "$run/service-db" \
             timeout -k 5 120 ./gbasic tests/identity/modes_test.bas "$work/prov" "$run/local.gbn" \
+            "$app_id" "$app_secret" \
             >"$run/modes-local.out" 2>"$run/modes-local.err" || rc=$?
     else
         timeout -k 5 120 ./gbasic tests/identity/modes_test.bas "$work/prov" "$run/local.gbn" \
+            "$app_id" "$app_secret" \
             >"$run/modes-local.out" 2>"$run/modes-local.err" || rc=$?
     fi
     if [ "$rc" -ne 0 ]; then
@@ -884,7 +916,7 @@ else
             crc=0
             sandbox_denying "$run/embedded-db" \
                 timeout -k 5 60 ./gbasic tests/identity/modes_test.bas "$work/prov" \
-                "$run/embedded.gbn" >"$run/modes-control.out" 2>&1 || crc=$?
+                "$run/embedded.gbn" none none >"$run/modes-control.out" 2>&1 || crc=$?
             if [ "$crc" -eq 0 ]; then
                 fail "an EMBEDDED application opened a store it had no access to, so the denial is not what kept the other one out"
             else
@@ -905,6 +937,19 @@ else
         said_local=$(sed -n 's/^transport: \([a-z]*\).*/\1/p' "$run/modes-local.err")
         if [ "$said_embedded" = embedded ] && [ "$said_local" = local ]; then
             pass "the two runs really were different modes: $said_embedded, then $said_local"
+            # AND §9b's CLAIM, from those same two runs: a credential is
+            # required over the socket and not embedded. It is the one
+            # capability that MUST differ by mode, which is why it is read from
+            # here rather than from the diffed transcript -- putting it in the
+            # transcript made the two runs differ and this tier say so, which
+            # was the tier working rather than a defect.
+            emb_cred=$(sed -n 's/^application credential required: //p' "$run/modes-embedded.err")
+            loc_cred=$(sed -n 's/^application credential required: //p' "$run/modes-local.err")
+            if [ "$emb_cred" = "false" ] && [ "$loc_cred" = "true" ]; then
+                pass "  and §9b holds in both: a credential embedded=$emb_cred, over the socket=$loc_cred"
+            else
+                fail "§9b's credential requirement reads embedded=[$emb_cred] local=[$loc_cred]; it must be false and true"
+            fi
             if diff -q "$run/modes-embedded.out" "$run/modes-local.out" >/dev/null; then
                 pass "and their transcripts are BYTE-IDENTICAL ($(wc -l <"$run/modes-embedded.out") lines)"
             else
@@ -957,6 +1002,33 @@ python3 -I tests/identity/make_config.py "$work/prov" "$run/local-b.gbn" \
 python3 -I tests/identity/make_config.py "$work/prov" "$run/shared.gbn" \
     embedded "" "$run/service-db" >/dev/null
 
+# ---------------------------------------------------------------- trust
+# §9b's table, the rows this suite has been naming as UNCOVERED since increment
+# 2 because there was no application identity to attach a grant to. There is one
+# now (increment 4 step 2), so the claim can be measured: an application that can
+# REACH the socket -- and this one is talking over it -- may still only do an
+# administrative thing if its own identity carries that grant.
+#
+# The service started by the `modes` tier is still running here, which is why
+# this tier sits between them.
+printf 'TIER trust\n'
+rc=0
+timeout -k 5 300 ./gbasic tests/identity/trust_test.bas \
+    "$run/local.gbn" "$run/service-db" >"$run/trust.out" 2>&1 || rc=$?
+checks=$(sed -n 's/^checks: //p' "$run/trust.out")
+failed=$(sed -n 's/^failed: //p' "$run/trust.out")
+if [ "$rc" -ne 0 ] || [ "${failed:-1}" != "0" ]; then
+    grep -E "^ *FAIL" "$run/trust.out" | sed 's/^/    /' | head -8
+    grep -E 'runtime error' "$run/trust.out" | sed 's/^/    /' | head -3
+    fail "§9b's application-credential rows (exit $rc, $failed failed)"
+elif [ "${checks:-0}" -lt 14 ]; then
+    fail "the trust fixture made only ${checks:-0} checks; it makes at least 14"
+else
+    pass "an application credential, its grant, and reachability that is not authority: $checks checks"
+    grep -E "over the socket it is REQUIRED|UNGRANTED OPERATION|expired application|revoked, the same call|still sign in over this socket" \
+        "$run/trust.out" | sed 's/^ *//; s/^/    /'
+fi
+
 printf 'TIER concurrency\n'
 # TWO SESSIONS: a live one and a revoked one. Every pass asks about both,
 # because §12 orders the failover assertions "never a wrong answer" FIRST and a
@@ -964,6 +1036,7 @@ printf 'TIER concurrency\n'
 # turned a revoked one into a valid one.
 rc=0
 timeout -k 5 120 ./gbasic tests/identity/setup_test.bas "$work/prov" "$run/local.gbn" \
+    "$app_id" "$app_secret" \
     >"$run/setup.out" 2>&1 || rc=$?
 live=$(sed -n 's/^LIVE //p' "$run/setup.out")
 revoked=$(sed -n 's/^REVOKED //p' "$run/setup.out")
@@ -1043,6 +1116,7 @@ else
     pass "a second authority is serving $(cat "$run/ready-b.txt") over the SAME store"
     rc=0
     timeout -k 5 60 ./gbasic tests/identity/setup_test.bas "$work/prov" "$run/local-b.gbn" \
+        "$app_id" "$app_secret" \
         >"$run/setup-b.out" 2>&1 || rc=$?
     live2=$(sed -n 's/^LIVE //p' "$run/setup-b.out")
     if [ -z "$live2" ]; then
@@ -1143,7 +1217,8 @@ else
     esac
     # 2. A PRIVILEGED REQUEST DENIED, 3. A PUBLIC ONE STILL SERVED.
     if [ "$kept" = yes ]; then
-        a=$(timeout -k 5 60 ./gbasic tests/identity/ask_test.bas "$run/local.gbn" administer "another-realm" 2>&1)
+        a=$(timeout -k 5 60 ./gbasic tests/identity/ask_test.bas "$run/local.gbn" administer "another-realm" \
+            "$app_id" "$app_secret" 2>&1)
         case "$a" in
             REFUSED*) pass "  an administrative verb is refused while the storage is gone ($a)" ;;
             *)        fail "  an administrative verb answered '$a' with no storage" ;;

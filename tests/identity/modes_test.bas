@@ -32,7 +32,13 @@ program main( args )
     say("interface", string(c.interface))
     say("issues tokens", string(c.issues_tokens))
     say("synchronizes", string(c.synchronizes))
-    say("an application credential is presented", string(c.application_credential))
+    ' TO STDERR, BESIDE THE TRANSPORT, because it is the second thing that MUST
+    ' differ by mode and so cannot be in the diffed transcript: §9b requires a
+    ' credential over a socket and none embedded, where the calling application
+    ' IS the process. Putting it in the transcript made the two runs differ and
+    ' the tier say so -- which was the tier working, not a defect. The runner
+    ' holds the two values to §9b's claim instead.
+    print to error "application credential required: " + string(c.application_credential)
     say("operations", join(sort(c.operations), ","))
     say("providers", join(c.providers, ","))
     say("health", string(id.health(auth).ok))
@@ -40,9 +46,15 @@ program main( args )
     ' The realm takes its deadlines from the configuration's `session:`
     ' section, which is 25 minutes and 11 hours -- deliberately not the
     ' built-in 30 and 12, so these numbers could only have been read.
+    ' THE CREDENTIAL IS PASSED IN BOTH RUNS and printed in neither, so the two
+     ' transcripts stay byte-identical while the LOCAL run is the only one that
+     ' needs it: registering a realm is realm policy, which §9b makes
+     ' administrative, and embedded the calling application IS the process.
     ignored = id.register_realm(auth, { id: "site", kind: "consumer",
                                         methods: ["external"],
-                                        returns: ["/dashboard"] })
+                                        returns: ["/dashboard"],
+                                        realm: "site",
+                                        application: args[2], secret: args[3] })
     r = id.realm(auth, "site")
     say("the realm's idle seconds, from the configuration", string(r.idle_seconds))
     say("the realm's absolute seconds, from the configuration", string(r.absolute_seconds))

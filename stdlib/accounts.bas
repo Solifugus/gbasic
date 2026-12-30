@@ -50,6 +50,7 @@ library accounts
                  attempt_ceiling: 10,
                  source_ceiling: 50,
                  factor_ceiling: 5,
+                 application_credential_seconds: 604800,
                  recent_authentication: 300,
                  recovery_codes: 10,
                  recovery_bytes: 16,
