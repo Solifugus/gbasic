@@ -55,6 +55,7 @@ library identity_store_gsql
             created datetime,
             last_used datetime,
             last_counter integer,
+            key_version integer,
             primary key (principal, kind)
         );
         create table linked_identity (
@@ -76,6 +77,7 @@ library identity_store_gsql
             absolute_deadline datetime,
             strength text,
             device text,
+            factor_at datetime,
             revoked_at datetime
         );
         create table login_transaction (
@@ -122,7 +124,36 @@ library identity_store_gsql
             at datetime,
             ok integer
         );
+        -- TEN ROWS PER PRINCIPAL, each hashed on its own (increment 3 step 3).
+        -- A set derived from one seed would be one secret wearing ten hats, so
+        -- these are ten independent values, and consumed_at is what makes
+        -- spending one atomic.
+        create table recovery_code (
+            id text primary key,
+            realm text,
+            principal text,
+            verifier text,
+            version integer,
+            cost text,
+            created datetime,
+            consumed_at datetime
+        );
+        -- WHAT THE AUTHORITY SAYS HAPPENED, for an application to deliver. The
+        -- authority has no mailer and section 5 gives it none: a notice is
+        -- recorded here, durably, and handed back to the caller. The authority
+        -- knows a recovery code was used; only the application knows the
+        -- address to tell about it.
+        create table notice (
+            id text primary key,
+            realm text,
+            principal text,
+            kind text,
+            at datetime,
+            detail text
+        );
         create index session_of_principal on session (realm, principal);
+        create index recovery_of_principal on recovery_code (realm, principal);
+        create index notice_of_principal on notice (realm, principal);
         create index attempt_by_account on attempt (realm, account);
         create index attempt_by_source on attempt (realm, source);
         create index transaction_by_state on login_transaction (state)
@@ -152,14 +183,16 @@ library identity_store_gsql
     ' ---- sessions ----------------------------------------------------------
     sql _create_session on idstore
         insert into session (id, principal, realm, created, last_seen,
-                             idle_deadline, absolute_deadline, strength, device, revoked_at)
+                             idle_deadline, absolute_deadline, strength, device,
+                             factor_at, revoked_at)
         values (:id, :principal, :realm, :created, :last_seen,
-                :idle_deadline, :absolute_deadline, :strength, :device, null)
+                :idle_deadline, :absolute_deadline, :strength, :device,
+                :factor_at, null)
     end sql
 
     sql _read_session on idstore
         select id, principal, realm, created, last_seen, idle_deadline,
-               absolute_deadline, strength, device, revoked_at
+               absolute_deadline, strength, device, factor_at, revoked_at
         from session where id = :id
     end sql
 
@@ -251,12 +284,15 @@ library identity_store_gsql
 
     ' ---- credentials -------------------------------------------------------
     sql _put_credential on idstore
-        insert into credential (principal, kind, verifier, version, cost, created, last_used, last_counter)
-        values (:principal, :kind, :verifier, :version, :cost, :created, null, :last_counter)
+        insert into credential (principal, kind, verifier, version, cost, created,
+                                last_used, last_counter, key_version)
+        values (:principal, :kind, :verifier, :version, :cost, :created,
+                null, :last_counter, :key_version)
     end sql
 
     sql _read_credential on idstore
-        select principal, kind, verifier, version, cost, created, last_used, last_counter
+        select principal, kind, verifier, version, cost, created, last_used,
+               last_counter, key_version
         from credential where principal = :principal and kind = :kind
     end sql
 
@@ -296,12 +332,77 @@ library identity_store_gsql
     sql _replace_credential on idstore
         update credential set verifier = :verifier, version = :version,
                               cost = :cost, created = :created,
-                              last_counter = :last_counter
+                              last_counter = :last_counter,
+                              key_version = :key_version
         where principal = :principal and kind = :kind
     end sql
 
     sql _delete_credential on idstore
         delete from credential where principal = :principal and kind = :kind
+    end sql
+
+    ' ---- keys at rest (§5, §22) ---------------------------------------------
+    ' THE SECOND HALF OF A ROTATION. The provider mints the new version; the
+    ' authority re-seals what the old one protects, because only the authority
+    ' can reach both the key and the credential. `key_version` is a COLUMN as
+    ' well as being inside the sealed bytes, so "which rows still need the old
+    ' key" is a question SQL can answer -- which is what makes a rotation
+    ' finishable rather than hopeful.
+    sql _reseal_credential on idstore
+        update credential set verifier = :verifier, key_version = :key_version
+        where principal = :principal and kind = :kind
+    end sql
+
+    sql _sealed_credentials on idstore
+        select principal, kind, verifier, key_version from credential
+        where key_version is not null and key_version < :below
+    end sql
+
+    ' ASKED BEFORE AN AUTHORITY WITH FRESHLY MINTED KEYS IS ALLOWED TO START.
+    ' A new key file beside credentials that are already encrypted means the
+    ' keys were LOST, not that this is a new deployment, and starting would
+    ' leave every enrolled factor unreadable while looking like a clean start.
+    sql _count_sealed on idstore
+        select count(*) as n from credential where key_version is not null
+    end sql
+
+    ' ---- recovery codes (§12 increment 3 step 3) ----------------------------
+    sql _put_recovery on idstore
+        insert into recovery_code (id, realm, principal, verifier, version, cost,
+                                   created, consumed_at)
+        values (:id, :realm, :principal, :verifier, :version, :cost, :created, null)
+    end sql
+
+    sql _unspent_recovery on idstore
+        select id, verifier, version, cost, created from recovery_code
+        where realm = :realm and principal = :principal and consumed_at is null
+    end sql
+
+    ' CONSUMED, by the idiom `take_transaction` and `take_claim` already use and
+    ' for the same reason: `consumed_at is null` is in the WHERE, so of two
+    ' processes presenting one code exactly one spends it, whichever processes
+    ' they are. The row count is the decision and the caller must read it.
+    sql _consume_recovery on idstore
+        update recovery_code set consumed_at = :at
+        where id = :id and consumed_at is null
+    end sql
+
+    ' REGENERATION INVALIDATES THE PREVIOUS SET (Matthew, 2026-12-29): the old
+    ' rows go, spent or not, so a list somebody wrote down last year cannot be
+    ' used beside the list they wrote down today.
+    sql _clear_recovery on idstore
+        delete from recovery_code where realm = :realm and principal = :principal
+    end sql
+
+    ' ---- notices -------------------------------------------------------------
+    sql _append_notice on idstore
+        insert into notice (id, realm, principal, kind, at, detail)
+        values (:id, :realm, :principal, :kind, :at, :detail)
+    end sql
+
+    sql _notices_for on idstore
+        select id, kind, at, detail from notice
+        where realm = :realm and principal = :principal
     end sql
 
     ' ---- attempts (§12 increment 3: per-attempt rate limiting) -------------
@@ -375,6 +476,15 @@ library identity_store_gsql
                  advance_counter: advance_counter,
                  replace_credential: replace_credential,
                  delete_credential: delete_credential,
+                 reseal_credential: reseal_credential,
+                 sealed_credentials: sealed_credentials,
+                 count_sealed: count_sealed,
+                 put_recovery_code: put_recovery_code,
+                 unspent_recovery_codes: unspent_recovery_codes,
+                 consume_recovery_code: consume_recovery_code,
+                 clear_recovery_codes: clear_recovery_codes,
+                 append_notice: append_notice,
+                 notices_for: notices_for,
                  record_attempt: record_attempt,
                  attempts_by_account: attempts_by_account,
                  attempts_by_source: attempts_by_source,
@@ -492,6 +602,15 @@ library identity_store_gsql
         absolute_deadline = s.absolute_deadline
         strength = s.strength
         device = _text(s, "device")
+        ' WHEN A FACTOR WAS LAST PROVED ON THIS LOGIN, and `nothing` where none
+        ' has been. §12 asks that replacing a factor need fresh proof of the
+        ' existing one, and a session that merely signed in recently is not
+        ' that -- so the proof is stamped on the session rather than inferred
+        ' from its strength, which says only what the strongest thing was.
+        factor_at = nothing
+        if has(s, "factor_at") then
+            factor_at = s.factor_at
+        end if
         store.exec(_create_session)
         return s.id
     end function
@@ -511,6 +630,7 @@ library identity_store_gsql
                  idle_deadline: row.idle_deadline,
                  absolute_deadline: row.absolute_deadline,
                  strength: row.strength, device: _absent(row.device),
+                 factor_at: _absent(row.factor_at),
                  revoked_at: _absent(row.revoked_at) }
     end function
 
@@ -651,6 +771,7 @@ library identity_store_gsql
                 last_counter = c.last_counter
             end if
         end if
+        key_version = _key_version_of(c)
         store.exec(_put_credential)
         return nothing
     end function
@@ -699,6 +820,7 @@ library identity_store_gsql
                 last_counter = c.last_counter
             end if
         end if
+        key_version = _key_version_of(c)
         r = store.exec(_replace_credential)
         return r.rows_affected
     end function
@@ -706,6 +828,109 @@ library identity_store_gsql
     function delete_credential( store, principal, kind )
         r = store.exec(_delete_credential)
         return r.rows_affected
+    end function
+
+    ' ---- keys at rest --------------------------------------------------------
+    function reseal_credential( store, principal, kind, verifier, key_version )
+        r = store.exec(_reseal_credential)
+        return r.rows_affected
+    end function
+
+    ' Every sealed credential still under a key version BELOW this one, which is
+    ' what a rotation walks. Answers the sealed text and the version each row
+    ' records, and nothing about the secret inside it.
+    function sealed_credentials( store, below )
+        out = []
+        for each row in store.query(_sealed_credentials)
+            append(out, { principal: row.principal, kind: row.kind,
+                          verifier: row.verifier, key_version: row.key_version })
+        next
+        return out
+    end function
+
+    function count_sealed( store )
+        rows = store.query(_count_sealed)
+        if len(rows) = 0 then
+            return 0
+        end if
+        return rows[0].n
+    end function
+
+    ' ---- recovery codes ------------------------------------------------------
+    function put_recovery_code( store, c )
+        id = c.id
+        realm = c.realm
+        principal = c.principal
+        verifier = c.verifier
+        version = c.version
+        cost = _text(c, "cost")
+        created = c.created
+        store.exec(_put_recovery)
+        return c.id
+    end function
+
+    ' THE UNSPENT ONES ONLY. A spent code is kept -- the row is the record that
+    ' it was spent, and `consumed_at` is what a support question is answered
+    ' from -- but it is never offered for verification again.
+    function unspent_recovery_codes( store, realm, principal )
+        out = []
+        for each row in store.query(_unspent_recovery)
+            append(out, { id: row.id, verifier: row.verifier,
+                          version: row.version, cost: _absent(row.cost),
+                          created: row.created })
+        next
+        return out
+    end function
+
+    ' 1 when this caller spent the code and 0 when another already had. The
+    ' caller MUST read it: the row count is the whole of the atomicity, and a
+    ' caller that ignored it would have written read-compare-write, which two
+    ' processes fit a whole presentation through.
+    function consume_recovery_code( store, id, at )
+        r = store.exec(_consume_recovery)
+        return r.rows_affected
+    end function
+
+    function clear_recovery_codes( store, realm, principal )
+        r = store.exec(_clear_recovery)
+        return r.rows_affected
+    end function
+
+    ' ---- notices -------------------------------------------------------------
+    function append_notice( store, n )
+        id = base64url_encode(random_bytes(16))
+        realm = n.realm
+        principal = n.principal
+        kind = n.kind
+        at = n.at
+        detail = _text(n, "detail")
+        store.exec(_append_notice)
+        return id
+    end function
+
+    function notices_for( store, realm, principal )
+        out = []
+        for each row in store.query(_notices_for)
+            append(out, { id: row.id, kind: row.kind, at: row.at,
+                          detail: _absent(row.detail) })
+        next
+        return out
+    end function
+
+    ' A credential's key version, or `nothing` where the credential is not
+    ' sealed at all -- a password verifier is not, and the column says which is
+    ' which rather than leaving a zero to be interpreted.
+    function _key_version_of( c )
+        if not has(c, "key_version") then
+            return nothing
+        end if
+        if not is_number(c.key_version) then
+            return nothing
+        end if
+        if c.key_version <= 0 then
+            return nothing
+        end if
+        return c.key_version
     end function
 
     ' ---- attempts ------------------------------------------------------------

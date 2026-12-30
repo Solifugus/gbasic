@@ -189,6 +189,34 @@ library identity
         return _call(auth, "present_factor", q)
     end function
 
+    ' ---- recovery codes ----------------------------------------------------
+    ' Ten codes, shown ONCE, in this answer and nowhere else: what is stored is
+    ' ten verifiers, each hashed as a password is, because a stolen recovery
+    ' list is a bypass of the whole factor. Generating a set when one exists
+    ' invalidates the previous one, and doing either while a factor is enrolled
+    ' needs fresh proof of that factor (§12).
+    function generate_recovery_codes( auth, q )
+        return _call(auth, "generate_recovery_codes", q)
+    end function
+
+    ' What the authority recorded about a principal -- a recovery code used, and
+    ' whatever else it comes to record. The authority has no mailer, so a notice
+    ' is a durable row plus a value handed back; delivering it is the
+    ' application's, which is the only side that knows an address.
+    function notices( auth, q )
+        return _call(auth, "notices", q)
+    end function
+
+    ' ---- keys at rest ------------------------------------------------------
+    ' A NEW CURRENT KEY VERSION, and everything the old one protects re-sealed
+    ' under it. Administrative, and the only verb about keys an application can
+    ' reach: a key itself never crosses this boundary in either direction, so
+    ' backup and restore are the provider's and an operator's, not an
+    ' application's (§5, §22).
+    function rotate_keys( auth )
+        return _call(auth, "rotate_keys", nothing)
+    end function
+
     ' ---- administration -------------------------------------------------------
     ' Administrative verbs are separately granted once there is an application
     ' credential to attach a grant to (§9b); in embedded mode the calling

@@ -45,6 +45,7 @@ library identity_service
     load identity_authority as core
     load identity_deployment as deployment
     load identity_store_gsql as store
+    load identity_keys_local as keystore
 
     ' `options`: { config, ready, create, stop_after, quiet }.
     '   config      a configuration file, else §9a's search order
@@ -64,9 +65,17 @@ library identity_service
         end if
         quiet = _flag(options, "quiet", false)
         st = store.open(cfg.store, { create: _flag(options, "create", true) })
-        c = core.start({ store: st, providers: cfg.providers,
-                         session: cfg.session, accounts: cfg.accounts,
-                         transport: "local" })
+        started = { store: st, providers: cfg.providers,
+                    session: cfg.session, accounts: cfg.accounts,
+                    transport: "local" }
+        ' THE SERVICE OWNS THE KEYS, which is the arrangement §5 asks for: the
+        ' application reaching this socket has no access to the database
+        ' directory (§12's `modes` tier) and none to the key directory either,
+        ' so a factor's secret is sealed and opened in a process of its own.
+        if not is_nothing(cfg.keys) then
+            started.keys = keystore.open(cfg.keys.path, { create: _flag(options, "create", true) })
+        end if
+        c = core.start(started)
         served = 0
         refused = 0
         stopping = false

@@ -355,7 +355,7 @@ the design should not be read as if it did.
 | what | responsibility that stays |
 |---|---|
 | cookie signing key | storage outside the repository; rotation with an overlap window so sessions signed by the previous key still verify while it rolls; compromise means invalidating every session |
-| TOTP secrets | encrypted at rest, which is itself a key, with its own rotation |
+| TOTP secrets | encrypted at rest, which is itself a key, with its own rotation — **built 2026-12-29** (§22): AES-256-GCM, the key from a provider the authority holds, `identity_keys_local` the first of them |
 | recovery code verifiers | hashed, with versioned parameters recorded per credential so cost can be raised later |
 | OAuth client secrets (Google, GitHub) | stored outside the repository, rotated at the provider, never logged, never in a descriptor or an MCP output |
 | trusted issuer keys (fetched JWKS) | not ours to hold, but ours to bound: cache lifetime, refresh policy, and **fail closed** when a refresh fails rather than trusting a stale key indefinitely |
@@ -1327,6 +1327,9 @@ and plants a violation of each as the control.
 | `identity.enroll_factor(auth, q)` | `{ ok, method, pending, secret, uri, digits, period, algorithm }` for `{ session, method: "totp" }`. **Enrollment is two calls**, and that is a security property rather than a preference about flows: a factor that went live the moment its secret was handed out would lock a person out of their own account every time they failed to finish — a mistyped secret, a closed tab, a phone that could not scan — and the only way back would be the recovery path the factor exists to protect. The secret crosses this boundary exactly **once**, here, because the person has to put it into their app; no verb reads an enrolled factor's secret back. |
 | `identity.confirm_factor(auth, q)` | `{ ok, method, enrolled, pending }` for `{ session, method, code }`. A wrong code is an **answer**, as a wrong password is. The matched counter is stored *with* the factor, so the code that confirmed an enrollment cannot afterwards be presented — the replay rule applying to its own first use rather than starting a step late. |
 | `identity.present_factor(auth, q)` | a session, in `authenticate`'s own shape, at strength `"totp"` — and the identifier is a **new** one, because §10 rotates it after any privilege change and gaining a second factor is one. A spent code is refused `REPLAYED`; a wrong code is an answer; a session not recently authenticated is refused `NOT_RECENT` (§3's table). |
+| `identity.generate_recovery_codes(auth, q)` | `{ ok, codes, count, replaced }` — ten independently generated 128-bit codes, in this answer and nowhere else. Each is hashed on its own, as a password is, because a stolen recovery list bypasses the whole factor. Generating a set when one exists **invalidates the previous one**, and doing either while a factor is enrolled needs fresh proof of that factor. |
+| `identity.notices(auth, q)` | what the authority recorded about a principal — a recovery code used, and whatever else it comes to record. The authority has no mailer, so a notice is a durable row plus a value handed back; delivering it is the application's, which is the only side that knows an address. |
+| `identity.rotate_keys(auth)` | `{ ok, version, resealed, versions }` — a new current key version, and everything the old one protects re-sealed under it. The only verb about keys an application can reach: a key itself never crosses this boundary in either direction, so backup and restore are the provider's and an operator's. |
 | `identity.register_realm(auth, r)` | the realm's id. Administrative; separately granted once there is an application credential to attach a grant to (§9b). |
 | `identity.realm(auth, id)` | a realm's record, or `nothing`. |
 
@@ -1338,7 +1341,8 @@ a core rather than an authority — `identity_authority.start(options)`,
 `capabilities`, `health`, `register_realm`, `read_realm`, `validate`,
 `authenticate`, `authorize`, `begin_external`, `complete_external`,
 `rotate_session`, `revoke_session`, `revoke_sessions`, `register_account`,
-`enroll_factor`, `confirm_factor`, `present_factor`, `interface_version` — plus
+`enroll_factor`, `confirm_factor`, `present_factor`,
+`generate_recovery_codes`, `notices`, `rotate_keys`, `interface_version` — plus
 `identity_authority.new_id()`, which mints §6 rule 3's opaque identifier: 32
 random bytes as base64url, 43 characters, carrying nothing a caller could parse,
 and `identity_authority.local_issuer()`, the issuer a **local account** is
@@ -1380,6 +1384,12 @@ idle arrives as an argument.
 | `linked_account(store, realm, issuer, principal)` | `find_linked_identity` the other way round: the account **name** a principal is known by under one issuer, for a factor's label and for the rate-limit key the password path already uses. |
 | `record_attempt(store, a)` | one sign-in attempt: realm, account, **method**, source, instant, outcome. A **throttled** attempt is deliberately not recorded by the core, or a refusal would extend the window that caused it and an account, once locked, would stay locked for as long as anybody kept knocking. |
 | `attempts_by_account(store, realm, account, method, since)` / `attempts_by_source(store, realm, source, since)` | the attempts inside a window, as `{ at, ok }` with `at` in epoch seconds, for `accounts.rate_verdict` to count. Two reads rather than one with an `or`, because the two ceilings are different numbers and a single statement would make them one. The account read is **by method** and the source read deliberately is not: three wrong codes are not three wrong passwords and counting them together would let either lock the other out, while an address spending half its budget on passwords and half on codes is misbehaving by the same amount. |
+| `reseal_credential(store, principal, kind, verifier, key_version)` | the second half of a key rotation: the sealed bytes and the version they are now under. The provider mints; the authority re-seals, because only the authority can reach both a key and a credential. |
+| `sealed_credentials(store, below)` | every sealed credential still under a key version below this one — what a rotation walks. `key_version` is a **column** as well as being inside the sealed bytes, so "which rows still need the old key" is a question SQL can answer, which is what makes a rotation finishable rather than hopeful. |
+| `count_sealed(store)` | how many credentials are sealed. Asked before an authority with freshly minted keys is allowed to start: a new key file beside credentials that are already encrypted means the keys were **lost**, not that this is a new deployment. |
+| `put_recovery_code` / `unspent_recovery_codes` / `clear_recovery_codes` | ten rows per principal, each hashed on its own. The read answers only the unspent ones — a spent row is kept, because it is the record that it was spent, but it is never offered for verification again. `clear` is what regeneration does, and it takes the spent rows too: what was done with them is in the audit and the notice, and a retired verifier is not a record of anything. |
+| `consume_recovery_code(store, id, at)` | 1 when this caller spent the code and 0 when another already had. **Consumed by the idiom `take_transaction` and `take_claim` already use**: `consumed_at is null` in the `WHERE`, so of two processes presenting one code exactly one spends it. The row count is the decision and the caller must read it. |
+| `append_notice(store, n)` / `notices_for(store, realm, principal)` | what the authority recorded for somebody to deliver. Durable, because a caller that drops the value it was handed must not be the reason nobody was told. |
 | `append_audit(store, a)` | the audit row's id. Actor, action, subject, outcome — and never a secret. |
 | `identity_store_gsql.interface_version()` | the driver interface major; a core built against another refuses it by name. |
 
@@ -1497,6 +1507,10 @@ core, because only the core can make that write conditional.
 | `accounts.check_code(secret, typed, last_counter, at, policy)` | `otp.check`'s own `{ ok, counter, code }` under that policy. `last_counter` is passed through rather than defaulted, for `otp`'s stated reason — the argument easiest to forget is the one replay turns on — and the counter it answers is what the core must then persist **conditionally**. |
 | `accounts.bad_code()` | the answer for a code that is simply wrong. An **answer**, because the person holding the session has already identified themselves, so there is nothing here to enumerate and somebody who mistyped six digits needs to be told so rather than to catch a refusal. A code already spent is refused by name instead (§3's table), a correct code presented twice being a replay and not a typing mistake. |
 | `accounts.recently_authenticated(login_at, at, policy)` | whether a login is recent enough to enroll or present a factor (§3's table, §12). Measured from the **login**, not from the last request, which is why rotation carries `created` forward: a session that stays busy is not thereby recently authenticated. |
+| `accounts.seal_secret(secret, key, version, context)` / `open_secret(sealed, key, context)` | a TOTP secret sealed and opened with **AES-256-GCM**, through the runtime's own libcrypto builtins — nothing here implements a cipher. A password is stored as something that cannot be turned back into the password; a shared secret has to be readable by the authority or it cannot make the code it is checking, so encryption at rest is the only protection available and §5 requires it. `open_secret` answers `{ ok, secret }` and never raises, because "this will not open" is a fact the core reports differently from "that code is wrong". **The key version and the context are both authenticated**: the additional data binds a sealed secret to its key version *and* to the row it belongs in, so one cannot be lifted from one principal's row and dropped into another's. |
+| `accounts.sealed_version(sealed)` / `is_sealed(text)` / `seal_context(principal, kind)` | the key version a sealed secret names — read from the secret itself as well as recorded in its row, so neither can be believed over the other — and the row it belongs in, as authenticated data. |
+| `accounts.new_recovery_codes(policy)` | ten independently generated 128-bit codes, grouped for a person to copy down. **Independent** because a set derived from one seed is one secret wearing ten hats: an attacker who learns the seed learns every code, and the whole point of ten is that spending one leaves nine. |
+| `accounts.normalize_code(typed)` | what a presented code is compared as: separators and case are presentation and the code is the hex underneath. Refusing somebody's correct code over a trailing space is a support call, not a security property. |
 | `accounts.random_hex(n)` | n random bytes as hex, for the decoy's own unguessable password and for recovery codes. |
 | `accounts.interface_version()` | the interface major, as §3 versions everything else. |
 
@@ -1506,6 +1520,45 @@ it; keyed on the source alone, one shared office address locks out colleagues.
 The core asks twice — once for this account, once for this source — and
 `rate_verdict` is told which ceiling to apply, which is why the two are separate
 reads and separate numbers rather than one clever statement.
+
+### `identity_keys_local` — protected local key storage
+
+**The first key provider, not the interface.** §5 says a TOTP secret is owed
+encryption at rest, "which is itself a key, with its own rotation", and this is
+where that key lives: in a file the authority owns, outside the identity
+database, never in the repository and never in a log. An OS credential store,
+Azure Key Vault or an enterprise KMS is a **second library** with a `driver()`
+of its own and nothing else to change — the same arrangement
+`identity_store_gsql` has, and for the same reason. `identity` names no
+provider, so introducing one later changes no application's code.
+
+**What "protected" means here, stated rather than implied**, because a word like
+that can cover anything: the key file is `0600` in a `0700` directory, both set
+when it is created; a key file anyone else can read is **refused rather than
+used**, with the mode read from the filesystem and not remembered from when it
+was written; the directory is the authority's, beside the database and never
+inside it, so a backup of the database is not a backup of the keys; and a key
+is never printed, returned to an application, or written anywhere but this file.
+That is file-system protection and nothing more — which is exactly where the
+next provider earns its place, and this one does not pretend otherwise.
+
+| | |
+|---|---|
+| `identity_keys_local.open(path, options)` | the provider value, carrying its own `driver()` table. `create: false` refuses a key directory that is not there rather than making one. Answers **`created: true`** only when this call minted the first key, which is what lets the core refuse to start when a key file has gone missing while encrypted credentials remain. |
+| `identity_keys_local.driver()` | the function table the core calls through, so the core never names this library. |
+| `current(handle)` | `{ version, key }` — the key to seal **with**, 32 raw bytes for AES-256. |
+| `key_of(handle, version)` | the key a sealed secret needs, by version, **refused by name** when this file does not hold it — never minted, never substituted. A caller handed a fresh key here would be handed something that decrypts nothing, and the failure would surface as "that secret is corrupt" rather than as "the key for version 3 is not here", which is the difference between an operator restoring a backup and an operator re-enrolling every factor. |
+| `versions(handle)` | every version this file holds, in order. What "and the old ones are still here" is checked against. |
+| `rotate(handle)` | a new current version, **the old ones kept**, answering the new number. Rotation is two halves and this is only the first; the second is re-sealing what the old key protects, which the authority does. An old key must stay until nothing needs it, or rotation would be deletion. |
+| `export_keys(handle)` | the backup. What comes back **is** the key material, every version of it, so it is handled as the secret it is. The authority exposes this through no verb; an operator calls it, or copies the file, which is the same bytes. |
+| `import_keys(handle, bundle, options)` | the restore, refusing to write over a key file that is already there unless told `{ replace: true }`, because restoring onto live keys is how a restore destroys what it was meant to protect. The bundle is validated before anything is written. |
+| `close(handle)` | nothing is held open; the verb exists because the driver contract has one and a provider that *did* hold something must be reachable the same way. |
+
+**The handle is the path, and every read goes to the file.** Two authorities over
+one store share one key file, so a rotation performed in one process has to be
+visible in the other; caching the key material in a record would make that a
+question of which process rotated. A file read is microseconds against a 12 ms
+hash, so the arrangement costs nothing worth keeping.
 
 ---
 
@@ -1675,5 +1728,191 @@ once. That is the arrangement working: the attempt rows are read by the fixtures
 *through the driver*, because an application cannot reach the store (§7), so a
 change to what the core asks of storage is visible to the suite rather than only
 to the core.
+
+---
+
+## 22. Increment 3, step 3: recovery, and secrets at rest, built 2026-12-29
+
+Single-use recovery codes, encryption at rest for TOTP secrets, and the rule
+that replacing a factor needs proof of the factor. Matthew settled the
+encryption decision on 2026-12-29 and made it **required before increment 3 is
+complete**, which is why it is here rather than filed: an increment that shipped
+factors with their secrets in the clear would have left §5's row open while
+every other part of it was closed.
+
+### Secrets at rest
+
+**AES-256-GCM, through the runtime's own libcrypto builtins.** Nothing in
+G-Integrator implements a cipher; a cipher written in a standard library is a
+defect waiting for its first ciphertext. Both the **pending** and the **active**
+secret are sealed — a secret somebody abandoned half way through an enrollment
+is as much a secret as one they finished with, and a database backup carries
+both.
+
+**The key version and the row are both authenticated.** The additional data
+binds a sealed secret to its key version *and* to the `(principal, kind)` it is
+stored under, so a sealed secret cannot be lifted from one principal's row and
+dropped into another's: the open fails rather than handing the second principal
+the first one's factor. It costs nothing, and it is why confirming an enrollment
+**re-seals** rather than copying the pending row's bytes into the live row — the
+binding doing its job rather than getting in the way.
+
+**The key lives outside the identity database, under the authority's control.**
+`identity_keys_local` is the first provider (§19); the default path is derived
+from the store path with `-keys` appended, which is beside the database and
+never inside it, so a backup of one is not a backup of the other. The provider
+arrives at the core as a value carrying its own `driver()` table, the same
+arrangement the store has, and **`identity` names no provider at all** — which
+is what makes "an OS credential store, Azure Key Vault or an enterprise KMS,
+later, without changing the identity API" true of the code rather than of the
+prose. None of those is built, as Matthew asked; a configuration naming one is
+refused by name with the list, so a deployment hears that it is not here instead
+of quietly getting a file.
+
+**A factor cannot exist unsealed.** An authority with no key provider refuses
+`NO_KEYS` by name the first time a factor is reached, rather than taking a
+quieter path; `capabilities` reports `secrets_encrypted` and `key_provider`, so
+a deployment can *check* rather than trust. Verbs that touch no factor —
+password, external, validate, authorize — are unchanged and need no provider.
+
+### Versioned keys, rotation, backup, and the refusals
+
+| | |
+|---|---|
+| **versioned** | every key has a number; a sealed secret names the one it needs, both inside its bytes and in a `key_version` **column**, so "which rows still need the old key" is a question SQL can answer |
+| **rotation** | `rotate_keys` mints a new current version *and* re-seals what the old one protects. An old key is **kept** — a deployment decides when nothing needs it, and deleting it as part of rotation would make rotation deletion |
+| **backup / restore** | the provider's `export_keys` / `import_keys`, or a copy of the file, which is the same bytes. A restore refuses to write over a live key file unless told `{ replace: true }` |
+| **a key file others can read** | **refused, not used** — and not repaired, because a key that has been world-readable has to be assumed read |
+| **a version that is gone** | refused by name, pointing at the backup. Never minted: a replacement key decrypts nothing, and the failure would read as "that factor is broken" rather than "the key is not here" |
+| **a fresh key beside sealed credentials** | **the authority will not start.** This is the one way a key provider can quietly destroy data, and the provider cannot see it coming — it cannot see the database — so the provider says whether it *minted* its first key and the core asks the store how many secrets are sealed |
+
+That last row is Matthew's "never silently generate replacement keys for
+existing encrypted credentials", and the `keys` tier checks it by doing it:
+delete the key directory, start an authority that may create one, and the start
+is refused `KEY_LOST`. **The control** is the same provider against a store with
+nothing sealed, which starts — so the refusal is about the credentials and not
+merely about the keys being new.
+
+The tier also measures **when a backup was taken**, which turns out to be the
+whole of whether it restores anything: the bundle from before a rotation holds
+version 1 only, so putting it back leaves a row that names version 2 unreadable,
+and says so by the same name. Then the bundle from after the rotation is
+restored and the factor reads again.
+
+### Replacing a factor needs the factor
+
+Matthew asked this to be confirmed. It was **not** true as step 2 shipped, and
+it is now: step 2 gated `enroll_factor` and `confirm_factor` on *recent
+authentication*, and a recently authenticated session is exactly what having the
+password buys. A thief with the password could have replaced the factor with one
+of their own and walked around it rather than through it.
+
+So the session carries `factor_at` — when a factor was last **proved** on this
+login — stamped by `present_factor`, carried through rotation, and answered by
+`validate` so an application can ask the same question. Replacing a factor, or
+regenerating a recovery set, needs that stamp to be present and recent; the
+refusal is `NEEDS_FACTOR_PROOF` and it names the two ways through, which are
+§12's two: present the factor that is enrolled, or complete recovery. A first
+enrollment, with nothing to bypass yet, still needs only a recent login.
+
+**Recovery is the second way deliberately.** A person who has lost their phone
+has no way to present the factor, and a factor that could never be replaced
+without itself would make every loss permanent — which is what recovery codes
+are for, and why using one revokes and notifies.
+
+### Recovery codes
+
+Ten independently generated 128-bit codes, hashed individually, shown once,
+rate-limited, and consumed atomically — Matthew's specification, and each clause
+has a reason the suite checks:
+
+- **independently generated**, because a set derived from one seed is one secret
+  wearing ten hats: an attacker who learns the seed learns all ten, and the
+  whole point of ten is that spending one leaves nine.
+- **128 bits**, because a recovery code is a password that bypasses a factor and
+  it is never typed from memory, so there is no reason to make it guessable for
+  the sake of being short.
+- **hashed individually** with the same treatment a password gets, `version` and
+  `cost` recorded per row as §5 asks, because a stolen recovery list is a bypass
+  of the whole factor. The fixture reads the rows through the driver and asserts
+  no code's own text is in any of them.
+- **shown once**, in the answer to `generate_recovery_codes` and nowhere else.
+- **rate-limited** under a ceiling of its own, counted by method like the
+  factor's, and the throttle is read **before** the code — so a real code
+  presented while throttled is refused too.
+- **consumed atomically**, by the idiom `take_transaction` and `take_claim`
+  already use: `consumed_at is null` in the `WHERE`, and the row count is the
+  decision.
+- **regeneration invalidates the previous set**, spent rows included: what was
+  done with a spent code is in the audit and the notice, and a retired verifier
+  is not a record of anything.
+- **notify and revoke.** Recovery is the path somebody takes when they have lost
+  the factor, and the path an attacker takes when they have taken it, so every
+  *other* session of that principal goes and a notice is recorded. The session
+  that recovered is **rotated, not revoked**: a person who has just proved
+  possession of a recovery code is the one who needs to go and replace their
+  factor, and revoking them too would block the only way forward with the step
+  that was meant to open it.
+
+**The notice is recorded and handed back.** This authority has no mailer and §5
+gives it none; it knows a code was used, and only the application knows the
+address to tell about it. A row, because a caller that drops the value it was
+handed must not be the reason nobody was told.
+
+**A spent code answers as a wrong one**, deliberately: it is no longer among the
+unspent rows, so it is indistinguishable from a code that was never issued,
+which costs nothing to keep and tells an attacker nothing. `REPLAYED` is for the
+case a sequence cannot reach — two processes presenting one code at once.
+
+### The same concurrency discipline, applied twice
+
+Matthew asked for it by name, and it is the same shape in both places: the
+winner is decided in the `WHERE` of an `UPDATE` and the row count is the
+decision. The `replay` tier now runs **two races**, each with two processes
+released together by a gate file at one code their parent computed:
+
+| | measured | with the condition cut out |
+|---|---|---|
+| TOTP counter (`last_counter < :counter`) | `ok REPLAYED`, the stored counter the presented code's own | `ok ok` |
+| recovery code (`consumed_at is null`) | `ok REPLAYED`, nine of ten left | `ok ok` |
+
+The loser of the recovery race may answer `REPLAYED` **or** `NO_SESSION`, and
+both are losing: spending a code revokes the principal's other sessions, one of
+which is the loser's, so whether it reaches the consume or finds its session
+already gone depends on where in its own call the revocation lands. What must
+never happen is two winners.
+
+### What is deliberately still not here
+
+**"Protected" means the file system, and nothing more.** A 0600 file in a 0700
+directory, outside the database, refused when the mode is wrong — that is real,
+checkable protection against a copied backup and a careless `chmod`, and it is
+not protection against anybody who can read the authority's own disk as the
+authority's own user. That is where a credential store or a KMS earns its place,
+and the provider interface is what makes adding one a second library rather than
+a change to anything an application calls.
+
+**Passphrase-wrapping the local key file** was considered and left out: it would
+move the secret to wherever the passphrase lives, which is the same question one
+step along, and Matthew asked for the additional providers *not* to be built now.
+
+**WebAuthn remains §13's.** Verification needs a CBOR decoder that does not
+exist anywhere in this tree, and that is a suite of its own.
+
+### What building it found
+
+**`mid` is 0-based in this runtime**, and the grouping walk for a recovery code
+was written with the 1 every other BASIC wants. The result was a code of 31 hex
+digits instead of 32 — four bits short and missing its first digit — and
+everything about it looked right: ten distinct codes, grouped, verified,
+consumed. The check that catches it counts the digits, and it is in the fixture
+now; the lesson is the general one, that a value which *looks* like a secret is
+not evidence about how much of a secret it is.
+
+**A driver signature change is visible to the suite**, again: `attempts_by_account`
+gaining its `method` in step 2 broke two of step 1's fixtures at once, because
+the fixtures read attempt rows *through the driver* — an application cannot reach
+the store (§7), so a change to what the core asks of storage shows up where it
+can be seen.
 
 ---

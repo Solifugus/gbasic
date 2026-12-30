@@ -8,7 +8,7 @@ gBASIC — **Good BASIC** — is a **modern BASIC for business programming**: fa
 plus records, first-class functions, watchers, shared-nothing actors, and typed
 values for dates, durations and money. Around it sits a working platform —
 databases, a hardened web server, spreadsheets, statistics, charts, PDF
-documents, native GUI and an AI stack — and seventy-five pure-gBASIC libraries
+documents, native GUI and an AI stack — and seventy-six pure-gBASIC libraries
 covering double-entry accounting, loan servicing, deposits, credit analytics,
 securities analysis and more. A gBASIC program is meant to be a real
 application, not a demonstration.
@@ -264,7 +264,7 @@ Three of these deserve a sentence more than a table row:
 
 ### The standard library
 
-Seventy-five pure-gBASIC libraries in `stdlib/`. Each bullet says what backs it,
+Seventy-six pure-gBASIC libraries in `stdlib/`. Each bullet says what backs it,
 because they are not at the same maturity and a uniform list would imply they
 are.
 
@@ -452,7 +452,19 @@ are.
   access to the database directory taken away for the socket run. A configured
   service that is not running is a refusal naming the socket, never a quiet
   fall back to a local store: what the suite measures afterwards is that no
-  database exists.
+  database exists. The second factor is TOTP and ten single-use recovery
+  codes, and what the suite proves about them is the write at the end: two
+  processes presenting one code, exactly one of which may win, because
+  *read the counter, compare, write it back* is correct in one process and
+  wrong in two. A factor's secret is sealed with AES-256-GCM before it reaches
+  storage, under a key from `identity_keys_local` — a key file beside the
+  database and never inside it, so a backup of one is not a backup of the
+  other — and a key file that others can read, a key version a sealed secret
+  names and the file does not hold, or a freshly minted key beside credentials
+  that are already encrypted are each refused by name rather than worked
+  around. Replacing a factor needs fresh proof of the factor being replaced, or
+  a recovery code: a recently authenticated session is what having the password
+  buys, and a password is what a second factor exists to be more than.
   And `otp`, one-time passwords as a second factor, where the replay guard is
   structural — `otp.check` requires the last counter accepted and returns the one it
   matched, because the argument easiest to forget is the one that must not be

@@ -15,6 +15,7 @@
 load identity as id
 load identity_store_gsql as store
 load otp
+load identity_keys_local as kp
 load webclient
 
 program main( args )
@@ -28,6 +29,7 @@ program main( args )
                  jwks: read(join_path(args[0], "jwks.json")),
                  scopes: ["openid", "email"] }
     auth = id.authority({ store: store.open(args[1], { create: true }),
+                          keys: kp.open(args[1] + "-keys", { create: true }),
                           providers: { fixture: provider } })
     r = id.register_realm(auth, { id: "site", kind: "consumer", methods: ["external"],
                                   idle_seconds: 1800, absolute_seconds: 43200,
@@ -64,6 +66,10 @@ program main( args )
     shown = id.present_factor(auth, { session: a.session, method: "totp",
                                       code: code_at(e, 0) })
     G = crosses(G, "present_factor", shown)
+    G = crosses(G, "generate_recovery_codes",
+                id.generate_recovery_codes(auth, { session: shown.session }))
+    G = crosses(G, "rotate_keys", id.rotate_keys(auth))
+    G = crosses(G, "notices", id.notices(auth, { realm: "site", principal: a.principal }))
     ' A presentation rotates the session (§10), so what follows uses the
     ' identifier it answered rather than the one it revoked.
     a.session = shown.session

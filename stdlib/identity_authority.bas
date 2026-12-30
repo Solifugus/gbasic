@@ -61,7 +61,40 @@ library identity_authority
         if st.interface != interface_version() then
             _refuse("STORE_INTERFACE", "identity: this store speaks driver interface " + string(st.interface) + "; this core knows " + string(interface_version()))
         end if
-        core = { interface: interface_version(), store: st,
+        ' THE KEY PROVIDER (§5, settled by Matthew 2026-12-29). A factor's
+        ' secret is sealed before it reaches storage, and the key lives outside
+        ' the identity database under this authority's control -- so the
+        ' provider arrives here as a value carrying its own driver table, the
+        ' same arrangement the store has, and a second provider is a second
+        ' library with nothing else to change. `identity` names no provider, so
+        ' an OS credential store or a KMS later changes no application's code.
+        keys = nothing
+        if has(options, "keys") then
+            kp = options.keys
+            if not is_record(kp) then
+                _refuse("NO_KEYS", "identity: `keys` is a key provider value, and this one is " + type(kp))
+            end if
+            if not has(kp, "driver") then
+                _refuse("NO_KEYS", "identity: `keys` carries no driver table; it is not a key provider")
+            end if
+            if kp.interface != interface_version() then
+                _refuse("KEYS_INTERFACE", "identity: this key provider speaks interface " + string(kp.interface) + "; this core knows " + string(interface_version()))
+            end if
+            ' NEVER A SILENTLY REPLACED KEY (Matthew, 2026-12-29). A provider
+            ' that has just MINTED its first key, beside a store that already
+            ' holds sealed secrets, means the keys were lost -- not that this is
+            ' a new deployment. Starting would leave every enrolled factor
+            ' unreadable while looking like a clean start, and the person whose
+            ' factor it was would discover it at their next login.
+            if _flag(kp, "created") then
+                sealed = st.driver.count_sealed(st.handle)
+                if sealed > 0 then
+                    _refuse("KEY_LOST", "identity: a key provider minted a FIRST key, and this store already holds " + string(sealed) + " sealed factor secrets -- a new key leaves every one of them unreadable. Restore the key backup; this authority will not start on fresh keys beside sealed credentials")
+                end if
+            end if
+            keys = kp
+        end if
+        core = { interface: interface_version(), store: st, keys: keys,
                  providers: _opt_record(options, "providers"),
                  session: _session_of(options),
                  transport: _opt_text(options, "transport", "embedded"),
@@ -77,7 +110,7 @@ library identity_authority
                  ' a second factor reads `totp`, and one that only ever gave a
                  ' password reads `password`, however many factors the account
                  ' has enrolled.
-                 strengths: ["external", "password", "totp"] }
+                 strengths: ["external", "password", "recovery", "totp"] }
         if has(options, "decide") then
             core.decide = options.decide
         end if
@@ -188,6 +221,15 @@ library identity_authority
         if verb = "present_factor" then
             return present_factor(core, arg)
         end if
+        if verb = "generate_recovery_codes" then
+            return generate_recovery_codes(core, arg)
+        end if
+        if verb = "rotate_keys" then
+            return rotate_keys(core)
+        end if
+        if verb = "notices" then
+            return notices(core, arg)
+        end if
         if verb = "register_realm" then
             return register_realm(core, arg)
         end if
@@ -204,6 +246,7 @@ library identity_authority
                 "begin_external", "complete_external", "rotate_session",
                 "revoke_session", "revoke_sessions", "register_account",
                 "enroll_factor", "confirm_factor", "present_factor",
+                "generate_recovery_codes", "rotate_keys", "notices",
                 "register_realm", "read_realm"]
     end function
 
@@ -234,7 +277,13 @@ library identity_authority
                  ' WHICH FACTORS, asked rather than assumed (§3). WebAuthn is
                  ' absent and says so by not being here: §13 makes it a CBOR
                  ' decoder's increment and not a tier of this one.
-                 factors: ["totp"],
+                 factors: ["totp", "recovery"],
+                 ' WHETHER A FACTOR'S SECRET IS ENCRYPTED AT REST, and under
+                 ' which provider. Asked rather than assumed, because §5 makes
+                 ' it a requirement and a deployment has to be able to CHECK
+                 ' that its authority has a key rather than trust that it does.
+                 secrets_encrypted: not is_nothing(core.keys),
+                 key_provider: _key_provider(core),
                  providers: keys(core.providers) }
     end function
 
@@ -307,7 +356,12 @@ library identity_authority
         touched = core.store.driver.touch_session(core.store.handle, session_id, at, moved)
         return { principal: s.principal, realm: s.realm, strength: s.strength,
                  idle_deadline: moved, absolute_deadline: s.absolute_deadline,
-                 created: s.created, device: s.device }
+                 created: s.created, device: s.device,
+                 ' WHEN A FACTOR WAS LAST PROVED ON THIS LOGIN, or absent. An
+                 ' application reads it to know whether it must ask for a factor
+                 ' again before a privileged step; this authority reads it
+                 ' before letting a factor be replaced (§12).
+                 factor_at: s.factor_at }
     end function
 
     ' ---- authenticate ------------------------------------------------------
@@ -504,15 +558,26 @@ library identity_authority
         _need(q, ["session", "method"], "enrollment")
         _factor_method(q)
         held = _factor_session(core, q.session, "enroll a factor")
+        ' REPLACING A FACTOR NEEDS PROOF OF THE ONE BEING REPLACED (§12, settled
+        ' by Matthew 2026-12-29). Checked here as well as at confirmation so the
+        ' answer comes before the person has set anything up in their app.
+        if not is_nothing(core.store.driver.read_credential(core.store.handle, held.principal, _factor_kind())) then
+            _may_change_factor(core, held, "replace the factor already enrolled")
+        end if
         ' THE LABEL IS THE REALM AND THE ACCOUNT, because that is what a person
         ' reads in their authenticator app beside five other entries. A
         ' principal identifier there would be correct and useless.
         made = accounts.new_totp(held.realm, held.account, core.accounts)
+        ' SEALED BEFORE IT REACHES STORAGE, pending as well as live: a secret
+        ' somebody abandoned half way through an enrollment is as much a secret
+        ' as one they finished with, and a database backup carries both.
+        sealed = _seal(core, held.principal, _pending_kind(), made.secret)
         gone = core.store.driver.delete_credential(core.store.handle, held.principal, _pending_kind())
         ignored = core.store.driver.put_credential(core.store.handle,
             { principal: held.principal, kind: _pending_kind(),
-              verifier: made.secret, version: interface_version(),
-              cost: "", created: held.at, last_counter: 0 })
+              verifier: sealed.verifier, version: interface_version(),
+              cost: "", created: held.at, last_counter: 0,
+              key_version: sealed.key_version })
         ignored = _audit(core, "enroll_factor", held.principal, "pending", held.realm)
         ' THE SECRET CROSSES THIS BOUNDARY EXACTLY ONCE, here, because the
         ' person has to be able to put it into their app -- and never again:
@@ -530,18 +595,25 @@ library identity_authority
         _need(q, ["session", "method", "code"], "confirmation")
         _factor_method(q)
         held = _factor_session(core, q.session, "confirm a factor")
+        ' THE GATE FIRST, before anything is read about this principal: a caller
+        ' without proof of the existing factor is told that, rather than told
+        ' whether an enrollment happens to be in flight.
+        if not is_nothing(core.store.driver.read_credential(core.store.handle, held.principal, _factor_kind())) then
+            _may_change_factor(core, held, "replace the factor already enrolled")
+        end if
         pending = core.store.driver.read_credential(core.store.handle, held.principal, _pending_kind())
         if is_nothing(pending) then
             _refuse("NO_ENROLLMENT", "identity: no factor enrollment is in flight for this principal; call enroll_factor first")
         end if
         ' COUNTED AGAINST THE SAME CEILING as a presentation: an enrollment is
         ' not a quieter place to guess six digits in.
-        verdict = _factor_rate(core, held, _text(q, "source"))
+        verdict = _factor_rate(core, held, _text(q, "source"), "totp", core.accounts.factor_ceiling)
         if not verdict.allowed then
             ignored = _audit(core, "confirm_factor", held.principal, "throttled", held.realm)
             return accounts.throttled(verdict.retry_after)
         end if
-        got = accounts.check_code(pending.verifier, q.code, 0, to_epoch(held.at), core.accounts)
+        secret = _unseal(core, held.principal, _pending_kind(), pending)
+        got = accounts.check_code(secret, q.code, 0, to_epoch(held.at), core.accounts)
         if not got.ok then
             ignored = _record_attempt(core, held.realm, held.account, "totp", _text(q, "source"), held.at, false)
             ignored = _audit(core, "confirm_factor", held.principal, "denied", held.realm)
@@ -553,9 +625,15 @@ library identity_authority
         ' then inserting would be two writes with a window between them, and a
         ' storage failure in that window would take somebody's second factor
         ' away while telling them it had been replaced.
+        ' RE-SEALED FOR THE ROW IT IS MOVING TO. The sealed bytes are bound to
+        ' the principal AND the kind they belong under, so the pending row's
+        ' secret cannot simply be copied into the live row -- which is the
+        ' binding doing its job rather than getting in the way.
+        moved = _seal(core, held.principal, _factor_kind(), secret)
         row = { principal: held.principal, kind: _factor_kind(),
-                verifier: pending.verifier, version: interface_version(),
-                cost: "", created: held.at, last_counter: got.counter }
+                verifier: moved.verifier, version: interface_version(),
+                cost: "", created: held.at, last_counter: got.counter,
+                key_version: moved.key_version }
         swapped = core.store.driver.replace_credential(core.store.handle, row)
         if swapped != 1 then
             ignored = core.store.driver.put_credential(core.store.handle, row)
@@ -577,8 +655,11 @@ library identity_authority
     ' writing it another process may have spent the same code.
     function present_factor( core, q )
         _need(q, ["session", "method", "code"], "factor presentation")
-        _factor_method(q)
         held = _factor_session(core, q.session, "present a factor")
+        if q.method = "recovery" then
+            return _present_recovery(core, held, q)
+        end if
+        _factor_method(q)
         cred = core.store.driver.read_credential(core.store.handle, held.principal, _factor_kind())
         if is_nothing(cred) then
             _refuse("NO_FACTOR", "identity: this principal has no 'totp' factor; enroll_factor and confirm_factor come first")
@@ -589,7 +670,7 @@ library identity_authority
         ' where the lockout is: the window and the source ceiling are the
         ' password path's, the per-account ceiling is the factor's own, because
         ' five wrong codes mean something that ten wrong passwords do not.
-        verdict = _factor_rate(core, held, source)
+        verdict = _factor_rate(core, held, source, "totp", core.accounts.factor_ceiling)
         if not verdict.allowed then
             ignored = _audit(core, "present_factor", held.principal, "throttled", held.realm)
             return accounts.throttled(verdict.retry_after)
@@ -598,7 +679,8 @@ library identity_authority
         if is_number(cred.last_counter) then
             last = cred.last_counter
         end if
-        got = accounts.check_code(cred.verifier, q.code, last, to_epoch(held.at), core.accounts)
+        secret = _unseal(core, held.principal, _factor_kind(), cred)
+        got = accounts.check_code(secret, q.code, last, to_epoch(held.at), core.accounts)
         if got.code = "replayed" then
             ignored = _record_attempt(core, held.realm, held.account, "totp", source, held.at, false)
             ignored = _audit(core, "present_factor", held.principal, "replayed", held.realm)
@@ -627,7 +709,7 @@ library identity_authority
         ' rotates after any privilege change. The caller replaces its cookie
         ' here as it does after a login, and a copy of the pre-factor identifier
         ' taken off a network is worth nothing.
-        fresh = _rotate_to(core, q.session, held, "totp")
+        fresh = _rotate_to(core, q.session, held, "totp", held.at)
         ignored = _audit(core, "present_factor", held.principal, "ok", held.realm)
         return { ok: true, session: fresh.id, principal: held.principal,
                  realm: held.realm, strength: "totp",
@@ -643,6 +725,34 @@ library identity_authority
             _refuse("METHOD", "identity: this authority's factor is 'totp', and this asked for '" + string(q.method) + "'; ask `capabilities` which factors it has")
         end if
         return nothing
+    end function
+
+    ' FRESH PROOF OF THE EXISTING FACTOR, OR RECOVERY COMPLETED -- and a
+    ' recently authenticated session is explicitly NOT enough (Matthew,
+    ' 2026-12-29). The whole threat a second factor answers is somebody who has
+    ' the password, and "recently authenticated" is exactly what having the
+    ' password buys: a thief who could replace the factor with one of their own
+    ' would have walked around it rather than through it.
+    '
+    ' The two ways are the two §12 names. `factor_at` is stamped on the session
+    ' when a factor is presented and carried through rotation, so the question
+    ' is asked of a FACT about this login rather than of the session's strength,
+    ' which says only what the strongest thing was and not how long ago.
+    function _may_change_factor( core, held, what )
+        if is_nothing(held.factor_at) or is_unknown(held.factor_at) then
+            _refuse("NEEDS_FACTOR_PROOF", "identity: to " + what + ", present the factor that is already enrolled, or complete recovery; a recently authenticated session is not enough, since a password is what a second factor exists to be more than")
+        end if
+        if not accounts.recently_authenticated(to_epoch(held.factor_at), to_epoch(held.at), core.accounts) then
+            _refuse("NEEDS_FACTOR_PROOF", "identity: the factor on this session was last proved more than " + string(core.accounts.recent_authentication) + " seconds ago; present it again to " + what)
+        end if
+        return nothing
+    end function
+
+    function _key_provider( core )
+        if is_nothing(core.keys) then
+            return nothing
+        end if
+        return core.keys.kind
     end function
 
     function _factor_kind()
@@ -681,21 +791,213 @@ library identity_authority
         end if
         return { principal: s.principal, realm: s.realm, strength: s.strength,
                  created: s.created, absolute_deadline: s.absolute_deadline,
-                 device: s.device, account: account, at: at }
+                 factor_at: s.factor_at, device: s.device,
+                 account: account, at: at }
     end function
 
-    function _factor_rate( core, held, source )
+    function _factor_rate( core, held, source, method, ceiling )
         p = core.accounts
         seconds = to_epoch(held.at)
         since = from_epoch(seconds - p.attempt_window)
         tried = core.store.driver.attempts_by_account(core.store.handle, held.realm,
-                                                      held.account, "totp", since)
-        verdict = accounts.rate_verdict(tried, seconds, p.factor_ceiling, p.attempt_window)
+                                                      held.account, method, since)
+        verdict = accounts.rate_verdict(tried, seconds, ceiling, p.attempt_window)
         if verdict.allowed and source != "" then
             from_there = core.store.driver.attempts_by_source(core.store.handle, held.realm, source, since)
             verdict = accounts.rate_verdict(from_there, seconds, p.source_ceiling, p.attempt_window)
         end if
         return verdict
+    end function
+
+    ' ---- recovery codes (§12 increment 3 step 3) ----------------------------
+    ' TEN CODES, SHOWN ONCE, and the only time they exist in the clear is in
+    ' this answer. Each is hashed on its own with the same treatment a password
+    ' gets, because a stolen recovery list bypasses the whole factor; what is
+    ' stored is ten verifiers and never the codes.
+    '
+    ' REGENERATION INVALIDATES THE PREVIOUS SET (Matthew, 2026-12-29), so a list
+    ' written down last year cannot be used beside the list written down today.
+    ' And generating a set when a factor is already enrolled is a FACTOR CHANGE:
+    ' somebody holding a stolen session who could mint a new list would have
+    ' minted a bypass of the factor, so it needs the same fresh proof replacing
+    ' the factor does.
+    function generate_recovery_codes( core, q )
+        _need(q, ["session"], "recovery codes")
+        held = _factor_session(core, q.session, "generate recovery codes")
+        unspent = core.store.driver.unspent_recovery_codes(core.store.handle,
+                                                           held.realm, held.principal)
+        factor = core.store.driver.read_credential(core.store.handle, held.principal, _factor_kind())
+        if len(unspent) > 0 or not is_nothing(factor) then
+            _may_change_factor(core, held, "generate new recovery codes")
+        end if
+        gone = core.store.driver.clear_recovery_codes(core.store.handle,
+                                                      held.realm, held.principal)
+        codes = accounts.new_recovery_codes(core.accounts)
+        for each code in codes
+            made = accounts.new_verifier(accounts.normalize_code(code))
+            ignored = core.store.driver.put_recovery_code(core.store.handle,
+                { id: new_id(), realm: held.realm, principal: held.principal,
+                  verifier: made.verifier, version: made.version,
+                  cost: made.cost, created: held.at })
+        next
+        ignored = _audit(core, "generate_recovery_codes", held.principal, "ok", held.realm)
+        return { ok: true, codes: codes, count: len(codes), replaced: gone }
+    end function
+
+    ' A recovery code presented where a factor's code would be. The SAME verb,
+    ' because §3's table takes a method and a code and this is one of them -- an
+    ' application asking for a second factor asks once and lets the person
+    ' answer either way.
+    function _present_recovery( core, held, q )
+        source = _text(q, "source")
+        p = core.accounts
+        verdict = _factor_rate(core, held, source, "recovery", p.recovery_ceiling)
+        if not verdict.allowed then
+            ignored = _audit(core, "present_factor.recovery", held.principal, "throttled", held.realm)
+            return accounts.throttled(verdict.retry_after)
+        end if
+        unspent = core.store.driver.unspent_recovery_codes(core.store.handle,
+                                                           held.realm, held.principal)
+        if len(unspent) = 0 then
+            _refuse("NO_RECOVERY_CODES", "identity: this principal has no unspent recovery codes; generate_recovery_codes comes first, and a person with none and no factor has to be helped by an operator")
+        end if
+        typed = accounts.normalize_code(q.code)
+        matched = nothing
+        ' EVERY VERIFIER IS TRIED, and the loop is not cut short on a hit: which
+        ' of the ten matched is nothing a caller needs to learn from how long
+        ' the answer took. Ten verifications is the cost, which is bounded and
+        ' is why there are ten codes rather than a hundred.
+        for each row in unspent
+            got = accounts.verify_password(typed, row, core.baseline.cost)
+            if got.ok then
+                matched = row
+            end if
+        next
+        if is_nothing(matched) then
+            ignored = _record_attempt(core, held.realm, held.account, "recovery", source, held.at, false)
+            ignored = _audit(core, "present_factor.recovery", held.principal, "denied", held.realm)
+            return accounts.bad_code()
+        end if
+        ' THE ATOMIC CONSUME, and the same control the TOTP counter gets: of two
+        ' processes presenting one code exactly one spends it, because
+        ' `consumed_at is null` is in the WHERE and the row count is the
+        ' decision. Read, compare, write would let both of them in.
+        won = core.store.driver.consume_recovery_code(core.store.handle, matched.id, held.at)
+        if won != 1 then
+            ignored = _record_attempt(core, held.realm, held.account, "recovery", source, held.at, false)
+            ignored = _audit(core, "present_factor.recovery", held.principal, "replayed", held.realm)
+            _refuse("REPLAYED", "identity: that recovery code has already been used; each one is good once")
+        end if
+        ignored = _record_attempt(core, held.realm, held.account, "recovery", source, held.at, true)
+        ' NOTIFY AND REVOKE (Matthew, 2026-12-29). Recovery is the path somebody
+        ' takes when they have lost the factor -- and it is the path an attacker
+        ' takes when they have taken it, which is why every other session goes:
+        ' if this was not the account's owner, the owner hears about it and the
+        ' attacker's other sessions do not survive it; if it was, they sign in
+        ' again, which is a small price beside the alternative.
+        gone = core.store.driver.revoke_principal_sessions(core.store.handle,
+                                                           held.realm, held.principal, held.at)
+        left = len(unspent) - 1
+        detail = "recovery codes left: " + string(left)
+        ignored = core.store.driver.append_notice(core.store.handle,
+            { realm: held.realm, principal: held.principal,
+              kind: "recovery_code_used", at: held.at, detail: detail })
+        ' THE SESSION THAT RECOVERED IS ROTATED, not revoked with the rest: a
+        ' person who has just proved possession of a recovery code is the one
+        ' who needs to go and replace their factor, and revoking them too would
+        ' leave the only way forward blocked by the step that was meant to open
+        ' it. The identifier is new, as it is after any privilege change (§10).
+        fresh = _rotate_to(core, q.session, held, "recovery", held.at)
+        ignored = _audit(core, "present_factor.recovery", held.principal, "ok", held.realm)
+        ' THE NOTICE IS HANDED BACK as well as recorded, because this authority
+        ' has no mailer and §5 gives it none: it knows a code was used, and only
+        ' the application knows the address to tell about it.
+        return { ok: true, session: fresh.id, principal: held.principal,
+                 realm: held.realm, strength: "recovery",
+                 idle_deadline: fresh.idle_deadline,
+                 absolute_deadline: fresh.absolute_deadline,
+                 remaining: left, sessions_revoked: gone,
+                 notify: { kind: "recovery_code_used", realm: held.realm,
+                           principal: held.principal, at: held.at,
+                           remaining: left, detail: detail } }
+    end function
+
+    ' What this authority recorded about a principal, for an application to
+    ' deliver and for an operator to read. Administrative: it is about somebody
+    ' else, so it is granted as administrative verbs are (§9b).
+    function notices( core, q )
+        _need(q, ["realm", "principal"], "request")
+        return core.store.driver.notices_for(core.store.handle, q.realm, q.principal)
+    end function
+
+    ' ---- keys at rest (§5, Matthew's ruling of 2026-12-29) ------------------
+    ' ROTATION IS TWO HALVES and only one of them is the provider's: it mints a
+    ' new current version, and this re-seals everything the old one protects,
+    ' because only the authority can reach both a key and a credential. An old
+    ' key is KEPT -- it is what a secret sealed under it still needs -- and a
+    ' deployment decides when nothing needs it any more.
+    '
+    ' A SECRET THAT WILL NOT OPEN STOPS THE ROTATION rather than being skipped
+    ' or re-enrolled: skipping it would leave a row pointing at a key the
+    ' operator is about to believe is finished with.
+    function rotate_keys( core )
+        p = _keys(core)
+        version = p.driver.rotate(p.handle)
+        key = p.driver.current(p.handle)
+        rows = core.store.driver.sealed_credentials(core.store.handle, version)
+        done = 0
+        for each row in rows
+            secret = _unseal(core, row.principal, row.kind,
+                             { verifier: row.verifier })
+            made = accounts.seal_secret(secret, key.key, key.version,
+                                        accounts.seal_context(row.principal, row.kind))
+            ignored = core.store.driver.reseal_credential(core.store.handle,
+                row.principal, row.kind, made.sealed, key.version)
+            done = done + 1
+        next
+        ignored = _audit(core, "rotate_keys", "", "ok", string(version))
+        return { ok: true, version: version, resealed: done,
+                 versions: p.driver.versions(p.handle) }
+    end function
+
+    ' The key provider, or a refusal naming what is missing. A FACTOR CANNOT
+    ' EXIST UNSEALED (§5, settled 2026-12-29), so every verb that reads or
+    ' writes one asks this first and an authority without a provider refuses by
+    ' name rather than storing a secret in the clear.
+    function _keys( core )
+        if is_nothing(core.keys) then
+            _refuse("NO_KEYS", "identity: this authority has no key provider, and a factor's secret is sealed before it reaches storage; configure `keys` (see identity_keys_local.open) -- a secret stored in the clear is not an option this authority offers")
+        end if
+        return core.keys
+    end function
+
+    function _seal( core, principal, kind, secret )
+        p = _keys(core)
+        k = p.driver.current(p.handle)
+        made = accounts.seal_secret(secret, k.key, k.version,
+                                    accounts.seal_context(principal, kind))
+        return { verifier: made.sealed, key_version: made.version }
+    end function
+
+    ' THE KEY VERSION COMES FROM THE SEALED BYTES, not from the column: the
+    ' column is what a rotation queries and the bytes are what the open is held
+    ' to, so neither is believed over the other. A version the provider does not
+    ' hold is refused BY THE PROVIDER, by name, and that refusal travels
+    ' unchanged -- an operator reading it is told to restore a backup rather
+    ' than left to conclude the factor is broken.
+    function _unseal( core, principal, kind, credential )
+        version = accounts.sealed_version(credential.verifier)
+        if version = 0 then
+            _refuse("SECRET_UNSEALED", "identity: this factor's secret is not sealed; it is refused rather than used, because a secret stored in the clear is a secret a database backup carries")
+        end if
+        p = _keys(core)
+        key = p.driver.key_of(p.handle, version)
+        got = accounts.open_secret(credential.verifier, key,
+                                   accounts.seal_context(principal, kind))
+        if not got.ok then
+            _refuse("SECRET_UNREADABLE", "identity: this factor's secret does not open with the key of version " + string(version) + " that it names; restore the key backup rather than re-enrolling, since re-enrolling is what loses it")
+        end if
+        return got.secret
     end function
 
     function _authenticate_external( core, q, realm )
@@ -772,7 +1074,7 @@ library identity_authority
         if not is_nothing(s.revoked_at) then
             _refuse("NO_SESSION", "identity: that session is revoked and cannot be rotated")
         end if
-        return _rotate_to(core, session_id, s, s.strength).id
+        return _rotate_to(core, session_id, s, s.strength, s.factor_at).id
     end function
 
     ' The rotation itself, taking the session it is replacing and the strength
@@ -782,14 +1084,18 @@ library identity_authority
     ' cannot extend a login past the limit its realm set, and the age this
     ' authority calls "recently authenticated" is the login's, not the
     ' identifier's.
-    function _rotate_to( core, session_id, s, strength )
+    function _rotate_to( core, session_id, s, strength, factor_at )
         realm = core.store.driver.read_realm(core.store.handle, s.realm)
         at = now()
+        stamp = factor_at
+        if is_unknown(stamp) then
+            stamp = nothing
+        end if
         fresh = { id: new_id(), principal: s.principal, realm: s.realm,
                   created: s.created, last_seen: at,
                   idle_deadline: from_epoch(to_epoch(at) + realm.idle_seconds),
                   absolute_deadline: s.absolute_deadline,
-                  strength: strength, device: s.device }
+                  strength: strength, device: s.device, factor_at: stamp }
         made = core.store.driver.create_session(core.store.handle, fresh)
         gone = core.store.driver.revoke_session(core.store.handle, session_id, at)
         return fresh

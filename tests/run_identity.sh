@@ -3,11 +3,13 @@
 # `identity`, `identity_authority` and `identity_store_gsql` -- G-Integrator's
 # authority (docs/identity_1_1_design.md §3-§7, increment 2).
 #
-# THE THREE LIBRARIES ARE THREE JOBS, and §5 and §6 together are why they are
-# not one file: the store driver writes every statement and makes no policy;
-# the core holds the policy and the CLOCK; and `identity`, the only one an
-# application loads, holds neither and names no table. A single file could
-# satisfy §6's prose and none of its substance.
+# THE LIBRARIES ARE JOBS KEPT APART, and §5 and §6 together are why they are not
+# one file: the store driver writes every statement and makes no policy; the core
+# holds the policy and the CLOCK; the key provider holds the key a factor's
+# secret is sealed under, outside the database, and is the FIRST provider rather
+# than the interface; and `identity`, the only one an application loads, holds
+# none of it and names no table. A single file could satisfy §6's prose and none
+# of its substance.
 #
 # THE PROVIDER IS REALLY LISTENING. Increment 1's oracle wrote its documents to
 # disk on purpose, because fetching them is the authority's job rather than the
@@ -52,6 +54,20 @@
 #              green against read-compare-write; this does not. Control: with
 #              `last_counter < :counter` cut out of the store's UPDATE, both
 #              win.
+#   RECOVERY   ten 128-bit codes, hashed individually and shown once; the whole
+#              previous set invalidated by regeneration; every OTHER session
+#              revoked and a notice recorded; and the rule Matthew settled on
+#              2026-12-29 -- replacing a factor or a recovery set needs FRESH
+#              PROOF of the factor, or recovery completed, because a recently
+#              authenticated session is what having the password buys.
+#   KEYS       §5's "encrypted at rest, which is itself a key, with its own
+#              rotation". The interesting checks are the REFUSALS: a key file
+#              others can read (assumed read, so refused and not repaired), a
+#              version a sealed secret names and the file does not hold (never
+#              minted -- a replacement key decrypts nothing), a backup from
+#              BEFORE a rotation that therefore restores nothing, and a freshly
+#              minted key beside sealed credentials, which REFUSES TO START.
+#              The control for the last is a store holding nothing sealed.
 #   LIFECYCLE  idle and absolute expiry, the waiting done inside and the TIMING
 #              done out here, since gBASIC's clock has second resolution. The
 #              two deadlines are told apart rather than measured together.
@@ -260,7 +276,7 @@ plant() {   # dir, file, sed-expression, what
     cp stdlib/identity.bas stdlib/identity_authority.bas \
        stdlib/identity_store_gsql.bas stdlib/identity_deployment.bas \
        stdlib/identity_local.bas stdlib/identity_service.bas \
-       stdlib/accounts.bas stdlib/otp.bas \
+       stdlib/accounts.bas stdlib/otp.bas stdlib/identity_keys_local.bas \
        stdlib/oidc.bas stdlib/notation.bas "$dir/"
     sed -i "s|$expr|" "$dir/$file"
     if cmp -s "stdlib/$file" "$dir/$file"; then
@@ -529,13 +545,13 @@ fi
 # together by a gate file. Everything expensive happens before the gate, so what
 # follows it is the presentation alone.
 printf 'TIER replay\n'
-race() {   # libraries, db, tag -- prints the two answers
-    local path="$1" db="$2" tag="$3"
+race() {   # libraries, db, tag, kind -- prints the two answers
+    local path="$1" db="$2" tag="$3" kind="${4:-totp}"
     local st="$run/replay-$tag.json" gate="$run/replay-$tag.gate"
     local pa pb
-    rm -rf "$db" "$st" "$gate" "$run/replay-$tag-a.txt" "$run/replay-$tag-b.txt"
+    rm -rf "$db" "$db-keys" "$st" "$gate" "$run/replay-$tag-a.txt" "$run/replay-$tag-b.txt"
     GBASIC_PATH="$path" timeout -k 5 120 ./gbasic tests/identity/replay_test.bas \
-        setup "$db" "$st" >"$run/replay-$tag-setup.out" 2>&1 || return 1
+        setup "$db" "$st" "$kind" >"$run/replay-$tag-setup.out" 2>&1 || return 1
     GBASIC_PATH="$path" timeout -k 5 120 ./gbasic tests/identity/replay_test.bas \
         present "$db" "$st" a "$gate" "$run/replay-$tag-a.txt" \
         >"$run/replay-$tag-a.log" 2>&1 &
@@ -585,6 +601,104 @@ if plant "$work/nolock" identity_store_gsql.bas \
     else
         fail "with the condition removed the same race answered [$bare]; this tier is not measuring that write"
     fi
+fi
+
+# THE SAME DISCIPLINE FOR A RECOVERY CODE (Matthew, 2026-12-29). Two mechanisms,
+# one shape: the winner is decided in the WHERE of an UPDATE and the row count is
+# the decision. The loser may answer REPLAYED or NO_SESSION, and BOTH are losing:
+# spending a recovery code revokes the principal's other sessions, which is the
+# loser's, so whether it reaches the consume or finds its session already gone
+# depends on where in its own call the revocation lands. What must never happen
+# is two winners.
+got=$(race stdlib "$run/recovery-race-db" rcrace recovery)
+case "$got" in
+    "ok REPLAYED"|"REPLAYED ok"|"ok NO_SESSION"|"NO_SESSION ok")
+        pass "two processes presented ONE recovery code at once and exactly one spent it: $got"
+        timeout -k 5 60 env GBASIC_PATH=stdlib ./gbasic tests/identity/replay_test.bas \
+            counter "$run/recovery-race-db" "$run/replay-rcrace.json" >"$run/recovery-counter.out" 2>&1
+        stored=$(sed -n 's/^counter: //p' "$run/recovery-counter.out")
+        wanted=$(sed -n 's/^wanted: //p' "$run/recovery-counter.out")
+        if [ -n "$stored" ] && [ "$stored" = "$wanted" ]; then
+            pass "  and exactly one of the ten was spent: $stored left"
+        else
+            fail "after the recovery race [$stored] codes are unspent, and [$wanted] must be"
+        fi
+        ;;
+    *)
+        sed 's/^/    /' "$run/replay-rcrace-a.log" "$run/replay-rcrace-b.log" 2>/dev/null | head -8
+        fail "two concurrent presentations of one recovery code answered [$got]; exactly one must win"
+        ;;
+esac
+if plant "$work/nolock2" identity_store_gsql.bas \
+    'where id = :id and consumed_at is null|where id = :id' "single-use consume"; then
+    bare=$(race "$work/nolock2" "$run/recovery-nolock-db" rcnolock recovery)
+    if [ "$bare" = "ok ok" ]; then
+        pass "  and with the single-use condition cut out of that UPDATE BOTH spent it ($bare)"
+    else
+        fail "with the single-use condition removed the recovery race answered [$bare]; this tier is not measuring that write"
+    fi
+fi
+
+printf 'TIER recovery\n'
+rc=0
+timeout -k 5 300 ./gbasic tests/identity/recovery_test.bas "$run/recovery-db" \
+    >"$run/recovery.out" 2>&1 || rc=$?
+checks=$(sed -n 's/^checks: //p' "$run/recovery.out")
+failed=$(sed -n 's/^failed: //p' "$run/recovery.out")
+if [ "$rc" -ne 0 ] || [ "${failed:-1}" != "0" ]; then
+    grep -E "^ *FAIL" "$run/recovery.out" | sed 's/^/    /' | head -8
+    grep -E 'runtime error' "$run/recovery.out" | sed 's/^/    /' | head -3
+    fail "recovery codes (exit $rc, $failed failed)"
+elif [ "${checks:-0}" -lt 38 ]; then
+    fail "the recovery fixture made only ${checks:-0} checks; it makes at least 38"
+else
+    pass "ten codes, hashed, shown once, spent once: $checks checks"
+    grep -E "EVERY OTHER SESSION|OLD SET NO LONGER|REPLACING ONE NEEDS PROOF|THEN THE FACTOR CAN BE REPLACED|A REAL CODE IS REFUSED" \
+        "$run/recovery.out" | sed 's/^ *//; s/^/    /'
+fi
+
+# ---------------------------------------------------------------- keys
+# §5's row -- "TOTP secrets: encrypted at rest, which is itself a key, with its
+# own rotation" -- settled by Matthew on 2026-12-29 and required before
+# increment 3 is complete. The interesting checks are the REFUSALS: a key file
+# others can read, a version a sealed secret names and the file does not hold,
+# and a freshly minted key beside credentials that are already encrypted, which
+# is the one way a key provider can quietly destroy data.
+printf 'TIER keys\n'
+rc=0
+timeout -k 5 300 ./gbasic tests/identity/keys_test.bas "$run/keys-db" \
+    >"$run/keys.out" 2>&1 || rc=$?
+checks=$(sed -n 's/^checks: //p' "$run/keys.out")
+failed=$(sed -n 's/^failed: //p' "$run/keys.out")
+if [ "$rc" -ne 0 ] || [ "${failed:-1}" != "0" ]; then
+    grep -E "^ *FAIL" "$run/keys.out" | sed 's/^/    /' | head -8
+    grep -E 'runtime error' "$run/keys.out" | sed 's/^/    /' | head -3
+    fail "keys at rest (exit $rc, $failed failed)"
+elif [ "${checks:-0}" -lt 18 ]; then
+    fail "the keys fixture made only ${checks:-0} checks; it makes at least 18"
+else
+    pass "sealed secrets, rotation, backup and the refusals: $checks checks"
+    grep -E "REFUSES TO START|RIGHT BACKUP RESTORED|STILL WORKS|owner-only|database backup" \
+        "$run/keys.out" | sed 's/^ *//; s/^/    /'
+fi
+# AND THE KEY FILE IS READ FROM OUT HERE, not from the library that wrote it:
+# the fixture asks `permissions`, which is the same process; this asks the
+# filesystem from a different one, as the socketmode tier does for the socket.
+key_file="$run/keys-db-keys/keys.json"
+if [ -f "$key_file" ]; then
+    mode=$(stat -c '%a' "$key_file" 2>/dev/null || stat -f '%Lp' "$key_file" 2>/dev/null)
+    if [ "$mode" = "600" ]; then
+        pass "  the key file's mode read from OUTSIDE the interpreter is $mode"
+    else
+        fail "the key file's mode is $mode, and a key other accounts can read is a key assumed read"
+    fi
+    if [ -d "$run/keys-db" ] && [ -f "$run/keys-db/keys.json" ]; then
+        fail "a key file is inside the database directory, so a database backup carries the keys"
+    else
+        pass "  and no key file is inside the database directory"
+    fi
+else
+    fail "no key file was made at $key_file"
 fi
 
 printf 'TIER lifecycle\n'

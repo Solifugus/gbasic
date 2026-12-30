@@ -14,11 +14,13 @@ load identity as id
 load identity_store_gsql as store
 load accounts
 load otp
+load identity_keys_local as kp
 
 program main( args )
     G = { passed: 0, failed: 0 }
     auth = id.authority({ transport: "embedded",
                           store: store.open(args[0], { create: true }),
+                          keys: keys_at(args[0]),
                           accounts: { minimum_length: 8, attempt_ceiling: 1000,
                                       factor_ceiling: 20, totp_step: 2 } })
     ignored = id.register_realm(auth, { id: "site", kind: "consumer",
@@ -30,6 +32,10 @@ program main( args )
     G = same(G, "it names `totp` among its factors", contains(c.factors, "totp"), true)
     G = same(G, "  and not webauthn, which §13 defers", contains(c.factors, "webauthn"), false)
     G = same(G, "`totp` is a strength a session can carry", contains(c.strengths, "totp"), true)
+    G = same(G, "recovery is a factor too, as §12 asks", contains(c.factors, "recovery"), true)
+    G = same(G, "IT SAYS ITS SECRETS ARE ENCRYPTED AT REST (§5)", c.secrets_encrypted, true)
+    G = same(G, "  naming the provider, so a deployment can check rather than trust",
+             c.key_provider, "local")
 
     one = sign_up(auth, "person@example.com")
     two = sign_up(auth, "second@example.com")
@@ -47,6 +53,15 @@ program main( args )
     G = same(G, "    and the account", contains(e.uri, "person%40example.com"), true)
     G = same(G, "  at the policy's period and not otp's default", e.period, 2)
     G = same(G, "  and the policy's digits", e.digits, 6)
+    ' SEALED BEFORE IT REACHED STORAGE -- pending as well as live, since a
+    ' secret somebody abandoned half way through is as much a secret as one they
+    ' finished with, and a database backup carries both.
+    peek = store.open(args[0], { create: false })
+    waiting = store.read_credential(peek.handle, one.principal, "totp_pending")
+    G = same(G, "the PENDING secret is stored sealed", accounts.is_sealed(waiting.verifier), true)
+    G = same(G, "  naming the key version it needs", waiting.key_version > 0, true)
+    G = same(G, "  and the secret itself is NOT in the row",
+             contains(waiting.verifier, e.secret), false)
 
     G = refused(G, "a factor this authority does not have is refused by name", auth,
                 "enroll", { session: one.session, method: "webauthn" }, "METHOD")
@@ -90,6 +105,11 @@ program main( args )
     print "-- PRESENTING THE FACTOR --"
     db = store.open(args[0], { create: false })
     before = store.read_credential(db.handle, one.principal, "totp")
+    G = same(G, "the LIVE secret is stored sealed too", accounts.is_sealed(before.verifier), true)
+    G = same(G, "  and not as the pending row's bytes, since the seal binds the row it is in",
+             before.verifier = waiting.verifier, false)
+    G = same(G, "  with the secret itself nowhere in it",
+             contains(before.verifier, e.secret), false)
     G = same(G, "the stored counter is the one that confirmed it",
              before.last_counter > 0, true)
 
@@ -121,6 +141,23 @@ program main( args )
              spent.last_counter)
 
     print ""
+    print "-- REPLACING A FACTOR NEEDS PROOF OF THE FACTOR (§12) --"
+    ' Matthew's ruling of 2026-12-29, and the reason it is a ruling: a recently
+    ' authenticated session is what having the password buys, and a password is
+    ' exactly what a second factor exists to be more than. A thief who could
+    ' replace the factor with one of their own would have walked around it.
+    bare = sign_up_existing(auth, "person@example.com")
+    G = same(G, "a fresh password login validates", is_nothing(id.validate(auth, bare)), false)
+    G = same(G, "  and carries no factor proof", is_nothing(id.validate(auth, bare).factor_at), true)
+    G = refused(G, "SO IT CANNOT ENROLL OVER THE EXISTING FACTOR", auth,
+                "enroll", { session: bare, method: "totp" }, "NEEDS_FACTOR_PROOF")
+    G = refused(G, "  nor confirm one", auth,
+                "confirm", { session: bare, method: "totp", code: "000000" },
+                "NEEDS_FACTOR_PROOF")
+    G = same(G, "  while the session that PRESENTED the factor carries the proof",
+             is_nothing(id.validate(auth, p.session).factor_at), false)
+
+    print ""
     print "-- RE-ENROLLING DOES NOT DISTURB A LIVE FACTOR --"
     again = id.enroll_factor(auth, { session: p.session, method: "totp" })
     G = differs(G, "a second enrollment hands out a different secret", again.secret, e.secret)
@@ -149,6 +186,7 @@ program main( args )
     ' the account the checks above still need.
     limited = id.authority({ transport: "embedded",
                              store: store.open(args[0], { create: false }),
+                             keys: keys_at(args[0]),
                              accounts: { minimum_length: 8, factor_ceiling: 3,
                                          totp_step: 2 } })
     ce = id.enroll_factor(limited, { session: three.session, method: "totp" })
@@ -191,6 +229,7 @@ program main( args )
     ' wait out where five minutes is not.
     strict = id.authority({ transport: "embedded",
                             store: store.open(args[0], { create: false }),
+                            keys: keys_at(args[0]),
                             accounts: { minimum_length: 8, recent_authentication: 1 } })
     fresh = sign_up_existing(strict, "second@example.com")
     sleep(2)
@@ -201,7 +240,20 @@ program main( args )
                 "enroll", { session: fresh, method: "totp" }, "NOT_RECENT")
     G = same(G, "  while the same session still VALIDATES, a factor being a stronger ask",
              is_nothing(id.validate(auth, fresh)), false)
+    print ""
+    print "-- AND AN AUTHORITY WITH NO KEY PROVIDER WILL NOT HOLD A SECRET --"
+    ' §5 made encryption at rest a requirement, so "no provider" is a named
+    ' refusal and not a quieter path: a secret in the clear is not something
+    ' this authority offers, whatever the caller forgot to configure.
+    naked = id.authority({ transport: "embedded",
+                           store: store.open(args[0], { create: false }),
+                           accounts: { minimum_length: 8 } })
+    G = same(G, "it says so in its capabilities",
+             id.capabilities(naked).secrets_encrypted, false)
+    G = refused(G, "  and refuses to enroll a factor at all", naked,
+                "enroll", { session: still.session, method: "totp" }, "NO_KEYS")
     ignored = store.close(db.handle)
+    ignored = store.close(peek.handle)
 
     print ""
     print "checks: " + string(G.passed + G.failed)
@@ -217,6 +269,12 @@ end program
 function code_of( e, shift )
     o = { digits: e.digits, period: e.period, algorithm: e.algorithm }
     return otp.totp(e.secret, to_epoch(now()) + (shift * e.period), o)
+end function
+
+' The key provider, BESIDE the database and never inside it -- the deployment's
+' own default rule, so a fixture reaching it by hand reaches the same place.
+function keys_at( db )
+    return kp.open(db + "-keys", { create: true })
 end function
 
 function sign_up( auth, account )

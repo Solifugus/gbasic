@@ -466,10 +466,14 @@ document list, with a status column, is `docs/README.md`.
   (`docs/identity_1_1_design.md` §10). `tests/run_oidc.sh`
 - **an identity authority** — `identity`, with `identity_authority` (the core:
   policy and the clock), `identity_store_gsql` (the first store driver, and
-  the only file that names a table or writes SQL) and `accounts` (the policy of
+  the only file that names a table or writes SQL), `accounts` (the policy of
   a local credential: a password rule, a rate window and a replay verdict, all
-  decided from stated inputs because nothing in it reads a clock or a store). G-Integrator 1.1, increment
-  2: opaque revocable sessions with idle and absolute deadlines the authority
+  decided from stated inputs because nothing in it reads a clock or a store)
+  and `identity_keys_local` (protected local key storage: the key a factor's
+  secret is sealed under, in a 0600 file beside the database and never inside
+  it, versioned and rotatable, and the first provider rather than the
+  interface — another is a second library with a `driver()` of its own).
+  G-Integrator 1.1, increments 2 and 3: opaque revocable sessions with idle and absolute deadlines the authority
   supplies, principals linked one-to-one to an external account per realm,
   login transactions bound to the initiating browser, single-use claim
   references so an application never handles a credential it could have forged,

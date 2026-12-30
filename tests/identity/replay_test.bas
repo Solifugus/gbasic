@@ -20,6 +20,7 @@ load identity as id
 load identity_store_gsql as store
 load accounts
 load otp
+load identity_keys_local as kp
 
 program main( args )
     if len(args) < 3 then
@@ -30,10 +31,20 @@ program main( args )
     db = args[1]
     state_file = args[2]
 
+    ' WHICH RACE: the TOTP counter's, or a recovery code's. Two mechanisms, one
+    ' discipline -- both decide a winner in the WHERE of an UPDATE, and both are
+    ' measured by two processes at one code rather than by one process twice.
+    kind = "totp"
+    if len(args) > 3 then
+        kind = args[3]
+    end if
+
     if role = "setup" then
         auth = id.authority({ transport: "embedded",
                               store: store.open(db, { create: true }),
-                              accounts: { minimum_length: 8, factor_ceiling: 50 } })
+                              keys: kp.open(db + "-keys", { create: true }),
+                              accounts: { minimum_length: 8, factor_ceiling: 50,
+                                          recovery_ceiling: 50 } })
         ignored = id.register_realm(auth, { id: "site", kind: "consumer",
                                             methods: ["password"], idle_seconds: 1800,
                                             absolute_seconds: 43200, returns: ["/"] })
@@ -48,6 +59,18 @@ program main( args )
         b = id.authenticate(auth, { realm: "site", method: "password",
                                     account: "race@example.com",
                                     secret: "a good long password" })
+        if kind = "recovery" then
+            ' TEN CODES, AND THE CHILDREN GET ONE OF THEM. The codes exist in
+            ' the clear exactly once, in this answer, so the parent is the only
+            ' place that can hand one to both children.
+            made = id.generate_recovery_codes(auth, { session: a.session })
+            state = { method: "recovery", code: made.codes[0],
+                      counter: 0, principal: r.principal,
+                      a: a.session, b: b.session }
+            write({file}state_file, json_encode(state))
+            print "ready: one recovery code, two sessions, " + string(made.count) + " issued"
+            exit(0)
+        end if
         e = id.enroll_factor(auth, { session: a.session, method: "totp" })
         done = id.confirm_factor(auth, { session: a.session, method: "totp",
                                          code: code_at(e, -1) })
@@ -57,8 +80,9 @@ program main( args )
         end if
         o = { digits: e.digits, period: e.period, algorithm: e.algorithm }
         now_at = to_epoch(now())
-        state = { secret: e.secret, digits: e.digits, period: e.period,
-                  algorithm: e.algorithm, code: otp.totp(e.secret, now_at, o),
+        state = { method: "totp", secret: e.secret, digits: e.digits,
+                  period: e.period, algorithm: e.algorithm,
+                  code: otp.totp(e.secret, now_at, o),
                   counter: otp.counter_at(now_at, o),
                   principal: r.principal, a: a.session, b: b.session }
         write({file}state_file, json_encode(state))
@@ -69,9 +93,16 @@ program main( args )
     if role = "counter" then
         db2 = store.open(db, { create: false })
         st = json_decode(read({file}state_file))
-        c = store.read_credential(db2.handle, st.principal, "totp")
-        print "counter: " + string(c.last_counter)
-        print "wanted: " + string(st.counter)
+        if st.method = "recovery" then
+            ' THE INVARIANT FOR A RECOVERY CODE is the row count: ten issued,
+            ' one spent, nine left however many processes presented it.
+            print "counter: " + string(len(store.unspent_recovery_codes(db2.handle, "site", st.principal)))
+            print "wanted: 9"
+        else
+            c = store.read_credential(db2.handle, st.principal, "totp")
+            print "counter: " + string(c.last_counter)
+            print "wanted: " + string(st.counter)
+        end if
         ignored = store.close(db2.handle)
         exit(0)
     end if
@@ -91,7 +122,9 @@ program main( args )
     end if
     auth = id.authority({ transport: "embedded",
                           store: store.open(db, { create: false }),
-                          accounts: { minimum_length: 8, factor_ceiling: 50 } })
+                          keys: kp.open(db + "-keys", { create: false }),
+                          accounts: { minimum_length: 8, factor_ceiling: 50,
+                                      recovery_ceiling: 50 } })
     ' EVERYTHING EXPENSIVE IS DONE BEFORE THE GATE -- the store opened, the
     ' authority started, the hash of the baseline paid for -- so what follows
     ' the gate is the presentation and nothing else. A child that opened its
@@ -101,16 +134,16 @@ program main( args )
     while not exists({file}gate)
         waited = waited + 1
     end while
-    write({file}out, answer_of(auth, session, st.code))
+    write({file}out, answer_of(auth, session, st.code, st.method))
     exit(0)
 end program
 
 ' The presentation, read as a word: `ok` when this process was the one that
 ' moved the counter, `REPLAYED` when it was not, and anything else named so a
 ' failure for another reason cannot be mistaken for either.
-function answer_of( auth, session, code )
+function answer_of( auth, session, code, method )
     on error goto next
-    r = id.present_factor(auth, { session: session, method: "totp", code: code })
+    r = id.present_factor(auth, { session: session, method: method, code: code })
     if error then
         d = error.details
         error.clear()

@@ -1,0 +1,296 @@
+' Recovery codes: ten of them, hashed, shown once, spent once
+' (docs/identity_1_1_design.md §12 increment 3 step 3, Matthew 2026-12-29).
+'
+' WHAT A RECOVERY CODE IS FOR decides most of what is checked here. It is the
+' way back for somebody who has lost their second factor -- and it is the way IN
+' for somebody who has taken it, which is why using one revokes every other
+' session and records a notice, and why generating a new set needs proof of the
+' factor the set would bypass.
+'
+' THE CODES ARE NEVER IN THE DATABASE. What is stored is ten verifiers, each
+' hashed as a password is, so the fixture reads the rows through the driver and
+' asserts the code cannot be found in them.
+load identity as id
+load identity_store_gsql as store
+load identity_keys_local as kp
+load accounts
+load otp
+
+program main( args )
+    G = { passed: 0, failed: 0 }
+    auth = id.authority({ transport: "embedded",
+                          store: store.open(args[0], { create: true }),
+                          keys: keys_at(args[0]),
+                          accounts: { minimum_length: 8, attempt_ceiling: 1000,
+                                      recovery_ceiling: 20, factor_ceiling: 20,
+                                      totp_step: 2 } })
+    ignored = id.register_realm(auth, { id: "site", kind: "consumer",
+                                        methods: ["password"], idle_seconds: 1800,
+                                        absolute_seconds: 43200, returns: ["/"] })
+    one = sign_up(auth, "person@example.com")
+    two = sign_up(auth, "second@example.com")
+    db = store.open(args[0], { create: false })
+
+    print "-- TEN CODES, SHOWN ONCE --"
+    made = id.generate_recovery_codes(auth, { session: one.session })
+    G = same(G, "it answers ok", made.ok, true)
+    G = same(G, "  with ten codes, which is the default Matthew set", made.count, 10)
+    G = same(G, "  and ten of them really arrived", len(made.codes), 10)
+    G = same(G, "  every one distinct, since a set from one seed is one secret",
+             len(unique(made.codes)), 10)
+    ' 128 BITS, counted as digits rather than trusted: this check was written
+    ' because `mid` is 0-based here and the first grouping walk lost a code's
+    ' first hex digit, leaving 31 where there must be 32.
+    G = same(G, "  each 32 hex digits -- 128 bits, as asked",
+             len(accounts.normalize_code(made.codes[0])), 32)
+    G = same(G, "  grouped for a person to copy down", contains(made.codes[0], "-"), true)
+    G = same(G, "  and nothing was replaced, this being the first set", made.replaced, 0)
+
+    held = store.unspent_recovery_codes(db.handle, "site", one.principal)
+    G = same(G, "ten rows are held", len(held), 10)
+    G = same(G, "  each one HASHED, not stored",
+             starts_with(held[0].verifier, "$"), true)
+    G = same(G, "  and no row holds any code's own text", code_in_rows(held, made.codes), false)
+
+    print ""
+    print "-- SPENDING ONE --"
+    ' A SECOND SESSION FOR THE SAME PERSON, so "every other session is revoked"
+    ' is measured against a session that was really there.
+    other = sign_up_existing(auth, "person@example.com")
+    G = same(G, "a second session of theirs validates first",
+             is_nothing(id.validate(auth, other)), false)
+    used = id.present_factor(auth, { session: one.session, method: "recovery",
+                                     code: made.codes[0] })
+    G = same(G, "the code is accepted", used.ok, true)
+    G = same(G, "  at strength `recovery`, which is not `totp`", used.strength, "recovery")
+    G = same(G, "  with nine left", used.remaining, 9)
+    G = differs(G, "  a NEW session identifier (§10's privilege change)",
+                used.session, one.session)
+    G = same(G, "  which validates", is_nothing(id.validate(auth, used.session)), false)
+    ' NOTIFY AND REVOKE, both of them, because recovery is the path an attacker
+    ' takes when they have taken the factor: the owner hears, and the attacker's
+    ' other sessions do not survive it.
+    G = same(G, "AND EVERY OTHER SESSION OF THEIRS IS REVOKED",
+             is_nothing(id.validate(auth, other)), true)
+    G = same(G, "  the count of them reported", used.sessions_revoked >= 2, true)
+    G = same(G, "  and a notice handed back for the application to deliver",
+             used.notify.kind, "recovery_code_used")
+    told = id.notices(auth, { realm: "site", principal: one.principal })
+    G = same(G, "  which is ALSO recorded, so it survives a caller that drops it",
+             len(told), 1)
+    G = same(G, "    naming what happened", told[0].kind, "recovery_code_used")
+
+    print ""
+    print "-- AND ONCE IS ONCE --"
+    ' A SPENT CODE ANSWERS AS A WRONG ONE, deliberately: it is no longer among
+    ' the unspent rows, so it is indistinguishable from a code that was never
+    ' issued -- which is an answer that costs nothing to keep and tells an
+    ' attacker nothing. The REPLAYED refusal is for the case a sequence cannot
+    ' reach: two processes presenting one code at once, where the row count
+    ' decides between them. That is the suite's `replay` tier.
+    twice = id.present_factor(auth, { session: used.session, method: "recovery",
+                                      code: made.codes[0] })
+    G = same(G, "THE SAME CODE AGAIN IS NOT ACCEPTED", twice.ok, false)
+    G = same(G, "  and the row count fell by exactly one, not two",
+             len(store.unspent_recovery_codes(db.handle, "site", one.principal)), 9)
+    wrong = id.present_factor(auth, { session: used.session, method: "recovery",
+                                      code: "0000ffff-0000ffff-0000ffff-0000ffff" })
+    G = same(G, "a code that was never issued is an ANSWER, not a refusal", wrong.ok, false)
+    G = same(G, "  naming no session", is_nothing(wrong.session), true)
+
+    print ""
+    print "-- REGENERATION INVALIDATES THE PREVIOUS SET --"
+    ' The session that recovered carries the proof, which is what lets it do
+    ' this: §12 asks for fresh proof of the factor OR the recovery procedure
+    ' completed, and this is the second of those.
+    again = id.generate_recovery_codes(auth, { session: used.session })
+    G = same(G, "a second set is generated", again.ok, true)
+    ' TEN, not nine: the spent row goes with the set it belonged to. What was
+    ' done with it is recorded in the audit and the notice, which is where that
+    ' question is answered from; a retired verifier is not a record of anything.
+    G = same(G, "  and the whole previous set was cleared, spent row included",
+             again.replaced, 10)
+    G = same(G, "  ten rows again", len(store.unspent_recovery_codes(db.handle, "site", one.principal)), 10)
+    stale = id.present_factor(auth, { session: used.session, method: "recovery",
+                                      code: made.codes[1] })
+    G = same(G, "AN UNSPENT CODE FROM THE OLD SET NO LONGER WORKS", stale.ok, false)
+    fresh_used = id.present_factor(auth, { session: used.session, method: "recovery",
+                                          code: again.codes[0] })
+    G = same(G, "  while the new set does", fresh_used.ok, true)
+
+    print ""
+    print "-- WHO MAY GENERATE A SET (§12) --"
+    plain = sign_up_existing(auth, "second@example.com")
+    first = id.generate_recovery_codes(auth, { session: plain })
+    G = same(G, "a first set needs only a recent login, there being nothing to bypass yet",
+             first.ok, true)
+    plain2 = sign_up_existing(auth, "second@example.com")
+    G = refused(G, "BUT REPLACING ONE NEEDS PROOF, and a password login is not it", auth,
+                { session: plain2 }, "NEEDS_FACTOR_PROOF", "generate")
+    G = same(G, "  while the set it refused to replace is untouched",
+             len(store.unspent_recovery_codes(db.handle, "site", two.principal)), 10)
+
+    print ""
+    print "-- RECOVERY IS A WAY TO REPLACE THE FACTOR (§12's second arm) --"
+    e = id.enroll_factor(auth, { session: plain2, method: "totp" })
+    done = id.confirm_factor(auth, { session: plain2, method: "totp",
+                                     code: code_at(e, 0) })
+    G = same(G, "the second account enrolls a factor", done.enrolled, true)
+    locked = sign_up_existing(auth, "second@example.com")
+    G = refused(G, "a fresh password login cannot replace it", auth,
+                { session: locked, method: "totp" }, "NEEDS_FACTOR_PROOF", "enroll")
+    recovered = id.present_factor(auth, { session: locked, method: "recovery",
+                                          code: first.codes[0] })
+    G = same(G, "  a recovery code is accepted instead", recovered.ok, true)
+    e2 = id.enroll_factor(auth, { session: recovered.session, method: "totp" })
+    G = same(G, "  AND THEN THE FACTOR CAN BE REPLACED", e2.pending, true)
+    swapped = id.confirm_factor(auth, { session: recovered.session, method: "totp",
+                                        code: code_at(e2, 0) })
+    G = same(G, "    and confirmed", swapped.enrolled, true)
+    G = differs(G, "    under a different secret", e2.secret, e.secret)
+
+    print ""
+    print "-- THE LOCKOUT (a recovery code is a password that skips a factor) --"
+    limited = id.authority({ transport: "embedded",
+                             store: store.open(args[0], { create: false }),
+                             keys: keys_at(args[0]),
+                             accounts: { minimum_length: 8, recovery_ceiling: 3 } })
+    three = sign_up(limited, "third@example.com")
+    mine = id.generate_recovery_codes(limited, { session: three.session })
+    misses = 0
+    for i = 1 to 3
+        m = id.present_factor(limited, { session: three.session, method: "recovery",
+                                         code: "0000ffff-0000ffff-0000ffff-0000ffff" })
+        if m.ok = false and not has(m, "retry_after") then
+            misses = misses + 1
+        end if
+    next
+    G = same(G, "three wrong codes are three answers", misses, 3)
+    stopped = id.present_factor(limited, { session: three.session, method: "recovery",
+                                           code: mine.codes[0] })
+    G = same(G, "the fourth is THROTTLED", has(stopped, "retry_after"), true)
+    G = same(G, "  AND A REAL CODE IS REFUSED TOO, the limit being read before the code",
+             stopped.ok, false)
+    G = same(G, "  so it was not spent",
+             len(store.unspent_recovery_codes(db.handle, "site", three.principal)), 10)
+    ignored = store.close(db.handle)
+
+    print ""
+    print "checks: " + string(G.passed + G.failed)
+    print "failed: " + string(G.failed)
+    if G.failed > 0 then
+        exit(1)
+    end if
+end program
+
+function keys_at( db )
+    return kp.open(db + "-keys", { create: true })
+end function
+
+function code_at( e, shift )
+    o = { digits: e.digits, period: e.period, algorithm: e.algorithm }
+    return otp.totp(e.secret, to_epoch(now()) + (shift * e.period), o)
+end function
+
+' Is any issued code readable in any stored row? The question the hashing is
+' there to answer no to, asked of the bytes rather than of the intention.
+function code_in_rows( rows, codes )
+    for each row in rows
+        for each c in codes
+            if contains(row.verifier, accounts.normalize_code(c)) then
+                return true
+            end if
+            if contains(row.verifier, c) then
+                return true
+            end if
+        next
+    next
+    return false
+end function
+
+function sign_up( auth, account )
+    r = id.register_account(auth, { realm: "site", account: account,
+                                    secret: "a good long password" })
+    a = id.authenticate(auth, { realm: "site", method: "password",
+                                account: account, secret: "a good long password" })
+    return { principal: r.principal, session: a.session }
+end function
+
+function sign_up_existing( auth, account )
+    a = id.authenticate(auth, { realm: "site", method: "password",
+                                account: account, secret: "a good long password" })
+    return a.session
+end function
+
+' ---- the helpers --------------------------------------------------------
+' A REFUSAL IS READ IN A FRAME OF ITS OWN: `on error goto next` is frame-scoped,
+' so a refusal raised while it is armed in this same frame is recorded and
+' stepped over rather than raised.
+function refusal( auth, q, which )
+    on error goto next
+    if which = "generate" then
+        r = id.generate_recovery_codes(auth, q)
+    end if
+    if which = "enroll" then
+        r = id.enroll_factor(auth, q)
+    end if
+    if which = "present" then
+        r = id.present_factor(auth, q)
+    end if
+    if error then
+        m = error.message
+        d = error.details
+        error.clear()
+        f = ""
+        if is_record(d) then
+            if has(d, "failure") then
+                f = d.failure
+            end if
+        end if
+        return { refused: true, failure: f, message: m }
+    end if
+    return { refused: false, failure: "", message: "" }
+end function
+
+function refused( G, what, auth, q, failure, which = "present" )
+    g = G
+    wanted = failure
+    got = refusal(auth, q, which)
+    if not got.refused then
+        print "  FAIL " + what + ": ANSWERED, and must refuse"
+        g.failed = g.failed + 1
+        return g
+    end if
+    if got.failure != wanted then
+        print "  FAIL " + what + ": refused [" + got.failure + "], wanted [" + wanted + "]: " + got.message
+        g.failed = g.failed + 1
+        return g
+    end if
+    print "  ok   " + what + ": " + got.message
+    g.passed = g.passed + 1
+    return g
+end function
+
+function same( G, what, got, want )
+    g = G
+    if got = want then
+        print "  ok   " + what
+        g.passed = g.passed + 1
+    else
+        print "  FAIL " + what + ": " + string(got) + " != " + string(want)
+        g.failed = g.failed + 1
+    end if
+    return g
+end function
+
+function differs( G, what, got, want )
+    g = G
+    if got != want then
+        print "  ok   " + what
+        g.passed = g.passed + 1
+    else
+        print "  FAIL " + what + ": both are " + string(got)
+        g.failed = g.failed + 1
+    end if
+    return g
+end function

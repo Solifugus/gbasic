@@ -16,9 +16,10 @@
 ' prevent. `identity` never loads this file; the core does.
 '
 ' EVERY FUNCTION HERE IS PURE, with the one exception the work cannot avoid and
-' which is named rather than hidden: `new_verifier` and `new_totp` draw
-' randomness, because a verifier or a shared secret that a caller could predict
-' is not one.
+' which is named rather than hidden: `new_verifier`, `new_totp`,
+' `new_recovery_codes` and `seal_secret` draw randomness, because a verifier, a
+' shared secret, a recovery code or a nonce that a caller could predict is not
+' one.
 ' Nothing here reads the clock, opens a store or sends anything -- an instant
 ' and the rows arrive as arguments. That is what lets the suite judge a verdict
 ' against a stated moment instead of against whatever the machine thought the
@@ -51,7 +52,8 @@ library accounts
                  factor_ceiling: 5,
                  recent_authentication: 300,
                  recovery_codes: 10,
-                 recovery_length: 10,
+                 recovery_bytes: 16,
+                 recovery_ceiling: 5,
                  totp_digits: 6,
                  totp_step: 30,
                  totp_window: 1 }
@@ -250,6 +252,158 @@ library accounts
     function bad_code()
         return { ok: false, session: nothing, principal: nothing,
                  strength: nothing, reason: "that code is not right" }
+    end function
+
+    ' ---- secrets at rest (§5, and Matthew's ruling of 2026-12-29) -----------
+    ' A TOTP SECRET IS NOT A VERIFIER. A password is stored as something that
+    ' cannot be turned back into the password; a shared secret has to be
+    ' readable by the authority or it cannot make the code it is checking. So
+    ' §5's row -- "TOTP secrets: encrypted at rest, which is itself a key, with
+    ' its own rotation" -- is the only protection available, and it is required
+    ' rather than optional: a factor's secret is sealed before it reaches
+    ' storage, and the key comes from a provider the authority holds, never from
+    ' the identity database.
+    '
+    ' AES-256-GCM, through the runtime's own libcrypto builtins. Nothing here
+    ' implements a cipher; a cipher written in a standard library is a defect
+    ' waiting for its first ciphertext.
+    '
+    ' THE KEY AND THE CONTEXT ARE BOTH AUTHENTICATED. The additional data binds
+    ' a sealed secret to its key version AND to the row it belongs in, so a
+    ' sealed secret cannot be lifted from one principal's row and dropped into
+    ' another's: the open fails rather than handing the second principal the
+    ' first one's factor. It costs nothing, and the alternative is a defect that
+    ' only shows up in the hands of somebody who can already write to the table.
+    function seal_secret( secret, key, version, context )
+        if not is_string(secret) or secret = "" then
+            _refuse("SECRET", "accounts: a secret to seal is non-empty text")
+        end if
+        nonce = random_bytes(12)
+        blob = aes_gcm_encrypt(key, nonce, secret, _aad(version, context))
+        return { sealed: _seal_prefix() + string(version) + "." +
+                         base64url_encode(nonce) + "." + base64url_encode(blob),
+                 version: version }
+    end function
+
+    ' `{ ok, secret }`, NEVER A RAISE: a sealed secret that will not open is a
+    ' fact the core has to report differently from "that code is wrong", and a
+    ' raise out of here would reach a caller through whichever frame happened to
+    ' have `on error goto next` armed. The core turns `ok: false` into a named
+    ' refusal that says the key is the problem.
+    function open_secret( sealed, key, context )
+        v = sealed_version(sealed)
+        if v = 0 then
+            return { ok: false, secret: "" }
+        end if
+        parts = split(sealed, ".")
+        if len(parts) != 4 then
+            return { ok: false, secret: "" }
+        end if
+        nonce = base64url_decode(parts[2])
+        blob = base64url_decode(parts[3])
+        if is_unknown(nonce) or is_unknown(blob) then
+            return { ok: false, secret: "" }
+        end if
+        return _attempt_open(key, nonce, blob, _aad(v, context))
+    end function
+
+    ' The key version a sealed secret needs, or 0 for text that is not one.
+    ' READ FROM THE SECRET ITSELF as well as recorded in its row: the row's
+    ' column is what a rotation queries, and this is what the open is held to,
+    ' so neither can be believed over the sealed bytes.
+    function sealed_version( sealed )
+        if not is_string(sealed) then
+            return 0
+        end if
+        if not starts_with(sealed, _seal_prefix()) then
+            return 0
+        end if
+        parts = split(sealed, ".")
+        if len(parts) != 4 then
+            return 0
+        end if
+        v = number(parts[1])
+        if not is_number(v) then
+            return 0
+        end if
+        return v
+    end function
+
+    function is_sealed( text )
+        return sealed_version(text) > 0
+    end function
+
+    ' The row a sealed secret belongs in, as authenticated data. A principal and
+    ' a kind, because those two are the primary key of the row it is stored in.
+    function seal_context( principal, kind )
+        return string(principal) + "|" + string(kind)
+    end function
+
+    function _seal_prefix()
+        return "gbid1."
+    end function
+
+    function _aad( version, context )
+        return _seal_prefix() + string(version) + "|" + string(context)
+    end function
+
+    ' `aes_gcm_decrypt` RAISES on a wrong key, a wrong context or a tampered
+    ' blob, which is the behaviour to want -- and a frame of its own, because
+    ' `on error goto next` is frame-scoped and a refusal raised while it is
+    ' armed in the same frame is recorded and stepped over.
+    function _attempt_open( key, nonce, blob, aad )
+        on error goto next
+        plain = aes_gcm_decrypt(key, nonce, blob, aad)
+        if error then
+            error.clear()
+            return { ok: false, secret: "" }
+        end if
+        return { ok: true, secret: plain }
+    end function
+
+    ' ---- recovery codes (§12 increment 3 step 3) ---------------------------
+    ' TEN INDEPENDENTLY GENERATED 128-BIT CODES, hashed individually, shown
+    ' once (Matthew, 2026-12-29). Independent because a set derived from one
+    ' seed is one secret wearing ten hats: an attacker who learns the seed
+    ' learns every code, and the whole point of ten is that spending one leaves
+    ' nine. 128 bits because a recovery code is a password that bypasses a
+    ' factor, and it is never typed from memory, so there is no reason to make
+    ' it guessable for the sake of being short.
+    '
+    ' GROUPED FOR READING, and the grouping is not part of the secret: a person
+    ' copies these onto paper, and `normalize_code` takes back whatever they
+    ' type, in any case, with the separators they saw or without them.
+    function new_recovery_codes( p )
+        out = []
+        for i = 1 to p.recovery_codes
+            append(out, _grouped(random_hex(p.recovery_bytes)))
+        next
+        return out
+    end function
+
+    ' What a presented code is compared as: separators and case are presentation
+    ' and the code is the hex underneath. Trimmed, because a pasted code brings
+    ' white space with it and refusing somebody's correct code over a trailing
+    ' space is a support call rather than a security property.
+    function normalize_code( typed )
+        if not is_string(typed) then
+            return ""
+        end if
+        return lower(replace(replace(trim(typed), "-", ""), " ", ""))
+    end function
+
+    ' `mid` is 0-BASED in this runtime, which cost a code its first hex digit
+    ' when this was written with the 1 every other BASIC wants: the group walk
+    ' started at character two and the last group came up short, so a code was
+    ' 31 digits and not 32. The fixture counts the digits now.
+    function _grouped( hex )
+        out = []
+        i = 0
+        while i < len(hex)
+            append(out, mid(hex, i, 8))
+            i = i + 8
+        end while
+        return join(out, "-")
     end function
 
     ' ---- recent authentication ------------------------------------------------

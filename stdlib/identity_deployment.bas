@@ -32,14 +32,20 @@ library identity_deployment
     load notation
     load identity_authority as core
     load identity_store_gsql as store
+    ' THE ONE FILE THAT KNOWS A KEY PROVIDER IMPLEMENTATION EXISTS, as it is the
+    ' one that knows a store implementation and a transport do. A second
+    ' provider -- an OS credential store, a vault, an enterprise KMS -- is a
+    ' second library named here and nowhere else; `identity` names none, so no
+    ' application's code moves when one arrives (§5, settled 2026-12-29).
+    load identity_keys_local as keystore
     load identity_local as wire
 
     ' The keys a configuration may carry. An unknown one is refused WITH THIS
     ' LIST, which is what §9a asks for: a misspelling that silently did nothing
     ' is how a deployment ends up in a mode nobody chose.
     function config_keys()
-        return ["transport", "socket", "store", "application", "credential",
-                "session", "accounts", "providers"]
+        return ["transport", "socket", "store", "keys", "application",
+                "credential", "session", "accounts", "providers"]
     end function
 
     ' ---- obtaining a transport ---------------------------------------------
@@ -90,6 +96,7 @@ library identity_deployment
                  store: _default_store("g-integrator"),
                  application: "g-integrator", credential: nothing,
                  session: _default_session(), accounts: {}, providers: {},
+                 keys: _default_keys(_default_store("g-integrator")),
                  source: "no configuration file; the default is embedded" }
     end function
 
@@ -179,6 +186,11 @@ library identity_deployment
         if has(raw, "credential") then
             cfg.credential = string(raw.credential)
         end if
+        ' AFTER the store path is settled, because the default key directory is
+        ' derived from it -- BESIDE the database and never inside it, so that a
+        ' backup of the database is not a backup of the keys and cannot carry
+        ' them (§5).
+        cfg.keys = _keys_of(raw, path, cfg.store)
         if cfg.transport = "local" then
             if is_nothing(cfg.socket) then
                 _refuse("NO_SOCKET", "identity: " + path + " asks for the local transport and names no `socket`")
@@ -289,6 +301,10 @@ library identity_deployment
         end if
         started = { store: st, providers: cfg.providers,
                     session: cfg.session, accounts: cfg.accounts }
+        kp = _keys_open(cfg, options)
+        if not is_nothing(kp) then
+            started.keys = kp
+        end if
         if has(options, "providers") then
             started.providers = options.providers
         end if
@@ -367,7 +383,65 @@ library identity_deployment
                  session: _default_session(),
                  accounts: { },
                  providers: {},
+                 ' NOTHING, deliberately: a programmatic authority states its own
+                 ' key provider (`keys:`, as it states `store:`), and one that
+                 ' does not gets a NAMED refusal the first time a factor is
+                 ' reached rather than a secret written in the clear.
+                 keys: nothing,
                  source: "the options this call was given" }
+    end function
+
+    ' The key provider, opened from the configuration or handed in already
+    ' open. `options.keys` is a provider VALUE, as `options.store` is a store
+    ' value; `cfg.keys` is the configuration that says where to find one.
+    function _keys_open( cfg, options )
+        if has(options, "keys") then
+            return options.keys
+        end if
+        if is_nothing(cfg.keys) then
+            return nothing
+        end if
+        return keystore.open(cfg.keys.path, { create: cfg.keys.create })
+    end function
+
+    ' A configuration's `keys` section. `kind` is the provider; `local` is the
+    ' only one built, and another is refused BY NAME with the list, so a
+    ' deployment that asks for a vault hears that it is not here rather than
+    ' quietly getting a file.
+    function _keys_of( raw, path, store_path )
+        held = _default_keys(store_path)
+        if not has(raw, "keys") then
+            return held
+        end if
+        sec = raw.keys
+        if not is_record(sec) then
+            _refuse("CONFIG_OPTION", "identity: " + path + "'s `keys` must be a record: { kind, path, create }")
+        end if
+        for each k in keys(sec)
+            if is_nothing(find(["kind", "path", "create"], k)) then
+                _refuse("CONFIG_OPTION", "identity: " + path + "'s `keys` names no setting '" + k + "'; it takes kind, path, create")
+            end if
+        next
+        if has(sec, "kind") then
+            if string(sec.kind) != "local" then
+                _refuse("CONFIG_OPTION", "identity: " + path + " asks for the key provider '" + string(sec.kind) + "'; this build has `local` (protected local key storage). An OS credential store or a vault is a provider library, and none is here yet")
+            end if
+        end if
+        if has(sec, "path") then
+            held.path = _unfile(sec.path, "keys", "path", path)
+        end if
+        if has(sec, "create") then
+            held.create = sec.create
+        end if
+        return held
+    end function
+
+    ' BESIDE THE DATABASE, NOT INSIDE IT. "Outside the identity database, under
+    ' the authority's control" is Matthew's wording, and a sibling directory is
+    ' both: a database backup does not reach it, and nothing but this authority
+    ' has a reason to open it.
+    function _default_keys( store_path )
+        return { kind: "local", path: string(store_path) + "-keys", create: true }
     end function
 
     function _default_store( application )
