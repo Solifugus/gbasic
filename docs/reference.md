@@ -11794,6 +11794,7 @@ other one is pure gBASIC over the core and works on any build.
 | `agent` | libcurl |
 | `ari_advisor` | libcurl |
 | `dbframe` | libsqlite3 |
+| `evals` | libcurl |
 | `discovery` | unixODBC |
 | `edgar` | libcurl, libsqlite3 |
 | `finio_all` | libxml2 |
@@ -13566,6 +13567,29 @@ whole program without needing a call site.
   recipes in `docs/chart_cookbook.md`). `chart.area_xy(xs, ys)` and
   `chart.bar_xy(categories, values)` are the escape hatch from the frame API —
   plot two plain arrays without building a frame first.
+- `evals` — an evaluation harness (`docs/ai_engineering_gaps.md` §2.8;
+  `tests/run_evals.sh`). `evals.cases(list)` checks a dataset: every case a
+  record with an `id` (text or number, unique) and an `input`, `expected`
+  optional, every other field the program's own; `evals.read_cases(path)` reads
+  one from JSON Lines. `evals.run(cases, pipeline [, { name }])` runs
+  `pipeline(case)` on each and answers the run, **a raise caught per case** --
+  that case's `output` nothing and `error` the message, and the run goes on.
+  `evals.score(run, scorer)` adds `score` and `reason` to each case and a
+  `summary`; the scorer is `"exact"` (gBASIC's deep equality, 1 or 0), a
+  function of the case answering 0 to 1 or a boolean, or a judge. A case whose
+  pipeline raised scores **0** whatever the scorer, with the raise as its
+  reason. `evals.judge(m, rubric [, { scale }])` makes a judge from an `llm`
+  handle, asking for JSON on `scale`; a reply that is no JSON or off the scale
+  leaves the case **unscored** rather than wrong, since there the JUDGE failed
+  and not the pipeline. `evals.judge_prompt(judge, case)` is exactly what the
+  judge sends, so a program can record replies as `llm.replay` fixtures and
+  never call a model to test one. `evals.agreement(scored, labels)` is Cohen's
+  kappa between the judge and what a person scored, every disagreement named.
+  `evals.compare(a, b)` pairs two scored runs **by id**, in any order, and
+  answers an exact two-sided sign test, a paired t and Wilcoxon, the changed
+  cases, and `dropped` for those unscored in either -- a case in one run only is
+  refused rather than dropped silently. `evals.describe(x)` is one line for a
+  scored run or a comparison. Needs libcurl, since it loads `llm`.
 - `chunk` — a document cut into pieces for retrieval, each carrying where it
   came from (`docs/ai_engineering_gaps.md` §2.7; `tests/run_chunk.sh`).
   `chunk.text(text [, options])` cuts text by structure and size: with no

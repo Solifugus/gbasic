@@ -474,6 +474,18 @@ for error handling, `ERRORS.md`.
   error result rather than ending the run. → `tests/tools_test.bas`
 - **Cryptography (builtins)** — password hashing and random tokens.
   → `examples/password_hash_test.bas`, `examples/secure_token_test.bas`
+- **Evaluating a pipeline, and comparing two versions** — `load evals`;
+  `r = evals.run(evals.read_cases("cases.jsonl"), my_pipeline)`, then
+  `s = evals.score(r, "exact")` (or a function of the case, or
+  `evals.judge(llm.replay(m, "fixtures"), rubric)`); `evals.describe(s)` is the
+  report line. Check the judge against people:
+  `evals.agreement(s, [ { id, score }, ... ]).kappa`. Compare versions on the
+  same cases: `evals.compare(s_old, s_new)` pairs BY ID and answers the sign
+  test, the paired t and the changed cases. A raised case scores 0; a judge's
+  off-scale answer leaves the case unscored, since the judge failed and not the
+  pipeline. Record the judge with `evals.judge_prompt` and `llm.fingerprint` so
+  the test never calls a model.
+  → `tests/evals/evals_test.bas`, `tests/evals/make_fixtures.bas`
 - **Cutting a document into chunks with provenance** — `load chunk`;
   `chunk.text(text, { size: 1200, overlap: 100, file: path })` cuts by
   structure (a heading starts a chunk, a table or code block is never split)

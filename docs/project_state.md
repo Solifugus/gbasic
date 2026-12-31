@@ -183,6 +183,13 @@ document list, with a status column, is `docs/README.md`.
   carries the parameter's interval through the model, refuses to recommend
   anything when that interval reaches a value at which the model is undefined,
   and reports how hard the model magnifies uncertainty.
+- **evaluation** — `evals`, a harness for a pipeline that answers questions:
+  cases, a run with each raise caught and kept, scores by exact match, a
+  function or a model as judge on a declared scale, the judge checked against
+  people by Cohen's kappa, and two versions compared paired by case id (an
+  exact sign test, a paired t, Wilcoxon). `llm`'s replay makes a run
+  reproducible, so a recorded run is the test and no model is called. Closes
+  `docs/ai_engineering_gaps.md` §2.8 (2026-12-31). `tests/run_evals.sh`
 - **chunking with provenance** — `chunk`, a document cut into pieces for
   retrieval: by structure (headings, paragraphs, lists, pipe and
   column-aligned tables, fenced code; tables and code never split) and by size

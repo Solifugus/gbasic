@@ -127,6 +127,12 @@ retrieval.store.
 
 ### 2.8 Evaluation (library)
 
+*Built 2026-12-31: `stdlib/evals.bas`, run_evals. Cases, a run with each raise
+kept, scores by exact match, a function or a judge on a declared scale, the
+judge against people by kappa (`stats.cohens_kappa`), two versions paired by
+case id (sign test, paired t, Wilcoxon). The judge's answers are `llm.replay`
+fixtures, so a recorded run is the test.*
+
 No harness. Wanted: a dataset of cases, a run of each through a pipeline,
 scored by exact match, by a function, or by a model as judge (with the
 judge's agreement with people measured by kappa, which stats.bas has),
@@ -178,7 +184,7 @@ Steward grows, in order, each step usable:
 4. Shapes (already ordered before these) give structured output (2.6).
 5. Full-text and hybrid (2.3).
 6. Token counting (2.5), after measuring.
-7. Chunking (2.7) — **built 2026-12-30** — evaluation (2.8), tracing and cost (2.9).
+7. Chunking (2.7) and evaluation (2.8) — **both built, 2026-12-30/31** — tracing and cost (2.9).
 8. The reference application and the pgvector comparison (§3), finished last
    because it is the measurement of all of the above.
 
