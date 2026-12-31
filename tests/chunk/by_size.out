@@ -1,0 +1,17 @@
+1 0 14 [line 1, bytes 0-14] "One two three." true
+1 15 14 [line 1, bytes 15-29] "Four five six." true
+1 25 16 [line 1, bytes 25-41] "six. Seven eight" true
+1 36 11 [line 1, bytes 36-47] "eight nine." true
+"One two three."
+"Four five six."
+"Seven eight nine."
+t2, line 1, bytes 0-22 "alpha beta\ngamma delta"
+t2, line 4, bytes 24-46 "epsilon zeta\neta theta"
+"abcd" 0
+"efgh" 4
+"ij" 8
+"ééé" 0 6
+"ççç" 7 6
+kind text
+0
+0

@@ -1,0 +1,39 @@
+ok 1
+chunk.text: expected text, got number
+chunk.text: options must be a record, got number
+ok 1
+chunk.text: unknown option 'sizes'; the options are size, overlap, tokens, chars_per_token, file, page
+chunk.text: size must be a whole number of at least 1, got 0
+chunk.text: size must be a whole number of at least 1, got 2.5
+chunk.text: size must be a whole number of at least 1, got 9
+ok 1
+chunk.text: overlap 10 must be smaller than size 10, or no chunk would move past the one before
+chunk.text: overlap must be a whole number of at least 0, got -1
+chunk.text: overlap needs a size; chunks cut by structure alone do not overlap
+ok 1
+chunk.text: tokens needs chars_per_token, the ratio this program measured (chunk.calibrate); there is no default ratio
+chunk.text: chars_per_token must be a number above 0, got 0
+chunk.text: tokens must be a number of at least 1, got 0
+chunk.text: give size (characters) or tokens, not both
+chunk.text: chars_per_token goes with tokens; size is already in characters
+chunk.text: 1 tokens at 0.5 characters a token is no room for a chunk
+ok 1
+chunk.by_size: size (or tokens with chars_per_token) is required
+ok 1
+chunk.pages: expected an array of pages, got string
+chunk.pages: page 1 is number, not text or { n, text }
+chunk.pages: page 1 has no text
+ok 1
+chunk.pages: page is each page's own; it is not an option here
+ok 2
+chunk.calibrate: expected a non-empty array of { text, tokens }
+chunk.calibrate: expected a non-empty array of { text, tokens }
+chunk.calibrate: the samples report no tokens, so there is no ratio
+chunk.calibrate: sample 0 is not { text, tokens }
+chunk.calibrate: sample 0 needs text and a token count
+ok x
+chunk.context: expected a chunk
+ok line 1, bytes 0-1
+chunk.describe: expected a chunk
+ok [{"kind":"paragraph","text":"x","title":"","level":0,"line":1,"byte_offset":0,"byte_length":1,"headings":[]}]
+chunk.units: expected text, got nothing

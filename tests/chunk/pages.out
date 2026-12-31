@@ -1,0 +1,10 @@
+paragraph 1 1 0 15 ["Title"] [doc.pdf, page 1, line 1, bytes 0-15] "# Title\n\nIntro."
+paragraph 2 1 0 17 ["Title"] [doc.pdf, page 2, line 1, bytes 0-17] "More under title."
+paragraph 2 3 19 17 ["Title","Sub"] [doc.pdf, page 2, line 3, bytes 19-36] "## Sub\n\nSub text."
+paragraph 7 1 0 10 ["Title","Sub"] [doc.pdf, page 7, line 1, bytes 0-10] "Still sub."
+page 1, line 1, bytes 0-15 "# Title\n\nIntro."
+page 2, line 1, bytes 0-17 "More under title."
+page 2, line 3, bytes 19-36 "## Sub\n\nSub text."
+page 7, line 1, bytes 0-10 "Still sub."
+0
+0

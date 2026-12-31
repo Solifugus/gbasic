@@ -1,0 +1,5 @@
+paragraph 1 0 37 ["Guide"] [guide.md, line 1, bytes 0-37] "# Guide\n\nIntro para one.\nStill intro."
+list 6 39 48 ["Guide","Setup"] [guide.md, line 6, bytes 39-87] "## Setup\n\n- first item\n- second item\n  continued"
+mixed 12 89 47 ["Guide","Setup"] [guide.md, line 12, bytes 89-136] "| a | b |\n|---|---|\n| 1 | 2 |\n\n```\ncode  x\n\n```"
+mixed 21 138 61 ["Guide","Setup"] [guide.md, line 21, bytes 138-199] "Café costs 3.\n\n---\n\nName    Qty    Price\nPen     2      1.50"
+paragraph 28 201 34 ["Setext","Deep"] [guide.md, line 28, bytes 201-235] "Setext\n======\n\n### Deep\nLast para."
