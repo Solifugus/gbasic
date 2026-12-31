@@ -131,6 +131,16 @@ program main( args )
     ' the gate is the presentation and nothing else. A child that opened its
     ' store after the gate would reach the write seconds after its sibling and
     ' the race would never happen.
+    '
+    ' AND IT SAYS SO, which is the half that was missing. The runner used to
+    ' sleep two seconds and then release the gate, which cannot FAIL -- a child
+    ' that arrives late simply presents late, the two presentations serialise,
+    ' and the loser is refused for the ordinary sequential reason while the tier
+    ' passes. A fixed wait that stops measuring what it claims without failing
+    ' is worse than one that breaks, and this is the tier whose entire purpose
+    ' is to catch what a sequential test cannot. So readiness is a FACT the
+    ' runner waits for, written here, immediately before the wait begins.
+    ignored = write({file}(out + ".ready"), "ready" + chr(10))
     waited = 0
     while not exists({file}gate)
         waited = waited + 1

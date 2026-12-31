@@ -569,7 +569,8 @@ race() {   # libraries, db, tag, kind -- prints the two answers
     local path="$1" db="$2" tag="$3" kind="${4:-totp}"
     local st="$run/replay-$tag.json" gate="$run/replay-$tag.gate"
     local pa pb
-    rm -rf "$db" "$db-keys" "$st" "$gate" "$run/replay-$tag-a.txt" "$run/replay-$tag-b.txt"
+    rm -rf "$db" "$db-keys" "$st" "$gate" "$run/replay-$tag-a.txt" "$run/replay-$tag-b.txt" \
+           "$run/replay-$tag-a.txt.ready" "$run/replay-$tag-b.txt.ready"
     GBASIC_PATH="$path" timeout -k 5 120 ./gbasic tests/identity/replay_test.bas \
         setup "$db" "$st" "$kind" >"$run/replay-$tag-setup.out" 2>&1 || return 1
     GBASIC_PATH="$path" timeout -k 5 120 ./gbasic tests/identity/replay_test.bas \
@@ -580,7 +581,31 @@ race() {   # libraries, db, tag, kind -- prints the two answers
         present "$db" "$st" b "$gate" "$run/replay-$tag-b.txt" \
         >"$run/replay-$tag-b.log" 2>&1 &
     pb=$!
-    sleep 2
+    # RELEASED ON A FACT, NOT A CLOCK. This was `sleep 2`, which cannot fail:
+    # a child that had not reached its wait yet simply presented late, the two
+    # presentations SERIALISED, and the loser was refused for the ordinary
+    # sequential reason while the tier passed -- a control that quietly stops
+    # being a race is worse than one that breaks, and this is the tier whose
+    # whole purpose is to catch what a sequential test cannot. Each child now
+    # writes its ready file immediately before it begins waiting.
+    local ready=no i=0
+    while [ "$i" -lt 600 ]; do
+        if [ -s "$run/replay-$tag-a.txt.ready" ] && [ -s "$run/replay-$tag-b.txt.ready" ]; then
+            ready=yes
+            break
+        fi
+        sleep 0.1
+        i=$((i + 1))
+    done
+    if [ "$ready" != yes ]; then
+        # Said rather than released anyway: releasing the gate at a child that
+        # is not there measures a sequence and reports a race.
+        kill "$pa" "$pb" 2>/dev/null
+        wait "$pa" 2>/dev/null
+        wait "$pb" 2>/dev/null
+        printf 'NOT-READY\n'
+        return 1
+    fi
     : > "$gate"
     wait "$pa"
     wait "$pb"
