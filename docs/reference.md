@@ -13566,6 +13566,33 @@ whole program without needing a call site.
   recipes in `docs/chart_cookbook.md`). `chart.area_xy(xs, ys)` and
   `chart.bar_xy(categories, values)` are the escape hatch from the frame API —
   plot two plain arrays without building a frame first.
+- `chunk` — a document cut into pieces for retrieval, each carrying where it
+  came from (`docs/ai_engineering_gaps.md` §2.7; `tests/run_chunk.sh`).
+  `chunk.text(text [, options])` cuts text by structure and size: with no
+  `size`, one chunk per paragraph, list, table or code block, each with the
+  headings written right above it; with `size` (codepoints) consecutive units
+  pack up to it, a heading always starts a chunk, a paragraph or list too long
+  is cut with `overlap`, and a table or code block is kept whole however long.
+  Every chunk is `{ text, kind, headings, source: { file, page, line,
+  byte_offset, byte_length } }`, and **`byte_slice(source, byte_offset,
+  byte_length)` is the chunk's text**, always: nothing is normalised or
+  re-flowed, so a citation can be checked against the file it names. `kind` is
+  `paragraph`, `list`, `table`, `code`, `heading` or `mixed`; `headings` the
+  trail of titles in force. `chunk.units(text)` is the parse itself, one record
+  per structural unit; `chunk.by_size(text, options)` cuts by size alone (a
+  paragraph gap, a line, a sentence end, then a word, each taken only past the
+  window's half), the next chunk starting up to `overlap` codepoints back on a
+  word; `chunk.pages(pages [, options])` takes a document as pages, each
+  chunk's range within its own page and the heading trail carried from page to
+  page — feed it `pdf.text(path, n)` for a PDF; `chunk.calibrate(samples)`
+  answers characters a token from `{ text, tokens }` samples of a provider's
+  own usage (there is **no default ratio**: a size in tokens is the program's
+  own measurement, Matthew 2026-11-28); `chunk.context(c)` is what to embed —
+  the heading trail, a blank line, the text — built from the chunk and never
+  written into it; `chunk.describe(c)` one line for a citation. Options are
+  refused by name; `overlap` must be smaller than `size`. A content hash is not
+  here: `retrieval.store` keys on one, so compute `sha256(c.text)` where the
+  store is.
 - `persist` — crash-safe versioned persistence: an atomic temp-file-and-rename
   write, and a read that reports missing/corrupt/loaded as a value rather than
   raising (`docs/ai/COOKBOOK.md`). Also `persist.write_text_atomic(path, text)`

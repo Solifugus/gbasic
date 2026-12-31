@@ -147,6 +147,15 @@ the standing ones.
   rows and cells, tabs) counts from **0**; a line, column or screen cell a
   person reads (diagnostics, the caret and selection, csv's `line`, `term`)
   counts from **1**, as an editor shows it.
+- **A string literal HAS escapes**, unlike VB's, where a backslash is an
+  ordinary character: `\n`, `\t`, `\r`, `\f`, `\\`, `\"` and `\u{...}` are the
+  set (docs/reference.md). An **unknown** one -- `\s`, `\d` -- keeps *both*
+  characters and **warns**, which is deliberate so that a regex can be written
+  in an ordinary string. Measured 2026-12-30: `"\s"` and `"\\s"` are the same
+  two bytes, `5c 73`, and both match a space through `regex()`; the difference
+  is only the warning, and `\\s` is how you say you meant the backslash. So a
+  warning here is not a broken pattern -- it is the lexer asking you to say
+  which you meant.
 - **`mid` is 0-based**, and strings are **not indexable**. `s[0]` raises
   (`indexing expected array or record but got string; use mid for part of a
   string`); use `mid(s, 0, 1)`.

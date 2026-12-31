@@ -17,7 +17,7 @@ Copyright 2026 Matthew C. Tedder.
 **Write gBASIC programs, embed the interpreter, build a product on any of it,
 ship it closed-source — nothing here restricts you.** That covers the language,
 the `gbasic` binary, every C module compiled into it — including the whole xlsx
-engine — and all 76 standard libraries.
+engine — and all 77 standard libraries.
 
 There is no copyleft library in this tree, no commercial license to buy, and no
 part of the standard library that reaches into your program's licensing.
@@ -33,10 +33,10 @@ Everything gBASIC wrote, which is everything but two vendored things (OpenSSH's
   (the ZIP container, formula evaluator and recalculation engine),
   `src/modules/xml.c`, `src/modules/smtp.c`, `src/modules/ldap.c` and
   `src/modules/rowmodel.c`
-- All 76 standard libraries in `stdlib/`:
+- All 77 standard libraries in `stdlib/`:
 
   `accounting` `accounts` `acctexport` `agent` `ari_advisor` `ari` `ari_discover` `automation`
-  `chart` `consolidate` `credit` `crypto` `dates` `dbframe`
+  `chart` `chunk` `consolidate` `credit` `crypto` `dates` `dbframe`
   `decision` `deposits` `discovery` `edgar` `estate` `fake` `filetree`
   `finance` `finio_all` `finio_bai2` `finio` `finio_camt` `finio_iso20022`
   `finio_nacha` `finio_ofx` `finio_pain001` `finio_rates` `finio_registry`

@@ -8,13 +8,13 @@ gBASIC — **Good BASIC** — is a **modern BASIC for business programming**: fa
 plus records, first-class functions, watchers, shared-nothing actors, and typed
 values for dates, durations and money. Around it sits a working platform —
 databases, a hardened web server, spreadsheets, statistics, charts, PDF
-documents, native GUI and an AI stack — and seventy-six pure-gBASIC libraries
+documents, native GUI and an AI stack — and seventy-seven pure-gBASIC libraries
 covering double-entry accounting, loan servicing, deposits, credit analytics,
 securities analysis and more. A gBASIC program is meant to be a real
 application, not a demonstration.
 
 This repository holds the C implementation of gBASIC `1.0.0`. The language
-surface is finished and **frozen for 1.x**, **293 test suites** gate every
+surface is finished and **frozen for 1.x**, **294 test suites** gate every
 change, goldens are byte-exact, and the claims in this file that can be
 measured have been. From 1.0.0 a name that works keeps
 working within 1.x; [CHANGELOG.md](CHANGELOG.md) records what changed
@@ -264,7 +264,7 @@ Three of these deserve a sentence more than a table row:
 
 ### The standard library
 
-Seventy-six pure-gBASIC libraries in `stdlib/`. Each bullet says what backs it,
+Seventy-seven pure-gBASIC libraries in `stdlib/`. Each bullet says what backs it,
 because they are not at the same maturity and a uniform list would imply they
 are.
 
@@ -473,9 +473,17 @@ are.
   ranking are one pgvector query — because ranking first and filtering after
   hands a narrowly permitted user an empty result that reads as "nothing
   matched".
+  And `chunk`, which cuts a document into the pieces that get embedded —
+  by structure (a heading starts a chunk; a table or a code block is never
+  split) and by size with overlap — every chunk carrying its file, page, line
+  and byte range — and the bytes at that range are exactly the chunk's text,
+  so a citation can be checked against the file it names rather than taken on
+  trust. A size in tokens is a ratio the program measured, never a
+  built-in constant.
   [tools](docs/tools_design.md) · [agent](docs/agent_design.md) ·
   [llm](docs/llm_design.md) · [mcp](docs/mcp_design.md) ·
-  [retrieval](docs/retrieval_design.md)
+  [retrieval](docs/retrieval_design.md) ·
+  [the AI gap survey](docs/ai_engineering_gaps.md)
 - **PDF documents** (`gpdf`, `gpdf_metrics`) — phase 1: the document, the
   core-14 fonts, text measured against the published Adobe widths, and word
   wrap that is a *measurement* rather than a character count. Written clean
@@ -675,7 +683,7 @@ default target: build it with `make dev` and install it with
 ./tests/run_all.sh web              # or filter by substring
 ```
 
-**Use `run_all.sh` rather than naming suites.** It discovers all 293 suites by
+**Use `run_all.sh` rather than naming suites.** It discovers all 294 suites by
 glob, and that is the whole point: a hand-maintained list is a gate that
 silently shrinks. Four suites in this repository sat broken across two releases
 because every list anyone ran happened not to name them. It reports a suite

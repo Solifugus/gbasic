@@ -112,6 +112,13 @@ the core grammar**, and it is why shapes come before these increments.
 
 ### 2.7 Ingestion and chunking (library)
 
+*Built 2026-12-30: `stdlib/chunk.bas`, run_chunk. Structure (headings,
+paragraphs, lists, tables and code kept whole), size with overlap, each chunk's
+`{ file, page, line, byte_offset, byte_length }` with its text exactly the bytes
+at that range; a size in tokens by the program's own measured ratio
+(`chunk.calibrate`), as question 4 ruled. The content hash stays in
+`retrieval.store`.*
+
 The readers exist; what is missing is the step after: chunking by structure
 (headings, pages, paragraphs, tables kept whole), by size with overlap, with
 each chunk's provenance (file, page, byte range) carried, the way finio
@@ -171,7 +178,7 @@ Steward grows, in order, each step usable:
 4. Shapes (already ordered before these) give structured output (2.6).
 5. Full-text and hybrid (2.3).
 6. Token counting (2.5), after measuring.
-7. Chunking (2.7), evaluation (2.8), tracing and cost (2.9).
+7. Chunking (2.7) — **built 2026-12-30** — evaluation (2.8), tracing and cost (2.9).
 8. The reference application and the pgvector comparison (§3), finished last
    because it is the measurement of all of the above.
 

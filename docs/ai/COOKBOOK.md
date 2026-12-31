@@ -474,6 +474,17 @@ for error handling, `ERRORS.md`.
   error result rather than ending the run. → `tests/tools_test.bas`
 - **Cryptography (builtins)** — password hashing and random tokens.
   → `examples/password_hash_test.bas`, `examples/secure_token_test.bas`
+- **Cutting a document into chunks with provenance** — `load chunk`;
+  `chunk.text(text, { size: 1200, overlap: 100, file: path })` cuts by
+  structure (a heading starts a chunk, a table or code block is never split)
+  and size; every chunk's `source` has `file`, `page`, `line`, `byte_offset`,
+  `byte_length`, and `byte_slice(text, byte_offset, byte_length)` IS `c.text`
+  — embed `chunk.context(c)` (the heading trail on top), cite
+  `chunk.describe(c)`. A PDF goes in as pages: `chunk.pages(pages, options)`
+  with `{ n, text: pdf.text(path, n) }` per page. A size in tokens needs the
+  ratio YOU measured: `chunk.calibrate([{ text, tokens }, ...])` from a
+  provider's reported usage, then `{ tokens: 500, chars_per_token: r }`.
+  → `tests/chunk/pdf_pages.bas`, `tests/chunk/misc.bas`
 - **Cryptography (`load crypto`)** — signed cookies, CSRF, JWT/HS256, flat JSON.
   → `examples/crypto_compose_test.bas`
 - **Desktop UI, where to start** — a `window` declaration opened with

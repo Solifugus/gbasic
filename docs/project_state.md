@@ -183,6 +183,14 @@ document list, with a status column, is `docs/README.md`.
   carries the parameter's interval through the model, refuses to recommend
   anything when that interval reaches a value at which the model is undefined,
   and reports how hard the model magnifies uncertainty.
+- **chunking with provenance** — `chunk`, a document cut into pieces for
+  retrieval: by structure (headings, paragraphs, lists, pipe and
+  column-aligned tables, fenced code; tables and code never split) and by size
+  with overlap, every chunk carrying `{ file, page, line, byte_offset,
+  byte_length }` with its text exactly the bytes at that range, so a citation
+  can be checked against the file it names. A size in tokens is a ratio the
+  program measured (`chunk.calibrate`), never a built-in constant. Closes
+  `docs/ai_engineering_gaps.md` §2.7 (2026-12-30). `tests/run_chunk.sh`
 - **permission-filtered retrieval** — `retrieval`, where the ACL predicate and
   the nearest-neighbour ordering are one pgvector query. Ranking first and
   filtering after returns an empty list to a narrowly permitted user whose own
