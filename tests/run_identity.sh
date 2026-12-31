@@ -68,6 +68,16 @@
 #              BEFORE a rotation that therefore restores nothing, and a freshly
 #              minted key beside sealed credentials, which REFUSES TO START.
 #              The control for the last is a store holding nothing sealed.
+#   CONSUMER   §13.2's single-site proof, RUN IN BOTH MODES: one site, one
+#              authority, one realm -- a local account and an external identity
+#              on the same person, the account page listing both (the local one
+#              is IN that list, a local credential being a linked identity),
+#              linking refused when the identity is already somebody else's,
+#              the LAST way in refused for removal since that closes an account
+#              by accident, sign-out per device and everywhere, and closure --
+#              whose claim is not its counts but that the password no longer
+#              signs anybody in afterwards. SINGLE SITE, NO BROKER: nothing in
+#              the middle, no cross-site session, nobody else told who signed in.
 #   LIFECYCLE  idle and absolute expiry, the waiting done inside and the TIMING
 #              done out here, since gBASIC's clock has second resolution. The
 #              two deadlines are told apart rather than measured together.
@@ -871,7 +881,7 @@ else
     # local-mode administrative call in this suite goes through the credential
     # and the grant from here on, which is §9b exercised rather than described.
     timeout -k 5 60 ./gbasic tests/identity/bootstrap_test.bas "$run/service-db" \
-        site another-realm >"$run/bootstrap.out" 2>&1
+        site another-realm tedderland >"$run/bootstrap.out" 2>&1
     app_id=$(sed -n 's/^APPLICATION //p' "$run/bootstrap.out")
     app_secret=$(sed -n 's/^SECRET //p' "$run/bootstrap.out")
     if [ -z "$app_id" ] || [ -z "$app_secret" ]; then
@@ -1027,6 +1037,52 @@ else
     pass "an application credential, its grant, and reachability that is not authority: $checks checks"
     grep -E "over the socket it is REQUIRED|UNGRANTED OPERATION|expired application|revoked, the same call|still sign in over this socket" \
         "$run/trust.out" | sed 's/^ *//; s/^/    /'
+fi
+
+# ---------------------------------------------------------------- consumer
+# THE SINGLE-SITE CONSUMER PROOF (§12 increment 5, Draft 0.2 §13.2): one site,
+# one authority, one realm -- a local account and an external identity on the
+# same person, the account page listing both, sign-out per device and
+# everywhere, and closure. SINGLE SITE, NO BROKER: no accounts.tedderland.com in
+# the middle, no cross-site session, nobody else told who signed in.
+#
+# RUN IN BOTH MODES, which §13.2 asks for by name: embedded against a store of
+# its own, and over the socket against the service the `modes` tier started --
+# where the external exchange happens INSIDE the service, which is §10's whole
+# point.
+printf 'TIER consumer\n'
+consumer_ok=yes
+for consumer_mode in embedded local; do
+    rc=0
+    if [ "$consumer_mode" = embedded ]; then
+        rm -rf "$run/consumer-db" "$run/consumer-db-keys"
+        timeout -k 5 300 ./gbasic tests/identity/consumer_test.bas "$work/prov" \
+            embedded "$run/consumer-db" none none \
+            >"$run/consumer-embedded.out" 2>&1 || rc=$?
+        out="$run/consumer-embedded.out"
+    else
+        timeout -k 5 300 ./gbasic tests/identity/consumer_test.bas "$work/prov" \
+            local "$run/local.gbn" "$app_id" "$app_secret" \
+            >"$run/consumer-local.out" 2>&1 || rc=$?
+        out="$run/consumer-local.out"
+    fi
+    checks=$(sed -n 's/^checks: //p' "$out")
+    failed=$(sed -n 's/^failed: //p' "$out")
+    if [ "$rc" -ne 0 ] || [ "${failed:-1}" != "0" ]; then
+        grep -E "^ *FAIL" "$out" | sed 's/^/    /' | head -6
+        grep -E 'runtime error' "$out" | sed 's/^/    /' | head -2
+        fail "the consumer proof in $consumer_mode mode (exit $rc, $failed failed)"
+        consumer_ok=no
+    elif [ "${checks:-0}" -lt 26 ]; then
+        fail "the consumer proof made only ${checks:-0} checks in $consumer_mode mode; it makes at least 26"
+        consumer_ok=no
+    else
+        pass "a local account and an external one, one page, sign-out, closure -- $consumer_mode: $checks checks"
+    fi
+done
+if [ "$consumer_ok" = yes ]; then
+    grep -E "THE LAST ONE CANNOT|already somebody's|PASSWORD NO LONGER" \
+        "$run/consumer-local.out" | sed 's/^ *//; s/^/    /'
 fi
 
 printf 'TIER concurrency\n'

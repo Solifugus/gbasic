@@ -312,6 +312,21 @@ library identity_authority
         if verb = "notices" then
             return notices(core, arg)
         end if
+        if verb = "link_identity" then
+            return link_identity(core, arg)
+        end if
+        if verb = "unlink_identity" then
+            return unlink_identity(core, arg)
+        end if
+        if verb = "account" then
+            return account(core, arg)
+        end if
+        if verb = "sessions" then
+            return sessions(core, arg)
+        end if
+        if verb = "close_account" then
+            return close_account(core, arg)
+        end if
         if verb = "register_application" then
             return register_application(core, arg)
         end if
@@ -368,6 +383,8 @@ library identity_authority
                 "revoke_session", "revoke_sessions", "register_account",
                 "enroll_factor", "confirm_factor", "present_factor",
                 "generate_recovery_codes", "rotate_keys", "notices",
+                "account", "sessions", "close_account",
+                "link_identity", "unlink_identity",
                 "register_application", "rotate_application_secret",
                 "grant_admin", "revoke_admin", "admin_grants",
                 "register_organization", "read_organization", "add_member",
@@ -1450,6 +1467,187 @@ library identity_authority
             end if
         next
         return false
+    end function
+
+    ' ---- the account page, and closing an account (§13.2, increment 5) -----
+    ' WHAT THE PERSON THEMSELVES MAY SEE AND DO, which is a different question
+    ' from what an administrator may: these take the caller's OWN session and
+    ' act on the principal that session derives, so there is nothing to grant
+    ' and nothing an application could point at somebody else.
+    function account( core, q )
+        _need(q, ["session"], "request")
+        s = validate(core, q.session)
+        if is_nothing(s) then
+            _refuse("NO_SESSION", "identity: that session is unknown, expired or revoked")
+        end if
+        ' THE LOCAL ACCOUNT IS IN THE SAME LIST as the Google and GitHub ones,
+        ' because a local credential IS a linked identity (§20). One list is the
+        ' point: two -- a local one and an external one -- could disagree about
+        ' how somebody signs in.
+        linked = core.store.driver.linked_of_principal(core.store.handle,
+                                                       s.realm, s.principal)
+        shown = []
+        for each row in linked
+            append(shown, { issuer: row.issuer, subject: row.subject,
+                            namespace: row.namespace, linked_at: row.linked_at,
+                            local: row.issuer = local_issuer() })
+        next
+        factor = core.store.driver.read_credential(core.store.handle, s.principal, _factor_kind())
+        unspent = core.store.driver.unspent_recovery_codes(core.store.handle,
+                                                           s.realm, s.principal)
+        return { ok: true, principal: s.principal, realm: s.realm,
+                 strength: s.strength, restricted: s.restricted,
+                 identities: shown,
+                 factor: not is_nothing(factor),
+                 recovery_codes_left: len(unspent) }
+    end function
+
+    ' THE DEVICES, so a person can sign one of them out. The identifiers are in
+    ' the answer because that is what signing one out takes, and they grant
+    ' nothing new: a caller holding any session of this principal can already
+    ' revoke every one of them. `this` marks the session asking, so a page can
+    ' say "this device" without guessing.
+    function sessions( core, q )
+        _need(q, ["session"], "request")
+        s = validate(core, q.session)
+        if is_nothing(s) then
+            _refuse("NO_SESSION", "identity: that session is unknown, expired or revoked")
+        end if
+        out = []
+        for each row in core.store.driver.sessions_of_principal(core.store.handle, s.realm, s.principal)
+            append(out, { session: row.id, device: row.device,
+                          strength: row.strength, created: row.created,
+                          last_seen: row.last_seen,
+                          idle_deadline: row.idle_deadline,
+                          absolute_deadline: row.absolute_deadline,
+                          this: row.id = string(q.session) })
+        next
+        return out
+    end function
+
+    ' CLOSURE: §13.2's last clause, and the one operation here that destroys
+    ' something. It is SELF-SERVICE -- the caller's own session, the principal
+    ' derived from it -- because that is what a consumer site offers; an
+    ' operator erasing somebody else's data is a different operation with
+    ' different auditing needs and is not in 1.1.
+    '
+    ' THE PROOF IT TAKES IS THE ONE REPLACING A FACTOR TAKES, for the same
+    ' reason: a session is what somebody who stole one has. A factor if one is
+    ' enrolled, the account's own password presented now if not -- and a
+    ' restricted recovery session may not close an account at all, since
+    ' closing is not finishing recovering.
+    function close_account( core, q )
+        _need(q, ["session"], "closure")
+        held = _factor_session(core, q.session, "close this account")
+        factor = core.store.driver.read_credential(core.store.handle, held.principal, _factor_kind())
+        _may_regenerate(core, held, factor, q)
+        at = held.at
+        ' IN THE ORDER THAT LEAVES NOTHING USABLE AT ANY POINT: the sessions
+        ' first, so nothing can act halfway through; then the ways in; then the
+        ' grants; then the principal itself.
+        sessions_gone = core.store.driver.revoke_principal_sessions(core.store.handle,
+                                                                    held.realm, held.principal, at)
+        identities_gone = core.store.driver.unlink_all(core.store.handle, held.realm, held.principal)
+        credentials_gone = core.store.driver.delete_all_credentials(core.store.handle, held.principal)
+        codes_gone = core.store.driver.clear_recovery_codes(core.store.handle, held.realm, held.principal)
+        grants_gone = core.store.driver.revoke_all_grants(core.store.handle, held.realm, held.principal, at)
+        closed = core.store.driver.close_principal(core.store.handle, held.principal, "closed")
+        ignored = core.store.driver.append_notice(core.store.handle,
+            { realm: held.realm, principal: held.principal, kind: "account_closed",
+              at: at, detail: "identities " + string(identities_gone) +
+                              ", grants " + string(grants_gone) })
+        ignored = _audit(core, "close_account", held.principal, "ok", held.realm)
+        ' THE PRINCIPAL ROW STAYS, marked `closed`. Deleting it would make the
+        ' audit rows point at nothing, and "this account was closed" is itself a
+        ' fact somebody may need to be answered with -- what goes is everything
+        ' that could be used to sign in or act, which is what §13.2 asks for.
+        return { ok: true, principal: held.principal, realm: held.realm,
+                 sessions_revoked: sessions_gone, identities_removed: identities_gone,
+                 credentials_removed: credentials_gone,
+                 recovery_codes_removed: codes_gone, grants_revoked: grants_gone,
+                 principal_closed: closed = 1 }
+    end function
+
+    ' ---- adding and removing a way in (§13.2, increment 5) -----------------
+    ' "CONNECT YOUR GOOGLE ACCOUNT": the person is already signed in, completes
+    ' an external flow, and the claim it produced is attached to the principal
+    ' they already are instead of authenticating as a new one. The two verbs are
+    ' the same machinery `authenticate` uses -- the claim is a single-use
+    ' REFERENCE read from storage (§9b), never a record a caller assembled.
+    '
+    ' IT TAKES THE PROOF REPLACING A FACTOR TAKES, and that is the whole point
+    ' of the verb being separate from `authenticate`: a stolen session that
+    ' could add an attacker's Google account would have bypassed the second
+    ' factor permanently, and no later factor check would notice. A factor if
+    ' one is enrolled, the account's own password presented now if not, and
+    ' never a restricted recovery session.
+    function link_identity( core, q )
+        _need(q, ["session", "claim"], "link")
+        held = _factor_session(core, q.session, "link another way of signing in")
+        factor = core.store.driver.read_credential(core.store.handle, held.principal, _factor_kind())
+        _may_regenerate(core, held, factor, q)
+        if is_record(q.claim) then
+            _refuse("CLAIM_NOT_A_REFERENCE", "identity: `claim` is a reference, not a claim; a record here would let a caller name its own identity")
+        end if
+        ' BY ITS HASH, as `authenticate` takes it: what the authority stores is
+        ' never the reference itself (§9b), so a link that looked the claim up
+        ' by the raw text would find nothing -- which is exactly what the first
+        ' run of this did.
+        claim = core.store.driver.take_claim(core.store.handle,
+                                             oidc.reference_hash(string(q.claim)), held.at)
+        if is_nothing(claim) then
+            _refuse("NO_CLAIM", "identity: no claim is held under that reference, or it has already been used")
+        end if
+        if to_epoch(held.at) >= to_epoch(claim.expires) then
+            _refuse("CLAIM_EXPIRED", "identity: that claim reference expired at " + string(claim.expires))
+        end if
+        if claim.realm != held.realm then
+            _refuse("WRONG_REALM", "identity: that claim was verified for realm '" + string(claim.realm) + "' and this session is in '" + held.realm + "'")
+        end if
+        ' ALREADY SOMEBODY ELSE'S is refused by name rather than moved: §5 keeps
+        ' (realm, issuer, subject) unique precisely so one external account
+        ' cannot be two principals, and silently re-pointing it would be the
+        ' account takeover that constraint exists to prevent.
+        existing = core.store.driver.find_linked_identity(core.store.handle, held.realm,
+                                                          claim.issuer, claim.subject)
+        if not is_nothing(existing) then
+            if existing = held.principal then
+                return { ok: true, already: true, issuer: claim.issuer,
+                         subject: claim.subject, principal: held.principal }
+            end if
+            _refuse("LINK_TAKEN", "identity: that account at '" + string(claim.issuer) + "' is already linked to another principal here")
+        end if
+        ignored = core.store.driver.link_identity(core.store.handle,
+            { realm: held.realm, issuer: claim.issuer, subject: claim.subject,
+              principal: held.principal, namespace: _namespace_of(claim.issuer),
+              linked_at: held.at })
+        ignored = _audit(core, "link_identity", held.principal, string(claim.issuer), held.realm)
+        return { ok: true, already: false, issuer: claim.issuer,
+                 subject: claim.subject, principal: held.principal }
+    end function
+
+    ' AND REMOVING ONE -- except the last. A principal with no linked identity
+    ' cannot sign in by any route, which is closure by accident rather than by
+    ' decision, so it is refused by name. Somebody who means to close the
+    ' account says so with `close_account`.
+    function unlink_identity( core, q )
+        _need(q, ["session", "issuer", "subject"], "link")
+        held = _factor_session(core, q.session, "remove a way of signing in")
+        factor = core.store.driver.read_credential(core.store.handle, held.principal, _factor_kind())
+        _may_regenerate(core, held, factor, q)
+        mine = core.store.driver.linked_of_principal(core.store.handle, held.realm, held.principal)
+        if len(mine) <= 1 then
+            _refuse("LAST_IDENTITY", "identity: that is the only way this account can be signed in to; removing it would close the account by accident, which `close_account` does on purpose")
+        end if
+        owner = core.store.driver.find_linked_identity(core.store.handle, held.realm,
+                                                       string(q.issuer), string(q.subject))
+        if is_nothing(owner) or owner != held.principal then
+            _refuse("NO_IDENTITY", "identity: this account has no identity '" + string(q.subject) + "' at '" + string(q.issuer) + "'")
+        end if
+        n = core.store.driver.unlink_identity(core.store.handle, held.realm,
+                                              string(q.issuer), string(q.subject))
+        ignored = _audit(core, "unlink_identity", held.principal, string(q.issuer), held.realm)
+        return { ok: true, removed: n }
     end function
 
     ' ---- applications (§9b, increment 4 step 2) ----------------------------

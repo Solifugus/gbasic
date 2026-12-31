@@ -336,6 +336,46 @@ library identity_store_gsql
         where realm = :realm and issuer = :issuer and principal = :principal
     end sql
 
+    ' EVERY IDENTITY A PRINCIPAL SIGNS IN WITH -- what an account page lists
+    ' (§13.2). The local account is in here too, under this authority's own
+    ' issuer, because a local credential IS a linked identity (§20): one list,
+    ' not a local one plus an external one that could disagree.
+    sql _linked_of_principal on idstore
+        select issuer, subject, namespace, linked_at from linked_identity
+        where realm = :realm and principal = :principal
+    end sql
+
+    ' THE DEVICES A PERSON IS SIGNED IN ON, unrevoked and unexpired. The
+    ' identifier is in the answer because signing ONE of them out is what the
+    ' page is for -- and it grants nothing new: a caller holding any session of
+    ' this principal can already revoke every one of them.
+    sql _sessions_of_principal on idstore
+        select id, device, strength, created, last_seen, idle_deadline,
+               absolute_deadline
+        from session
+        where realm = :realm and principal = :principal and revoked_at is null
+    end sql
+
+    sql _unlink_all on idstore
+        delete from linked_identity where realm = :realm and principal = :principal
+    end sql
+
+    ' CLOSURE revokes every grant a principal holds, in every tenant: the
+    ' read is by principal ACROSS organizations, which is the one question the
+    ' per-tenant read cannot answer.
+    sql _revoke_all_grants on idstore
+        update access_grant set revoked_at = :revoked_at
+        where realm = :realm and principal = :principal and revoked_at is null
+    end sql
+
+    sql _delete_all_credentials on idstore
+        delete from credential where principal = :principal
+    end sql
+
+    sql _close_principal on idstore
+        update principal set state = :state where id = :id
+    end sql
+
     sql _unlink_identity on idstore
         delete from linked_identity
         where realm = :realm and issuer = :issuer and subject = :subject
@@ -610,6 +650,12 @@ library identity_store_gsql
                  put_claim: put_claim, take_claim: take_claim,
                  find_linked_identity: find_linked_identity,
                  linked_account: linked_account,
+                 linked_of_principal: linked_of_principal,
+                 sessions_of_principal: sessions_of_principal,
+                 unlink_all: unlink_all,
+                 revoke_all_grants: revoke_all_grants,
+                 delete_all_credentials: delete_all_credentials,
+                 close_principal: close_principal,
                  link_identity: link_identity, unlink_identity: unlink_identity,
                  put_credential: put_credential, read_credential: read_credential,
                  rehash_credential: rehash_credential,
@@ -900,6 +946,48 @@ library identity_store_gsql
         linked_at = l.linked_at
         store.exec(_link_identity)
         return nothing
+    end function
+
+    function linked_of_principal( store, realm, principal )
+        out = []
+        for each row in store.query(_linked_of_principal)
+            append(out, { issuer: row.issuer, subject: row.subject,
+                          namespace: _absent(row.namespace),
+                          linked_at: row.linked_at })
+        next
+        return out
+    end function
+
+    function sessions_of_principal( store, realm, principal )
+        out = []
+        for each row in store.query(_sessions_of_principal)
+            append(out, { id: row.id, device: _absent(row.device),
+                          strength: row.strength, created: row.created,
+                          last_seen: row.last_seen,
+                          idle_deadline: row.idle_deadline,
+                          absolute_deadline: row.absolute_deadline })
+        next
+        return out
+    end function
+
+    function unlink_all( store, realm, principal )
+        r = store.exec(_unlink_all)
+        return r.rows_affected
+    end function
+
+    function revoke_all_grants( store, realm, principal, revoked_at )
+        r = store.exec(_revoke_all_grants)
+        return r.rows_affected
+    end function
+
+    function delete_all_credentials( store, principal )
+        r = store.exec(_delete_all_credentials)
+        return r.rows_affected
+    end function
+
+    function close_principal( store, id, state )
+        r = store.exec(_close_principal)
+        return r.rows_affected
     end function
 
     function unlink_identity( store, realm, issuer, subject )

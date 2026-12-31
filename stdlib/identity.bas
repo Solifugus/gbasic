@@ -258,6 +258,47 @@ library identity
         return _call(auth, "grants", q)
     end function
 
+    ' ---- adding and removing a way in (§13.2) ------------------------------
+    ' "Connect your Google account": the person is already signed in, completes
+    ' an external flow, and the claim it produced is attached to the principal
+    ' they already are. It takes the proof replacing a factor takes, and that is
+    ' why it is not `authenticate`: a stolen session that could add an
+    ' attacker's account would have bypassed the second factor permanently.
+    function link_identity( auth, q )
+        return _call(auth, "link_identity", q)
+    end function
+
+    ' And removing one -- except the last, which is refused: an account with no
+    ' way in is closed by accident, and `close_account` is how it is closed on
+    ' purpose.
+    function unlink_identity( auth, q )
+        return _call(auth, "unlink_identity", q)
+    end function
+
+    ' ---- the account page, and closing an account (§13.2) ------------------
+    ' WHAT THE PERSON MAY SEE AND DO ABOUT THEMSELVES. Each takes the caller's
+    ' own session and acts on the principal that session derives, so there is
+    ' nothing to grant and nothing an application can point at somebody else.
+    function account( auth, q )
+        return _call(auth, "account", q)
+    end function
+
+    ' The devices a person is signed in on, each marked whether it is the one
+    ' asking -- so a page can say "this device" without guessing. Signing one
+    ' out is `revoke_session`; signing out everywhere is `revoke_sessions`.
+    function sessions( auth, q )
+        return _call(auth, "sessions", q)
+    end function
+
+    ' Closure. The one verb here that destroys something, so it takes the proof
+    ' that replacing a factor takes: a factor if one is enrolled, the account's
+    ' own password presented now if not, and never a restricted recovery
+    ' session. What goes is everything that could sign in or act; the principal
+    ' row stays, marked closed, so the audit still points at something.
+    function close_account( auth, q )
+        return _call(auth, "close_account", q)
+    end function
+
     ' ---- applications, and what they may administer (§9b) ------------------
     ' REACHABILITY IS NOT AUTHORITY. An application that can open the socket can
     ' still only do an administrative thing if its own identity carries that
