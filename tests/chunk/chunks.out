@@ -1,0 +1,7 @@
+paragraph 1 0 37 ["Guide"] [line 1, bytes 0-37] "# Guide\n\nIntro para one.\nStill intro."
+list 6 39 48 ["Guide","Setup"] [line 6, bytes 39-87] "## Setup\n\n- first item\n- second item\n  continued"
+table 12 89 29 ["Guide","Setup"] [line 12, bytes 89-118] "| a | b |\n|---|---|\n| 1 | 2 |"
+code 16 120 16 ["Guide","Setup"] [line 16, bytes 120-136] "```\ncode  x\n\n```"
+paragraph 21 138 14 ["Guide","Setup"] [line 21, bytes 138-152] "Café costs 3."
+table 25 159 40 ["Guide","Setup"] [line 25, bytes 159-199] "Name    Qty    Price\nPen     2      1.50"
+paragraph 28 201 34 ["Setext","Deep"] [line 28, bytes 201-235] "Setext\n======\n\n### Deep\nLast para."
