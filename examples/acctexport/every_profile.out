@@ -1,0 +1,15 @@
+qbo.invoices: representable
+  not carried: payments pay_1
+  not carried: fees fee_1
+  not carried: payouts po_1
+InvoiceNo,Customer,InvoiceDate,DueDate,Terms,Memo,Item(Product/Service),ItemDescription,ItemQuantity,ItemRate,ItemAmount,Service Date
+WS-1,Plain Co,02/01/2027,02/15/2027,,,,"Team plan, 2 seats",2,60.00,120.00,
+
+skipped: payments
+Date,Description,Amount
+03/02/2027,Payment received ch_1,120.00
+03/02/2027,Processor fee fee_1,-3.78
+05/02/2027,Payout to bank po_X,-116.22
+
+iif: 4 records, losses accepted: payment_link
+refused: acctexport.render: the profile 'qbd.iif' needs what the bundle cannot supply: ma...

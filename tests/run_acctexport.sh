@@ -88,26 +88,34 @@ else
     printf 'SKIP layouts and determinism (no python3: nothing was held to a layout from outside)\n'
 fi
 
+# THE WHOLE OUTPUT, NOT A FEW LINES OF IT. These two tiers grepped for four
+# named facts apiece until 2027-01-01, which is a check that cannot see a
+# change to any OTHER line -- and the lines it could not see include a
+# per-file sha256 of every CSV in the batch, which is the strongest statement
+# the example makes. Held to a committed golden now; the greps are gone
+# because the golden contains every one of them. The only masked line is the
+# directory the batch was written to, which is the scratch path and is
+# therefore the one thing that must NOT be pinned.
 printf -- '-- example\n'
 mkdir -p "$work/ex"
-if o=$(timeout 120 ./gbasic examples/acctexport/worksplicer_month.bas "$work/ex" 2>&1) &&
-   grep -q '^valid: true$' <<<"$o" &&
-   grep -q '^  total payouts USD 142.44$' <<<"$o" &&
-   grep -q '^05/02/2027,142.44,Stripe,Payout from Stripe po_1Q,po_501' <<<"$o" &&
+timeout 120 ./gbasic examples/acctexport/worksplicer_month.bas "$work/ex" >"$work/ws.raw" 2>&1
+rc=$?
+sed "s#^wrote \([0-9]*\) files to .*#wrote \1 files to <directory>#" "$work/ws.raw" >"$work/ws.out"
+if [ $rc -eq 0 ] && diff -u examples/acctexport/worksplicer_month.out "$work/ws.out" >"$work/ws.diff" 2>&1 &&
    [ -s "$work/ex/manifest.json" ]; then
-    printf 'PASS example (worksplicer_month.bas: invoice, payment, fee, payout, the batch written)\n'
+    printf 'PASS example (worksplicer_month.bas byte for byte: %s lines, every file of the batch with its rows and its sha256, the batch written)\n' "$(wc -l <"$work/ws.out")"
 else
-    printf '%s\n' "$o" | head -20
+    head -20 "$work/ws.diff" "$work/ws.raw"
     fail "example"
 fi
 
-if timeout 120 ./gbasic examples/acctexport/every_profile.bas >"$work/every.out" 2>"$work/every.err" && [ ! -s "$work/every.err" ] &&
-   grep -q '^qbo.invoices: representable$' "$work/every.out" &&
-   grep -q '^05/02/2027,Payout to bank po_X,-116.22' "$work/every.out" &&
-   grep -q '^refused: acctexport.render: the profile .qbd.iif. needs what the bundle cannot supply' "$work/every.out"; then
-    printf 'PASS example (every_profile.bas: plan, QuickBooks Online, a clearing account, IIF and its refusal)\n'
+timeout 120 ./gbasic examples/acctexport/every_profile.bas >"$work/every.out" 2>"$work/every.err"
+rc=$?
+if [ $rc -eq 0 ] && [ ! -s "$work/every.err" ] &&
+   diff -u examples/acctexport/every_profile.out "$work/every.out" >"$work/every.diff" 2>&1; then
+    printf 'PASS example (every_profile.bas byte for byte: plan, QuickBooks Online, a clearing account, IIF and its refusal)\n'
 else
-    head -20 "$work/every.out" "$work/every.err"
+    head -20 "$work/every.diff" "$work/every.out" "$work/every.err"
     fail "example every_profile.bas"
 fi
 

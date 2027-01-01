@@ -1,0 +1,26 @@
+valid: true
+general: batch worksplicer-2027-02, 13 files
+  customers.csv  rows 1  sha256 f0cbc5e20b17
+  invoices.csv  rows 1  sha256 ade7cc7e0b10
+  invoice_lines.csv  rows 1  sha256 5642bfcd5df3
+  credit_notes.csv  rows 0  sha256 8f2bfec82041
+  credit_note_lines.csv  rows 0  sha256 64957b6fd8fc
+  payments.csv  rows 1  sha256 b9457dce4f0a
+  payment_allocations.csv  rows 1  sha256 f7b20ef36a03
+  refunds.csv  rows 0  sha256 d73dba6e5e25
+  fees.csv  rows 1  sha256 aa2e6da9ebb9
+  payouts.csv  rows 1  sha256 7435b7f2757b
+  payout_items.csv  rows 2  sha256 035863e4e2c4
+  external_references.csv  rows 1  sha256 9b2b18fd9fcc
+  README.txt  rows 0  sha256 1a404b8e6ead
+  total invoices USD 147.00
+  total payments USD 147.00
+  total fees USD 4.56
+  total payouts USD 142.44
+xero without mappings: acctexport.render: the profile 'xero.invoices' needs what the bundle cannot supply: mappings.ac...
+xero: xero_sales_invoices_001.csv, accepted losses: 1
+bank statement:
+Date,Amount,Payee,Description,Reference
+05/02/2027,142.44,Stripe,Payout from Stripe po_1Q,po_501
+
+wrote 14 files to <directory>
