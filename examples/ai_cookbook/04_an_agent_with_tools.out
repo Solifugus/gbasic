@@ -1,0 +1,6 @@
+user turn -> start_model; stage calling_model
+model asks to read -> emit_text, dispatch_tool; stage awaiting_tool
+tool result -> start_model
+model asks to WRITE -> ask_approval; stage awaiting_approval
+after a person says yes (on a revived run) -> dispatch_tool
+tokens so far: {"input":460,"output":35,"cache_read":0,"cache_write":0}

@@ -1,0 +1,5 @@
+initialize -> protocol 2025-06-18, server helpdesk-mcp
+tools/list -> search_docs: search the documents
+  input schema: {"type":"object","properties":{"q":{"type":"string","description":"the question"}},"required":["q"]}
+tools/call -> policy.md line 1: travel over 500 dollars is approved by the department head
+an unknown tool -> isError true

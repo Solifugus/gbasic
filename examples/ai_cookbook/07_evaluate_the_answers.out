@@ -1,0 +1,8 @@
+search, size 300: mean 0.833 over 6 scored of 6, 5 perfect, 0 errors, 0 unscored
+  revenue 1: top hit begins "# Quarterly Report\n\nRevenue grew nin"
+  lease 0: top hit begins "# Quarterly Report\n\nRevenue grew nin"
+  approval 1: top hit begins "# Travel Policy\n\n## Approval\n\nTravel"
+  meals 1: top hit begins "## Expenses\n\nMeals are reimbursed at"
+  board 1: top hit begins "## Outlook\n\nWe expect the services l"
+  hires 1: top hit begins "## Costs\n\n| Item      | Q3    | Q4  "
+search, size 300: mean 1 over 6 scored of 6, 6 perfect, 0 errors, 0 unscored; judge tokens {"input":720,"output":180,"cache_read":0,"cache_write":0}

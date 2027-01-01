@@ -1,0 +1,5 @@
+answer: Travel over 500 dollars is approved by the department head (policy.md, line 1).
+search: kind client, status ok, metrics {"hits":2}, attributes {"index":"chunk"}
+llm.chat: kind client, status ok, metrics {"input_tokens":120,"output_tokens":30,"cache_read":0,"cache_write":0,"cost":{"money":"0.000810","currency":"USD"}}, attributes {"model":"claude-stand-in","provider":"anthropic"}
+answer: kind internal, status ok, metrics {"hits":2,"input_tokens":120,"output_tokens":30,"cache_read":0,"cache_write":0,"cost":{"money":"0.000810","currency":"USD"}}, attributes {"route":"/ask"}
+the model call's span is a child of the root: true

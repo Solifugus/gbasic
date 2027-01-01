@@ -1,0 +1,8 @@
+-- a reader in ["everyone","staff"]
+  How did revenue do this quarter? -> report.md line 1 (distance 1)
+  Who approves travel over 500 dollars? -> policy.md line 1 (distance 0)
+  How many hires were made? -> report.md line 6 (distance 1)
+-- a reader in ["everyone"]
+  How did revenue do this quarter? -> policy.md line 1 (distance 1.7320508075688772)
+  Who approves travel over 500 dollars? -> policy.md line 1 (distance 0)
+  How many hires were made? -> policy.md line 1 (distance 1.7320508075688772)

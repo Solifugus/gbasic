@@ -1,0 +1,5 @@
+v1, size 300: mean 0.833 over 6 scored of 6, 5 perfect, 0 errors, 0 unscored
+v2, size 120: mean 0.667 over 6 scored of 6, 4 perfect, 0 errors, 0 unscored
+b - a: -0.167 mean over 6 pairs; 0 improved, 1 regressed, 5 unchanged; sign test p 1, paired t p 0.363
+changed: [{"id":"approval","a":1,"b":0}]
+v2's top hit for approval: "# Travel Policy\n\n## Approval\n\nTravel under 500 dollars needs no approval. Travel over 500 dollars is"
