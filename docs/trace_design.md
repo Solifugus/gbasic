@@ -168,13 +168,55 @@ decides what to keep, which `sampled` carried unchanged lets them do.
 
 ## 7. The call sites
 
-<!-- gbasic-21 fills this section at integration: the span's failure message
-constructed from the HTTP status alone; `kind` excluded as well as `reason`
-because it too is provider text wearing a tidy name; on a raise the span rides
-on the raised record already abandoned, since a raise cannot answer r.span;
-`message` and `source` promoted out of error.details so a re-raise restores
-them by name; the control that asserts an ABSENCE and perturbs the improvement
-somebody would make. -->
+`llm` is the first instrumented caller (`docs/llm_design.md` §12).
+`llm.with_trace(m, parent)` puts a span **value** on the handle; `chat` then
+opens a client span, closes it with the token counts and cost as metrics, and
+answers it as `r.span`. A handle without a trace takes the path it always took,
+so **no signature changed and nothing is paid when nothing is traced** — one
+branch at the top of `chat`, so the traced and untraced paths cannot drift:
+they are the same function underneath.
+
+**The span's failure message is constructed, never the provider's words, and
+this is the part the library cannot enforce for itself.** §5 bounds
+`status.message` to 256 codepoints, but a bound is a backstop and not a wall.
+`llm`'s own `error.message` embeds `reason`, which `_provider_reason` extracts
+**from the refused body** — and when it matches none of the known shapes it
+falls back to *"the start of the body as it came"*. The comment there explains
+why it exists: a request the account cannot pay for, a key refused and a
+malformed request are all a 400 or 401, *told apart only by those words*. So a
+provider that quotes the prompt in its refusal puts the prompt in
+`error.message`, and a span built from that message would carry it — clipped at
+256, which hides nothing that began before the clip.
+
+What reaches the span is therefore built from the **HTTP status alone**, a
+number we chose to record. `kind` is excluded for the same reason as `reason`:
+it comes from the provider's own error type, so it is provider-controlled text
+wearing a tidy name. The provider's words stay in the raise, where the caller
+wants them and where no trace carries them.
+
+**On a raise the span rides on the raised record**, already abandoned, because
+a raise is the one path that cannot answer `r.span` — and §5's requirement that
+an unfinished span stay observable would be defeated by a failed span nobody
+can reach. The runtime promotes `message` and `source` **out of**
+`error.details`, so the re-raise restores them by name; every other field the
+raise carried is preserved, and `span` is added. (A record raised without a
+`message` field does not behave as a structured error, which cost a probe
+before this was understood.)
+
+**The control runs the opposite way from §6's.** A constructed message has
+nothing to plant a prompt into, so the fixture asserts an **absence** — the
+provider's words reach the raise and do not reach the span — and the tier
+perturbs the *improvement somebody would make*, passing `error.message`
+through, which must fail **on the check that reads the span's message** rather
+than merely fail. `tests/run_llm_transcript.sh`, tiers *tracing at the call
+sites* and its control; `tests/llm_trace_test.bas` is the fixture.
+
+`agent` carries the parent on the run rather than opening spans of its own:
+`apply` is a pure step and the model call happens in the caller, so the caller
+is where a span belongs. Every raise in `agent.bas` is its own constructed
+sentence with no caller or model text interpolated — read, not assumed — so the
+hazard above is concentrated in `llm`, which is where both sets of controls
+point.
 
 ## 8. The OTLP mapping (documented, not emitted)
 

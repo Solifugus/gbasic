@@ -14,7 +14,7 @@ securities analysis and more. A gBASIC program is meant to be a real
 application, not a demonstration.
 
 This repository holds the C implementation of gBASIC `1.0.0`. The language
-surface is finished and **frozen for 1.x**, **296 test suites** gate every
+surface is finished and **frozen for 1.x**, **300 test suites** gate every
 change, goldens are byte-exact, and the claims in this file that can be
 measured have been. From 1.0.0 a name that works keeps
 working within 1.x; [CHANGELOG.md](CHANGELOG.md) records what changed
@@ -694,7 +694,7 @@ default target: build it with `make dev` and install it with
 ./tests/run_all.sh web              # or filter by substring
 ```
 
-**Use `run_all.sh` rather than naming suites.** It discovers all 296 suites by
+**Use `run_all.sh` rather than naming suites.** It discovers all 300 suites by
 glob, and that is the whole point: a hand-maintained list is a gate that
 silently shrinks. Four suites in this repository sat broken across two releases
 because every list anyone ran happened not to name them. It reports a suite
@@ -737,7 +737,7 @@ index, or if the index links to something that is not there.
 **Cookbooks** — task-oriented, with runnable examples. Every code block and
 every output block on these pages is owned by a file that is executed by the
 test suite and compared byte for byte, so a page cannot drift from the product
-without a test going red. Eighteen of them:
+without a test going red. Twenty-two of them:
 
 *Money and business*
 
@@ -779,6 +779,22 @@ without a test going red. Eighteen of them:
   itself: impact, lineage across hops, and the facts a person writes down
 - [Questions in English](docs/nlq_cookbook.md) — grounding a question against a
   catalog, its near misses, and what it refuses to guess
+
+*The AI stack*
+
+- [The AI stack, end to end](docs/ai_cookbook.md) — a folder of documents
+  chunked, embedded and stored in G-SQL's vector column, searched with the
+  permission filter in the ranking, answered by an agent with tools and over
+  MCP, traced, evaluated, and two versions compared; no recipe calls a model
+- [Chunking with provenance](docs/chunk_cookbook.md) — a document cut by
+  structure and by size, every chunk the bytes its range names, pages, a size
+  in tokens by a measured ratio, what to embed and what to cite
+- [Evaluation](docs/evals_cookbook.md) — cases, a run with each raise kept,
+  scores by exact match, a function or a recorded judge, kappa against people,
+  two versions paired by case
+- [Tracing](docs/trace_cookbook.md) — spans as values, self time by the
+  clipped union of children, errors and unfinished spans kept visible, the
+  admitted attributes, a trace across processes, a sink
 
 *Applications and analysis*
 

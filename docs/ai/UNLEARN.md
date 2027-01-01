@@ -582,6 +582,28 @@ day — so assume you will hit them too.
   `load` written as a direct child of the file or the block is hoisted;
   `if false then load nosuchlib` still imports nothing.
 
+- **A function declared INSIDE a `program` block is not hoisted**, though one
+  declared at the file's top level is. Measured 2027-01-01: a top-level
+  `function f` is callable from a function written above it, while
+
+  <!--fragment: the call on its second line is the refusal being shown-->
+  ```basic
+  program main( args )
+      x = f(1)                 ' undefined function: f
+      function f( n )
+          return n + 1
+      end function
+  end program
+  ```
+
+  raises at the call. So where a declaration SITS changes whether order
+  matters, which is not a distinction most languages make — and the repair is
+  simply to put helpers after `end program`, where they are hoisted and where
+  the rest of this tree keeps them. Found while writing a cookbook recipe whose
+  pipeline function sat inside the block; combined with having no closures
+  (a helper cannot capture the caller's store), a recipe's pipeline reaches what
+  it needs through a program-level variable by name.
+
 - **`load NAME as ALIAS` picks the prefix** (0.1.0). `load statistics_helpers as
   st` and the qualifier is `st.`; both spellings of `load` take one, and the
   alias always goes LAST: `load toolkit from "vendor/toolkit.bas" as tools`
