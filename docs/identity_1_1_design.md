@@ -1948,6 +1948,96 @@ which is the loser's, so whether it reaches the consume or finds its session
 already gone depends on where in its own call the revocation lands. What must
 never happen is two winners.
 
+### A recovering session is restricted to recovering
+
+**Settled by Matthew on 2026-12-29, and it was not true when step 3 was first
+written.** A recovery presentation rotated the session to strength `recovery`
+and that session then validated and authorized like any other — so accepting a
+recovery code granted unrestricted access, which is precisely what a recovery
+code must not be. It is a **bypass** of the second factor, and accepting one
+cannot be the same thing as having passed it.
+
+| | |
+|---|---|
+| `authorize` | **denies**, before the organization is read and before any deployment policy is consulted, so a policy cannot accidentally allow what a recovery code was never proof of. The principal is still derived, so a recovery page can greet the person it belongs to. |
+| `validate` | answers the record with **`restricted: true`**. It cannot answer `nothing` — the recovery flow itself validates — so the fact is reported rather than hidden. |
+| still permitted | finishing recovery: `enroll_factor`, `confirm_factor`, signing out. Blocking those would block the only way forward with the step meant to open it. |
+| what lifts it | **a factor proved** — presented, or confirmed. Confirming is what completing recovery *means*: the code it checks is a presentation of the new factor, so the requirement is restored rather than waived. |
+
+**Derived, not stored.** A session carries strength `recovery` only from a
+recovery presentation, and only a factor proof moves it off — so the fact lives
+where §10 puts it and the policy reading of that fact lives in one function,
+rather than in a second column that could disagree with the first.
+
+**Regenerating the recovery set needs the factor itself**, never a recovery
+code. The asymmetry with replacing a factor is the point of both rules: recovery
+exists so a lost factor can be replaced, so a recovery proof is good for exactly
+that — but minting ten fresh bypasses from the one just spent is an attacker
+with a single stolen code turning it into a permanent way in. Where **no factor**
+is enrolled the account's own password is presented in the call (Matthew,
+2026-12-30): a recent session is what somebody who stole one has, and an account
+with no local password and no factor has nothing this authority can
+re-authenticate against, so it is refused rather than waved through on the
+session's age.
+
+**What is automatic, and what is the application's.** `authorize` is automatic.
+The `validate` door cannot be made so: gBASIC has no closures and no
+library-level state, so an authority cannot be captured inside a `check(req)`
+function and there is no middleware object to ship. What is held to account is
+the predicate an application copies, which §10 carries — validate, then refuse a
+restricted session before answering a principal — and
+`tests/identity/recovery_test.bas` holds the same three lines to it.
+
+### Windows: the same protection, a different mechanism, and one gap
+
+Asked to confirm that the Windows provider enforces equivalent protection,
+**investigating it found a defect rather than a confirmation.** There
+`permissions` synthesises `mode` from the read-only attribute alone — `0666`, or
+`0444` when set — so the provider's own mode check would have answered
+`KEYS_EXPOSED` on *every* read, refusing every key file it had correctly
+protected; and `chmod` expresses only the owner write bit and warns (2114),
+which would have been a warning per key write about something the platform
+cannot do.
+
+The mechanism was already there and already reached: `temp_file` creates with a
+**protected owner-only DACL** (`src/platform_win32.c`, `owner_only_attributes`),
+blocking inheritance, and `atomic_replace` re-links that same file — so the key
+file is never visible under the parent folder's inherited ACL, which is the
+window a later `chmod` would leave. That code exists because of this exact
+hazard, measured on Windows 2026-10-17: with `%TEMP%` on a shared folder, a temp
+file holding a secret was readable by INTERACTIVE, SERVICE and BATCH while
+`permissions` reported `0666`.
+
+So the mode is set and re-checked where a mode is the control and left alone
+where it is not; `protection(handle)` reports the mechanism **and whether this
+library checked it**; `capabilities.key_protection` carries it.
+
+**Verified by something other than the code that applied it.** The `keys` tier
+inspects the written file with PowerShell `Get-Acl`
+(`tests/identity/key_acl.ps1`), asserting two separate things because either
+alone is worthless: that inheritance is blocked, and that every access rule
+names this account. PowerShell is the suite's dependency and never the
+library's. **Measured on Windows 2026-12-30** (the win11 VM, gBASIC 0.12.0,
+which postdates the DACL work): `OWNERONLY 1 rule(s)`, beside `permissions`
+answering `0666` for that same file.
+
+**And one gap, named rather than left to be discovered.** On POSIX the mode is
+re-read on every read, so a key file exposed *after* it was written is caught.
+On Windows it cannot be: re-checking is the question gBASIC's API does not
+offer. Filed as a prospective 1.1 filesystem/runtime enhancement — native ACL
+inspection, enough to answer "is this ACL protected, and does it grant anyone
+but me" — and recorded in `DOGFOOD.md` with a probe in
+`tests/run_limitations.sh`, so the ledger goes red the day it lands.
+
+### Who delivers a notification
+
+The authority records **that** it happened, durably, and hands the same value
+back from the call that caused it. **Delivery, retry and delivery status are the
+consuming application's**, outside G-Integrator (Matthew, 2026-12-29). No mail
+service is built in and none is planned: the authority knows a recovery code was
+used, and only the application knows the address, the channel, and whether the
+person must be told twice.
+
 ### What is deliberately still not here
 
 **"Protected" means the file system, and nothing more.** A 0600 file in a 0700
