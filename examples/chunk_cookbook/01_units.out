@@ -1,0 +1,7 @@
+heading  line 1  bytes 0-18  under ["Quarterly Report"]
+paragraph  line 3  bytes 20-127  under ["Quarterly Report"]
+heading  line 6  bytes 129-137  under ["Quarterly Report","Costs"]
+table  line 8  bytes 139-258  under ["Quarterly Report","Costs"]
+list  line 13  bytes 260-330  under ["Quarterly Report","Costs"]
+heading  line 16  bytes 332-342  under ["Quarterly Report","Outlook"]
+paragraph  line 18  bytes 344-445  under ["Quarterly Report","Outlook"]

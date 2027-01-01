@@ -1,0 +1,24 @@
+-- paragraph, 87 codepoints [line 1, bytes 0-87]
+# Quarterly Report
+
+Revenue grew nine percent on the quarter, led by the services line.
+-- paragraph, 58 codepoints [line 3, bytes 69-127]
+the services line.
+Margins held despite the lease renewal.
+-- table, 129 codepoints [line 6, bytes 129-258]
+## Costs
+
+| Item      | Q3    | Q4    |
+|-----------|-------|-------|
+| Lease     | 12000 | 14000 |
+| Salaries  | 80000 | 82000 |
+-- list, 70 codepoints [line 13, bytes 260-330]
+- Lease renewed at the new rate from October.
+- Two hires in services.
+-- paragraph, 85 codepoints [line 16, bytes 332-417]
+## Outlook
+
+We expect the services line to carry the next quarter. The board meets in
+-- paragraph, 46 codepoints [line 18, bytes 399-445]
+The board meets in
+February to set the budget.

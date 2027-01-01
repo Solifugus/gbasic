@@ -1,0 +1,6 @@
+status error, message 268 codepoints, truncated true
+ends with: " [truncated]"
+run: ended true, duration 3, status ok
+call: ended true, duration 1, status error
+forgotten: ended false, duration unknown, status unset
+unclosed: 1

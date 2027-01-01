@@ -1,0 +1,6 @@
+5 cases, the first {"id":"add","input":"2 + 2","expected":"4"}
+add: output "4", error ""
+cap: output "paris", error ""
+year: output "1968", error ""
+div: output "3.5", error ""
+crash: output nothing, error "cannot answer crash"

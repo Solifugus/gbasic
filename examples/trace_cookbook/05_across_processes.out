@@ -1,0 +1,7 @@
+header: 00-<32 hex>-<16 hex>-01 -> 55 characters, flags 01
+adopted: ok true, remote true, same trace true
+B's span is a child of A's call: true; tracestate forwarded: vendor=k7
+  00-000000000...: ok false (the trace id is all zero)
+  ff-0af765191...: ok false (version ff is invalid)
+  cc-0af765191...: ok true ()
+  not a header...: ok false (not a traceparent: not a header)

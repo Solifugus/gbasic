@@ -1,0 +1,8 @@
+admitted: model, provider, tool, operation, route, method, status_code, index, collection, table, stage, component, version, outcome
+refused: trace.open: attribute 'prompt' is not admitted; the attrib...
+refused: trace.open: attribute 'operation' is 423 characters; an attribute is a...
+refused: trace.open: attribute 'model' is record; an attribute is text, a number or a boolean
+refused: trace.open: metric 'tokens' is string; a metric is a number or money
+root metrics_total: {"input_tokens":900,"cost":{"money":"0.012300","currency":"USD"}}
+root attributes (never summed): {}
+payload recorded on: false / true

@@ -1,0 +1,6 @@
+v1: mean 0.4 over 5 scored of 5, 2 perfect, 1 error, 0 unscored
+v2: mean 0.6 over 5 scored of 5, 3 perfect, 0 errors, 0 unscored
+b - a: +0.2 mean over 5 pairs; 2 improved, 1 regressed, 2 unchanged; sign test p 1, paired t p 0.621
+changed: [{"id":"cap","a":0,"b":1},{"id":"year","a":0,"b":1},{"id":"div","a":1,"b":0}]
+sign test: {"better":2,"worse":1,"p_value":1}
+paired t: n 5, mean difference 0.2, p 0.621

@@ -1,0 +1,20 @@
+-- paragraph [report.md, line 1, bytes 0-127] under ["Quarterly Report"]
+# Quarterly Report
+
+Revenue grew nine percent on the quarter, led by the services line.
+Margins held despite the lease renewal.
+-- table [report.md, line 6, bytes 129-258] under ["Quarterly Report","Costs"]
+## Costs
+
+| Item      | Q3    | Q4    |
+|-----------|-------|-------|
+| Lease     | 12000 | 14000 |
+| Salaries  | 80000 | 82000 |
+-- list [report.md, line 13, bytes 260-330] under ["Quarterly Report","Costs"]
+- Lease renewed at the new rate from October.
+- Two hires in services.
+-- paragraph [report.md, line 16, bytes 332-445] under ["Quarterly Report","Outlook"]
+## Outlook
+
+We expect the services line to carry the next quarter. The board meets in
+February to set the budget.

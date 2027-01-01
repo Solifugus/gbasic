@@ -1,0 +1,3 @@
+3 spans read back; started is a datetime, cost is money
+root cost in total: {"money":"0.024600","currency":"USD"}
+fields on a line: trace_id, span_id, parent_span_id, name, kind, started, start, end, duration, ended, status, attributes, metrics, payload, sampled, tracestate, parent_ended, remote

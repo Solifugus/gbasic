@@ -1,0 +1,13 @@
+to embed:
+Quarterly Report > Costs
+
+## Costs
+
+| Item      | Q3    | Q4    |
+|-----------|-------|-------|
+| Lease     | 12000 | 14000 |
+| Salaries  | 80000 | 82000 |
+
+to cite: report.md, line 6, bytes 129-258
+
+to store: {"id":"report.md:129","source":"report.md, line 6, bytes 129-258","text":"## Costs\n\n| Item      | Q3    | Q4    |\n|-----------|-------|-------|\n| Lease     | 12000 | 14000 |\n| Salaries  | 80000 | 82000 |","headings":["Quarterly Report","Costs"]}

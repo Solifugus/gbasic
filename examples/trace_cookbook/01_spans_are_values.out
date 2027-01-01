@@ -1,0 +1,4 @@
+retrieve: 0.3 s total, 0.3 s self, kind client, metrics {"hits":8}, root false
+llm.chat: 1.6 s total, 1.6 s self, kind client, metrics {"input_tokens":1200,"output_tokens":300}, root false
+request: 2.2 s total, 0.3 s self, kind internal, metrics {"hits":8,"input_tokens":1200,"output_tokens":300}, root true
+trace id is 32 hex characters; every span carries it: true

@@ -1,0 +1,5 @@
+{"id": "add", "input": "2 + 2", "expected": "4"}
+{"id": "cap", "input": "the capital of France", "expected": "Paris"}
+{"id": "year", "input": "the year of the first moon landing", "expected": "1969"}
+{"id": "div", "input": "7 / 2", "expected": "3.5"}
+{"id": "crash", "input": "crash", "expected": "never"}

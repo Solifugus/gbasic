@@ -1,0 +1,6 @@
+root: duration 10, self 3 (children's union is 7: [1,6] and [8,10])
+children's time past the root's end: 2
+open when the root ended: 1 child
+tool c's time outside its parent: 2
+tool d: ended false, duration unknown
+report: 1 unclosed of 5

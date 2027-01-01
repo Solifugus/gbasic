@@ -1,0 +1,8 @@
+4 replies recorded
+run: mean 0.5 over 4 scored of 5, 2 perfect, 1 error, 1 unscored
+  add 1: four
+  cap 1: Paris, case aside
+  year 0: 1968 is the wrong year
+  div unknown: the judge scored 3, not one of 0, 1
+  crash 0: the pipeline raised: cannot answer crash
+judge usage: {"input":160,"output":48,"cache_read":0,"cache_write":0}
