@@ -8,13 +8,13 @@ gBASIC — **Good BASIC** — is a **modern BASIC for business programming**: fa
 plus records, first-class functions, watchers, shared-nothing actors, and typed
 values for dates, durations and money. Around it sits a working platform —
 databases, a hardened web server, spreadsheets, statistics, charts, PDF
-documents, native GUI and an AI stack — and seventy-eight pure-gBASIC libraries
+documents, native GUI and an AI stack — and seventy-nine pure-gBASIC libraries
 covering double-entry accounting, loan servicing, deposits, credit analytics,
 securities analysis and more. A gBASIC program is meant to be a real
 application, not a demonstration.
 
 This repository holds the C implementation of gBASIC `1.0.0`. The language
-surface is finished and **frozen for 1.x**, **295 test suites** gate every
+surface is finished and **frozen for 1.x**, **296 test suites** gate every
 change, goldens are byte-exact, and the claims in this file that can be
 measured have been. From 1.0.0 a name that works keeps
 working within 1.x; [CHANGELOG.md](CHANGELOG.md) records what changed
@@ -264,7 +264,7 @@ Three of these deserve a sentence more than a table row:
 
 ### The standard library
 
-Seventy-eight pure-gBASIC libraries in `stdlib/`. Each bullet says what backs it,
+Seventy-nine pure-gBASIC libraries in `stdlib/`. Each bullet says what backs it,
 because they are not at the same maturity and a uniform list would imply they
 are.
 
@@ -473,6 +473,12 @@ are.
   ranking are one pgvector query — because ranking first and filtering after
   hands a narrowly permitted user an empty result that reads as "nothing
   matched".
+  And `trace`, spans as values for any program, distributed ones included: a
+  span carries its W3C trace id, the parent is the span you hold, and the caller
+  keeps the list or writes each to a sink. Self time is the duration less the
+  clipped union of the children's intervals, so concurrent steps cannot make it
+  negative, and metrics roll up where attributes never do — attributes being an
+  admitted set, so a prompt cannot reach a trace except as an explicit payload.
   And `evals`, a dataset of cases run through a pipeline, each answer scored
   by exact match, by a function or by a model as judge — the judge itself held
   to people by kappa, and two versions compared paired on the same cases. A run
@@ -688,7 +694,7 @@ default target: build it with `make dev` and install it with
 ./tests/run_all.sh web              # or filter by substring
 ```
 
-**Use `run_all.sh` rather than naming suites.** It discovers all 295 suites by
+**Use `run_all.sh` rather than naming suites.** It discovers all 296 suites by
 glob, and that is the whole point: a hand-maintained list is a gate that
 silently shrinks. Four suites in this repository sat broken across two releases
 because every list anyone ran happened not to name them. It reports a suite

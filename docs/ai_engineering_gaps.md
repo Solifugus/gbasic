@@ -141,6 +141,10 @@ reproducible.
 
 ### 2.9 Tracing and cost (library)
 
+*Tracing built 2026-12-31 as `stdlib/trace.bas` (run_trace), general-purpose:
+spans as values, W3C ids, self by clipped union, metrics rolled up; the `llm`
+call sites landed with it, and `agent` carries the parent on the run.*
+
 *Cost built 2026-11-29 (docs/llm_design.md §11): usage in one shape,
 `llm.cost`, `llm.add_usage`, `llm.with_prices`; tracing not yet.*
 
@@ -184,7 +188,7 @@ Steward grows, in order, each step usable:
 4. Shapes (already ordered before these) give structured output (2.6).
 5. Full-text and hybrid (2.3).
 6. Token counting (2.5), after measuring.
-7. Chunking (2.7) and evaluation (2.8) — **both built, 2026-12-30/31** — tracing and cost (2.9).
+7. Chunking (2.7), evaluation (2.8) and tracing (2.9) — **all built, 2026-12-30/31**.
 8. The reference application and the pgvector comparison (§3), finished last
    because it is the measurement of all of the above.
 

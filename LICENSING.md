@@ -17,7 +17,7 @@ Copyright 2026 Matthew C. Tedder.
 **Write gBASIC programs, embed the interpreter, build a product on any of it,
 ship it closed-source — nothing here restricts you.** That covers the language,
 the `gbasic` binary, every C module compiled into it — including the whole xlsx
-engine — and all 78 standard libraries.
+engine — and all 79 standard libraries.
 
 There is no copyleft library in this tree, no commercial license to buy, and no
 part of the standard library that reaches into your program's licensing.
@@ -33,7 +33,7 @@ Everything gBASIC wrote, which is everything but two vendored things (OpenSSH's
   (the ZIP container, formula evaluator and recalculation engine),
   `src/modules/xml.c`, `src/modules/smtp.c`, `src/modules/ldap.c` and
   `src/modules/rowmodel.c`
-- All 78 standard libraries in `stdlib/`:
+- All 79 standard libraries in `stdlib/`:
 
   `accounting` `accounts` `acctexport` `agent` `ari_advisor` `ari` `ari_discover` `automation`
   `chart` `chunk` `consolidate` `credit` `crypto` `dates` `dbframe`
@@ -48,7 +48,7 @@ Everything gBASIC wrote, which is everything but two vendored things (OpenSSH's
   `llm` `mail`
   `market` `matrix` `mcp` `mdna` `nlq` `notation` `ocr` `oidc` `otp` `ownership`
   `pdf` `persist` `reasoning` `retrieval` `rules` `schedule` `scoring` `screener` `soap`
-  `stats` `tools` `web` `websocket`
+  `stats` `tools` `trace` `web` `websocket`
 
 ## Code from elsewhere: OpenSSH's `bcrypt_pbkdf`
 

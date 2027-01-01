@@ -142,6 +142,49 @@ else
     pass "$(ls tests/llm/replay/*.json tests/llm/retry/*.json 2>/dev/null | wc -l) fixtures, each carrying the request it was recorded for"
 fi
 
+# ---------------------------------------------------------------- tracing
+# §2.9's call sites, and the half of privacy a library cannot enforce for
+# itself. `trace` bounds a status message to 256 codepoints as a BACKSTOP; the
+# bound is not the wall, because nothing can tell a payload from a sentence by
+# reading it. llm's own `error.message` embeds `reason`, which
+# `_provider_reason` extracts FROM THE REFUSED BODY and which falls back to "the
+# start of the body as it came" -- so a provider that quotes the prompt in its
+# refusal puts the prompt in the message, and a span built from that message
+# would carry it. The call site therefore builds the span's message from the
+# status alone.
+printf 'TIER tracing at the call sites, and what must not reach a span\n'
+run_fixture tests/llm_trace_test.bas 20 "trace"
+
+# THE CONTROL, and it runs the OTHER WAY from trace's own: there is nothing to
+# plant in a constructed message, so what is asserted is an ABSENCE -- and the
+# perturbation is the "improvement" somebody would make, passing the provider's
+# own message through to the span. The fixture must then fail ON THE CHECK THAT
+# READS THE SPAN'S MESSAGE, not merely fail.
+plant="$work/passthrough"
+mkdir -p "$plant"
+# `webclient` is a native MODULE, not a library file, so there is nothing to
+# copy for it -- and copying a path that does not exist aborts a `set -e` suite
+# in silence when its stderr is redirected, which is how this block first
+# vanished mid-run.
+cp stdlib/llm.bas stdlib/trace.bas "$plant/"
+sed -i 's|ended = trace.abandon(s, _span_failure(got.details))|ended = trace.abandon(s, got.message)|' "$plant/llm.bas"
+if cmp -s stdlib/llm.bas "$plant/llm.bas"; then
+    fail "trace control: the perturbation changed nothing -- the call site it plants into has moved"
+else
+    # `|| true` because a NON-ZERO EXIT IS THE EXPECTED OUTCOME here: the
+    # perturbed fixture must fail. Without it `set -e` ends the suite at this
+    # line, silently, after the tier above has already printed ok -- which is
+    # exactly how this block vanished mid-run twice.
+    GBASIC_PATH="$plant" timeout -k 5 120 ./gbasic tests/llm_trace_test.bas \
+        >"$work/passthrough.out" 2>&1 || true
+    if grep -qE "^ *FAIL +BUT THE SPAN'S MESSAGE DOES NOT" "$work/passthrough.out"; then
+        pass "  and with the provider's message passed through, the span carries the prompt and the check fails"
+    else
+        grep -E "^ *FAIL|checks:|failed:" "$work/passthrough.out" | sed 's/^/    /' | head -4
+        fail "trace control: passing the provider's message through did NOT fail the span-message check, so that check is not reading what it claims"
+    fi
+fi
+
 printf 'TIER valgrind\n'
 if vg_available; then
     if vg_run ./gbasic tests/llm_transcript_test.bas >/dev/null 2>"$work/vg1.err" &&

@@ -207,6 +207,7 @@ normalized to one internal shape, so programs never see provider field names.
 | `llm.tool(name, description, schema, fn)` | Build a tool definition (validates). |
 | `llm.tool_error(message)` | Build the failure record a tool returns. |
 | `llm.with_tools(m, tools)` | Attach the registry; raises on duplicate/invalid. |
+| `llm.with_trace(m, parent)` | Record a span per call under that parent span (§12); `nothing` stops recording. |
 | `llm.with_max_tool_rounds(m, n)` | Cap tool-executing rounds (default 8). |
 | `llm.run_tools(m, system, messages)` | Automatic loop → final response. |
 | `llm.tool_calls(response)` | Normalized calls on a response (possibly `[]`). |
@@ -548,3 +549,32 @@ hand) and the oracle (tests/llm/cost_cases.bas priced by Python's decimal
 from the text of each case, with a control rounding each kind alone that must
 disagree); six perturbations of llm.bas each found, one only after a check
 put an unknown on add_usage's first argument.
+
+## 12. Tracing (docs/ai_engineering_gaps.md §2.9, built 2026-12-31)
+
+`llm.with_trace(m, parent)` puts a **span value** on the handle — one from
+`trace.begin` or `trace.open` — and from then on `chat` opens a span per call
+and answers it as `r.span`, closed, with the token counts and cost as
+**metrics**. A handle without a trace takes the path it always took: **no
+signature changed, and nothing is paid when nothing is traced.** `nothing`
+stops recording on a handle that was.
+
+**The span's failure message is constructed, never the provider's words.**
+`trace` bounds a status message to 256 codepoints, but that is a backstop, not
+the wall: `llm`'s own `error.message` embeds `reason`, which
+`_provider_reason` extracts **from the refused body** and which falls back to
+"the start of the body as it came" when it matches nothing — so a provider that
+quotes the prompt in its refusal would put the prompt in the message. What
+reaches the span is built from the HTTP status alone. `kind` is excluded for
+the same reason: it too comes from the provider's own error type.
+
+The provider's words stay in the raise, where a caller wants them. **On a raise
+the span rides on the raised record** as `span`, already abandoned, because a
+raise is the one path that cannot answer `r.span` — and an unobservable failed
+span would defeat the point. `message` and `source` are promoted out of
+`error.details` by the runtime, so the re-raise restores them by name; every
+other field the raise carried is preserved.
+
+`tests/run_llm_transcript.sh`'s tracing tier holds it, and its control is the
+"improvement" somebody would make: passing `error.message` through to the span
+must make the absence check fail.

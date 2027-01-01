@@ -13567,6 +13567,51 @@ whole program without needing a call site.
   recipes in `docs/chart_cookbook.md`). `chart.area_xy(xs, ys)` and
   `chart.bar_xy(categories, values)` are the escape hatch from the frame API —
   plot two plain arrays without building a frame first.
+- `trace` — spans as values (`docs/ai_engineering_gaps.md` §2.9 is the first
+  consumer; `tests/run_trace.sh`). There is no trace object: a threaded one is
+  quadratic under value semantics (measured: 10,000 spans 1.2 s, 30,000
+  15 s), so `trace.begin(name [, options])` answers a ROOT span carrying a
+  fresh W3C trace id, `trace.open(parent, name [, options])` a child of the
+  span VALUE you hold (trace id inherited), `trace.annotate(s, options)`
+  adds to it, `trace.close(s [, options])` ends it and `trace.abandon(s,
+  reason)` ends it as an error -- each answering a NEW span: keeping the old
+  one leaves it open with no error (a bare `trace.close(s)` draws 2101), so
+  write `s = trace.close(s)`. The caller keeps the spans in its own array
+  (100,000 measured flat) or appends each to a JSON Lines sink with
+  `trace.record(f, s)` (`trace.recorded(f)` gives them back). A span is `{
+  trace_id, span_id, parent_span_id, name, kind, started, start, end,
+  duration, ended, status, attributes, metrics, payload, sampled,
+  tracestate, parent_ended, remote }`; `duration` is unknown while open,
+  never 0; `start`/`end` are `monotonic()` seconds and compare only within
+  one process (the origin differs per process), `started` the wall clock for
+  display and for cross-process order at second resolution. Closing a parent
+  with open children is permitted (there is no `finally`) and the export
+  records it. **Attributes are an admitted set** -- model, provider, tool,
+  operation, route, method, status_code, index, collection, table, stage,
+  component, version, outcome (`trace.attribute_keys()`; the kinds
+  `trace.kinds()`); text of at most 256 codepoints, a number or a boolean --
+  and anything else is refused naming the list (`trace.attributes(rec)`
+  checks a record beforehand), so a prompt cannot reach a trace except
+  through `payload`, the one explicit escape, which the report marks. A
+  raise's message is a privacy surface too: `status.message` is kept to
+  `trace.message_limit()` (256) codepoints, truncated with a marker and
+  `status.truncated: true`, never refused, since the error path must close
+  its span; a call site builds it from fields it controls and never passes
+  provider text through. **Metrics** (token counts, cost as money) are numbers summed
+  on rollup; attributes never are. `trace.report(spans)` answers `{ spans,
+  traces, unclosed, orphans }`, each span with `self` (duration less the
+  union of its children's intervals clipped to its own, never negative),
+  `children`, `children_outside`, `outside_parent`, `open_children`,
+  `metrics_total` and `payload_recorded`, money and datetimes rendered so the
+  result encodes; `trace.tree(spans)` nests it. `trace.traceparent(s)` is the
+  W3C header (`00-<trace>-<span>-<flags>`), `trace.tracestate(s)` the carried
+  state to forward unchanged, and `trace.adopt(text [, tracestate])` answers
+  `{ ok, span, reason }` -- a value, since the header came from another
+  process: a remote parent to open children under, or ok false with a fresh
+  root and the reason (an all-zero id, version `ff`, uppercase hex, a short
+  header), a version above `00` read by its `00` prefix as the spec asks.
+  Sampling is not this library's: a span opened is a span recorded, and
+  `sampled` is carried for whoever exports to decide.
 - `evals` — an evaluation harness (`docs/ai_engineering_gaps.md` §2.8;
   `tests/run_evals.sh`). `evals.cases(list)` checks a dataset: every case a
   record with an `id` (text or number, unique) and an `input`, `expected`

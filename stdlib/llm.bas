@@ -26,6 +26,11 @@
 ' transport mirroring the edgar seam: it returns {dir}/{format}_response.json.
 library llm
     load webclient
+    ' Tracing is OPTIONAL at the call site and unconditional as a dependency:
+    ' `trace` loads nothing of its own and uses only builtins every build has
+    ' (measured on a LIBCRYPTO_AVAILABLE=0 build, 2026-12-31), so loading it
+    ' here adds nothing to what `llm` already needs.
+    load trace
 
     ' --- model handles (§2) --------------------------------------------------
 
@@ -96,6 +101,114 @@ library llm
     ' anything not in this list is refused, never dispatched dynamically. Raises on
     ' a malformed registry or duplicate tool name (a program bug, caught at
     ' configuration time rather than mid-conversation).
+    ' --- tracing (docs/ai_engineering_gaps.md §2.9) -------------------------
+    ' THE PARENT RIDES ON THE HANDLE and the span comes back on the answer, so
+    ' no signature changes and nothing is paid when no trace is carried: a
+    ' handle without `trace` takes the path it always took.
+    '
+    ' `parent` is a span value from `trace.begin` or `trace.open` -- passed, not
+    ' named, because gBASIC has no ambient anything and `trace` is explicit by
+    ' construction. Pass `nothing` to stop recording on a handle that was.
+    function with_trace(m, parent)
+        out = m
+        if is_nothing(parent) then
+            if has(out, "trace") then
+                out.trace = nothing
+            end if
+            return out
+        end if
+        if not is_record(parent) or not has(parent, "span_id") then
+            error "llm: with_trace takes a span from trace.begin or trace.open, and this was " + type(parent)
+        end if
+        out.trace = parent
+        return out
+    end function
+
+    ' WHAT A SPAN MAY SAY ABOUT A REQUEST: the allowlisted metadata of
+    ' `trace.attribute_keys()` and nothing else. The model and the wire format
+    ' are facts about OUR request, not text a provider handed back.
+    function _span_attributes(m)
+        return { model: m.model, provider: m.format }
+    end function
+
+    ' Token counts and cost are METRICS, never attributes, and are summed on
+    ' rollup. An unknown count is left out rather than written as zero: a
+    ' provider that reported nothing is not a provider that reported none.
+    function _span_metrics(out)
+        metrics = {}
+        if is_record(out) then
+            if has(out, "usage") then
+                u = out.usage
+                if is_record(u) then
+                    metrics = _metric_from(metrics, "input_tokens", u, "input")
+                    metrics = _metric_from(metrics, "output_tokens", u, "output")
+                    metrics = _metric_from(metrics, "cache_read", u, "cache_read")
+                    metrics = _metric_from(metrics, "cache_write", u, "cache_write")
+                end if
+            end if
+            if has(out, "cost") then
+                if not is_unknown(out.cost) and not is_nothing(out.cost) then
+                    metrics.cost = out.cost
+                end if
+            end if
+        end if
+        return metrics
+    end function
+
+    function _metric_from(metrics, name, u, field)
+        out = metrics
+        if has(u, field) then
+            v = u[field]
+            if is_number(v) then
+                out[name] = v
+            end if
+        end if
+        return out
+    end function
+
+    ' THE SPAN'S MESSAGE IS CONSTRUCTED, NEVER THE PROVIDER'S WORDS. `trace`
+    ' bounds a status message to 256 codepoints as a backstop, but the bound is
+    ' not the wall: llm's own `error.message` embeds `reason`, which
+    ' `_provider_reason` extracts FROM THE REFUSED BODY -- and when it matches
+    ' nothing it falls back to "the start of the body as it came". So a
+    ' provider that quotes the prompt in its refusal would put the prompt in
+    ' the message. What reaches the span is built from the status alone, a
+    ' number we chose to record; the provider's words stay in the raise, where
+    ' the caller wants them and where no trace carries them.
+    '
+    ' `kind` is deliberately NOT included: it too comes from the provider's own
+    ' error type, so it is provider-controlled text wearing a tidy name.
+    function _span_failure(details)
+        if not is_record(details) then
+            return "the request failed"
+        end if
+        if not has(details, "status") then
+            return "the request failed"
+        end if
+        st = details.status
+        if not is_number(st) then
+            return "the request failed"
+        end if
+        return "the request failed: HTTP " + string(st)
+    end function
+
+    ' The send and the reading, in a FRAME OF THEIR OWN: `on error goto next`
+    ' is frame-scoped, so a raise caught where it was armed is recorded and
+    ' stepped over rather than raised -- the refusal has to be re-raised by a
+    ' caller, which is what `chat` does below.
+    function _traced_attempt(m, system, messages)
+        on error goto next
+        out = _chat_untraced(m, system, messages)
+        if error then
+            d = error.details
+            msg = error.message
+            src = error.source
+            error.clear()
+            return { ok: false, details: d, message: msg, source: src }
+        end if
+        return { ok: true, value: out }
+    end function
+
     function with_tools(m, tools)
         if not is_array(tools) then
             error "llm: with_tools expects an array of llm.tool definitions"
@@ -1084,7 +1197,42 @@ library llm
 
     ' Full form: system prompt + explicit message list. Returns the common
     ' response record { text, usage: {input, output}, stop_reason, model, raw }.
+    ' Instrumented when the handle carries a trace, and otherwise exactly the
+    ' call it always was -- one branch, at the top, so the untraced path pays
+    ' nothing and cannot drift from the traced one: they are the same function
+    ' underneath.
     function chat(m, system, messages)
+        if not has(m, "trace") then
+            return _chat_untraced(m, system, messages)
+        end if
+        if is_nothing(m.trace) then
+            return _chat_untraced(m, system, messages)
+        end if
+        s = trace.open(m.trace, "llm.chat", { kind: "client",
+                                              attributes: _span_attributes(m) })
+        got = _traced_attempt(m, system, messages)
+        if not got.ok then
+            ' ABANDONED WITH A CONSTRUCTED MESSAGE, then re-raised with every
+            ' field it came with -- `message` and `source` are promoted out of
+            ' `error.details`, so they are put back by name, and the span rides
+            ' along so a caller can record the failure rather than lose it. A
+            ' raise is the one path where `r.span` cannot be answered.
+            ended = trace.abandon(s, _span_failure(got.details))
+            raised = got.details
+            if not is_record(raised) then
+                raised = { }
+            end if
+            raised.message = got.message
+            raised.source = got.source
+            raised.span = ended
+            error raised
+        end if
+        out = got.value
+        out.span = trace.close(s, { status: "ok", metrics: _span_metrics(out) })
+        return out
+    end function
+
+    function _chat_untraced(m, system, messages)
         key = _resolve_key(m)
         endpoint = _endpoint(m)
         headers = _headers(m, key)

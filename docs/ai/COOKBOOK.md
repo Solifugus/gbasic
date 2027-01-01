@@ -480,6 +480,21 @@ for error handling, `ERRORS.md`.
   avoid, and the reason it matters — with the measurements, and the two obvious
   repairs that turn out not to exist in this language — is in
   `docs/ai/UNLEARN.md`, *Variables, records, arrays*.
+- **Tracing a run** — `load trace`; `root = trace.begin("request")`, then for
+  each step `s = trace.open(root, "llm.chat", { kind: "client", attributes: {
+  model: m.model } })` ... `s = trace.close(s, { metrics: { input_tokens: n }
+  })` and `append(spans, s)` -- a span is a value, and the parent is the one
+  you hold; `trace.report(spans)` gives self time (children's overlap and
+  overrun accounted) and metric totals; `trace.traceparent(s)` goes in an
+  outgoing header, `trace.adopt(header)` continues a trace another process
+  began. A prompt cannot go in attributes (refused by name) and a raise's
+  message is bounded; `payload:` is the explicit way. Keep the spans in the
+  OWNING scope: a trace object threaded through a function that appends to
+  it and returns it is quadratic under copy-on-write (10,000 spans 1.2 s,
+  30,000 15 s), where spans returned one at a time and accumulated where
+  they are owned are flat (100,000 spans, build, report and tree each
+  linear) -- asserted by `tests/run_trace.sh`'s shape tier.
+  → `tests/trace/trace_test.bas`, `tests/trace/shape.bas`
 - **Evaluating a pipeline, and comparing two versions** — `load evals`;
   `r = evals.run(evals.read_cases("cases.jsonl"), my_pipeline)`, then
   `s = evals.score(r, "exact")` (or a function of the case, or

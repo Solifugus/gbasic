@@ -183,6 +183,14 @@ document list, with a status column, is `docs/README.md`.
   carries the parameter's interval through the model, refuses to recommend
   anything when that interval reaches a value at which the model is undefined,
   and reports how hard the model magnifies uncertainty.
+- **tracing** — `trace`, spans as self-contained values (there is no trace
+  object: a threaded one measured quadratic under value semantics), W3C Trace
+  Context ids, explicit parentage, completion stated rather than implied, self
+  time by the clipped union of child intervals, metrics summed where attributes
+  are constrained, and the two W3C Trace Context verbs to carry a trace across
+  processes.
+  First consumer: `docs/ai_engineering_gaps.md` §2.9 (2026-12-31).
+  `tests/run_trace.sh`
 - **evaluation** — `evals`, a harness for a pipeline that answers questions:
   cases, a run with each raise caught and kept, scores by exact match, a
   function or a model as judge on a declared scale, the judge checked against
