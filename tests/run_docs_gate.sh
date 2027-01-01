@@ -1136,4 +1136,22 @@ if [ -f "$QTREF" ] && [ -f src/modules/ui.c ] && [ -f src/window_check.c ]; then
         && echo "PASS qt surface     all $nverbs qt verbs and $nwords window words appear in $QTREF"
 fi
 
+# --- EVERY stats.X A PARSE-ONLY PAGE NAMES IS A FUNCTION THAT EXISTS.
+#
+# The two statistics cookbooks are the only :parse pages in run_doc_examples
+# that teach a library, and parsing cannot see a name: `stats.sharpe_ratio(r)`
+# parses whether or not stats.bas defines it. Everywhere else a cookbook's code
+# RUNS, which catches a rename on its own; here nothing would, so a renamed or
+# dropped function would leave pages of confident prose naming something that
+# is gone. Derived from stdlib/stats.bas, with the vacuity guard this file's
+# other checks carry: extracting nothing satisfies the loop.
+if [ -f stdlib/stats.bas ] && command -v python3 >/dev/null 2>&1; then
+    if o=$(python3 -I tests/docs_stats_names.py 2>&1); then
+        echo "PASS stats names    every stats.* the two statistics pages name is defined ($(printf '%s\n' "$o" | tail -1))"
+    else
+        printf '%s\n' "$o" | head -10 | sed 's/^/FAIL stats names    /'
+        status=1
+    fi
+fi
+
 exit "$status"

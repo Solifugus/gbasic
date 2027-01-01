@@ -6,9 +6,11 @@ built on **surveys, Likert scales, coded content, and designed experiments**,
 and whose goal is usually *inference about effects* rather than prediction.
 
 This is a **task-first** guide: find the question you're asking, copy the recipe,
-read how to report it. Every snippet here is executed by
-`examples/cookbook_social_test.bas` (run by the test suite), so the code is
-known-good.
+read how to report it. The recipes are snippets rather than whole programs, so
+what holds them to the language is `tests/run_doc_examples.sh`, which parses
+every block on this page, and `examples/cookbook_social_test.bas`, a runnable
+program over the same idioms that `tests/run_examples.sh` runs against a
+committed golden. Where the figures come from is at the foot of the page.
 
 ## Setup
 
@@ -36,10 +38,15 @@ Run with the stdlib on the path: `GBASIC_PATH=stdlib ./gbasic analysis.bas`
 
 ## 1. Describe a variable
 
-```basic
-mean(x)    median(x)    stdev(x)    variance(x)
-quantile(sort(x), 0.25)    iqr(x)    skewness(x)    kurtosis(x)
-```
+| what you want | the call |
+|---|---|
+| centre | `mean(x)`, `median(x)` |
+| spread | `stdev(x)`, `variance(x)`, `iqr(x)` |
+| a quantile | `quantile(sort(x), 0.25)` — it reads a **sorted** series |
+| shape | `skewness(x)`, `kurtosis(x)` (excess kurtosis, SciPy's default) |
+
+These are core builtins, not `stats.` functions.
+
 
 ## 2. Compare two conditions
 
@@ -78,14 +85,15 @@ communication reviewers look at first.
 
 ## 5. Association between two variables
 
-```basic
-pearson: stats.ols(y, [x]) or correlation(x, y)
-stats.spearman(x, y)          ' rank correlation {rho, p_value, n}
-stats.kendall_tau(x, y)       ' tau-b, tie-corrected
-stats.partial_correlation(x, y, z)     ' control for z
-stats.point_biserial(binary, x)        ' one dichotomous variable
-stats.cramers_v(table)                 ' two categorical (from a contingency table)
-```
+| what you have | the call |
+|---|---|
+| two continuous variables | `correlation(x, y)`, or `stats.ols(y, [x])` when you want the line too |
+| a monotone but not straight relation | `stats.spearman(x, y)` → `{rho, p_value, n}` |
+| many tied ranks | `stats.kendall_tau(x, y)` — tau-b, tie-corrected |
+| a third variable to hold constant | `stats.partial_correlation(x, y, z)` |
+| one dichotomous variable | `stats.point_biserial(binary, x)` |
+| two categorical variables | `stats.cramers_v(table)`, from a contingency table |
+
 
 ## 6. Predict a continuous outcome (regression)
 
@@ -93,7 +101,6 @@ stats.cramers_v(table)                 ' two categorical (from a contingency tab
 ' categorical predictor -> dummy columns (first level = reference)
 d = stats.dummy_code(group)
 fit = stats.ols(y, [x, d.columns[0], d.columns[1]])
-fit.coefficients   fit.std_errors   fit.p_values   fit.r_squared   fit.adj_r_squared
 ci = stats.conf_int(fit, 0.95)
 
 ' interaction term (moderation in a regression):
@@ -120,8 +127,9 @@ dummies, each coefficient is the contrast vs the reference level.
 lg  = stats.logistic_regression(yb, [x])
 orr = stats.odds_ratios(lg, 0.95)        ' orr[j] = {odds_ratio, ci_low, ci_high}
 me  = stats.marginal_effects(lg, [x])    ' average marginal effects (interpretable)
-lg.pseudo_r2                       ' McFadden
 ```
+`lg.pseudo_r2` is McFadden's.
+
 **Report (logistic):** OR = `orr[1].odds_ratio`, 95% CI [`ci_low`, `ci_high`],
 *p*; the AME (`me.effects`) as "a one-unit increase in x changes P(y=1) by …";
 McFadden pseudo-R². **Likert outcomes belong here** — use `ordinal_regression`,
@@ -133,9 +141,11 @@ not OLS.
 ```basic
 seed(42)                              ' reproducible bootstrap CI
 med = stats.mediation(y, x, m, 5000)
-med.indirect      med.boot_low  med.boot_high    ' a*b with percentile CI
-med.c_direct      med.c_total   med.prop_mediated
 ```
+The indirect effect is `med.indirect` — *a*·*b*, with a percentile interval in
+`med.boot_low` and `med.boot_high` — beside `med.c_direct`, `med.c_total` and
+`med.prop_mediated`.
+
 **Report:** indirect effect *a·b* = `med.indirect`, 95% bootstrap CI
 [`boot_low`, `boot_high`] — **significant if the CI excludes 0** (the Preacher &
 Hayes standard); plus direct and total effects.
@@ -143,9 +153,10 @@ Hayes standard); plus direct and total effects.
 **Moderation** (does the X→Y effect *depend on* W?):
 ```basic
 ss = stats.simple_slopes(y, x, w, [mean(w) - stdev(w), mean(w), mean(w) + stdev(w)])
-ss.interaction_coef   ss.interaction_p         ' the X*W term
-ss.slopes[k]                                    ' {w, slope, se, t, p_value}
 ```
+`ss.interaction_coef` and `ss.interaction_p` are the X·W term; `ss.slopes[k]` is
+the slope at the *k*th value of `w`, as `{w, slope, se, t, p_value}`.
+
 **Report:** the interaction *b* and *p*; then the simple slope of X at low / mean
 / high W (the classic ±1 SD probe).
 
@@ -171,9 +182,11 @@ Krippendorff for content analysis (handles >2 coders and missing codes);
 stats.prop_test_1(successes, n, p0)                 ' one proportion vs a benchmark
 stats.prop_test_2(s1, n1, s2, n2)                   ' two proportions
 ab = stats.ab_test({successes: 90, n: 1000}, {successes: 120, n: 1000})
-ab.lift    ab.p_value    ab.significant       ' relative lift + test
-stats.funnel(steps)    stats.cohort_retention(events)     ' conversion / retention
+stats.funnel(steps)                                 ' step-by-step conversion
+stats.cohort_retention(events)                      ' retention by cohort
 ```
+The A/B result carries `ab.lift` (relative), `ab.p_value` and `ab.significant`.
+
 
 ## 11. Design: power & sample size
 
@@ -195,11 +208,14 @@ yet** when observation stops:
 
 ```basic
 km = stats.kaplan_meier(times, events)     ' events: 1 = event, 0 = still censored
-km.times   km.survival   km.se   km.lower   km.upper
-km.median   km.median_reached   km.at_risk   km.n_events
 stats.survival_at(km, 10)                  ' S(t) at a specific time
 stats.logrank(t_a, e_a, t_b, e_b)          ' compare two groups
 ```
+The curve is `km.times` against `km.survival`, with `km.se`, `km.lower` and
+`km.upper`; `km.median` comes with `km.median_reached`, which is false when the
+study ended before half the sample had the event — the case a bare median would
+quietly misreport. `km.at_risk` and `km.n_events` are the risk table.
+
 
 **Censoring is the whole subject and it is not optional.** Both shortcuts are
 wrong and neither announces itself: dropping censored people leaves only
@@ -213,9 +229,11 @@ To **model** it rather than describe it — covariates, not just curves:
 
 ```basic
 cx = stats.cox_ph(times, events, [treatment, age])
-cx.hazard_ratios   cx.std_errors   cx.p_values   cx.ci_low   cx.ci_high
 stats.hr_per(cx, 1, 10)                    ' the ratio over a 10-unit change in age
 ```
+Per predictor: `cx.hazard_ratios`, `cx.std_errors`, `cx.p_values`, `cx.ci_low`
+and `cx.ci_high`.
+
 A hazard ratio is **per unit**, so a covariate in dollars gives 1.0000-something
 and reads as nothing — `hr_per` restates it over an interval you choose, without
 re-fitting. Ties use Breslow's approximation (stated, not silent). The model
@@ -231,11 +249,13 @@ looked plausible.
 
 ```basic
 ma = stats.meta_analysis(studies, { model: "random" })    ' or "fixed"
-ma.estimate   ma.ci_low   ma.ci_high   ma.p
-ma.q   ma.q_p   ma.i_squared   ma.tau_squared       ' heterogeneity, always
 stats.smd_variance(d, n1, n2)                             ' reported d -> variance
 stats.eggers_test(studies)                                ' funnel asymmetry
 ```
+The pooled effect is `ma.estimate` with `ma.ci_low`, `ma.ci_high` and `ma.p`.
+Report the heterogeneity **always**: `ma.q`, `ma.q_p`, `ma.i_squared` and
+`ma.tau_squared`.
+
 Each study is `{effect:, variance:}`. Random effects (DerSimonian–Laird) is the
 honest default when studies differ in population or protocol; the heterogeneity
 is reported **beside** the estimate because a pooled number over wildly
@@ -257,9 +277,12 @@ constructs:
 
 ```basic
 fa = stats.factor_analysis(cols, { factors: 2, rotate: "varimax" })
-fa.loadings   fa.communalities   fa.uniquenesses
-fa.eigenvalues   fa.variance_explained   fa.heywood
 ```
+`fa.loadings`, `fa.communalities` and `fa.uniquenesses` describe the solution;
+`fa.eigenvalues` and `fa.variance_explained` size it, and `fa.heywood` flags a
+Heywood case — a communality at or above 1, which means the solution is not
+admissible however good it looks.
+
 
 **This is not PCA**, and the difference is the point. PCA summarises the
 observed variables and explains *total* variance; factor analysis posits latent
@@ -310,12 +333,19 @@ people or sites, **cluster**.
 
 ---
 
-*Results in §1–§11 are verified numerically against SciPy / statsmodels.
-§12–§14 are verified against *published* results and independent
-implementations instead: survival and Cox against the Freireich 1963 leukaemia
-trial (median 23 weeks, S(10) = 0.7529, log-rank χ² = 16.79, HR 4.523),
-meta-analysis against Python, factor analysis against a constructed known
-structure. See `docs/statistics_scientist_plan.md` for method notes and
-`examples/cookbook_social_test.bas` for the runnable version of every recipe
-above. Predictive machine learning (train/test, cross-validation, classifiers) is
+*Where the figures come from. §1–§11's statistics were computed against SciPy /
+statsmodels as they were written, and those figures are pinned in goldens —
+`examples/cookbook_social_test.out` and the per-function fixtures
+`docs/statistics_design.md` names. **No suite in this tree imports SciPy**, so
+that comparison is preserved rather than repeated: a figure that later moves
+fails a golden, and a figure that was wrong when it was recorded would not.
+§12–§14 stand on *published* results and independent implementations instead,
+which their own suites assert every run — survival and Cox against the
+Freireich 1963 leukaemia trial (median 23 weeks, S(10) = 0.7529, log-rank
+χ² = 16.79, HR 4.523) in `tests/run_survival.sh`, meta-analysis against Python
+in `tests/run_meta_analysis.sh`, factor analysis against a constructed known
+structure in `tests/run_factor_analysis.sh`. See
+`docs/statistics_scientist_plan.md` for method notes and
+`examples/cookbook_social_test.bas` for a runnable program over the same
+idioms. Predictive machine learning (train/test, cross-validation, classifiers) is
 a separate track, intentionally out of scope here.*

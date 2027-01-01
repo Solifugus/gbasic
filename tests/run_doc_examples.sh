@@ -98,7 +98,15 @@ export GBASIC_PATH="$root/stdlib"
 #           needs-context, each earned by failing.
 #   docs/ai/UNLEARN.md runs (2026-11-29): its header says every item is
 #           checked against the binary, and nothing checked it.
-DOCS="docs/tutorial.md:run README.md:run docs/ai/UNLEARN.md:run docs/reference.md:run docs/webclient_design.md:parse docs/intake_design.md:parse"
+#   The two statistics pages parse (2027-01-01): nothing read them at all, and
+#           19 of their 33 blocks did NOT parse -- every one a listing of the
+#           fields a result carries (`cp.beta   cp.alpha`, `mean(x)
+#           median(x)`), which is reference material wearing a `basic` fence,
+#           not broken code. The listings are tables and sentences now and the
+#           recipes are held here. They stay :parse because a recipe names a
+#           series the section above declared; running them would need a marker
+#           on nearly every block, which says nothing.
+DOCS="docs/tutorial.md:run README.md:run docs/ai/UNLEARN.md:run docs/reference.md:run docs/cookbook_econometrics_finance.md:parse docs/cookbook_social_behavioral.md:parse docs/webclient_design.md:parse docs/intake_design.md:parse"
 
 failures=0
 checks=0

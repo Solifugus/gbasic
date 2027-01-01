@@ -6,9 +6,12 @@ observational regression**, and whose central worries are *non-stationarity*,
 *serial correlation*, and *heteroskedasticity* rather than experimental control.
 
 This is a **task-first** guide: find the question you're asking, copy the recipe,
-read how to report it. Every snippet here is executed by
-`examples/cookbook_econ_test.bas` (run by the test suite), so the code is
-known-good, and every statistic is verified to match SciPy / statsmodels exactly.
+read how to report it. The recipes are snippets rather than whole programs —
+they name a series or a fit the section above declared — so what holds them to
+the language is `tests/run_doc_examples.sh`, which parses every block on this
+page, and `examples/cookbook_econ_test.bas`, a runnable program using the same
+idioms that `tests/run_examples.sh` runs against a committed golden. Where the
+figures come from is at the foot of the page.
 
 ## Setup
 
@@ -61,10 +64,14 @@ of the time. Sharpe uses total volatility; Sortino penalizes only downside moves
 
 ```basic
 cp = stats.capm(asset_returns, market_returns, rf)
-cp.beta        ' systematic risk (market sensitivity)
-cp.alpha       ' Jensen's alpha (skill / mispricing); cp.alpha_p to test it vs 0
-cp.r_squared   ' fraction of variance explained by the market
 ```
+
+| field | what it is |
+|---|---|
+| `cp.beta` | systematic risk: the asset's sensitivity to the market (SE in `cp.beta_se`) |
+| `cp.alpha` | Jensen's alpha — skill or mispricing; `cp.alpha_p` tests it against 0 |
+| `cp.r_squared` | the fraction of variance the market explains |
+
 **Report:** β = `cp.beta` (SE `cp.beta_se`), α = `cp.alpha` with its *p*-value —
 a significant positive α is the headline claim of "outperformance." Extend to
 multi-factor (Fama-French) models with `ols(asset_excess, [mkt, smb, hml])`.
@@ -107,8 +114,11 @@ series on another produces *spurious* results.
 
 ```basic
 a = stats.adf_test(x, lags, "c")     ' Augmented Dickey-Fuller; trend "n"/"c"/"ct"
-a.statistic    a.p_value    a.crit_5     ' reject unit root (stationary) if p small / stat < crit
 ```
+Read `a.statistic`, `a.p_value` and `a.crit_5`: reject the unit root — the
+series is stationary — when *p* is small, or equivalently when the statistic is
+below the critical value.
+
 If it fails to reject (large *p*), **difference and retest**:
 ```basic
 dx = stats.diff(x, 1)                ' first difference
@@ -127,9 +137,11 @@ stats.acf(x, 20)      ' MA signature: cuts off after lag q
 stats.pacf(x, 20)     ' AR signature: cuts off after lag p
 
 m  = stats.arima_fit(x, p, d, q)     ' d = differencing from §6
-m.phi   m.theta   m.aic   m.bic
 fc = stats.arima_forecast(m, x, h)   ' h-step-ahead forecast
 ```
+The fit carries `m.phi` (the AR coefficients), `m.theta` (the MA coefficients)
+and `m.aic` / `m.bic` for comparing orders.
+
 Special cases: `ar_fit(x, p)` (pure AR by OLS), `arma_fit(x, p, q)` (exact
 Kalman-filter MLE, matches statsmodels). **Report:** the chosen (p, d, q), the
 coefficients, AIC/BIC for model comparison, and — crucially — confirm the
@@ -144,8 +156,10 @@ time. Test for it, then model it:
 ```basic
 stats.arch_lm(returns, 2)            ' Engle's test; small p -> ARCH effects present
 g = stats.garch_fit(returns)         ' GARCH(1,1)
-g.omega   g.alpha   g.beta   g.persistence     ' persistence = alpha+beta (near 1 = long memory)
 ```
+The fit carries `g.omega`, `g.alpha`, `g.beta` and `g.persistence`, which is
+`alpha + beta` — near 1 means volatility shocks decay slowly.
+
 **Report:** the ARCH-LM test result (justifies modeling volatility at all), then
 the GARCH parameters. `alpha` is the reaction to shocks, `beta` the persistence
 of past variance; `alpha + beta` close to 1 means volatility shocks decay slowly.
@@ -189,10 +203,12 @@ it. This is what turns a filing date into a testable claim:
 ```basic
 w  = stats.event_window(dates, event_date, 5, 5)       ' 5 TRADING days either side
 ev = stats.abnormal_returns(asset_r, market_r, { event: 150, pre: 1, post: 1, estimation: 120 })
-ev.alpha   ev.beta   ev.ar   ev.car              ' the model, and the abnormal return
 agg = stats.event_study([ev1, ev2, ev3])               ' pool events -> CAAR + t-test
-agg.caar   agg.t   agg.p   agg.n   agg.contaminated
 ```
+`ev` carries the fitted model (`ev.alpha`, `ev.beta`) and the abnormal return
+itself (`ev.ar` per day, `ev.car` cumulated); `agg` carries `agg.caar`,
+`agg.t`, `agg.p`, `agg.n` and `agg.contaminated`.
+
 Windows count **trading days** — they index the dates the series actually has,
 so a weekend cannot shorten one. An event on a closed day moves to the next
 trading day and `shifted` says so. Three things are **refused** rather than
@@ -215,9 +231,11 @@ an untreated group's:
 
 ```basic
 d = stats.did(y, treated, post, { cluster: unit_id })
-d.att   d.std_error   d.p_value   d.conf_low   d.conf_high
-d.means      ' the four cells: control_pre/post, treated_pre/post
 ```
+The estimate is `d.att`, with `d.std_error`, `d.p_value`, `d.conf_low` and
+`d.conf_high`; `d.means` holds the four cells — control before and after,
+treated before and after.
+
 With no covariates the coefficient **is** the four-cell arithmetic
 `(treated_post − treated_pre) − (control_post − control_pre)`, and `means`,
 `diff_in_means` and `saturated` let you check it by hand.
@@ -234,8 +252,10 @@ can test is whether the groups moved together *before* treatment:
 
 ```basic
 pt = stats.pre_trends(y, treated, period, treat_start)
-pt.f_stat   pt.p_value   pt.leads   pt.periods
 ```
+It answers the joint test (`pt.f_stat`, `pt.p_value`) over the pre-periods it
+found (`pt.leads`, `pt.periods`).
+
 A large *p* here is the **absence of evidence against** parallel trends over
 however many pre-periods you happen to have — not evidence for it. The returned
 `note` says so.
@@ -244,10 +264,11 @@ however many pre-periods you happen to have — not evidence for it. The returne
 
 ```basic
 iv = stats.iv_2sls(y, endog, instruments, { exog: controls })
-iv.estimate   iv.std_error   iv.p_value
-iv.first_stage[0].f_stat      ' below ~10 the instrument is weak
-iv.weak   iv.sargan   iv.wu_hausman
 ```
+The estimate is `iv.estimate`, with `iv.std_error` and `iv.p_value`. The
+diagnostics are `iv.first_stage[0].f_stat` (below about 10 the instrument is
+weak), `iv.weak`, `iv.sargan` and `iv.wu_hausman`.
+
 **Do not run this as two `ols` calls.** Fitting *x* on *z* and then *y* on *x̂*
 gives the identical point estimate and measures residuals against *x̂*; the
 model's residuals are against the **original** *x*. On two datasets differing
@@ -304,13 +325,18 @@ error, then report the diagnostics that say whether the design held.
 
 ---
 
-*Results in §1–§8 are verified numerically against SciPy / statsmodels (GARCH
-against the `arch` package). §10–§11 are verified differently and deliberately
-so: their suites (`tests/run_event_study.sh`, `tests/run_causal.sh`) derive
-nearly every number a second, independent way rather than recording it, because
-both methods can be right in the estimate and wrong in the uncertainty — a
-golden would enshrine the wrong standard error. See
-`docs/statistics_scientist_plan.md` for method notes and
-`examples/cookbook_econ_test.bas` for the runnable version of every recipe above.
+*Where the figures come from. §1–§8's statistics were computed against SciPy /
+statsmodels as they were written (GARCH against the `arch` package), and those
+figures are pinned in goldens — `examples/cookbook_econ_test.out` and the
+per-function fixtures `docs/statistics_design.md` names. **No suite in this
+tree imports SciPy**, so that comparison is preserved rather than repeated: a
+figure that later moves fails a golden, and a figure that was wrong when it was
+recorded would not. §10–§11 are held differently and deliberately so: their
+suites (`tests/run_event_study.sh`, `tests/run_causal.sh`) derive nearly every
+number a second, independent way rather than recording it, because both methods
+can be right in the estimate and wrong in the uncertainty — a golden would
+enshrine the wrong standard error. See `docs/statistics_scientist_plan.md` for
+method notes and `examples/cookbook_econ_test.bas` for a runnable program over
+the same idioms.
 Predictive machine learning (train/test, cross-validation, classifiers) is a
 separate track, intentionally out of scope here.*
