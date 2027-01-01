@@ -186,6 +186,29 @@ the standing ones.
 
 ## Variables, records, arrays
 
+- **Do not pass a GROWING collection through a function that changes it and
+  hands it back, over and over.** Copy-on-write turns that apparently linear
+  loop into a quadratic one: during the call the caller's variable and the
+  parameter both hold the array, so the first write inside the function
+  detaches it and copies all of it — every call, for the whole length it has
+  reached. Return individual values and accumulate them in the scope that owns
+  the collection.
+
+  **Measured 2026-12-31**, building a span list two ways. Threaded through a
+  function that appends and returns: 1,000 items 0.049 s, 3,000 0.115 s, 10,000
+  1.20 s, 30,000 15.2 s — ten times the items for about 130 times the time.
+  The same work with the array owned by the calling frame and the function
+  answering one record: 10,000 in 0.045 s, 100,000 in 0.23 s. Flat.
+
+  Neither returning only the collection nor appending instead of writing an
+  element helps (10,000 cost 1.27 s and 0.93 s): it is not the kind of write,
+  it is *any* write to an array the caller also holds. And the obvious repair
+  does not exist — a function cannot mutate the caller's array in place,
+  because what it was passed is a copy, and it cannot reach a caller's variable
+  by name either.
+
+  This is the same shape as `s = s + x` in a loop, one container along.
+
 - **No `dim` / `redim`.** Variables are created by assignment; reading an
   unassigned name raises `undefined variable`. `dim` is reserved for one purpose:
   `dim x` is a located parse error that says to assign instead.

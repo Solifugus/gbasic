@@ -474,6 +474,12 @@ for error handling, `ERRORS.md`.
   error result rather than ending the run. → `tests/tools_test.bas`
 - **Cryptography (builtins)** — password hashing and random tokens.
   → `examples/password_hash_test.bas`, `examples/secure_token_test.bas`
+- **Accumulating in the owning scope, not through a function** — when a loop
+  builds a collection, have the helper answer ONE value and append it where the
+  collection lives. Passing the collection in and taking it back is the shape to
+  avoid, and the reason it matters — with the measurements, and the two obvious
+  repairs that turn out not to exist in this language — is in
+  `docs/ai/UNLEARN.md`, *Variables, records, arrays*.
 - **Evaluating a pipeline, and comparing two versions** — `load evals`;
   `r = evals.run(evals.read_cases("cases.jsonl"), my_pipeline)`, then
   `s = evals.score(r, "exact")` (or a function of the case, or
