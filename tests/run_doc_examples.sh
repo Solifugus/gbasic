@@ -63,6 +63,14 @@ set -euo pipefail
 # satisfied by a block that merely broke, so the marker still cannot become a
 # dumping ground.
 #
+# A ```text FENCE DIRECTLY BELOW an unmarked block is that block's printed
+# output (tier `printed output`, 2027-01-01), compared byte for byte. The
+# cookbooks have always held a recipe's output to a committed golden; the
+# teaching pages showed outputs that nothing compared, so a library change
+# could leave a page running clean and printing something else. It is opt-in
+# by writing the fence, which is why it needed no migration: the tree had six
+# such blocks the day it arrived, all in the tutorial's AI chapter.
+#
 # Headless, never skips, and makes no network request of its own. GBASIC_PATH
 # points at the source stdlib so `load`-bearing examples resolve.
 
@@ -146,12 +154,24 @@ for i, m in enumerate(re.finditer(r'```basic\n(.*?)```', src, re.S)):
             marker = "needs-network"
     path = os.path.join(work, f"block_{i:03d}.bas")
     open(path, "w", encoding="utf-8", newline="").write(m.group(1))
+    # A ```text fence DIRECTLY BELOW an unmarked block is that block's printed
+    # output, and is then held to it byte for byte -- the cookbooks' discipline
+    # (a recipe's output is a committed golden) reaching the teaching pages,
+    # which until now showed outputs nothing compared. Opt-in by writing one:
+    # a block with no ```text under it is unaffected, which is why this cost
+    # no migration when it arrived (2027-01-01: 6 such blocks in the tree,
+    # all in the tutorial's AI chapter).
+    if not marker:
+        mt = re.match(r'\n+```text\n(.*?)```', src[m.end():], re.S)
+        if mt:
+            open(path[:-4] + ".expected", "w", encoding="utf-8",
+                 newline="").write(mt.group(1))
     manifest.append(f"{i:03d}\t{line}\t{marker}")
 open(os.path.join(work, "manifest"), "w", newline="").write("\n".join(manifest) + "\n")
 PY
 
-total=0; parsed=0; ran=0; fragments=0; contextual=0; networked=0
-parse_bad=(); run_bad=(); unearned=(); unbuilt=()
+total=0; parsed=0; ran=0; fragments=0; contextual=0; networked=0; printed=0
+parse_bad=(); run_bad=(); unearned=(); unbuilt=(); out_bad=()
 
 while IFS=$'\t' read -r idx line marker; do
     total=$((total + 1))
@@ -193,9 +213,9 @@ while IFS=$'\t' read -r idx line marker; do
     # marker was earned depended on the machine (riscv64 VM, 2026-11-11).
     export QT_QPA_PLATFORM=offscreen
     if [[ "$marker" == "needs-context" ]]; then
-        ( cd "$work/cwd" && timeout 2 "$root/gbasic" "$src" ) >/dev/null 2>"$work/rerr" </dev/null
+        ( cd "$work/cwd" && timeout 2 "$root/gbasic" "$src" ) >"$work/out" 2>"$work/rerr" </dev/null
     else
-        ( cd "$work/cwd" && timeout 10 "$root/gbasic" "$src" ) >/dev/null 2>"$work/rerr" </dev/null
+        ( cd "$work/cwd" && timeout 10 "$root/gbasic" "$src" ) >"$work/out" 2>"$work/rerr" </dev/null
     fi
     rc=$?
     set -e
@@ -234,6 +254,16 @@ while IFS=$'\t' read -r idx line marker; do
         continue
     fi
     ran=$((ran + 1))
+
+    # The page PRINTS this block's output; hold it to what the block printed.
+    exp="$work/block_$idx.expected"
+    if [[ -f "$exp" ]]; then
+        printed=$((printed + 1))
+        if ! command diff -u "$exp" "$work/out" > "$work/odiff" 2>&1; then
+            out_bad+=("$DOC:$line  the page's output block is not what the block printed")
+            while IFS= read -r dl; do out_bad+=("    $dl"); done < <(head -12 "$work/odiff")
+        fi
+    fi
 done < "$work/manifest"
 
 printf 'TIER parse\n'
@@ -263,6 +293,16 @@ fi
 if [[ ${#unbuilt[@]} -gt 0 ]]; then
     printf '  SKIP %d block(s) not runnable in THIS build (not counted as run):\n' "${#unbuilt[@]}"
     printf '    %s\n' "${unbuilt[@]}"
+fi
+
+if [[ $printed -gt 0 || ${#out_bad[@]} -gt 0 ]]; then
+    printf 'TIER printed output\n'
+    if [[ ${#out_bad[@]} -eq 0 ]]; then
+        pass "every block with a \`\`\`text block under it printed exactly that ($printed)"
+    else
+        fail "every block with a \`\`\`text block under it printed exactly that"
+        printf '    %s\n' "${out_bad[@]}"
+    fi
 fi
 
 printf 'TIER markers\n'

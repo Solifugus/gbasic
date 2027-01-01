@@ -6,8 +6,9 @@ domain-aware **modifiers/lenses**, reactive **watchers**, prototypal objects
 with **Policy-Based Inheritance**, shared-nothing **actors**, and first-class
 **functions and methods** — over a small, dependency-light C interpreter.
 
-This tutorial teaches the current v0.1 implementation through short, runnable
-examples. Every example here runs on the interpreter as written. For exhaustive
+This tutorial teaches gBASIC 1.0 through short, runnable examples. Every
+example here runs on the interpreter as written — `tests/run_doc_examples.sh`
+executes each one of them. For exhaustive
 detail on any topic, see the companion [`reference.md`](reference.md); for
 worked programs, see `examples/`.
 
@@ -61,6 +62,7 @@ Two more worth knowing before you start:
 - [Databases: SQLite and PostgreSQL](#databases-sqlite-and-postgresql)
 - [Calling web APIs (WebClient)](#calling-web-apis-webclient)
 - [Serving HTTP requests (WebServer)](#serving-http-requests-webserver)
+- [Working with models: the AI stack](#working-with-models-the-ai-stack)
 - [Security helpers: passwords and tokens](#security-helpers-passwords-and-tokens)
 - [Larger example and where to go next](#larger-example-and-where-to-go-next)
 
@@ -1503,6 +1505,326 @@ See [`web_routing.md`](web_routing.md).
 > watched storage; `take_first`/`append` notify watchers once after the mutation
 > completes. One reactive model serves local state and network I/O alike.
 
+## Working with models: the AI stack
+
+Eight libraries cover the work that surrounds a model, and they are separate
+libraries for one reason: **only the first of them talks to a provider.**
+
+| library | what it is |
+|---|---|
+| [`llm`](llm_design.md) | the model call — one transcript, each provider's wire shape |
+| [`chunk`](chunk_design.md) | a document cut into chunks, each provable against its source |
+| `retrieval` | nearest-neighbour search with the permission filter *inside* the ranking |
+| `tools` | one declaration of what a model may call — schema, validation, dispatch |
+| `agent` | a conversation as a value, and a pure step over it |
+| [`evals`](evals_design.md) | a dataset, a run, a score, and two versions compared |
+| [`trace`](trace_design.md) | where the time, the tokens and the money went |
+| `mcp` | publishing a toolset over the Model Context Protocol, or consuming one |
+
+> **Theory — the transport seam.** `llm` reaches a provider through a
+> *transport*: a function of `(handle, request)` answering a response. Swap it
+> with `llm.with_transport` and the model is yours — which is why every example
+> below runs with no key, no network and no model, and why the test suites for
+> this whole stack do too. It is not a testing trick bolted on afterwards; it
+> is the same seam `llm.anthropic` and `llm.openai` arrive through, so a
+> program written against a stand-in becomes a program against a live provider
+> by changing one line and nothing else.
+
+### A model call
+
+```basic
+load llm
+
+' A stand-in for the provider: the seam a real one arrives through.
+function speaker(m, req)
+    body = { model: m.model, stop_reason: "end_turn",
+             usage: { input_tokens: 12, output_tokens: 3 },
+             content: [ { type: "text", text: "Paris." } ] }
+    return { status: 200, headers: {}, body: json_encode(body) }
+end function
+
+m = llm.with_transport(llm.anthropic("claude-opus-5", "stand-in"), speaker)
+r = llm.chat(m, "Answer in one word.", [ { role: "user", content: "Capital of France?" } ])
+print r.text
+print encode(r.usage)
+print r.stop_reason
+```
+
+```text
+Paris.
+{"input":12,"output":3,"cache_read":0,"cache_write":0}
+end_turn
+```
+
+Live, that first line is `m = llm.anthropic("claude-opus-5", env("ANTHROPIC_API_KEY"))`
+— or `llm.openai(...)`, which sends a different wire shape and comes back
+through the same `r`. The answer is **gBASIC's transcript, not the provider's
+JSON**: `r.text` is the text parts joined, `r.tool_calls` the calls the model
+asked for, `r.raw` the provider's own body if you need it, and `r.usage` is
+counted in `llm`'s own four names (`input`, `output`, `cache_read`,
+`cache_write`) rather than whichever two a given provider chose.
+`llm.cost(usage, price)` prices it in `money`, from prices given per million
+tokens of each kind — summed once and rounded once, which is why a run is
+priced from `llm.add_usage` rather than by adding up its calls' costs.
+
+### Chunking a document, with provenance you can check
+
+```basic
+load chunk
+
+doc = join([ "# Expenses",
+             "",
+             "## Travel",
+             "",
+             "Trips over 500 dollars are approved by the department head.",
+             "Mileage is reimbursed at the published rate.",
+             "",
+             "## Meals",
+             "",
+             "A meal with a client is reimbursed in full." ], chr(10))
+
+for each c in chunk.text(doc, { file: "policy.md" })
+    print chunk.describe(c) + "  [" + c.kind + "] " + join(c.headings, " / ")
+end for
+
+c = chunk.text(doc, { file: "policy.md" })[1]
+print "the slice is the text: " + string(byte_slice(doc, c.source.byte_offset, c.source.byte_length) = c.text)
+print count(chunk.text(doc, { file: "policy.md", size: 60, overlap: 15 })) + " chunks at size 60 with 15 of overlap"
+```
+
+```text
+policy.md, line 1, bytes 0-127  [paragraph] Expenses / Travel
+policy.md, line 8, bytes 129-182  [paragraph] Expenses / Meals
+the slice is the text: true
+4 chunks at size 60 with 15 of overlap
+```
+
+Every chunk carries `{ text, kind, headings, source: { file, page, line,
+byte_offset, byte_length } }`, and the **load-bearing property is that last
+pair**: `byte_slice(source, byte_offset, byte_length)` *is* the chunk's text,
+always, for every option. Nothing is normalised, re-flowed or cleaned. So a
+citation built from `chunk.describe` can be **checked against the file it
+names** — which is the whole difference between a citation and a claim.
+
+Cutting is by structure first (headings, paragraphs, lists, tables, fenced
+code — a table or a code block is never split) and by size second, with
+overlap. A size in **tokens** is a ratio you measure on your own corpus with
+`chunk.calibrate`, never a constant: the ratio differs by language and by
+document.
+
+### An agent: the run is data, the step is pure
+
+```basic
+load agent
+load tools
+load llm
+
+function search_docs(a)
+    return "policy.md line 1: trips over 500 dollars are approved by the department head"
+end function
+
+function file_ticket(a)
+    return "ticket " + a.title + " filed"
+end function
+
+function kinds(actions)
+    out = []
+    for each a in actions
+        append(out, a.kind)
+    end for
+    return join(out, ", ")
+end function
+
+ts = tools.define("helpdesk", [
+    { name: "search_docs", describe: "search the documents",
+      params: [ { name: "q", type: "string", describe: "the question", required: true } ],
+      reads: ["docs"], mutates: [], fn: search_docs },
+    { name: "file_ticket", describe: "file a ticket",
+      params: [ { name: "title", type: "string", describe: "its title", required: true } ],
+      reads: [], mutates: ["tickets"], fn: file_ticket } ])
+
+run = agent.begin({ user: "alice" }, "You are a helpdesk assistant.", ts)
+s = agent.apply(run, agent.user_event("Who approves my 800 dollar trip? File a ticket for it."))
+print "the user asks -> " + kinds(s.actions) + "; stage " + s.run.stage
+
+reply = llm.message("assistant", [ llm.tool_call("c1", "file_ticket", { title: "Trip approval" }) ])
+s = agent.apply(s.run, agent.model_event(reply, { input: 200, output: 20 }))
+print "the model wants to WRITE -> " + kinds(s.actions) + "; stage " + s.run.stage
+
+kept = encode(s.run)
+later = agent.apply(decode(kept), agent.approval_event("c1", true))
+print "a person says yes, on a run revived from text -> " + kinds(later.actions)
+```
+
+```text
+the user asks -> start_model; stage calling_model
+the model wants to WRITE -> ask_approval; stage awaiting_approval
+a person says yes, on a run revived from text -> dispatch_tool
+```
+
+`agent.apply(run, event)` is a **pure function**: it answers the new run and
+the *actions* its caller must perform — start the model, dispatch a tool, ask a
+person — and performs none of them itself. The agent never calls the model; you
+do, which is why the example above needs no provider to show the whole
+sequence.
+
+Two consequences worth the trouble. A tool that only `reads` is dispatched at
+once, while one that `mutates` produces `ask_approval` **and nothing else**
+until the approval arrives — the gate is declared in `tools.define`, not
+remembered at each call site. And between events the run is a plain value that
+`encode`s, so the approval may arrive on a later HTTP request, in another
+process, after a restart: `decode` the run and apply the event to it.
+
+### Tracing: where the time and the tokens went
+
+```basic
+load trace
+
+root = trace.begin("answer", { attributes: { operation: "ask" } })
+spans = []
+
+s = trace.open(root, "retrieve", { kind: "internal", attributes: { collection: "policies" } })
+append(spans, trace.close(s, { metrics: { chunks: 8 } }))
+
+s = trace.open(root, "llm.chat", { kind: "client", attributes: { model: "claude-opus-5" } })
+append(spans, trace.close(s, { metrics: { input_tokens: 120, output_tokens: 30 } }))
+
+append(spans, trace.close(root, { status: "ok" }))
+
+rep = trace.report(spans)
+for each r in rep.spans
+    print r.name + ": " + count(r.children) + " children, totals " + encode(r.metrics_total)
+end for
+```
+
+```text
+retrieve: 0 children, totals {"chunks":8}
+llm.chat: 0 children, totals {"input_tokens":120,"output_tokens":30}
+answer: 2 children, totals {"chunks":8,"input_tokens":120,"output_tokens":30}
+```
+
+**There is no trace object, and that is a measurement rather than a taste.** A
+trace record threaded through `open` and `close` with its spans in an array is
+quadratic here: during the call the caller's variable and the parameter both
+hold the array, so the first write copies all of it (10,000 spans took 1.2 s,
+30,000 took 15 s). A span is a self-contained **value** carrying its trace id,
+the parent is the span the caller holds, and the caller keeps the list — which
+measured flat to 100,000. The same rule applies to any library you write:
+never thread a growing collection through a function that modifies and returns
+it.
+
+Two details the library enforces rather than suggests. `self` time is a span's
+duration less the **union** of its children's intervals, each clipped to the
+parent's — a sum would go negative with concurrent children. And `attributes`
+are an admitted set of keys with short scalar values, so a prompt cannot reach
+a trace by accident; a value you mean to keep goes in `payload`, explicitly,
+and the report marks the span.
+
+`llm` takes a parent span and does the rest:
+
+```basic
+load llm
+load trace
+
+function speaker(m, req)
+    body = { model: m.model, stop_reason: "end_turn",
+             usage: { input_tokens: 12, output_tokens: 3 },
+             content: [ { type: "text", text: "Paris." } ] }
+    return { status: 200, headers: {}, body: json_encode(body) }
+end function
+
+root = trace.begin("answer")
+m = llm.with_trace(llm.with_transport(llm.anthropic("claude-opus-5", "stand-in"), speaker), root)
+r = llm.chat(m, "Answer in one word.", [ { role: "user", content: "Capital of France?" } ])
+print r.text + "  span " + r.span.name + " " + encode(r.span.metrics)
+print "attributes: " + encode(r.span.attributes)
+```
+
+```text
+Paris.  span llm.chat {"input_tokens":12,"output_tokens":3,"cache_read":0,"cache_write":0}
+attributes: {"model":"claude-opus-5","provider":"anthropic"}
+```
+
+A handle with no trace takes the path it always took, so nothing is paid when
+nothing is traced. On a failure the span rides on the raised record as
+`error.details.span`, already abandoned — a raise is the one path that cannot
+answer `r.span`.
+
+> **Trap — every verb answers a new span.** `trace.close(s)` does not change
+> `s`; write `s = trace.close(s)`. Keeping the old value leaves a span open
+> with no error at all, and a bare `trace.close(s)` statement earns only
+> warning 2101 (a result discarded).
+
+### Evaluating the answers
+
+```basic
+load evals
+
+function v1(c)
+    return lower(c.input)
+end function
+
+function v2(c)
+    if c.id = "c" then
+        error "the pipeline fell over on " + string(c.input)
+    end if
+    return trim(lower(c.input))
+end function
+
+cases = evals.cases([ { id: "a", input: "Paris", expected: "paris" },
+                      { id: "b", input: " Rome ", expected: "rome" },
+                      { id: "c", input: "Oslo", expected: "oslo" } ])
+
+a = evals.score(evals.run(cases, v1, { name: "v1" }), "exact")
+b = evals.score(evals.run(cases, v2, { name: "v2" }), "exact")
+print "v1 mean " + string(a.summary.mean) + ", v2 mean " + string(b.summary.mean)
+for each c in b.cases
+    print "  " + c.id + ": score " + string(c.score) + " " + encode(c.reason)
+end for
+
+d = evals.compare(a, b)
+print "improved " + d.improved + ", regressed " + d.regressed + ", p " + string(d.sign_test.p_value)
+```
+
+```text
+v1 mean 0.6666666666666666, v2 mean 0.6666666666666666
+  a: score 1 "the output is the expected value"
+  b: score 1 "the output is the expected value"
+  c: score 0 "the pipeline raised: the pipeline fell over on Oslo"
+improved 1, regressed 1, p 1
+```
+
+Read those two means and you would ship `v2`: it scores exactly what `v1`
+scored. `compare` says what the mean cannot, because it pairs **by id** —
+one case was fixed and a different one broken, and a summary statistic is
+blind to that by construction.
+
+The other things this example shows are deliberate. A pipeline that **raises**
+does not lose its case: the message is kept as that case's `error` and the case
+scores 0, so one bad case never costs you the other four. A scorer is
+`"exact"` (gBASIC's deep equality), a function of the case answering 0 to 1, or
+a **judge** — a model scoring on a declared rubric, which `evals.agreement`
+then holds to human labels by Cohen's kappa, naming every disagreement. A
+judge that answers off its own scale leaves the case **unscored** rather than
+wrong, because there the judge failed and not the pipeline.
+
+### Where to go next
+
+Four cookbooks, whose every recipe the test suite runs and whose every printed
+line is a committed golden — and none of which calls a model:
+
+- [`ai_cookbook.md`](ai_cookbook.md) — the stack fitting together: chunk,
+  embed, store in a G-SQL vector column, search with the permission filter in
+  the ranking, an agent with tools, the toolset over MCP, the run traced, the
+  answers evaluated.
+- [`chunk_cookbook.md`](chunk_cookbook.md), [`evals_cookbook.md`](evals_cookbook.md),
+  [`trace_cookbook.md`](trace_cookbook.md) — one library at a time.
+
+And the design pages for why each has the shape it has:
+[`llm_design.md`](llm_design.md), [`chunk_design.md`](chunk_design.md),
+[`evals_design.md`](evals_design.md), [`trace_design.md`](trace_design.md),
+[`agent_design.md`](agent_design.md).
+
 ## Windows (Qt)
 
 A window is **declared**, not assembled. The declaration says what is on screen
@@ -1682,11 +2004,14 @@ Further reading:
 
 - [`reference.md`](reference.md) — the complete language reference (every
   statement, expression, builtin, and module).
-- The two **cookbooks**, whose every example the test suite executes:
-  [`xlsx_cookbook.md`](xlsx_cookbook.md) (read, edit, recalculate and query
-  real spreadsheets — the messy-worksheet-to-database pipeline) and
-  [`datetime_cookbook.md`](datetime_cookbook.md) (calendars, recurrence,
-  SLA clocks, timezones).
+- The **cookbooks** — twenty-two of them, listed in
+  [`docs/README.md`](README.md), and every recipe on every one is executed by
+  a test suite against a committed golden, so a page cannot quietly stop being
+  true. [`xlsx_cookbook.md`](xlsx_cookbook.md) (read, edit, recalculate and
+  query real spreadsheets), [`datetime_cookbook.md`](datetime_cookbook.md)
+  (calendars, recurrence, SLA clocks, timezones) and
+  [`ai_cookbook.md`](ai_cookbook.md) (the AI stack end to end) are good places
+  to start.
 - `examples/` — runnable programs for each feature, including
   `first_class_function_test.bas`, `method_test.bas`, `constructor_test.bas`,
   the `spawn_*` actor tests, and the SQLite/PostgreSQL/WebClient/WebServer demos.
@@ -1695,4 +2020,3 @@ Further reading:
   [multiprocessing_design.md](multiprocessing_design.md),
   [first_class_functions_design.md](first_class_functions_design.md),
   [unicode_design.md](unicode_design.md).
-```
