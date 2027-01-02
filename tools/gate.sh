@@ -48,6 +48,15 @@ if [ -n "$dirty" ]; then
     exit 1
 fi
 
+# A FRESH WORKTREE COVERS SLIGHTLY LESS, once: a suite that caches a download
+# in a git-ignored directory finds nothing there. Measured 2027-01-01 --
+# run_vscode_extension skipped in both lanes of the first worktree gate
+# (@vscode/test-electron downloads VS Code into
+# editors/vscode/gbasic/.vscode-test, which is ignored and so absent from a new
+# worktree) where a gate in the tree ran it. The worktree is REUSED on later
+# runs, so the cache is there from the second gate onwards; the first gate in a
+# new worktree is the one to read carefully. `git clean -fd` deliberately omits
+# -x for this reason: removing ignored files would make every gate the first one.
 prepare() {   # $1 = worktree path
     local wt="$1"
     if [ -d "$wt/.git" ] || [ -f "$wt/.git" ]; then

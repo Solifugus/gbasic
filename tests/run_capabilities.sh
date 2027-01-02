@@ -327,7 +327,7 @@ if [ -z "$guarded" ]; then
 else
     uncovered=""
     for g in $guarded; do
-        printf '%s' "$HB_TABLE" | command grep -q "^$g:" || uncovered="$uncovered $g"
+        command grep -q "^$g:" <<<"$HB_TABLE" || uncovered="$uncovered $g"
     done
     if [ -n "$uncovered" ]; then
         bad "guarded in the registry with no probe here:$uncovered" "add a row to HB_TABLE"

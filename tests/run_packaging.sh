@@ -109,8 +109,8 @@ for sw in $(command grep -oE '^[A-Z0-9_]+_AVAILABLE' "$root/Makefile" | sort -u)
     # wrong in the permissive direction.
     keep=0
     case "$sw" in
-        SQLITE3_AVAILABLE) printf '%s' "$deps" | command grep -q 'libsqlite3' && keep=1 ;;
-        ZLIB_AVAILABLE)    printf '%s' "$deps" | command grep -q 'zlib1g'     && keep=1 ;;
+        SQLITE3_AVAILABLE) command grep -q 'libsqlite3' <<<"$deps" && keep=1 ;;
+        ZLIB_AVAILABLE)    command grep -q 'zlib1g' <<<"$deps"     && keep=1 ;;
     esac
     [ "$keep" = "1" ] && continue
     undecided="$undecided $sw"
@@ -124,7 +124,7 @@ fi
 printf 'TIER structure\n'
 ctl="$(dpkg-deb -I "$DEB" 2>/dev/null)"
 for field in "Package: notesd" "Architecture:" "Depends:" "Maintainer:"; do
-    if printf '%s' "$ctl" | command grep -q "$field"; then
+    if command grep -q "$field" <<<"$ctl"; then
         pass "control has $field"
     else
         fail "control has $field"
@@ -138,7 +138,7 @@ fi
 contents="$(dpkg-deb -c "$DEB")"
 # The package root must be traversable. mktemp -d gives 0700, and a package
 # built from it installs a directory nobody but root can enter.
-if printf '%s' "$contents" | command grep -qE '^drwxr-xr-x .* \./$'; then
+if command grep -qE '^drwxr-xr-x .* \./$' <<<"$contents"; then
     pass 'the package root is world-traversable'
 else
     fail 'the package root is world-traversable'

@@ -96,14 +96,14 @@ ready() { ( cd "$repo" && ./tools/push_ready.sh 2>&1 ); }
 # 1. no stamp at all
 stamps
 out="$(ready)"; rc=$?
-{ [ $rc -ne 0 ] && printf '%s' "$out" | command grep -q 'NOT READY'; } \
+{ [ $rc -ne 0 ] && command grep -q 'NOT READY' <<<"$out"; } \
     && pass "with no stamp at all, not ready" || { printf '%s\n' "$out" | sed 's/^/       /'; fail "with no stamp, not ready"; }
 
 # 2. the full gate on HEAD
 head="$(git -C "$repo" rev-parse HEAD)"
 stamps "lane1=$head" "lane2=$head"
 out="$(ready)"; rc=$?
-{ [ $rc -eq 0 ] && printf '%s' "$out" | command grep -q 'READY: git push'; } \
+{ [ $rc -eq 0 ] && command grep -q 'READY: git push' <<<"$out"; } \
     && pass "both lanes of the FULL gate on HEAD: ready" || { printf '%s\n' "$out" | sed 's/^/       /'; fail "full gate on HEAD: ready"; }
 
 # 3. a library-only commit, narrow stamps, full gate one commit back
@@ -111,7 +111,7 @@ commit_file stdlib/thing.bas "a library change"
 head="$(git -C "$repo" rev-parse HEAD)"
 stamps "lane1=$base_commit" "lane2=$base_commit" "narrow-lane1=$head" "narrow-lane2=$head"
 out="$(ready)"; rc=$?
-{ [ $rc -eq 0 ] && printf '%s' "$out" | command grep -q 'NARROW'; } \
+{ [ $rc -eq 0 ] && command grep -q 'NARROW' <<<"$out"; } \
     && pass "a library-only commit on the narrow gate: ready, and it says narrow" \
     || { printf '%s\n' "$out" | sed 's/^/       /'; fail "library-only commit on the narrow gate: ready"; }
 
@@ -123,7 +123,7 @@ commit_file stdlib/other.bas "another library change"
 head="$(git -C "$repo" rev-parse HEAD)"
 stamps "lane1=$base_commit" "lane2=$base_commit" "narrow-lane1=$head" "narrow-lane2=$head"
 out="$(ready)"; rc=$?
-if [ $rc -ne 0 ] && printf '%s' "$out" | command grep -q 'src/eval.c'; then
+if [ $rc -ne 0 ] && command grep -q 'src/eval.c' <<<"$out"; then
     pass "a src/ change BURIED under a later library commit is caught, and named"
 else
     printf '%s\n' "$out" | sed 's/^/       /'
@@ -140,7 +140,7 @@ fi
 # 5. narrow stamps with no full gate on record
 stamps "narrow-lane1=$head" "narrow-lane2=$head"
 out="$(ready)"; rc=$?
-{ [ $rc -ne 0 ] && printf '%s' "$out" | command grep -q 'no FULL gate commit is on record'; } \
+{ [ $rc -ne 0 ] && command grep -q 'no FULL gate commit is on record' <<<"$out"; } \
     && pass "narrow stamps with no full gate on record: refused, and says why" \
     || { printf '%s\n' "$out" | sed 's/^/       /'; fail "narrow stamps with no full gate on record: refused"; }
 
@@ -167,7 +167,7 @@ out="$(ready)"; rc=$?
 [ $rc -eq 0 ] || { printf '%s\n' "$out" | sed 's/^/       /'; fail "precondition: clean narrow history is ready"; }
 printf 'uncommitted\n' >> "$repo/stdlib/only.bas"
 out="$(ready)"; rc=$?
-{ [ $rc -ne 0 ] && printf '%s' "$out" | command grep -q 'changes the gate did not test'; } \
+{ [ $rc -ne 0 ] && command grep -q 'changes the gate did not test' <<<"$out"; } \
     && pass "a dirty tree still refuses a narrow-approved push" \
     || { printf '%s\n' "$out" | sed 's/^/       /'; fail "a dirty tree refuses a narrow-approved push"; }
 

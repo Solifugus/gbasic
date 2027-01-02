@@ -799,7 +799,7 @@ if [ "$library_mode" = "1" ] && [ -z "$filter" ] && [ "$routine_mode" = "0" ] &&
         if [ ! -f "tests/$m.sh" ]; then
             printf 'NO STAMP: %s is named mandatory for a library gate and does not exist\n' "$m"
             mand_ok=0
-        elif [ "$skip" -gt 0 ] && printf '%s\n' "${skipped_names[*]}" | grep -qw "$m.sh"; then
+        elif [ "$skip" -gt 0 ] && grep -qw "$m.sh" <<<"${skipped_names[*]}"; then
             printf 'NO STAMP: the mandatory suite %s skipped, so it measured nothing\n' "$m"
             mand_ok=0
         fi

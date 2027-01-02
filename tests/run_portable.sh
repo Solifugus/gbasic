@@ -405,7 +405,15 @@ echo "TIER no printf piped into grep -q"
 # this keeps it so. A comment is not code, and this file holds the planted
 # example, so it is left out of the scan.
 pipe_scan() {   # pipe_scan DIR... -> offending lines
-    grep -rnE "(^|[[:space:];&|(!])printf[[:space:]][^|#]*\|[[:space:]]*grep[[:space:]]+-[A-Za-z]*q" "$@" --include='*.sh' \
+    # `command grep -q` IS THE SAME HAZARD AND WAS INVISIBLE HERE until
+    # 2027-01-01: `command` sat between the pipe and `grep`, so the pattern
+    # below never matched it. Eleven sites existed, six of them in a suite
+    # written that day whose author had just read this rule and still wrote
+    # it -- and one in tests/run_all.sh's new narrow-gate stamp, where the
+    # pipeline failing would have read as "the mandatory suite did NOT skip"
+    # and written a stamp that authorizes a push. The optional group is the
+    # whole fix; the planted control below carries one of each spelling.
+    grep -rnE "(^|[[:space:];&|(!])printf[[:space:]][^|#]*\|[[:space:]]*(command[[:space:]]+)?grep[[:space:]]+-[A-Za-z]*q" "$@" --include='*.sh' \
         --exclude=run_portable.sh 2>/dev/null \
         | grep -vE ':[0-9]+:[^#]*#.*printf' || true
     # NOT `^[^:]+:[0-9]+:`, WHICH SAYS "A FILENAME HAS NO COLON IN IT". On
@@ -431,12 +439,20 @@ $found"
 fi
 mkdir -p "$tmp/pipescan"
 printf '%s\n' "if printf '%s' \"\$out\" | grep -qx ok; then :; fi" \
+    "if printf '%s' \"\$out\" | command grep -qx ok; then :; fi" \
     "x=1   # printf '%s' \"\$a\" | grep -q b, in a comment" >"$tmp/pipescan/run_planted.sh"
 planted=$(pipe_scan "$tmp/pipescan")
-if [ "$(printf '%s\n' "$planted" | grep -c .)" = 1 ] && grep -q 'grep -qx ok' <<<"$planted"; then
-    ok "CONTROL: a planted one is flagged, and only the code line"
+# TWO planted code lines since 2027-01-01, one per spelling, and still the one
+# planted COMMENT that must not be flagged -- so the count is the assertion as
+# much as the match is: widening the pattern to catch `command grep -q` could
+# have caught the comment too.
+n_planted="$(grep -c . <<<"$planted")"
+if [ "$n_planted" = 2 ] &&
+   grep -q '| grep -qx ok' <<<"$planted" &&
+   grep -q '| command grep -qx ok' <<<"$planted"; then
+    ok "CONTROL: both planted spellings are flagged, and only the code lines"
 else
-    bad "CONTROL: the scan found $(printf '%s\n' "$planted" | grep -c .) of the one planted line: $planted"
+    bad "CONTROL: the scan found $n_planted of the two planted lines: $planted"
 fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
