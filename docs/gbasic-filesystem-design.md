@@ -158,3 +158,84 @@ This feature belongs in gBASIC **1.1**. Preserve 1.0 behavior and signatures. In
 ## 14. Recommended next design pass
 
 First settle the expression grammar and directory projection meaning, because these determine how programmers read the language. Next settle explicit stream signatures and default sharing/locking modes. Finally document platform-specific path and rename semantics, then turn the acceptance list into executable tests. This draft is intended for review and revision before implementation approval.
+
+---
+
+## 15. Assessment against the tree (added 2027-01-01)
+
+Matthew approved this for 1.1 on 2027-01-01 with the proviso that §13's open
+rows be settled **before any code**, which is also what §14 asks. This section
+records what the tree already answers, so the next design pass starts from
+facts rather than from the draft's own uncertainty.
+
+### Three of the open rows already have a precedent here
+
+**Path escaping (§13, open).** G-SQL paths solved the identical problem and
+shipped it: a name a dot cannot reach is written `shop["customer"]`, the
+bracket form, and `tests/run_gsql_paths.sh`'s *names* tier holds it — including
+a computed name and one that collides with a reserved word like `ef_search`. So
+an entry genuinely named `copy`, beside a `.copy(...)` method, is
+`filesystem.home["copy"]`, and nothing new needs inventing. The same tier also
+refuses a number or a filter in that position, which is the shape of the
+refusal this page will want.
+
+**Directory projection: self vs children (§13, open).** G-SQL's answer is that
+**braces before a step join**, and the lexer recognizes `PATH_LBRACE` only
+after a name or `]` with no `=` or comparison after the group
+(`src/lexer.c`). That gives an unambiguous rule to copy rather than a choice to
+make: `filesystem.home.documents{ name, size }` projects the *entries*, because
+a projection sits on what the path names as a collection, and the directory
+itself is described by projecting its parent — which is also the reading that
+makes `for each` over the same expression mean the same thing as the
+projection over it. Worth adopting explicitly, because the draft's §4.1 calls
+it "a crucial unresolved issue" and the resolution is mostly already written.
+
+**The grammar cost is known, not speculative.** `run_gsql_paths` and
+`run_conditional` both assert **zero grammar conflicts** as a tier, and the
+brace form was added to the lexer rather than the grammar for exactly that
+reason. So "does this cost conflicts" is answerable in an afternoon by trying
+it, which is the measurement the next pass should make before arguing about
+spelling.
+
+### What exists to build on, beyond §3's list
+
+- **`stdlib/filetree.bas`** already presents a directory as a value tree
+  (`scan`, `flatten`, `visible_count`, `dump`) — extracted from Studio and kept
+  because it was general. It is the closest thing to this proposal already
+  shipping, and the next pass should say whether the new syntax subsumes it,
+  wraps it, or leaves it alone.
+- `files(dir, glob)` streams entries; `read_at` / `overwrite` are the bounded
+  positional pair §6.1 wants kept distinct; `atomic_replace` is the whole-file
+  replacement §8 must not be confused with; `permissions`, `chmod`,
+  `is_symlink`, `symlink`, `disk_space` and `temp_dir` are the metadata surface
+  §4.1 would project.
+- **`delete_tree` never follows a link and refuses a link as its top path**
+  (`tests/run_scratch.sh`), which is the precedent for §13's symbolic-link row:
+  the existing rule is "a link is not the thing it points at, and the
+  destructive verb says so."
+
+### The item this page is missing
+
+**Native ACL inspection belongs here.** It was recorded during the identity
+work (§12 of `identity_1_1_design.md`, at Matthew's instruction) as a
+prospective 1.1 filesystem/runtime enhancement, including **re-checking
+existing files whose permissions may have changed since they were written** —
+`identity_keys_local` can assert a key file's mode on POSIX but can only
+*describe* a Windows DACL, and the suite says so rather than claiming it
+("the DACL half is Windows's; on this platform the mode above is the control,
+and NO ACL WAS INSPECTED"). That is a filesystem-metadata gap, it has a
+concrete consumer already shipped, and §4.1's projection is where it would
+naturally surface.
+
+### One caution about §5
+
+"The runtime must not switch semantic types automatically at an arbitrary
+directory-size threshold" is right, and this tree has the measurement that
+explains why it matters more than it looks: **copy-on-write makes a collection
+threaded through a function quadratic** (`docs/ai/UNLEARN.md`, measured at
+10,000 spans 1.2 s against 100,000 flat). So an "explicit materialization"
+verb is not merely about memory — a program that materializes a directory and
+then passes the array through a helper per entry pays N² for it. Whatever §5's
+verb ends up being called, its documentation should carry that warning, and the
+acceptance tests in §12 should include a shape tier at 4× the entries under 8×
+the time, as `run_chunk` and `run_trace` do.
