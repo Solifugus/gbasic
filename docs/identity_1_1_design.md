@@ -1311,11 +1311,14 @@ socket today is its mode and its directory (§9c). The other three rows of that
 tier — evidence that does not validate, a forged claim record where a reference
 belongs, and a claim reference used twice — are covered in *flow* and *modes*.
 
-## 19. The seven identity libraries: the function reference
+## 19. The eight identity libraries: the function reference
 
-Seven libraries because §5, §6 and §9a together need the jobs kept apart, and a
+Eight libraries because §5, §6 and §9a together need the jobs kept apart, and a
 single file could satisfy §6's prose while satisfying none of its substance.
-Only the first is loaded by an application.
+Only the first is loaded by an application. (Seven until increment 3 added
+`identity_keys_local`, which is the first key provider and deliberately not the
+interface — see §22. `oidc` is a ninth library inside the authority and has its
+own reference in §17.)
 
 ### `identity` — the application-facing API
 
@@ -2070,5 +2073,123 @@ gaining its `method` in step 2 broke two of step 1's fixtures at once, because
 the fixtures read attempt rows *through the driver* — an application cannot reach
 the store (§7), so a change to what the core asks of storage shows up where it
 can be seen.
+
+---
+
+## 23. Increment 4: organizations, and the application principal, built 2026-12-30
+
+§12's increment 4 is Draft 0.2 §13.1's **native organization proof**: a tenant,
+local people, a native service and scoped access, **with no Google, GitHub or
+GCorp anywhere in the run**. It shipped in two commits, and the second closed a
+row that had been open and named since increment 2.
+
+### Step 1: the tenant, its members, and what they may do
+
+`register_organization`, `add_member`, `remove_member`, `members`,
+`grant_access`, `revoke_access`, `grants`. A tenant belongs to an
+`organization` realm and is refused in a consumer one, by name, because a
+consumer principal is not a tenantless organizational one and silently
+accepting it would make the two realm kinds mean the same thing.
+
+**Membership is a separate lookup from identity, which is §1's rule and is what
+the tier measures.** A principal this authority does not know cannot be made a
+member: the refusal names the principal and says that membership is a lookup
+from an identity that already exists, never a way to create one. Neither
+refusal leaves a half-made row behind.
+
+Access is granted as `(operation, resource)`, and a grant whose resource is
+empty means every resource of that operation — one row rather than a row per
+object, which is what makes "can this person do this at all" answerable without
+enumerating the objects.
+
+**The control is the part worth recording, because the first attempt at it
+passed for the wrong reason.** To show that the membership check *decides* the
+answer rather than merely existing, the first perturbation cut the denial out
+of a copy of the core — and the perturbed run died of a runtime error. That
+proves the check is *reachable*, not that it is *load-bearing*: a crash is not
+a wrong answer. The control now **plants a membership where the lookup found
+none**, so the grants are left to decide alone, and the proof then fails on
+exactly the removed-from-the-tenant check and on nothing else.
+
+The fixture also asserts that **no provider is even configured** during the
+run. An authority that merely declined to use Google would prove nothing; one
+that has no Google to use proves the organizational path depends on no external
+platform, which is the whole claim.
+
+### Step 2: the application principal (§9b)
+
+`register_application`, `rotate_application_secret`, `grant_admin`,
+`revoke_admin`, `admin_grants`, with a credential whose lifetime is a policy
+field (`application_credential_seconds`, a week by default).
+
+§9b's rows had been **uncovered since increment 2 and named as uncovered the
+whole time** rather than quietly assumed: an application that can reach the
+socket is not thereby an authority. The *trust* tier now holds all of it — an
+administrative verb refused with no credential, with a wrong one, with an
+expired one (refused **by name**, saying when it expired and to rotate it), and
+with a right one but no grant; allowed once granted; refused again once
+revoked.
+
+**Its control is that ordinary work needs none of this.** Signing in,
+validating a session and asking for capabilities must work with no application
+credential at all — a gate that made everything administrative would pass every
+row above and break every application that uses the authority. That is the
+check that makes the other six mean something.
+
+Two things the implementation got wrong first, both found by building it:
+
+- **`register_application` required the realm to exist**, which made the first
+  application impossible to enroll: there is no realm yet when an authority is
+  new. An application is the *authority's*, not a realm's, so it is registered
+  against the authority's own empty realm.
+- **The first application must be enrolled embedded**, by whoever owns the
+  store. Over the socket it would need a credential that does not exist yet.
+  The suite does it that way rather than granting a bootstrap exception,
+  because an exception in the credential check is the thing the check is for.
+
+Administrative verbs are gated **once, at the top of `_dispatch`**, against a
+single `administrative()` list, rather than at each verb. A per-verb check is a
+list that a new verb silently stays off — the same argument the gate's own lane
+markers make — and here staying off the list means being administrative without
+being administered.
+
+## 24. Increment 5: the single-site consumer proof, built 2026-12-30
+
+§13.2, **run in both embedded and local-service mode**, which also answers the
+last question §14 left open: whether the socket is the deployment default from
+the start or embedded is and local-service exists to prove the boundary. It
+ships as both, with embedded the default, and increment 5 is the evidence that
+the choice changes nothing an application does.
+
+One person with a local account *and* an external identity; the account page
+lists both; sign-out per device and realm-wide; closure. Thirty checks, twice.
+
+**The local credential is in the list of linked identities**, which is not a
+presentation detail. A person who can sign in two ways has two ways in, and an
+account page that showed only the external one would invite them to remove the
+wrong thing.
+
+Three refusals carry the section:
+
+- **Linking an identity that is already another principal's** is refused. §5's
+  uniqueness is what stops one external account from being two principals, and
+  re-pointing it quietly is precisely the takeover that uniqueness exists to
+  prevent.
+- **The last way in cannot be removed.** Removing it would close the account by
+  accident, which `close_account` does on purpose; the refusal says so and
+  names the other verb.
+- **Closure's claim is not its counts.** A test that counted deleted rows would
+  pass against an implementation that deleted rows and left the credential
+  working. What is asserted is that **the password no longer signs anybody
+  in** afterwards.
+
+`link_identity` also had a real defect, found here: it looked the claim up by
+the raw external reference, where the store keys claims by
+`oidc.reference_hash`. It found nothing and reported the identity as unknown —
+a refusal for the wrong reason, which reads exactly like the right one.
+
+Single site, no broker. Nothing in this increment consults a second authority,
+because Draft 0.2 §13.2's claim is about one site serving its own people, and a
+broker would have answered a different question.
 
 ---
