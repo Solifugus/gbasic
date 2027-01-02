@@ -99,10 +99,12 @@ cd "$(dirname "$0")/.."
 filter=""
 changed_mode=0
 routine_mode=0
+library_mode=0
 for arg in "$@"; do
     case "$arg" in
         --changed) changed_mode=1 ;;
         --routine) routine_mode=1 ;;
+        --library) library_mode=1; changed_mode=1 ;;
         --*) printf 'unknown option %s\n' "$arg" >&2; exit 1 ;;
         *) filter="$arg" ;;
     esac
@@ -236,6 +238,30 @@ if [ "$changed_mode" = "1" ]; then
     n_changed=$(printf '%s\n' "$changed" | wc -l | tr -d ' ')
     printf -- '-- %s changed file(s) against %s --\n' "$n_changed" "${base:-HEAD}"
 
+    # ------------------------------------------------------------ --library
+    # THE NARROW GATE THAT MAY STAMP (Matthew, 2027-01-01, approving the
+    # trade): for a commit that touches only libraries, tests, docs and
+    # examples -- which is most of the work after 1.0 -- the derived selection
+    # above plus the mandatory suites below runs in minutes instead of hours,
+    # and tools/push_ready.sh will accept it.
+    #
+    # THE POLICY LIVES IN push_ready, NOT HERE. This mode writes a stamp that
+    # says only "the narrow gate passed on this commit"; whether a narrow gate
+    # is ENOUGH for that commit is decided there, by checking that everything
+    # since the last FULL gate is inside the same allowlist. A chain of narrow
+    # commits therefore cannot accumulate a src/ change between them, which is
+    # the way this would otherwise go wrong.
+    if [ "$library_mode" = "1" ]; then
+        # ONE definition of the allowlist, shared with tools/push_ready.sh,
+        # which must agree or the gate authorizes what the push check forbids.
+        outside="$(printf '%s\n' "$changed" | tools/library_only.sh)"
+        if [ -n "$outside" ]; then
+            printf 'NOT a library change -- these need the full gate:\n'
+            printf '%s\n' "$outside" | sed 's/^/    /'
+            exit 2
+        fi
+    fi
+
     # THE SUBSTRATE. A change here has EVERY suite as a dependent and no content
     # scan can honestly narrow it: src/eval.c IS the runtime, every suite runs
     # ./gbasic, and the shared harnesses are sourced by most of them. Measured
@@ -264,6 +290,27 @@ fi
 # PLUS A LIBRARY'S DEPENDENTS. A change to stdlib/X.bas reaches any suite whose
 # fixtures `load X`, and any library that loads X -- so the scan follows one hop
 # through `load`, which is cheap and is what a library change actually means.
+# THE SUITES A LIBRARY CHANGE ALWAYS RUNS, beyond what the selection above
+# derives. The eight `# GATE-SCOPE: whole-tree` suites are already selected by
+# rule 3; these three are not, and each is here for a reason about the WHOLE
+# tree rather than about itself:
+#
+#   run_check          parses every library and resolves every call in all
+#                      1,410 files -- a renamed library function breaks callers
+#                      that no content scan relates to the file that moved
+#   run_library_scope  every stdlib library still loads, in any order
+#   run_namespace      library_collisions(): a name now defined by two
+#                      libraries is a cross-library fact, invisible in either
+#
+# A name here that no longer resolves to a suite BLOCKS THE STAMP rather than
+# quietly covering less, which is the failure a list like this otherwise has.
+library_mandatory_names="run_check run_library_scope run_namespace"
+library_mandatory() {
+    local base; base="$(basename "$1" .sh)"
+    case " $library_mandatory_names " in *" $base "*) return 0 ;; esac
+    return 1
+}
+
 selects_changed() {
     local path="$1" f lib
     grep -qE "^# *GATE-SCOPE: *whole-tree" "$path" 2>/dev/null && return 0
@@ -299,7 +346,11 @@ selects_changed() {
 # the diff adds or removes a line holding `HAVE_` (an optional module's guard).
 # No marker: the suite always runs. "Since the last full gate" is from the
 # stamps below; with none, everything since upstream.
-stamp_dir="$(git rev-parse --git-dir 2>/dev/null)"
+# THE SHARED git dir, not this worktree's. `--git-dir` answers
+# .git/worktrees/<name> inside a linked worktree, so a gate run there would
+# stamp where the main tree cannot see it and push_ready would say the gate
+# never ran (measured 2027-01-01, before tools/gate.sh existed).
+stamp_dir="$(git rev-parse --git-common-dir 2>/dev/null)"
 stamp_lane="lane1"
 [ "${GBASIC_COMPILE:-}" = "all" ] && stamp_lane="lane2"
 stamp_of() { cat "$stamp_dir/gbasic-gate-$1" 2>/dev/null || true; }
@@ -360,7 +411,9 @@ for path in tests/run_*.sh; do
         excluded=$((excluded + 1))
         continue
     fi
-    if [ "$changed_mode" = "1" ] && ! selects_changed "$path"; then
+    if [ "$changed_mode" = "1" ] && [ "$library_mode" = "1" ] && library_mandatory "$path"; then
+        :   # always run, whatever the selection derived
+    elif [ "$changed_mode" = "1" ] && ! selects_changed "$path"; then
         narrowed=$((narrowed + 1))
         continue
     fi
@@ -732,6 +785,31 @@ if [ -z "$filter" ] && [ "$changed_mode" = "0" ] && [ "$routine_mode" = "0" ] &&
    [ "$narrowed" = "0" ] && [ "${gate_clean:-0}" = "1" ] && [ -n "$stamp_dir" ]; then
     printf '%s\n' "$gate_head" >"$stamp_dir/gbasic-gate-$stamp_lane"
     printf 'stamp: %s of the full gate passed on %s\n' "$stamp_lane" "$(printf '%s' "$gate_head" | cut -c1-10)"
+fi
+
+# THE NARROW STAMP: --library passed on this commit. It claims nothing about
+# whether a narrow gate SUFFICES for this commit -- tools/push_ready.sh decides
+# that, by checking every path changed since the last full gate. Blocked when a
+# mandatory suite has gone missing or skipped, so the list above cannot quietly
+# cover less than it says.
+if [ "$library_mode" = "1" ] && [ -z "$filter" ] && [ "$routine_mode" = "0" ] &&
+   [ "${gate_clean:-0}" = "1" ] && [ -n "$stamp_dir" ]; then
+    mand_ok=1
+    for m in $library_mandatory_names; do
+        if [ ! -f "tests/$m.sh" ]; then
+            printf 'NO STAMP: %s is named mandatory for a library gate and does not exist\n' "$m"
+            mand_ok=0
+        elif [ "$skip" -gt 0 ] && printf '%s\n' "${skipped_names[*]}" | grep -qw "$m.sh"; then
+            printf 'NO STAMP: the mandatory suite %s skipped, so it measured nothing\n' "$m"
+            mand_ok=0
+        fi
+    done
+    if [ "$mand_ok" = "1" ]; then
+        printf '%s\n' "$gate_head" >"$stamp_dir/gbasic-gate-narrow-$stamp_lane"
+        printf 'stamp: %s of the NARROW (library) gate passed on %s\n' \
+            "$stamp_lane" "$(printf '%s' "$gate_head" | cut -c1-10)"
+        printf '       tools/push_ready.sh decides whether that is enough for this commit\n'
+    fi
 fi
 
 # Only if we made it -- see the note where $logdir is chosen.
