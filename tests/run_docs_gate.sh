@@ -1154,4 +1154,26 @@ if [ -f stdlib/stats.bas ] && command -v python3 >/dev/null 2>&1; then
     fi
 fi
 
+# --- EVERY SUITE IS ON CLAUDE.md's ROSTER.
+#
+# 39 of 301 were missing when this check was written (2027-01-01), among them
+# run_causal, run_event_study and run_survival -- which the two statistics
+# cookbooks CITE as the thing that holds their figures. A session reading
+# CLAUDE.md to find out what is tested here would not have learned they exist,
+# and the roster is the only such index: there is no other place that says
+# what each suite measures and why it is shaped the way it is.
+#
+# This is the same argument the gate's own lane and scope MARKERS make, applied
+# one level up. A list nobody derives is a list the next suite silently stays
+# off, so the membership is derived from the glob and only the NOTE is written
+# by hand.
+if [ -f CLAUDE.md ] && command -v python3 >/dev/null 2>&1; then
+    if o=$(python3 -I tests/docs_suite_roster.py 2>&1); then
+        echo "PASS suite roster   $(printf '%s\n' "$o" | tail -1)"
+    else
+        printf '%s\n' "$o" | head -12 | sed 's/^/FAIL suite roster   /'
+        status=1
+    fi
+fi
+
 exit "$status"
